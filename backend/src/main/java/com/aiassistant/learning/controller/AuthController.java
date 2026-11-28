@@ -94,12 +94,23 @@ public class AuthController {
     }
 
     /**
+     * 向当前登录用户的绑定邮箱发送修改密码验证码。
+     */
+    @RateLimit(key = "auth:change-password-code", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.USER, message = "验证码请求过于频繁")
+    @PostMapping("/password/send-code")
+    public ApiResponse<EmailCodeSendVO> sendChangePasswordCode(HttpServletRequest httpRequest) {
+        Long userId = UserContext.getCurrentUserId();
+        String clientIp = ClientIpResolver.resolve(httpRequest);
+        return ApiResponse.success("验证码已发送至绑定邮箱，请注意查收", authService.sendChangePasswordCode(userId, clientIp));
+    }
+
+    /**
      * 修改当前登录用户的密码。
      *
      * <p>该接口不在拦截器白名单中，必须携带有效 token。修改成功后旧 token 全部失效，
      * 响应里返回新 token，前端用它替换本地保存的 token。</p>
      *
-     * @param request 原密码、新密码和确认密码
+     * @param request 原密码、新密码、确认密码及邮箱验证码
      * @return 携带新 token 的登录信息
      */
     @RateLimit(key = "auth:change-password", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.USER, message = "修改密码过于频繁")

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.dto.auth.ChangePasswordRequest;
 import com.aiassistant.learning.dto.auth.LoginRequest;
 import com.aiassistant.learning.dto.auth.ResetPasswordRequest;
 import com.aiassistant.learning.dto.auth.SendPasswordResetCodeRequest;
@@ -105,5 +106,44 @@ class AuthSecurityProtectionTest {
         BusinessException ex = assertThrows(BusinessException.class, () -> auth.login(req));
         assertEquals(429, ex.getCode());
         verify(audit).record(eq(SecurityAuditService.EVENT_LOGIN_LOCKED), eq(9L), eq("student1"), eq("BLOCKED"), anyString());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void changePasswordRequiresEmailVerificationCode() {
+        SysUserService users = mock(SysUserService.class);
+        PasswordEncoder encoder = new BCryptPasswordEncoder(4);
+        JwtTokenUtil jwt = mock(JwtTokenUtil.class);
+        RedisRateLimitService rateLimit = mock(RedisRateLimitService.class);
+        EmailVerificationCodeService emailCode = mock(EmailVerificationCodeService.class);
+        SecurityAuditService audit = mock(SecurityAuditService.class);
+
+        AuthServiceImpl auth = new AuthServiceImpl(users, encoder, jwt, rateLimit, emailCode, audit);
+
+        SysUser user = new SysUser();
+        user.setId(9L);
+        user.setUsername("student1");
+        user.setEmail("3111471949@qq.com");
+        user.setRoleCode("USER");
+        user.setStatus(1);
+        user.setTokenVersion(1);
+        user.setPasswordHash(encoder.encode("OldPass123"));
+        when(users.getRequiredById(9L)).thenReturn(user);
+        when(users.update(any(Wrapper.class))).thenReturn(true);
+        when(jwt.createToken(9L, "student1", 2)).thenReturn("new-token");
+        when(emailCode.sendCode(EmailVerificationCodeService.Purpose.PASSWORD_CHANGE, "3111471949@qq.com", "8.8.8.8"))
+                .thenReturn(new EmailVerificationCodeService.SendResult("31***9@qq.com", 300, 60, true));
+
+        EmailCodeSendVO sendVO = auth.sendChangePasswordCode(9L, "8.8.8.8");
+        assertEquals("31***9@qq.com", sendVO.getMaskedEmail());
+
+        ChangePasswordRequest req = new ChangePasswordRequest();
+        req.setOldPassword("OldPass123");
+        req.setNewPassword("NewPass2026");
+        req.setConfirmPassword("NewPass2026");
+        req.setEmailCode("123456");
+
+        assertEquals("new-token", auth.changePassword(9L, req).getToken());
+        verify(emailCode).verifyAndConsume(EmailVerificationCodeService.Purpose.PASSWORD_CHANGE, "3111471949@qq.com", "123456");
     }
 }

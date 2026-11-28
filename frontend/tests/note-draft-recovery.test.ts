@@ -355,4 +355,21 @@ describe('笔记文档校验与本地草稿恢复', () => {
     expect(wrapper.find<HTMLInputElement>('input.note-title-input').element.value).toBe('')
     wrapper.unmount()
   })
+
+  it('在非 HTTPS 环境下 crypto.randomUUID 不可用时仍能正常打开新建笔记而不卡加载', async () => {
+    const originalRandomUuid = crypto.randomUUID
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true })
+    try {
+      const workspace = useNoteWorkspace()
+      workspace.createNote({ sourceType: 'GENERAL' })
+      const wrapper = mountNoteDrawer()
+      await flushPromises()
+
+      expect(wrapper.text()).not.toContain('正在打开笔记')
+      expect(wrapper.find('input.note-title-input').exists()).toBe(true)
+      wrapper.unmount()
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', { value: originalRandomUuid, configurable: true })
+    }
+  })
 })

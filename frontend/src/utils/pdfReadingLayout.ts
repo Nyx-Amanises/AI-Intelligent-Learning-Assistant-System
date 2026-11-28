@@ -17,6 +17,7 @@ export interface ReadingRun {
   bold?: boolean
   italic?: boolean
   monospace?: boolean
+  script?: 'sup' | 'sub'
 }
 export interface ReadingBlock {
   type: 'paragraph' | 'heading' | 'code' | 'caption' | 'figure'
@@ -48,7 +49,8 @@ function appendRun(runs: ReadingRun[], run: ReadingRun) {
     last.color === run.color &&
     last.bold === run.bold &&
     last.italic === run.italic &&
-    last.monospace === run.monospace
+    last.monospace === run.monospace &&
+    last.script === run.script
   ) {
     last.text += run.text
   } else {
@@ -103,24 +105,50 @@ export function reflowPdfText(
       italic: item.italic,
       monospace: mono
     }
-    if (!line || Math.abs(y - line.y) > Math.max(height, line.height) * 0.4) {
+    const refHeight = line ? Math.max(height, line.height) : height
+    const deltaY = line ? y - line.y : 0
+    const isHorizontallyContinuing = Boolean(
+      line && x >= line.end - refHeight * 0.85 && x <= line.end + refHeight * 2.8
+    )
+    const isInlineScript = Boolean(
+      line &&
+      isHorizontallyContinuing &&
+      Math.abs(deltaY) > refHeight * 0.14 &&
+      Math.abs(deltaY) <= refHeight * 0.82 &&
+      height <= line.height * 0.96
+    )
+    const isSameLine = Boolean(line && (Math.abs(deltaY) <= refHeight * 0.45 || isInlineScript))
+    if (isInlineScript) {
+      run.script = deltaY > 0 ? 'sup' : 'sub'
+    }
+    if (!line || !isSameLine) {
       line = { text: item.str, runs: [run], x, y, end: x + item.width, height, monoCharacters: mono ? characters : 0 }
       lines.push(line)
     } else {
       const gap = x - line.end
-      const spaceCount =
-        mono && line.runs.at(-1)?.monospace ? Math.min(12, Math.max(1, Math.round(gap / (height * 0.6)))) : 1
-      const separator =
-        gap > height * 0.15 && !/\s$/.test(line.text) && !/^\s/.test(item.str) ? ' '.repeat(spaceCount) : ''
-      const oldLength = line.text.trim().length
-      const addedLength = item.str.trim().length
-      if (oldLength + addedLength) {
-        line.height = (line.height * oldLength + height * addedLength) / (oldLength + addedLength)
+      const prevRun = line.runs.at(-1)
+      const spaceCount = mono && prevRun?.monospace ? Math.min(12, Math.max(1, Math.round(gap / (height * 0.6)))) : 1
+      const startsWithClosingPunctuation = /^[\s),.;:!?，。；：！？\]}）]/.test(item.str)
+      const needsSeparator =
+        !isInlineScript &&
+        !(prevRun?.script && startsWithClosingPunctuation) &&
+        gap > height * 0.18 &&
+        !/\s$/.test(line.text) &&
+        !startsWithClosingPunctuation
+      const separator = needsSeparator ? ' '.repeat(spaceCount) : ''
+      if (!isInlineScript) {
+        const oldLength = line.text.trim().length
+        const addedLength = item.str.trim().length
+        if (oldLength + addedLength) {
+          line.height = (line.height * oldLength + height * addedLength) / (oldLength + addedLength)
+        }
       }
-      appendRun(line.runs, { ...line.runs.at(-1), text: separator })
+      if (separator) {
+        appendRun(line.runs, { ...prevRun, script: undefined, text: separator })
+      }
       appendRun(line.runs, run)
       line.text += separator + item.str
-      line.end = x + item.width
+      line.end = Math.max(line.end, x + item.width)
       line.monoCharacters += mono ? characters : 0
     }
     if (item.hasEOL) line = undefined

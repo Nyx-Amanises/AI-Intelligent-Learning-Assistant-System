@@ -197,53 +197,45 @@ class AiConfigServiceImplTest {
         return result;
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"URL", "PATH", "MODEL", "PROVIDER"})
-    void inheritedChatKeyDoesNotReachAnUnmatchedEmbeddingEndpoint(String changedField) {
+    @Test
+    void nonAdminCannotUpdateOrClearAiConfigAndAlwaysUsesSharedConfig() {
+        SysUser normalUser = new SysUser();
+        normalUser.setId(USER_ID);
+        normalUser.setRoleCode("USER");
+        when(users.selectById(USER_ID)).thenReturn(normalUser);
         personal = config("USER", USER_ID);
-        switch (changedField) {
-            case "URL" -> personal.setEmbeddingBaseUrl(CUSTOM_EMBEDDING_URL);
-            case "PATH" -> personal.setEmbeddingPath("/custom/embeddings");
-            case "MODEL" -> personal.setDefaultEmbeddingModel("another-embedding-model");
-            case "PROVIDER" -> personal.setEmbeddingProviderType("ARK_MULTIMODAL_TEXT");
-            default -> throw new IllegalArgumentException(changedField);
-        }
+        personal.setBaseUrl("https://personal-legacy.example.test");
+        personal.setApiKey("legacy-personal-key");
 
         ResolvedAiConfig resolved = service.getResolvedConfig(USER_ID);
-
+        assertEquals("https://shared-chat.example.test", resolved.baseUrl());
         assertEquals(SHARED_CHAT_KEY, resolved.apiKey());
-        assertNull(resolved.embeddingApiKey());
-        assertFalse(service.getConfig(USER_ID).getEmbeddingApiKeyConfigured());
-    }
+        assertEquals(SHARED_EMBEDDING_KEY, resolved.embeddingApiKey());
+        assertEquals("GLOBAL", service.getConfig(USER_ID).getConfigSource());
+        assertFalse(service.getConfig(USER_ID).getPersonalConfigured());
+        assertFalse(service.getConfig(USER_ID).getCanManageGlobal());
 
-    @Test
-    void rejectsSavingACustomEmbeddingServiceWithoutAPersonalKey() {
         AiConfigUpdateRequest request = new AiConfigUpdateRequest();
-        request.setEmbeddingBaseUrl(CUSTOM_EMBEDDING_URL);
-
-        BusinessException exception = assertThrows(BusinessException.class, () -> service.updateConfig(USER_ID, request));
-
-        assertEquals(400, exception.getCode());
-        assertTrue(exception.getMessage().contains("向量 API Key"));
+        request.setDefaultModel("unauthorized-model");
+        BusinessException updateEx = assertThrows(BusinessException.class, () -> service.updateConfig(USER_ID, request));
+        assertEquals(403, updateEx.getCode());
+        BusinessException clearEx = assertThrows(BusinessException.class, () -> service.clearUserConfig(USER_ID));
+        assertEquals(403, clearEx.getCode());
         verify(configs, never()).insert(any(AiConfig.class));
         verify(configs, never()).updateById(any(AiConfig.class));
     }
 
     @Test
-    void matchingEndpointsReuseSharedKeysWithoutPersistingThemInThePersonalRow() {
+    void adminUpdateConfigWritesDirectlyToSharedGlobalConfig() {
+        actAsAdmin();
         AiConfigUpdateRequest request = new AiConfigUpdateRequest();
-        request.setBaseUrl(" https://shared-chat.example.test/ ");
-        request.setChatPath("v1/chat/completions");
-        request.setEmbeddingBaseUrl("https://shared-embedding.example.test/");
-        request.setEmbeddingPath("v1/embeddings");
+        request.setDefaultModel("admin-shared-model");
 
         AiConfigVO result = service.updateConfig(USER_ID, request);
 
-        assertEquals("USER", result.getConfigSource());
-        assertTrue(result.getApiKeyConfigured());
-        assertTrue(result.getEmbeddingApiKeyConfigured());
-        assertNull(personal.getApiKey());
-        assertNull(personal.getEmbeddingApiKey());
+        assertEquals("GLOBAL", result.getConfigSource());
+        assertEquals("admin-shared-model", result.getDefaultModel());
+        assertEquals("admin-shared-model", global.getDefaultModel());
         assertEquals(SHARED_CHAT_KEY, service.getResolvedConfig(USER_ID).apiKey());
         assertEquals(SHARED_EMBEDDING_KEY, service.getResolvedConfig(USER_ID).embeddingApiKey());
     }
@@ -253,75 +245,7 @@ class AiConfigServiceImplTest {
         global.setEmbeddingApiKey(null);
         global.setEmbeddingBaseUrl("https://shared-chat.example.test/");
 
-        service.updateConfig(USER_ID, new AiConfigUpdateRequest());
-
         assertEquals(SHARED_CHAT_KEY, service.getResolvedConfig(USER_ID).embeddingApiKey());
-        assertNull(personal.getEmbeddingApiKey());
-    }
-
-    @Test
-    void explicitPersonalEmbeddingKeyWorksWithSharedChatAtACustomEndpoint() {
-        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
-        request.setEmbeddingBaseUrl(CUSTOM_EMBEDDING_URL);
-        request.setEmbeddingApiKey("personal-embedding-test-key");
-
-        service.updateConfig(USER_ID, request);
-
-        ResolvedAiConfig resolved = service.getResolvedConfig(USER_ID);
-        assertEquals(SHARED_CHAT_KEY, resolved.apiKey());
-        assertEquals("personal-embedding-test-key", resolved.embeddingApiKey());
-        assertNull(personal.getApiKey());
-        assertTrue(cipher.isEncrypted(personal.getEmbeddingApiKey()));
-        assertEquals("personal-embedding-test-key", cipher.decrypt(personal.getEmbeddingApiKey()));
-    }
-
-    @Test
-    void explicitPersonalChatKeyStillSupportsEmbeddingFallbackAtACustomEndpoint() {
-        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
-        request.setApiKey("personal-chat-test-key");
-        request.setEmbeddingBaseUrl(CUSTOM_EMBEDDING_URL);
-
-        service.updateConfig(USER_ID, request);
-
-        assertEquals("personal-chat-test-key", service.getResolvedConfig(USER_ID).embeddingApiKey());
-        assertNull(personal.getEmbeddingApiKey());
-    }
-
-    @Test
-    void sharedEmbeddingKeyRemainsAvailableWhenPersonalChatUsesAnotherProvider() {
-        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
-        request.setChatProviderType("DEEPSEEK");
-        request.setBaseUrl("https://personal-chat.example.test");
-        request.setChatPath("/chat/completions");
-        request.setDefaultModel("deepseek-chat");
-        request.setApiKey("personal-chat-test-key");
-
-        service.updateConfig(USER_ID, request);
-
-        assertEquals(SHARED_EMBEDDING_KEY, service.getResolvedConfig(USER_ID).embeddingApiKey());
-    }
-
-    @Test
-    void blankFieldsPreservePreviouslySavedPersonalKeysAndEndpoints() {
-        personal = config("USER", USER_ID);
-        personal.setApiKey("personal-chat-test-key");
-        personal.setEmbeddingBaseUrl(CUSTOM_EMBEDDING_URL);
-        personal.setEmbeddingApiKey("personal-embedding-test-key");
-        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
-        request.setApiKey(" ");
-        request.setEmbeddingApiKey("");
-        request.setEmbeddingBaseUrl("");
-        request.setEmbeddingPath("");
-        request.setDefaultEmbeddingModel("");
-
-        service.updateConfig(USER_ID, request);
-
-        ResolvedAiConfig resolved = service.getResolvedConfig(USER_ID);
-        assertEquals("personal-chat-test-key", resolved.apiKey());
-        assertEquals("personal-embedding-test-key", resolved.embeddingApiKey());
-        assertEquals(CUSTOM_EMBEDDING_URL, resolved.embeddingBaseUrl());
-        assertEquals("/v1/embeddings", resolved.embeddingPath());
-        assertEquals("test-embedding-model", resolved.defaultEmbeddingModel());
     }
 
     @Test
@@ -442,25 +366,27 @@ class AiConfigServiceImplTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"http://169.254.169.254", "http://127.0.0.1:8083", "http://192.168.0.10", "file:///etc"})
-    void personalConfigCannotPointAtInternalOrNonHttpAddresses(String baseUrl) {
+    void adminConfigCannotPointAtInternalOrNonHttpAddresses(String baseUrl) {
+        actAsAdmin();
         AiConfigUpdateRequest request = new AiConfigUpdateRequest();
         request.setMockMode(true);
         request.setBaseUrl(baseUrl);
 
         assertThrows(BusinessException.class, () -> service.updateConfig(USER_ID, request));
-        verify(configs, never()).insert(any(AiConfig.class));
+        verify(configs, never()).updateById(any(AiConfig.class));
     }
 
     @Test
     void embeddingPathCannotSmuggleInAnotherHost() {
+        actAsAdmin();
         AiConfigUpdateRequest request = new AiConfigUpdateRequest();
         request.setEmbeddingPath("http://169.254.169.254/latest/meta-data");
-        request.setEmbeddingApiKey("personal-embedding-test-key");
+        request.setEmbeddingApiKey("shared-embedding-test-key");
 
         BusinessException exception = assertThrows(BusinessException.class, () -> service.updateConfig(USER_ID, request));
 
         assertTrue(exception.getMessage().contains("接口路径"));
-        verify(configs, never()).insert(any(AiConfig.class));
+        verify(configs, never()).updateById(any(AiConfig.class));
     }
 
     @Test
@@ -483,6 +409,7 @@ class AiConfigServiceImplTest {
     @ParameterizedTest
     @CsvSource({"true, true", "false, false", "false, true"})
     void mockOrDisabledConfigCanBeSavedWithoutForwardingSharedKeys(boolean enabled, boolean mockMode) {
+        actAsAdmin();
         AiConfigUpdateRequest request = new AiConfigUpdateRequest();
         request.setEnabled(enabled);
         request.setMockMode(mockMode);
@@ -513,7 +440,8 @@ class AiConfigServiceImplTest {
     }
 
     @Test
-    void aPlaceholderCannotEnableRealCallsWithoutAPersonalOrSharedKey() {
+    void aPlaceholderCannotEnableRealCallsWithoutASharedKey() {
+        actAsAdmin();
         global = null;
         properties.setMockMode(true);
         properties.setApiKey("replace-with-your-api-key");
@@ -539,15 +467,14 @@ class AiConfigServiceImplTest {
 
     @Test
     void unDecryptableKeyFromMismatchedPassphraseDoesNotCrashConfigPage() {
-        global = null;
         SecretCipher otherCipher = SecretCipher.forPassphrase("completely-different-key-123456789");
         AiConfig corrupted = new AiConfig();
-        corrupted.setScope("USER");
-        corrupted.setUserId(USER_ID);
+        corrupted.setScope("GLOBAL");
+        corrupted.setUserId(0L);
         corrupted.setEnabled(true);
         corrupted.setMockMode(true);
         corrupted.setApiKey(otherCipher.encrypt("sk-old-key"));
-        personal = corrupted;
+        global = corrupted;
 
         AiConfigVO result = assertDoesNotThrow(() -> service.getConfig(USER_ID));
         assertNotNull(result);

@@ -166,7 +166,7 @@
           <section class="material-library-detail__retrieval" aria-labelledby="material-detail-retrieval-title">
             <div class="material-library-detail__retrieval-heading">
               <h3 id="material-detail-retrieval-title">向量检索</h3>
-              <RouterLink to="/ai-config#vector-model"
+              <RouterLink v-if="userStore.isAdmin" to="/ai-config#vector-model"
                 >配置向量模型<AppIcon name="arrow-up-right" :size="14"
               /></RouterLink>
             </div>
@@ -211,6 +211,7 @@ import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import MaterialCover from '@/components/resources/MaterialCover.vue'
 import PdfBookReader from '@/components/resources/PdfBookReader.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { useUserStore } from '@/stores/user'
 import { formatCharacters, formatDateTime } from '@/utils/format'
 import { formatDifficulty, formatMaterialType, formatParseStatus } from '@/utils/labels'
 import {
@@ -250,6 +251,7 @@ const emit = defineEmits<{
 }>()
 
 const { createNote, visible: noteVisible } = useNoteWorkspace()
+const userStore = useUserStore()
 const materialReader = ref<HTMLElement>()
 const readerStartPage = ref<number>()
 const readingProgress = ref(0)

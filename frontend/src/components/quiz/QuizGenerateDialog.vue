@@ -155,7 +155,9 @@
             v-model="form.modelName"
             :placeholder="aiConfig.defaultModel ? '不填就用默认模型 ' + aiConfig.defaultModel : '不填就用默认模型'"
         /></el-form-item>
-        <el-button link type="primary" @click="router.push('/ai-config')">去 AI 配置</el-button>
+        <el-button v-if="userStore.isAdmin" link type="primary" @click="router.push('/ai-config')"
+          >去 AI 配置</el-button
+        >
       </details>
       <el-checkbox
         v-if="regenerationConfig?.parameterMode === 'LEGACY_REVIEW'"
@@ -172,13 +174,19 @@
         <el-button link type="primary" :loading="aiConfigLoading" @click="emit('reload-ai-config')">重试</el-button>
       </p>
       <p v-else-if="aiConfig.mockMode" class="quiz-inline-note">
-        现在是演示模式，题目只用来体验流程。<el-button link type="primary" @click="router.push('/ai-config')"
+        现在是演示模式，题目只用来体验流程。<el-button
+          v-if="userStore.isAdmin"
+          link
+          type="primary"
+          @click="router.push('/ai-config')"
           >去配置模型</el-button
-        >
+        ><span v-else>如需切换真实模型，请联系管理员配置。</span>
       </p>
       <el-alert
         v-else-if="!aiConfig.enabled"
-        title="AI 功能已关闭，在 AI 配置里打开后才能出题。"
+        :title="
+          userStore.isAdmin ? 'AI 功能已关闭，在 AI 配置里打开后才能出题。' : 'AI 功能当前已关闭，请联系管理员开启。'
+        "
         type="warning"
         :closable="false"
         show-icon
@@ -213,6 +221,7 @@ import { getQuestionKnowledgePointsApi, type AiConfigResponse } from '@/api/modu
 import type { QuestionRegenerationConfig } from '@/api/modules/question'
 import type { MaterialPageItem } from '@/api/modules/material'
 import EmptyState from '@/components/EmptyState.vue'
+import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { knowledgePointPracticeReason, knowledgePracticeUnavailableReason } from '@/utils/knowledgePractice'
 import { DIFFICULTY_LABELS, formatDifficulty } from '@/utils/labels'
@@ -261,6 +270,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const userStore = useUserStore()
 
 const visible = computed({
   get: () => props.modelValue,

@@ -80,25 +80,13 @@ public class AiConfigServiceImpl implements AiConfigService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiConfigVO updateConfig(Long userId, AiConfigUpdateRequest request) {
-        requireUser(userId);
-        AiConfig existing = findConfig(SCOPE_USER, userId);
-        ConfigDraft sharedFallback = resolveSharedConfig().config;
-        ConfigDraft target = buildTargetConfig(
-                request,
-                existing == null ? null : fromEntity(existing),
-                sharedFallback,
-                false
-        );
-        validateEndpoints(target);
-        validateConfig(applySharedSecretsWhenEndpointMatches(target, sharedFallback));
-        upsertConfig(existing, SCOPE_USER, userId, target);
-        return getConfig(userId);
+        return updateGlobalConfig(userId, request);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiConfigVO clearUserConfig(Long userId) {
-        requireUser(userId);
+        requireAdmin(userId);
         aiConfigMapper.delete(new LambdaQueryWrapper<AiConfig>()
                 .eq(AiConfig::getScope, SCOPE_USER)
                 .eq(AiConfig::getUserId, userId));
@@ -140,22 +128,8 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     private EffectiveConfig resolveEffectiveConfig(Long userId) {
-        EffectiveConfig sharedConfig = resolveSharedConfig();
-        if (userId == null) {
-            return sharedConfig;
-        }
-
-        AiConfig personalConfig = findConfig(SCOPE_USER, userId);
-        if (personalConfig == null) {
-            return sharedConfig;
-        }
-
-        ConfigDraft personalDraft = mergeDraft(fromEntity(personalConfig), sharedConfig.config, false);
-        ConfigDraft effectivePersonalDraft = applySharedSecretsWhenEndpointMatches(personalDraft, sharedConfig.config);
-        if (!isUsableConfig(effectivePersonalDraft)) {
-            return sharedConfig;
-        }
-        return new EffectiveConfig(effectivePersonalDraft, SCOPE_USER);
+        // AI 配置统一由管理员维护，所有用户均使用管理员配置的全局共享配置。
+        return resolveSharedConfig();
     }
 
     private EffectiveConfig resolveSharedConfig() {
@@ -365,7 +339,7 @@ public class AiConfigServiceImpl implements AiConfigService {
                 .autoEmbedding(Boolean.TRUE.equals(resolvedConfig.autoEmbedding()))
                 .configSource(effectiveConfig.source)
                 .canManageGlobal(isAdmin(userId))
-                .personalConfigured(userId != null && findConfig(SCOPE_USER, userId) != null)
+                .personalConfigured(false)
                 .globalConfigured(findConfig(SCOPE_GLOBAL, GLOBAL_USER_ID) != null)
                 .chatProviderType(resolvedConfig.chatProviderType())
                 .baseUrl(resolvedConfig.baseUrl())

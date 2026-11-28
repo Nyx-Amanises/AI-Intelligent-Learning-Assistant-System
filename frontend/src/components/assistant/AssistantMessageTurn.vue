@@ -98,6 +98,7 @@ import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.
 import { ASSISTANT_NAME } from '@/config/brand'
 import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
 import { getErrorMessage } from '@/utils/errorMessage'
+import { safeRandomUuid } from '@/utils/uuid'
 
 const props = defineProps<{
   message: AssistantMessage
@@ -147,24 +148,13 @@ const buildNoteTitle = (text: string) => {
   return firstLine.length <= 48 ? firstLine : `${firstLine.slice(0, 48)}…`
 }
 
-const generateUuid = () => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-    const r = Math.floor(Math.random() * 16)
-    const v = char === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
-
 const saveExplanationToNote = async () => {
   const contentText = (props.message.contentText || '').trim()
   if (!contentText || savingNote.value || savedNoteId.value !== null) return
   savingNote.value = true
   try {
     const res = await createNoteApi({
-      clientKey: generateUuid(),
+      clientKey: safeRandomUuid(),
       title: buildNoteTitle(contentText),
       contentText,
       contentJson: buildNoteDocumentJson(contentText),

@@ -46,7 +46,7 @@
           <AppIcon v-if="currentTheme === option.key" name="check" :size="16" />
         </button>
       </div>
-      <RouterLink to="/ai-config" class="preference-row">
+      <RouterLink v-if="userStore.isAdmin" to="/ai-config" class="preference-row">
         <span class="preference-row__label">AI 配置</span>
         <MobileIcon name="next" :size="16" />
       </RouterLink>

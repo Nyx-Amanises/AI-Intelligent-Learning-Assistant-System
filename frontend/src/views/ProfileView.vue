@@ -112,53 +112,82 @@
                   {{ fieldErrors.nickname }}
                 </p>
               </div>
-              <div class="profile-field">
-                <label for="profile-email">邮箱<span class="profile-label-detail">用于找回密码</span></label>
-                <div class="profile-email-row">
-                  <input
-                    id="profile-email"
-                    ref="emailInputRef"
-                    v-model="form.email"
-                    type="email"
-                    autocomplete="email"
-                    inputmode="email"
-                    maxlength="100"
-                    spellcheck="false"
-                    :aria-invalid="Boolean(fieldErrors.email)"
-                    :aria-describedby="'profile-email-help' + (fieldErrors.email ? ' profile-email-error' : '')"
-                    @blur="validateField('email')"
-                    @input="handleFieldInput('email')"
-                  />
-                  <el-button
-                    native-type="button"
-                    :loading="emailCodeSending"
-                    :disabled="busy || emailCodeCooldown > 0 || !form.email.trim()"
-                    @click="sendEmailVerifyCode"
+              <div class="profile-field profile-email-section">
+                <div class="profile-field__header">
+                  <label for="profile-email-bind"
+                    >联系邮箱<span class="profile-label-detail">用于修改密码与找回密码</span></label
                   >
-                    {{ emailCodeCooldown > 0 ? `${emailCodeCooldown}s 后重发` : '发送验证码' }}
+                  <span class="profile-email-badge" :class="{ 'is-bound': Boolean(savedForm.email) }">
+                    {{ savedForm.email ? '已绑定' : '未绑定' }}
+                  </span>
+                </div>
+
+                <!-- 已绑定且未处于更换模式：展示绑定邮箱 + 更换入口 -->
+                <div v-if="savedForm.email && !emailEditing" class="profile-email-summary">
+                  <span class="profile-email-summary__address" :title="savedForm.email">{{ savedForm.email }}</span>
+                  <el-button native-type="button" size="small" :disabled="busy" @click="startEmailEdit">
+                    更换邮箱
                   </el-button>
                 </div>
-                <div v-if="emailVerifyVisible" class="profile-email-verify-row">
-                  <input
-                    v-model="emailVerifyCode"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="6"
-                    placeholder="输入 6 位邮箱验证码"
-                    aria-label="邮箱验证码"
-                  />
-                  <el-button
-                    type="primary"
-                    native-type="button"
-                    :loading="emailVerifying"
-                    :disabled="busy || !/^\d{6}$/.test(emailVerifyCode.trim())"
-                    @click="verifyAndBindEmail"
-                  >
-                    验证并绑定
-                  </el-button>
+
+                <!-- 未绑定或正在绑定/更换邮箱：输入新邮箱 -> 发送验证码 -> 验证并绑定 -->
+                <div v-else class="profile-email-editor">
+                  <div class="profile-email-row">
+                    <input
+                      id="profile-email-bind"
+                      ref="emailInputRef"
+                      v-model="emailDraft"
+                      type="email"
+                      autocomplete="email"
+                      inputmode="email"
+                      maxlength="100"
+                      spellcheck="false"
+                      :placeholder="savedForm.email ? '输入新的邮箱地址' : '输入要绑定的邮箱地址'"
+                      :aria-invalid="Boolean(fieldErrors.email)"
+                      :aria-describedby="'profile-email-help' + (fieldErrors.email ? ' profile-email-error' : '')"
+                      @blur="validateField('email')"
+                      @input="handleEmailDraftInput"
+                    />
+                    <el-button
+                      native-type="button"
+                      class="profile-code-btn"
+                      :loading="emailCodeSending"
+                      :disabled="busy || emailCodeCooldown > 0 || !emailDraft.trim()"
+                      @click="sendEmailVerifyCode"
+                    >
+                      {{ emailCodeCooldown > 0 ? `${emailCodeCooldown}s 后重发` : '发送验证码' }}
+                    </el-button>
+                  </div>
+                  <div class="profile-email-verify-row">
+                    <input
+                      v-model="emailVerifyCode"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="6"
+                      placeholder="输入 6 位邮箱验证码"
+                      aria-label="绑定邮箱验证码"
+                    />
+                    <el-button
+                      type="primary"
+                      native-type="button"
+                      :loading="emailVerifying"
+                      :disabled="busy || !emailDraft.trim() || !/^\d{6}$/.test(emailVerifyCode.trim())"
+                      @click="verifyAndBindEmail"
+                    >
+                      验证并绑定
+                    </el-button>
+                    <el-button v-if="savedForm.email" native-type="button" :disabled="busy" @click="cancelEmailEdit">
+                      取消
+                    </el-button>
+                  </div>
                 </div>
+
                 <p id="profile-email-help" class="profile-field-help">
-                  可发送验证码核验邮箱可用性；留空点下方“保存修改”可清除已填邮箱。
+                  {{
+                    savedForm.email && !emailEditing
+                      ? '修改登录密码或忘记密码时，将向该邮箱发送验证码。'
+                      : '绑定或更换邮箱需先发送并核验 6 位邮箱验证码，验证成功后立即生效。'
+                  }}
                 </p>
                 <p
                   v-if="emailVerifyFeedback"
@@ -243,6 +272,57 @@
                 </p>
               </div>
 
+              <div class="profile-field">
+                <label for="profile-password-email-code"
+                  >邮箱验证码<span class="profile-label-detail">{{
+                    savedForm.email ? `发送至 ${savedForm.email}` : '需先绑定邮箱'
+                  }}</span></label
+                >
+                <div v-if="savedForm.email" class="profile-email-row">
+                  <input
+                    id="profile-password-email-code"
+                    v-model="passwordForm.emailCode"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="6"
+                    autocomplete="one-time-code"
+                    placeholder="输入 6 位邮箱验证码"
+                    :aria-invalid="Boolean(passwordErrors.emailCode)"
+                    :aria-describedby="passwordErrors.emailCode ? 'profile-password-email-code-error' : undefined"
+                    @blur="validatePasswordField('emailCode')"
+                    @input="handlePasswordInput('emailCode')"
+                  />
+                  <el-button
+                    native-type="button"
+                    class="profile-code-btn"
+                    :loading="passwordCodeSending"
+                    :disabled="busy || passwordCodeCooldown > 0"
+                    @click="sendPasswordChangeCode"
+                  >
+                    {{ passwordCodeCooldown > 0 ? `${passwordCodeCooldown}s 后重发` : '发送验证码' }}
+                  </el-button>
+                </div>
+                <p v-else class="profile-password-bind-tip" role="note">
+                  修改密码需要先验证绑定邮箱，请先在左侧「联系邮箱」完成绑定。
+                </p>
+                <p
+                  v-if="passwordCodeFeedback"
+                  class="profile-feedback"
+                  :class="{ 'profile-feedback--error': passwordCodeFeedback.type === 'error' }"
+                  :role="passwordCodeFeedback.type === 'error' ? 'alert' : 'status'"
+                >
+                  {{ passwordCodeFeedback.message }}
+                </p>
+                <p
+                  v-if="passwordErrors.emailCode"
+                  id="profile-password-email-code-error"
+                  class="profile-field-error"
+                  role="alert"
+                >
+                  {{ passwordErrors.emailCode }}
+                </p>
+              </div>
+
               <p
                 v-if="passwordFeedback?.type === 'error'"
                 class="profile-feedback profile-feedback--error"
@@ -269,7 +349,7 @@
                     type="primary"
                     native-type="submit"
                     :loading="passwordSubmitting"
-                    :disabled="!passwordDirty || busy"
+                    :disabled="!passwordDirty || !savedForm.email || busy"
                     >{{ passwordSubmitting ? '正在修改…' : '修改密码' }}</el-button
                   >
                 </div>
@@ -289,6 +369,7 @@ import {
   changePasswordApi,
   getProfileApi,
   sendBindEmailCodeApi,
+  sendChangePasswordCodeApi,
   updateProfileApi,
   uploadAvatarApi,
   verifyBindEmailApi,
@@ -302,6 +383,7 @@ import { getErrorMessage } from '@/utils/errorMessage'
 
 type FieldName = 'nickname' | 'email'
 type PasswordFieldName = 'oldPassword' | 'newPassword' | 'confirmPassword'
+type PasswordErrorFieldName = PasswordFieldName | 'emailCode'
 type Feedback = { type: 'success' | 'error'; message: string }
 
 const passwordFields: {
@@ -325,27 +407,33 @@ const passwordFields: {
 const userStore = useUserStore()
 const route = useRoute()
 const showPreferences = computed(() => route.query.view !== 'account')
-const form = reactive({ nickname: '', email: '' })
+const form = reactive({ nickname: '' })
 const savedForm = reactive({ nickname: '', email: '' })
+const emailDraft = ref('')
+const emailEditing = ref(false)
 const fieldErrors = reactive({ nickname: '', email: '' })
-const passwordForm = reactive<Record<PasswordFieldName, string>>({
+const passwordForm = reactive<Record<PasswordErrorFieldName, string>>({
   oldPassword: '',
   newPassword: '',
-  confirmPassword: ''
+  confirmPassword: '',
+  emailCode: ''
 })
-const passwordErrors = reactive<Record<PasswordFieldName, string>>({
+const passwordErrors = reactive<Record<PasswordErrorFieldName, string>>({
   oldPassword: '',
   newPassword: '',
-  confirmPassword: ''
+  confirmPassword: '',
+  emailCode: ''
 })
 const loading = ref(false)
 const loaded = ref(false)
 const submitting = ref(false)
 const avatarUploading = ref(false)
 const passwordSubmitting = ref(false)
+const passwordCodeSending = ref(false)
+const passwordCodeCooldown = ref(0)
+let passwordCooldownTimer: number | undefined
 const emailCodeSending = ref(false)
 const emailVerifying = ref(false)
-const emailVerifyVisible = ref(false)
 const emailVerifyCode = ref('')
 const emailCodeCooldown = ref(0)
 let emailCooldownTimer: number | undefined
@@ -353,6 +441,7 @@ const loadError = ref('')
 const saveFeedback = ref<Feedback | null>(null)
 const avatarFeedback = ref<Feedback | null>(null)
 const passwordFeedback = ref<Feedback | null>(null)
+const passwordCodeFeedback = ref<Feedback | null>(null)
 const emailVerifyFeedback = ref<Feedback | null>(null)
 const avatarLoadFailed = ref(false)
 const avatarInputRef = ref<HTMLInputElement | null>(null)
@@ -364,10 +453,11 @@ const busy = computed(
     submitting.value ||
     avatarUploading.value ||
     passwordSubmitting.value ||
+    passwordCodeSending.value ||
     emailCodeSending.value ||
     emailVerifying.value
 )
-const dirty = computed(() => form.nickname.trim() !== savedForm.nickname || form.email.trim() !== savedForm.email)
+const dirty = computed(() => form.nickname.trim() !== savedForm.nickname)
 const passwordDirty = computed(() => Object.values(passwordForm).some(Boolean))
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '学习者')
 const avatarText = computed(() => Array.from(displayName.value)[0]?.toUpperCase() || '学')
@@ -382,21 +472,41 @@ function updateSavedProfile(profile: UserProfile) {
 
 function resetForm() {
   form.nickname = savedForm.nickname
-  form.email = savedForm.email
   fieldErrors.nickname = ''
-  fieldErrors.email = ''
   saveFeedback.value = null
 }
 
+function startEmailEdit() {
+  emailEditing.value = true
+  emailDraft.value = ''
+  emailVerifyCode.value = ''
+  fieldErrors.email = ''
+  emailVerifyFeedback.value = null
+}
+
+function cancelEmailEdit() {
+  emailEditing.value = false
+  emailDraft.value = ''
+  emailVerifyCode.value = ''
+  fieldErrors.email = ''
+  emailVerifyFeedback.value = null
+}
+
+function handleEmailDraftInput() {
+  emailVerifyFeedback.value = null
+  if (fieldErrors.email) validateField('email')
+}
+
 function validateField(field: FieldName) {
-  const value = form[field].trim()
+  const value = field === 'nickname' ? form.nickname.trim() : emailDraft.value.trim()
   if (field === 'nickname') {
     fieldErrors.nickname = !value ? '请填写昵称' : value.length > 20 ? '昵称不能超过 20 个字符' : ''
   } else {
-    fieldErrors.email =
-      value.length > 100
+    fieldErrors.email = !value
+      ? '请填写邮箱地址'
+      : value.length > 100
         ? '邮箱不能超过 100 个字符'
-        : value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+        : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
           ? '请填写有效的邮箱地址'
           : ''
   }
@@ -420,6 +530,8 @@ async function loadProfile() {
     if (!profile) throw new Error('未能读取个人信息，请重新加载。')
     updateSavedProfile(profile)
     resetForm()
+    emailEditing.value = !savedForm.email
+    emailDraft.value = ''
     loaded.value = true
   } catch (error) {
     if (active && userStore.token === requestToken) {
@@ -432,24 +544,21 @@ async function loadProfile() {
 
 async function saveProfile() {
   if (busy.value || !loaded.value || !dirty.value) return
-  const nicknameValid = validateField('nickname')
-  const emailValid = validateField('email')
-  if (!nicknameValid || !emailValid) {
-    const invalidInput = !nicknameValid ? nicknameInputRef.value : emailInputRef.value
-    invalidInput?.focus()
+  if (!validateField('nickname')) {
+    nicknameInputRef.value?.focus()
     return
   }
   submitting.value = true
   saveFeedback.value = null
   const requestToken = userStore.token
   try {
-    const response = await updateProfileApi({ nickname: form.nickname.trim(), email: form.email.trim() || null })
+    const response = await updateProfileApi({ nickname: form.nickname.trim(), email: savedForm.email || null })
     if (!requestToken || userStore.token !== requestToken) return
     const profile = response.data.data as UserProfile | undefined
     if (!profile) throw new Error('未能保存个人信息。')
     updateSavedProfile(profile)
     resetForm()
-    saveFeedback.value = { type: 'success', message: '个人信息已保存' }
+    saveFeedback.value = { type: 'success', message: '昵称已保存' }
   } catch (error) {
     if (active && userStore.token === requestToken) {
       saveFeedback.value = { type: 'error', message: getErrorMessage(error, '保存失败。') }
@@ -498,8 +607,8 @@ async function handleAvatarChange(event: Event) {
   }
 }
 
-function validatePasswordField(field: PasswordFieldName) {
-  const { oldPassword, newPassword, confirmPassword } = passwordForm
+function validatePasswordField(field: PasswordErrorFieldName) {
+  const { oldPassword, newPassword, confirmPassword, emailCode } = passwordForm
   let message = ''
   if (field === 'oldPassword') {
     message = oldPassword ? '' : '请输入原密码'
@@ -508,16 +617,21 @@ function validatePasswordField(field: PasswordFieldName) {
     else if (newPassword.length < 8 || newPassword.length > 20) message = '新密码需要 8–20 个字符'
     else if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) message = '新密码需同时包含字母和数字'
     else if (newPassword === oldPassword) message = '新密码不能与原密码相同'
-  } else {
+  } else if (field === 'confirmPassword') {
     if (!confirmPassword) message = '请再次输入新密码'
     else if (confirmPassword !== newPassword) message = '两次输入的新密码不一致'
+  } else {
+    const trimmedCode = emailCode.trim()
+    if (!trimmedCode) message = '请输入邮箱验证码'
+    else if (!/^\d{6}$/.test(trimmedCode)) message = '请输入 6 位数字验证码'
   }
   passwordErrors[field] = message
   return !message
 }
 
-function handlePasswordInput(field: PasswordFieldName) {
+function handlePasswordInput(field: PasswordErrorFieldName) {
   passwordFeedback.value = null
+  if (field === 'emailCode') passwordCodeFeedback.value = null
   if (passwordErrors[field]) validatePasswordField(field)
   if (field === 'newPassword' && passwordErrors.confirmPassword) validatePasswordField('confirmPassword')
 }
@@ -527,11 +641,52 @@ function resetPasswordForm() {
     passwordForm[field.name] = ''
     passwordErrors[field.name] = ''
   }
+  passwordForm.emailCode = ''
+  passwordErrors.emailCode = ''
+  passwordCodeFeedback.value = null
+}
+
+function startPasswordCooldown(seconds: number) {
+  window.clearInterval(passwordCooldownTimer)
+  passwordCodeCooldown.value = Math.max(1, seconds)
+  passwordCooldownTimer = window.setInterval(() => {
+    if (passwordCodeCooldown.value <= 1) {
+      passwordCodeCooldown.value = 0
+      window.clearInterval(passwordCooldownTimer)
+      passwordCooldownTimer = undefined
+      return
+    }
+    passwordCodeCooldown.value -= 1
+  }, 1000)
+}
+
+async function sendPasswordChangeCode() {
+  if (busy.value || passwordCodeCooldown.value > 0 || !savedForm.email) return
+  passwordCodeFeedback.value = null
+  passwordCodeSending.value = true
+  try {
+    const response = await sendChangePasswordCodeApi()
+    const data = response.data.data as EmailCodeSendResult | undefined
+    startPasswordCooldown(data?.cooldownSeconds || 60)
+    const minutes = Math.max(1, Math.round((data?.expireSeconds || 300) / 60))
+    passwordCodeFeedback.value = {
+      type: 'success',
+      message: `验证码已发送至 ${data?.maskedEmail || savedForm.email}，${minutes} 分钟内有效。`
+    }
+  } catch (error) {
+    passwordCodeFeedback.value = { type: 'error', message: getErrorMessage(error, '验证码发送失败，请稍后重试。') }
+  } finally {
+    passwordCodeSending.value = false
+  }
 }
 
 async function submitPasswordChange() {
-  if (busy.value || !passwordDirty.value) return
-  const invalidField = passwordFields.find((field) => !validatePasswordField(field.name))
+  if (busy.value || !passwordDirty.value || !savedForm.email) return
+  const allFields: { name: PasswordErrorFieldName; id: string }[] = [
+    ...passwordFields.map((f) => ({ name: f.name, id: f.id })),
+    { name: 'emailCode', id: 'profile-password-email-code' }
+  ]
+  const invalidField = allFields.find((field) => !validatePasswordField(field.name))
   if (invalidField) {
     document.getElementById(invalidField.id)?.focus()
     return
@@ -540,7 +695,12 @@ async function submitPasswordChange() {
   passwordFeedback.value = null
   const requestToken = userStore.token
   try {
-    const response = await changePasswordApi({ ...passwordForm })
+    const response = await changePasswordApi({
+      oldPassword: passwordForm.oldPassword,
+      newPassword: passwordForm.newPassword,
+      confirmPassword: passwordForm.confirmPassword,
+      emailCode: passwordForm.emailCode.trim()
+    })
     const token = response.data.data?.token as string | undefined
     if (!token) throw new Error('未能完成密码修改。')
     // 旧 token 已在服务端失效，换上新 token 才能继续使用当前页面。
@@ -573,25 +733,25 @@ function startEmailCooldown(seconds: number) {
 async function sendEmailVerifyCode() {
   if (busy.value || emailCodeCooldown.value > 0) return
   emailVerifyFeedback.value = null
-  if (!form.email.trim()) {
-    fieldErrors.email = '请先填写邮箱地址'
+  if (!validateField('email')) {
     emailInputRef.value?.focus()
     return
   }
-  if (!validateField('email')) {
+  const targetEmail = emailDraft.value.trim()
+  if (savedForm.email && targetEmail.toLowerCase() === savedForm.email.toLowerCase()) {
+    fieldErrors.email = '新邮箱不能与当前已绑定邮箱相同'
     emailInputRef.value?.focus()
     return
   }
   emailCodeSending.value = true
   try {
-    const response = await sendBindEmailCodeApi({ email: form.email.trim() })
+    const response = await sendBindEmailCodeApi({ email: targetEmail })
     const data = response.data.data as EmailCodeSendResult | undefined
-    emailVerifyVisible.value = true
     startEmailCooldown(data?.cooldownSeconds || 60)
     const minutes = Math.max(1, Math.round((data?.expireSeconds || 300) / 60))
     emailVerifyFeedback.value = {
       type: 'success',
-      message: `验证码已发送至 ${data?.maskedEmail || form.email.trim()}，${minutes} 分钟内有效。`
+      message: `验证码已发送至 ${data?.maskedEmail || targetEmail}，${minutes} 分钟内有效。`
     }
   } catch (error) {
     emailVerifyFeedback.value = { type: 'error', message: getErrorMessage(error, '验证码发送失败，请稍后重试。') }
@@ -611,14 +771,14 @@ async function verifyAndBindEmail() {
   emailVerifyFeedback.value = null
   const requestToken = userStore.token
   try {
-    const response = await verifyBindEmailApi({ email: form.email.trim(), code })
+    const response = await verifyBindEmailApi({ email: emailDraft.value.trim(), code })
     if (!requestToken || userStore.token !== requestToken) return
     const profile = response.data.data as UserProfile | undefined
     if (!profile) throw new Error('未能完成邮箱绑定。')
     updateSavedProfile(profile)
-    form.email = savedForm.email
+    emailDraft.value = ''
     emailVerifyCode.value = ''
-    emailVerifyVisible.value = false
+    emailEditing.value = false
     emailVerifyFeedback.value = { type: 'success', message: '邮箱已通过验证并绑定成功。' }
   } catch (error) {
     emailVerifyFeedback.value = { type: 'error', message: getErrorMessage(error, '邮箱验证失败，请检查验证码。') }
@@ -636,6 +796,7 @@ onMounted(() => {
 onUnmounted(() => {
   active = false
   window.clearInterval(emailCooldownTimer)
+  window.clearInterval(passwordCooldownTimer)
 })
 </script>
 
@@ -813,19 +974,76 @@ onUnmounted(() => {
 .profile-field-error {
   color: var(--red);
 }
+.profile-field__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.profile-field__header label {
+  margin-bottom: 0;
+}
+.profile-email-badge {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.profile-email-badge.is-bound {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.profile-email-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--el-border-radius-base);
+  background: var(--bg);
+}
+.profile-email-summary__address {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 14px;
+}
+.profile-email-editor {
+  display: grid;
+  gap: 8px;
+}
 .profile-email-row,
 .profile-email-verify-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.profile-email-verify-row {
-  margin-top: 8px;
-}
 .profile-email-row input,
 .profile-email-verify-row input {
   flex: 1;
   min-width: 0;
+}
+.profile-code-btn {
+  flex: 0 0 auto;
+  min-width: 108px;
+}
+.profile-password-bind-tip {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--el-border-radius-base);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1.65;
 }
 .profile-feedback {
   margin: 14px 0 0;

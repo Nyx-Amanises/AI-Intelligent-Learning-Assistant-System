@@ -23,6 +23,7 @@ public class EmailVerificationCodeService {
 
     public enum Purpose {
         PASSWORD_RESET("password-reset", "重置登录密码"),
+        PASSWORD_CHANGE("password-change", "修改登录密码"),
         BIND_EMAIL("bind-email", "绑定联系邮箱");
 
         private final String key;

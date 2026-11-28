@@ -263,6 +263,7 @@ import { notifyLocalNoteDraftsChanged } from '@/composables/usePwa'
 import { useUserStore } from '@/stores/user'
 import { emptyNoteDocument, noteSourceRoute, readNoteDocument } from '@/utils/noteDocument'
 import { getErrorMessage } from '@/utils/errorMessage'
+import { safeRandomUuid } from '@/utils/uuid'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -479,41 +480,41 @@ async function initialize() {
   showOutline.value = false
   noteId.value = null
   version = 0
-  clientKey = crypto.randomUUID()
-  source.value = current.context || { sourceType: 'GENERAL' }
-  Object.assign(form, {
-    title: '',
-    contentJson: JSON.stringify(emptyNoteDocument()),
-    contentText: '',
-    notebookId: current.notebookId ?? null,
-    favorite: false
-  })
-  const owner = userStore.profile?.id || userStore.profile?.username
-  const target = current.id
-    ? `note-${current.id}`
-    : `new-${source.value.sourceType}-${source.value.sourceId || 0}-${source.value.practiceSessionId || 0}-${source.value.pageNumber || 0}-${current.notebookId || 0}`
-  draftKey = owner ? `personal-note-draft:${owner}:${target}` : ''
-  void loadNotebooks()
-  let draft: (typeof form & { id: number | null; version: number; clientKey: string; source: NoteContext }) | null =
-    null
   try {
-    const stored = draftKey ? localStorage.getItem(draftKey) : null
-    if (stored) {
-      const parsed = JSON.parse(stored)
-      readNoteDocument(parsed.contentJson)
-      if (
-        typeof parsed.title !== 'string' ||
-        typeof parsed.contentText !== 'string' ||
-        typeof parsed.clientKey !== 'string' ||
-        !Number.isInteger(parsed.version)
-      )
-        throw new Error('Invalid draft')
-      draft = parsed
+    clientKey = safeRandomUuid()
+    source.value = current.context || { sourceType: 'GENERAL' }
+    Object.assign(form, {
+      title: '',
+      contentJson: JSON.stringify(emptyNoteDocument()),
+      contentText: '',
+      notebookId: current.notebookId ?? null,
+      favorite: false
+    })
+    const owner = userStore.profile?.id || userStore.profile?.username
+    const target = current.id
+      ? `note-${current.id}`
+      : `new-${source.value.sourceType}-${source.value.sourceId || 0}-${source.value.practiceSessionId || 0}-${source.value.pageNumber || 0}-${current.notebookId || 0}`
+    draftKey = owner ? `personal-note-draft:${owner}:${target}` : ''
+    void loadNotebooks()
+    let draft: (typeof form & { id: number | null; version: number; clientKey: string; source: NoteContext }) | null =
+      null
+    try {
+      const stored = draftKey ? localStorage.getItem(draftKey) : null
+      if (stored) {
+        const parsed = JSON.parse(stored)
+        readNoteDocument(parsed.contentJson)
+        if (
+          typeof parsed.title !== 'string' ||
+          typeof parsed.contentText !== 'string' ||
+          typeof parsed.clientKey !== 'string' ||
+          !Number.isInteger(parsed.version)
+        )
+          throw new Error('Invalid draft')
+        draft = parsed
+      }
+    } catch {
+      ElMessage.warning('本机草稿无法读取，将尝试打开服务器版本')
     }
-  } catch {
-    ElMessage.warning('本机草稿无法读取，将尝试打开服务器版本')
-  }
-  try {
     let serverNote: PersonalNote | null = null
     const existingId = current.id || draft?.id
     if (existingId) {
@@ -537,7 +538,7 @@ async function initialize() {
           // Starting another note must not edit the already saved document.
           noteId.value = null
           version = 0
-          clientKey = crypto.randomUUID()
+          clientKey = safeRandomUuid()
           source.value = current.context || { sourceType: 'GENERAL' }
           Object.assign(form, {
             title: '',
@@ -658,7 +659,7 @@ async function saveCopy() {
   if (saving.value) return
   noteId.value = null
   version = 0
-  clientKey = crypto.randomUUID()
+  clientKey = safeRandomUuid()
   form.title = (form.title || '笔记') + '（副本）'
   savedFingerprint = ''
   persistDraft()
@@ -760,7 +761,7 @@ async function insertImages(files: File[], position?: number) {
     0,
     Math.min(position ?? currentEditor.state.selection.from, currentEditor.state.doc.content.size)
   )
-  const placeholders = files.map(() => crypto.randomUUID())
+  const placeholders = files.map(() => safeRandomUuid())
   placeholders.forEach((id) => addImagePlaceholder(currentEditor, id, start))
   try {
     for (const [index, file] of files.entries()) {

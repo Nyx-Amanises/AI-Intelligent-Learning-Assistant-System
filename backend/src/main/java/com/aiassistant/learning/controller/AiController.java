@@ -2,6 +2,7 @@ package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
 import com.aiassistant.learning.common.security.RateLimit;
+import com.aiassistant.learning.common.security.RequireAdmin;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.ai.AiConfigUpdateRequest;
 import com.aiassistant.learning.dto.ai.QuestionGenerateRequest;
@@ -76,26 +77,41 @@ public class AiController {
     }
 
     /**
-     * 更新 AI 配置。
+     * 更新全局共享 AI 配置（仅管理员可用）。
      *
      * @param request 前端提交的 AI 配置
      * @return 更新后的配置
      */
+    @RequireAdmin
     @PutMapping("/config")
     public ApiResponse<AiConfigVO> updateConfig(@RequestBody AiConfigUpdateRequest request) {
-        return ApiResponse.success("AI 配置已更新", aiConfigService.updateConfig(UserContext.getCurrentUserId(), request));
+        Long userId = UserContext.getCurrentUserId();
+        AiConfigVO updated = aiConfigService.updateConfig(userId, request);
+        if (securityAuditService != null) {
+            securityAuditService.record(
+                    SecurityAuditService.EVENT_GLOBAL_AI_CONFIG_UPDATED,
+                    userId,
+                    "user#" + userId,
+                    SecurityAuditService.RESULT_SUCCESS,
+                    "管理员更新共享 AI 配置 mockMode=" + updated.getMockMode() + " model=" + updated.getDefaultModel()
+            );
+        }
+        return ApiResponse.success("AI 配置已更新", updated);
     }
 
+    @RequireAdmin
     @DeleteMapping("/config")
     public ApiResponse<AiConfigVO> clearConfig() {
-        return ApiResponse.success("已删除个人 AI 配置", aiConfigService.clearUserConfig(UserContext.getCurrentUserId()));
+        return ApiResponse.success("已重置个人残留 AI 配置", aiConfigService.clearUserConfig(UserContext.getCurrentUserId()));
     }
 
+    @RequireAdmin
     @GetMapping("/config/global")
     public ApiResponse<AiConfigVO> getGlobalConfig() {
         return ApiResponse.success(aiConfigService.getGlobalConfig(UserContext.getCurrentUserId()));
     }
 
+    @RequireAdmin
     @PutMapping("/config/global")
     public ApiResponse<AiConfigVO> updateGlobalConfig(@RequestBody AiConfigUpdateRequest request) {
         Long userId = UserContext.getCurrentUserId();

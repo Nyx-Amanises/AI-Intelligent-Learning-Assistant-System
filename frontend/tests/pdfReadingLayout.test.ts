@@ -104,4 +104,95 @@ describe('pdfReadingLayout figure detection and reflow merging', () => {
     expect(regions).toHaveLength(1)
     expect(regions[0]!.bottomRatio - regions[0]!.topRatio).toBeGreaterThan(0.7)
   })
+
+  it('keeps inline math superscripts and subscripts on the same line without breaking or reordering', () => {
+    const blocks = reflowPdfText(
+      [
+        {
+          str: '4. 指数阶 ',
+          transform: [10.5, 0, 0, 10.5, 56.69, 317.695],
+          width: 59.6,
+          height: 10.5,
+          fontName: 'body',
+          hasEOL: false,
+          bold: true
+        },
+        {
+          str: '𝑂(2',
+          transform: [11.881, 0, 0, 11.881, 116.35, 317.695],
+          width: 19.675,
+          height: 11.881,
+          fontName: 'math',
+          hasEOL: false,
+          bold: true
+        },
+        {
+          str: '𝑛',
+          transform: [8.317, 0, 0, 8.317, 136.037, 322.008],
+          width: 5.872,
+          height: 8.317,
+          fontName: 'math',
+          hasEOL: false,
+          bold: true
+        },
+        {
+          str: ')',
+          transform: [11.881, 0, 0, 11.881, 142.407, 317.695],
+          width: 4.622,
+          height: 11.881,
+          fontName: 'math',
+          hasEOL: true,
+          bold: true
+        },
+        {
+          str: '指数阶常见于二叉树。节点数量为 2',
+          transform: [10.5, 0, 0, 10.5, 56.69, 289.092],
+          width: 180,
+          height: 10.5,
+          fontName: 'body',
+          hasEOL: false
+        },
+        {
+          str: '𝑛',
+          transform: [8.317, 0, 0, 8.317, 237.0, 293.405],
+          width: 5.872,
+          height: 8.317,
+          fontName: 'math',
+          hasEOL: false
+        },
+        {
+          str: '−1，占用 O(2',
+          transform: [10.5, 0, 0, 10.5, 243.5, 289.092],
+          width: 68,
+          height: 10.5,
+          fontName: 'body',
+          hasEOL: false
+        },
+        {
+          str: '𝑛',
+          transform: [8.317, 0, 0, 8.317, 312.0, 293.405],
+          width: 5.872,
+          height: 8.317,
+          fontName: 'math',
+          hasEOL: false
+        },
+        {
+          str: ') 空间。',
+          transform: [10.5, 0, 0, 10.5, 318.4, 289.092],
+          width: 36,
+          height: 10.5,
+          fontName: 'body',
+          hasEOL: true
+        }
+      ],
+      { body: { fontFamily: 'sans-serif' }, math: { fontFamily: 'serif' } },
+      842
+    )
+
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0]?.text).toBe('4. 指数阶 𝑂(2𝑛)')
+    expect(blocks[0]?.runs.some((run) => run.script === 'sup' && run.text === '𝑛')).toBe(true)
+    expect(blocks[1]?.text).toBe('指数阶常见于二叉树。节点数量为 2𝑛−1，占用 O(2𝑛) 空间。')
+    expect(blocks[1]?.runs.filter((run) => run.script === 'sup')).toHaveLength(2)
+  })
 })

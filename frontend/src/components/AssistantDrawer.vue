@@ -35,7 +35,7 @@
             id="global-assistant-panel"
             ref="panelRef"
             class="assistant-panel"
-            :class="{ 'assistant-panel--dragging': panelDragging }"
+            :class="{ 'assistant-panel--dragging': panelDragging || panelResizing }"
             :style="panelStyle"
             role="dialog"
             aria-modal="true"
@@ -43,6 +43,49 @@
             tabindex="-1"
             @keydown="handlePanelKeydown"
           >
+            <template v-if="!isCompactLayout">
+              <div
+                class="assistant-resize-handle assistant-resize-handle--e"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('e', $event)"
+              />
+              <div
+                class="assistant-resize-handle assistant-resize-handle--w"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('w', $event)"
+              />
+              <div
+                class="assistant-resize-handle assistant-resize-handle--s"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('s', $event)"
+              />
+              <div
+                class="assistant-resize-handle assistant-resize-handle--n"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('n', $event)"
+              />
+              <div
+                class="assistant-resize-handle assistant-resize-handle--se"
+                title="拖动调整窗口大小"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('se', $event)"
+              />
+              <div
+                class="assistant-resize-handle assistant-resize-handle--sw"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('sw', $event)"
+              />
+              <div
+                class="assistant-resize-handle assistant-resize-handle--ne"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('ne', $event)"
+              />
+              <div
+                class="assistant-resize-handle assistant-resize-handle--nw"
+                aria-hidden="true"
+                @pointerdown="startPanelResize('nw', $event)"
+              />
+            </template>
             <div v-if="mobileSidebarOpen" class="assistant-mobile-scrim" @click="closeMobileSidebar" />
             <AssistantSessionSidebar
               ref="sidebarComponentRef"
@@ -78,7 +121,8 @@
 
               <div v-if="aiMockMode" class="assistant-mock-notice" role="status">
                 <strong>演示模式</strong>
-                <span>当前使用模拟回复。连接真实模型，可前往「AI 配置」切换使用方式。</span>
+                <span v-if="userStore.isAdmin">当前使用模拟回复。连接真实模型，可前往「AI 配置」切换使用方式。</span>
+                <span v-else>当前处于演示模式，如需连接真实模型请联系管理员在后台配置。</span>
               </div>
 
               <AssistantHome
@@ -177,10 +221,27 @@ const aiConfigChecking = ref(false)
 const { nextZIndex } = useZIndex()
 const overlayZIndex = ref(0)
 const viewport = reactive({ height: 0, width: 0, top: 0, left: 0 })
+type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
 const panelOffset = reactive({ x: 0, y: 0 })
+const panelSize = reactive<{ width: number | null; height: number | null }>({ width: null, height: null })
 const panelDragging = ref(false)
+const panelResizing = ref(false)
+const PANEL_MIN_WIDTH = 560
+const PANEL_MIN_HEIGHT = 440
+const PANEL_PAD = 16
 let panelDragOrigin: { pointerId: number; startX: number; startY: number; originX: number; originY: number } | null =
   null
+let panelResizeOrigin: {
+  pointerId: number
+  direction: ResizeDirection
+  startX: number
+  startY: number
+  originWidth: number
+  originHeight: number
+  originX: number
+  originY: number
+} | null = null
 const overlayStyle = computed(() => ({
   zIndex: overlayZIndex.value,
   top: `${viewport.top}px`,
@@ -188,24 +249,29 @@ const overlayStyle = computed(() => ({
   width: `${viewport.width}px`,
   height: `${viewport.height}px`
 }))
-const panelStyle = computed(() =>
-  isCompactLayout.value || (panelOffset.x === 0 && panelOffset.y === 0)
-    ? undefined
-    : { transform: `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)` }
-)
+const panelStyle = computed(() => {
+  if (isCompactLayout.value) return undefined
+  const style: Record<string, string> = {}
+  if (panelSize.width) style.width = `${panelSize.width}px`
+  if (panelSize.height) style.height = `${panelSize.height}px`
+  if (panelOffset.x !== 0 || panelOffset.y !== 0) {
+    style.transform = `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)`
+  }
+  return Object.keys(style).length ? style : undefined
+})
 
-const clampPanelOffset = (nextX: number, nextY: number) => {
+const clampPanelOffset = (nextX: number, nextY: number, widthOverride?: number, heightOverride?: number) => {
   const panel = panelRef.value
-  if (!panel) return { x: nextX, y: nextY }
+  const pw = widthOverride ?? panel?.offsetWidth ?? 900
+  const ph = heightOverride ?? panel?.offsetHeight ?? 760
   const vw = viewport.width || window.innerWidth
   const vh = viewport.height || window.innerHeight
-  const pad = 16
-  // 面板默认停靠在右下角 (right: 16px, bottom: 16px)，向左上方拖动的位移为负值。
-  const maxLeftShift = Math.max(0, vw - panel.offsetWidth - pad * 2)
-  const maxUpShift = Math.max(0, vh - panel.offsetHeight - pad * 2)
+  // 面板默认居中展示，拖动位移相对于视口中心，允许向四个方向对称移动并限制在视口内。
+  const maxShiftX = Math.max(0, (vw - pw) / 2 - PANEL_PAD)
+  const maxShiftY = Math.max(0, (vh - ph) / 2 - PANEL_PAD)
   return {
-    x: Math.min(0, Math.max(-maxLeftShift, nextX)),
-    y: Math.min(0, Math.max(-maxUpShift, nextY))
+    x: Math.min(maxShiftX, Math.max(-maxShiftX, nextX)),
+    y: Math.min(maxShiftY, Math.max(-maxShiftY, nextY))
   }
 }
 
@@ -243,14 +309,98 @@ const startPanelDrag = (event: PointerEvent) => {
   window.addEventListener('pointercancel', stopPanelDrag)
 }
 
+const onPanelResizeMove = (event: PointerEvent) => {
+  if (!panelResizeOrigin || event.pointerId !== panelResizeOrigin.pointerId) return
+  const vw = viewport.width || window.innerWidth
+  const vh = viewport.height || window.innerHeight
+  const maxW = Math.max(PANEL_MIN_WIDTH, vw - PANEL_PAD * 2)
+  const maxH = Math.max(PANEL_MIN_HEIGHT, vh - PANEL_PAD * 2)
+  const minW = Math.min(PANEL_MIN_WIDTH, maxW)
+  const minH = Math.min(PANEL_MIN_HEIGHT, maxH)
+  const dx = event.clientX - panelResizeOrigin.startX
+  const dy = event.clientY - panelResizeOrigin.startY
+  const dir = panelResizeOrigin.direction
+
+  let nextWidth = panelResizeOrigin.originWidth
+  let nextHeight = panelResizeOrigin.originHeight
+  let nextX = panelResizeOrigin.originX
+  let nextY = panelResizeOrigin.originY
+
+  if (dir.includes('e')) {
+    const rawW = Math.min(maxW, Math.max(minW, panelResizeOrigin.originWidth + dx))
+    nextX = panelResizeOrigin.originX + (rawW - panelResizeOrigin.originWidth) / 2
+    nextWidth = rawW
+  } else if (dir.includes('w')) {
+    const rawW = Math.min(maxW, Math.max(minW, panelResizeOrigin.originWidth - dx))
+    nextX = panelResizeOrigin.originX - (rawW - panelResizeOrigin.originWidth) / 2
+    nextWidth = rawW
+  }
+
+  if (dir.includes('s')) {
+    const rawH = Math.min(maxH, Math.max(minH, panelResizeOrigin.originHeight + dy))
+    nextY = panelResizeOrigin.originY + (rawH - panelResizeOrigin.originHeight) / 2
+    nextHeight = rawH
+  } else if (dir.includes('n')) {
+    const rawH = Math.min(maxH, Math.max(minH, panelResizeOrigin.originHeight - dy))
+    nextY = panelResizeOrigin.originY - (rawH - panelResizeOrigin.originHeight) / 2
+    nextHeight = rawH
+  }
+
+  panelSize.width = Math.round(nextWidth)
+  panelSize.height = Math.round(nextHeight)
+  const clamped = clampPanelOffset(nextX, nextY, panelSize.width, panelSize.height)
+  panelOffset.x = clamped.x
+  panelOffset.y = clamped.y
+}
+
+const stopPanelResize = () => {
+  if (!panelResizeOrigin) return
+  panelResizeOrigin = null
+  panelResizing.value = false
+  window.removeEventListener('pointermove', onPanelResizeMove)
+  window.removeEventListener('pointerup', stopPanelResize)
+  window.removeEventListener('pointercancel', stopPanelResize)
+}
+
+const startPanelResize = (direction: ResizeDirection, event: PointerEvent) => {
+  if (isCompactLayout.value || !event.isPrimary || event.button !== 0 || !panelRef.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  panelResizeOrigin = {
+    pointerId: event.pointerId,
+    direction,
+    startX: event.clientX,
+    startY: event.clientY,
+    originWidth: panelRef.value.offsetWidth,
+    originHeight: panelRef.value.offsetHeight,
+    originX: panelOffset.x,
+    originY: panelOffset.y
+  }
+  panelResizing.value = true
+  window.addEventListener('pointermove', onPanelResizeMove)
+  window.addEventListener('pointerup', stopPanelResize)
+  window.addEventListener('pointercancel', stopPanelResize)
+}
+
 const syncViewport = () => {
   const visual = window.visualViewport
   viewport.height = visual?.height || window.innerHeight
   viewport.width = visual?.width || window.innerWidth
   viewport.top = visual?.offsetTop || 0
   viewport.left = visual?.offsetLeft || 0
+  if (panelSize.width) {
+    panelSize.width = Math.min(panelSize.width, Math.max(PANEL_MIN_WIDTH, viewport.width - PANEL_PAD * 2))
+  }
+  if (panelSize.height) {
+    panelSize.height = Math.min(panelSize.height, Math.max(PANEL_MIN_HEIGHT, viewport.height - PANEL_PAD * 2))
+  }
   if (panelOffset.x !== 0 || panelOffset.y !== 0) {
-    const clamped = clampPanelOffset(panelOffset.x, panelOffset.y)
+    const clamped = clampPanelOffset(
+      panelOffset.x,
+      panelOffset.y,
+      panelSize.width ?? undefined,
+      panelSize.height ?? undefined
+    )
     panelOffset.x = clamped.x
     panelOffset.y = clamped.y
   }
@@ -265,6 +415,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPanelDrag()
+  stopPanelResize()
   window.removeEventListener('resize', syncViewport)
   window.visualViewport?.removeEventListener('resize', syncViewport)
   window.visualViewport?.removeEventListener('scroll', syncViewport)
@@ -291,6 +442,8 @@ const {
   externalFocusTrap: true,
   onOpen: () => {
     overlayZIndex.value = nextZIndex()
+    panelOffset.x = 0
+    panelOffset.y = 0
     syncViewport()
     mobileSidebarOpen.value = false
     // 布局持续挂载，收起后保留会话、未发送草稿以及正在生成的回复。
@@ -464,11 +617,11 @@ defineExpose({ openPracticeAnalysis })
 .assistant-overlay {
   position: fixed;
   display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   padding: 16px;
-  background: rgb(27 42 32 / 10%);
+  background: rgb(27 42 32 / 14%);
 }
 
 .assistant-overlay-enter-active,
@@ -498,7 +651,10 @@ defineExpose({ openPracticeAnalysis })
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
   width: min(900px, 100%);
-  height: min(760px, 100%);
+  height: min(740px, 100%);
+  min-width: min(560px, 100%);
+  min-height: min(440px, 100%);
+  max-width: 100%;
   max-height: 100%;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -510,6 +666,79 @@ defineExpose({ openPracticeAnalysis })
 .assistant-panel--dragging {
   transition: none !important;
   user-select: none;
+}
+.assistant-resize-handle {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+}
+.assistant-resize-handle--n {
+  top: 0;
+  right: 12px;
+  left: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.assistant-resize-handle--s {
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.assistant-resize-handle--e {
+  top: 12px;
+  right: 0;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.assistant-resize-handle--w {
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+.assistant-resize-handle--nw {
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+.assistant-resize-handle--ne {
+  top: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+.assistant-resize-handle--sw {
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+.assistant-resize-handle--se {
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+}
+.assistant-resize-handle--se::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid color-mix(in srgb, var(--muted) 55%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--muted) 55%, transparent);
+  border-bottom-right-radius: 2px;
+  pointer-events: none;
 }
 
 /* 子组件里的按钮也统一使用品牌色焦点环。 */

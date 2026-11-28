@@ -119,17 +119,6 @@
 
         <span class="resource-reader-assistant-slot" />
 
-        <a
-          class="reader-action-btn"
-          aria-label="在浏览器新标签页打开原生 PDF"
-          title="新标签页打开 PDF"
-          :href="documentUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <AppIcon name="arrow-up-right" :size="17" />
-        </a>
-
         <button
           type="button"
           class="reader-action-btn"

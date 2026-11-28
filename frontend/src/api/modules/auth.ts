@@ -22,6 +22,7 @@ export interface ChangePasswordPayload {
   oldPassword: string
   newPassword: string
   confirmPassword: string
+  emailCode: string
 }
 
 export interface SendPasswordResetCodePayload {
@@ -58,6 +59,9 @@ export const sendPasswordResetCodeApi = (data: SendPasswordResetCodePayload) =>
   http.post('/auth/password-reset/send-code', data)
 
 export const resetPasswordApi = (data: ResetPasswordPayload) => http.post('/auth/password-reset/confirm', data)
+
+/** 向当前登录用户的绑定邮箱发送修改密码验证码。 */
+export const sendChangePasswordCodeApi = () => http.post('/auth/password/send-code')
 
 /** 修改密码成功后旧 token 全部失效，响应 data.token 是当前设备需要换上的新 token。 */
 export const changePasswordApi = (data: ChangePasswordPayload) => http.put('/auth/password', data)

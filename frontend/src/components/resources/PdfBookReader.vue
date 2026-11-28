@@ -499,6 +499,11 @@ const toggleScrollMode = () => {
 }
 const adjustFontSize = (amount: number) => {
   fontSize.value = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, fontSize.value + amount))
+  try {
+    localStorage.setItem('book-reader-font-size', String(fontSize.value))
+  } catch {
+    /* Optional preference. */
+  }
 }
 
 const setMode = (text: boolean) => {
@@ -517,17 +522,23 @@ const setMode = (text: boolean) => {
 const restoreReadingPreferences = () => {
   let modePref: string | null = null
   let scrollPref: string | null = null
+  let fontPref: string | null = null
   try {
     modePref =
       localStorage.getItem(`book-reader-mode:${props.url}`) ??
       (props.preferOriginal ? null : localStorage.getItem('book-reader-mode'))
     scrollPref = localStorage.getItem('book-reader-scroll-mode')
+    fontPref = localStorage.getItem('book-reader-font-size')
   } catch {
     /* Reading works without persistent preferences. */
   }
   explicitMode = modePref === 'text' || modePref === 'original'
   textMode.value = explicitMode ? modePref === 'text' : false
   scrollMode.value = scrollPref ? scrollPref === 'continuous' : true
+  const parsedFont = Number(fontPref)
+  if (Number.isFinite(parsedFont) && parsedFont >= MIN_FONT_SIZE && parsedFont <= MAX_FONT_SIZE) {
+    fontSize.value = Math.round(parsedFont)
+  }
 }
 
 const recordNote = () => {
@@ -1544,7 +1555,6 @@ onBeforeUnmount(() => {
   max-width: 780px;
   margin: 0 auto;
   padding: 12px 16px 36px;
-  font-size: 18px;
   line-height: 1.9;
   overflow-wrap: anywhere;
   color: #212629;
@@ -1556,6 +1566,7 @@ onBeforeUnmount(() => {
 }
 .book-reader__text--section {
   padding: 4px 16px 24px;
+  font-size: inherit;
 }
 .book-reader__text-divider {
   display: flex;

@@ -149,13 +149,20 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (userId == null) {
             throw new BusinessException(401, "请先登录");
         }
-        this.getRequiredById(userId);
+        SysUser existing = this.getRequiredById(userId);
+        String targetEmail = StringUtils.hasText(request.getEmail()) ? request.getEmail().trim() : null;
+        String currentEmail = StringUtils.hasText(existing.getEmail()) ? existing.getEmail().trim() : null;
+        if (emailVerificationCodeService != null
+                && targetEmail != null
+                && !targetEmail.equalsIgnoreCase(currentEmail == null ? "" : currentEmail)) {
+            throw new BusinessException("请通过邮箱验证码完成邮箱绑定或更换");
+        }
 
         // 显式设置可编辑列，保证空邮箱会写入 NULL，也不会覆盖头像、权限等字段。
         this.update(new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, userId)
                 .set(SysUser::getNickname, request.getNickname())
-                .set(SysUser::getEmail, request.getEmail()));
+                .set(SysUser::getEmail, targetEmail));
         return this.getCurrentUserProfile(userId);
     }
 

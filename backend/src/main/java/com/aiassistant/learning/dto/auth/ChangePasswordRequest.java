@@ -32,4 +32,10 @@ public class ChangePasswordRequest {
      */
     @NotBlank(message = "请再次输入新密码")
     private String confirmPassword;
+
+    /**
+     * 绑定邮箱收到的 6 位数字验证码（修改密码二次校验）。
+     */
+    @Pattern(regexp = "^$|^\\d{6}$", message = "请输入 6 位数字验证码")
+    private String emailCode;
 }

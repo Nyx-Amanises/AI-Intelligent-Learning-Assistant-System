@@ -104,7 +104,7 @@ export const navigationSections: NavigationSection[] = [
         icon: 'user',
         keywords: '账号 头像 昵称 密码'
       },
-      { path: '/ai-config', label: 'AI 配置', icon: 'config', keywords: '模型 api key 向量 设置' },
+      { path: '/ai-config', label: 'AI 配置', icon: 'config', keywords: '模型 api key 向量 设置', adminOnly: true },
       { path: '/ai-tasks', label: '任务中心', icon: 'tasks', keywords: '任务 进度 重试' },
       { path: '/rag-eval', label: '检索评测', icon: 'eval', keywords: 'rag 评测 召回', adminOnly: true }
     ]

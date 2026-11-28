@@ -3,15 +3,7 @@
     <header class="page-header ai-settings__header">
       <div>
         <h1 id="ai-settings-title" class="page-title">AI 配置</h1>
-        <p class="page-desc">设置用于总结、出题、对话和资料检索的模型。</p>
-      </div>
-      <div v-if="canManageGlobal" class="config-scope segmented" role="group" aria-label="配置范围">
-        <button type="button" :aria-pressed="saveScope === 'USER'" :disabled="busy" @click="changeScope('USER')">
-          我的配置
-        </button>
-        <button type="button" :aria-pressed="saveScope === 'GLOBAL'" :disabled="busy" @click="changeScope('GLOBAL')">
-          共享配置
-        </button>
+        <p class="page-desc">管理员统一配置全站共享的模型服务，所有用户默认使用此配置。</p>
       </div>
     </header>
 
@@ -325,24 +317,15 @@
           </p>
           <div>
             <el-button native-type="button" :disabled="!dirty || busy" @click="resetChanges">撤销修改</el-button>
-            <el-button type="primary" native-type="submit" :loading="saving" :disabled="!dirty || busy">{{
-              saveScope === 'GLOBAL' ? '保存共享配置' : '保存配置'
-            }}</el-button>
+            <el-button type="primary" native-type="submit" :loading="saving" :disabled="!dirty || busy"
+              >保存共享配置</el-button
+            >
           </div>
         </footer>
       </el-form>
 
       <div class="config-secondary-actions">
         <button type="button" class="config-text-button" :disabled="busy" @click="reloadConfig">重新加载</button>
-        <button
-          v-if="saveScope === 'USER' && personalConfigured"
-          type="button"
-          class="config-text-button"
-          :disabled="busy"
-          @click="clearPersonalConfig"
-        >
-          恢复使用默认配置
-        </button>
       </div>
     </template>
   </section>
@@ -354,10 +337,7 @@ import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
 import {
-  clearAiConfigApi,
-  getAiConfigApi,
   getGlobalAiConfigApi,
-  updateAiConfigApi,
   updateGlobalAiConfigApi,
   type AiConfigPayload,
   type AiConfigResponse
@@ -365,7 +345,6 @@ import {
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/utils/errorMessage'
 
-type SaveScope = 'USER' | 'GLOBAL'
 type UsageMode = 'live' | 'demo' | 'off'
 type ConfigForm = Required<AiConfigPayload>
 type ErrorField =
@@ -380,12 +359,9 @@ const busy = computed(() => loading.value || saving.value)
 const loadError = ref('')
 const saveError = ref('')
 const savedFeedback = ref('')
-const saveScope = ref<SaveScope>('USER')
-const canManageGlobal = ref(false)
 const userStore = useUserStore()
-/** 接口路径等高级设置只对管理员展示，普通学生使用预设即可。 */
+/** 接口路径等高级设置对管理员展示。 */
 const showAdvancedSettings = computed(() => userStore.isAdmin)
-const personalConfigured = ref(false)
 const globalConfigured = ref(false)
 const configSource = ref<AiConfigResponse['configSource']>('ENV')
 const configInfo = reactive({ apiKeyConfigured: false, embeddingApiKeyConfigured: false })
@@ -447,13 +423,9 @@ const sourceLabel = computed(
     })[configSource.value || 'ENV']
 )
 const scopeDescription = computed(() =>
-  saveScope.value === 'GLOBAL'
-    ? '供未设置个人配置的用户使用。'
-    : personalConfigured.value
-      ? '修改仅对你的账号生效。'
-      : globalConfigured.value
-        ? '当前沿用共享配置，修改后将保存为你的个人配置。'
-        : '当前沿用系统默认，修改后将保存为你的个人配置。'
+  globalConfigured.value
+    ? '所有用户统一使用此处保存的管理员共享配置，保存后立即生效。'
+    : '当前沿用系统默认配置，保存后将作为全站共享配置对所有用户生效。'
 )
 
 const chatPresets: Record<string, ProviderPreset> = {
@@ -562,8 +534,6 @@ function applyLoadedConfig(data: AiConfigResponse) {
   savedForm.value = { ...form }
   configInfo.apiKeyConfigured = Boolean(data.apiKeyConfigured)
   configInfo.embeddingApiKeyConfigured = Boolean(data.embeddingApiKeyConfigured)
-  canManageGlobal.value = Boolean(data.canManageGlobal)
-  personalConfigured.value = Boolean(data.personalConfigured)
   globalConfigured.value = Boolean(data.globalConfigured)
   configSource.value = data.configSource || 'ENV'
   loaded.value = true
@@ -584,7 +554,7 @@ async function loadConfig() {
   loadError.value = ''
   savedFeedback.value = ''
   try {
-    const response = saveScope.value === 'GLOBAL' ? await getGlobalAiConfigApi() : await getAiConfigApi()
+    const response = await getGlobalAiConfigApi()
     if (sequence !== loadSequence) return
     if (!response.data.data) throw new Error('未能读取配置，请重试。')
     applyLoadedConfig(response.data.data)
@@ -613,11 +583,6 @@ async function confirmDiscard() {
   } catch {
     return false
   }
-}
-async function changeScope(scope: SaveScope) {
-  if (scope === saveScope.value || busy.value || !(await confirmDiscard())) return
-  saveScope.value = scope
-  await loadConfig()
 }
 async function reloadConfig() {
   if (!busy.value && (await confirmDiscard())) await loadConfig()
@@ -672,38 +637,13 @@ async function saveConfig() {
       apiKey: values.apiKey || undefined,
       embeddingApiKey: values.embeddingApiKey || undefined
     }
-    const response =
-      saveScope.value === 'GLOBAL' ? await updateGlobalAiConfigApi(payload) : await updateAiConfigApi(payload)
+    const response = await updateGlobalAiConfigApi(payload)
     if (!response.data.data) throw new Error('未能确认保存结果，请重新加载后检查。')
     applyLoadedConfig(response.data.data)
-    savedFeedback.value = saveScope.value === 'GLOBAL' ? '共享配置已保存' : '配置已保存'
+    savedFeedback.value = '共享配置已保存'
     ElMessage.success(savedFeedback.value)
   } catch (error) {
     saveError.value = getErrorMessage(error, '保存失败，请重试。')
-  } finally {
-    saving.value = false
-  }
-}
-
-async function clearPersonalConfig() {
-  if (busy.value) return
-  try {
-    await ElMessageBox.confirm('将删除你的个人模型配置，恢复使用管理员共享或系统默认配置。', '恢复默认配置？', {
-      confirmButtonText: '恢复默认',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
-  saving.value = true
-  try {
-    const response = await clearAiConfigApi()
-    applyLoadedConfig(response.data.data)
-    savedFeedback.value = '已恢复默认配置'
-    ElMessage.success(savedFeedback.value)
-  } catch (error) {
-    saveError.value = getErrorMessage(error, '恢复默认配置失败，请重试。')
   } finally {
     saving.value = false
   }

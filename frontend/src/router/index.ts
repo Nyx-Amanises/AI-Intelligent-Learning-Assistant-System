@@ -47,7 +47,12 @@ const router = createRouter({
         { path: '/mastery', name: 'mastery', component: () => import('@/views/KnowledgeMasteryView.vue') },
         { path: '/analytics', name: 'analytics', component: () => import('@/views/LearningAnalyticsView.vue') },
         { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
-        { path: '/ai-config', name: 'ai-config', component: () => import('@/views/AiConfigView.vue') }
+        {
+          path: '/ai-config',
+          name: 'ai-config',
+          component: () => import('@/views/AiConfigView.vue'),
+          meta: { requiresAdmin: true }
+        }
       ]
     }
   ]

@@ -187,6 +187,34 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    public EmailCodeSendVO sendChangePasswordCode(Long userId, String clientIp) {
+        if (emailVerificationCodeService == null) {
+            throw new BusinessException(503, "邮箱验证码服务暂不可用");
+        }
+        SysUser user = sysUserService.getRequiredById(userId);
+        if (!StringUtils.hasText(user.getEmail())) {
+            throw new BusinessException("请先在基本信息中绑定邮箱后再修改密码");
+        }
+        EmailVerificationCodeService.SendResult result = emailVerificationCodeService.sendCode(
+                EmailVerificationCodeService.Purpose.PASSWORD_CHANGE,
+                user.getEmail(),
+                clientIp
+        );
+        recordAudit(
+                SecurityAuditService.EVENT_EMAIL_CODE_SENT,
+                user.getId(),
+                user.getUsername(),
+                SecurityAuditService.RESULT_SUCCESS,
+                "已发送修改密码验证码至 " + result.maskedEmail()
+        );
+        return EmailCodeSendVO.builder()
+                .maskedEmail(result.maskedEmail())
+                .expireSeconds(result.expireSeconds())
+                .cooldownSeconds(result.cooldownSeconds())
+                .build();
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public LoginVO changePassword(Long userId, ChangePasswordRequest request) {
         if (!request.getNewPassword().equals(request.getConfirmPassword())) {
@@ -203,6 +231,16 @@ public class AuthServiceImpl implements AuthService {
         }
         if (passwordEncoder.matches(request.getNewPassword(), user.getPasswordHash())) {
             throw new BusinessException("新密码不能与原密码相同");
+        }
+        if (emailVerificationCodeService != null) {
+            if (!StringUtils.hasText(user.getEmail())) {
+                throw new BusinessException("请先绑定邮箱并获取验证码后再修改密码");
+            }
+            emailVerificationCodeService.verifyAndConsume(
+                    EmailVerificationCodeService.Purpose.PASSWORD_CHANGE,
+                    user.getEmail(),
+                    request.getEmailCode()
+            );
         }
 
         int currentVersion = tokenVersionOf(user);

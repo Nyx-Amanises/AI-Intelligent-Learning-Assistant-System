@@ -130,32 +130,44 @@ const handleAvatarChange = async (event: Event) => {
 .account-menu__trigger {
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 40px;
-  padding: 0 6px 0 3px;
+  gap: 4px;
+  height: 44px;
+  padding: 2px 4px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: background-color var(--duration-fast) ease;
+  transition:
+    color var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
 }
 .account-menu__trigger:hover,
 .account-menu__trigger.is-active {
-  background: var(--bg-secondary);
+  background: transparent;
+  color: var(--text);
+}
+.account-menu__trigger:hover .account-menu__avatar,
+.account-menu__trigger.is-active .account-menu__avatar {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 28%, transparent);
+}
+.account-menu__trigger:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .account-menu__avatar {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   object-fit: cover;
   background: var(--brand-soft);
   color: var(--brand);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 16%, transparent);
+  transition: box-shadow var(--duration-fast) ease;
 }
 :global(.account-menu-popper .el-dropdown-menu) {
   min-width: 220px;
