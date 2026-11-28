@@ -6,163 +6,318 @@
     :aria-busy="loading || rendering"
     :data-mode="textMode ? 'text' : 'original'"
   >
-    <div class="book-reader__tools">
-      <select v-if="chapters.length" v-model="chapterIndex" aria-label="教材目录" @change="openChapter">
-        <option :value="-1" disabled>目录</option>
-        <option v-for="(chapter, index) in chapters" :key="index" :value="index">{{ chapter.title }}</option>
-      </select>
-      <span v-else class="book-reader__title">{{ title }}</span>
-      <div class="book-reader__modes" role="group" aria-label="阅读方式">
-        <button type="button" :aria-pressed="!textMode" aria-label="原版图文阅读" @click="setMode(false)">原版</button>
-        <button type="button" :aria-pressed="textMode" aria-label="大字阅读" @click="setMode(true)">大字</button>
+    <header class="book-reader__toolbar">
+      <div class="book-reader__toolbar-left">
+        <button
+          v-if="showBack"
+          type="button"
+          class="book-reader__icon-btn"
+          aria-label="返回资源列表"
+          title="返回"
+          @click="emit('close')"
+        >
+          <MobileIcon name="back" :size="20" />
+        </button>
+
+        <div v-if="chapters.length" ref="tocWrapperRef" class="book-reader__toc-wrap">
+          <button
+            type="button"
+            class="book-reader__toc-trigger"
+            :aria-expanded="tocOpen"
+            aria-haspopup="listbox"
+            aria-label="展开或收起目录"
+            @click="tocOpen = !tocOpen"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round" />
+            </svg>
+            <span class="book-reader__toc-label">目录</span>
+            <svg
+              class="book-reader__toc-chevron"
+              :class="{ 'is-open': tocOpen }"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <transition name="book-toc-fade">
+            <div v-if="tocOpen" class="book-reader__toc-popover" role="listbox" aria-label="教材章节目录">
+              <div class="book-reader__toc-head">
+                <span>目录 · 共 {{ chapters.length }} 章</span>
+                <button type="button" class="book-reader__toc-close" aria-label="关闭目录" @click="tocOpen = false">
+                  ✕
+                </button>
+              </div>
+              <ul class="book-reader__toc-list">
+                <li v-for="(chapter, index) in chapters" :key="index">
+                  <button
+                    type="button"
+                    role="option"
+                    :aria-selected="chapterIndex === index"
+                    :class="{ 'is-active': chapterIndex === index }"
+                    @click="selectChapter(index)"
+                  >
+                    {{ chapter.title }}
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </transition>
+        </div>
+
+        <span class="book-reader__title" :title="title">{{ title }}</span>
       </div>
-      <div v-if="textMode" class="book-reader__font-tools" role="group" aria-label="字号调整">
-        <button
-          type="button"
-          :aria-label="`减小字号，当前 ${fontSize} 像素`"
-          :disabled="fontSize <= MIN_FONT_SIZE"
-          class="book-reader__font-size"
-          @click="adjustFontSize(-2)"
-        >
-          A<span>−</span>
-        </button>
-        <button
-          type="button"
-          :aria-label="`增大字号，当前 ${fontSize} 像素`"
-          :disabled="fontSize >= MAX_FONT_SIZE"
-          class="book-reader__font-size"
-          @click="adjustFontSize(2)"
-        >
-          A<span>+</span>
-        </button>
+
+      <div class="book-reader__toolbar-center">
+        <div v-if="!textMode" class="book-reader__group" role="group" aria-label="缩放调整">
+          <button
+            type="button"
+            class="book-reader__tool-btn"
+            :aria-label="`缩小书页，当前 ${zoomPercent}%`"
+            title="缩小"
+            :disabled="zoom <= MIN_ZOOM"
+            @click="adjustZoom(-ZOOM_STEP)"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            class="book-reader__readout"
+            :aria-label="`当前缩放 ${zoomPercent}%，点击重置为 100%`"
+            title="点击重置为默认大小"
+            @click="resetZoom"
+          >
+            {{ zoomPercent }}%
+          </button>
+          <button
+            type="button"
+            class="book-reader__tool-btn"
+            :aria-label="`放大书页，当前 ${zoomPercent}%`"
+            title="放大"
+            :disabled="zoom >= MAX_ZOOM"
+            @click="adjustZoom(ZOOM_STEP)"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            class="book-reader__pill-btn book-reader__desktop-only"
+            :aria-pressed="fitMode === 'page'"
+            :title="fitMode === 'page' ? '切换为适宽阅读' : '整页完整显示'"
+            @click="toggleFitMode"
+          >
+            {{ fitMode === 'page' ? '整页' : '适宽' }}
+          </button>
+        </div>
+
+        <div v-else class="book-reader__group" role="group" aria-label="字号调整">
+          <button
+            type="button"
+            class="book-reader__tool-btn"
+            :aria-label="`减小字号，当前 ${fontSize} 像素`"
+            :disabled="fontSize <= MIN_FONT_SIZE"
+            @click="adjustFontSize(-2)"
+          >
+            A−
+          </button>
+          <span class="book-reader__readout book-reader__readout--static">{{ fontSize }}px</span>
+          <button
+            type="button"
+            class="book-reader__tool-btn"
+            :aria-label="`增大字号，当前 ${fontSize} 像素`"
+            :disabled="fontSize >= MAX_FONT_SIZE"
+            @click="adjustFontSize(2)"
+          >
+            A+
+          </button>
+        </div>
+
+        <div class="book-reader__pager" role="group" aria-label="教材翻页">
+          <button
+            type="button"
+            class="book-reader__tool-btn"
+            aria-label="上一页教材"
+            title="上一页"
+            :disabled="pageNumber <= 1 || loading"
+            @click="goToPage(pageNumber - 1)"
+          >
+            ‹
+          </button>
+          <label class="book-reader__page-box">
+            <input
+              v-model="pageInput"
+              inputmode="numeric"
+              aria-label="教材页码"
+              :disabled="loading"
+              @change="jumpToPage"
+              @keydown.enter="jumpToPage"
+            />
+            <span>/ {{ totalPages || '—' }}</span>
+          </label>
+          <button
+            type="button"
+            class="book-reader__tool-btn"
+            aria-label="下一页教材"
+            title="下一页"
+            :disabled="pageNumber >= totalPages || loading"
+            @click="goToPage(pageNumber + 1)"
+          >
+            ›
+          </button>
+        </div>
+
+        <div class="book-reader__group" role="group" aria-label="翻页方式">
+          <button
+            v-if="!textMode"
+            type="button"
+            class="book-reader__pill-btn"
+            :aria-pressed="scrollMode"
+            :title="scrollMode ? '切换为单页翻页' : '切换为上下连续滚动翻页'"
+            @click="toggleScrollMode"
+          >
+            {{ scrollMode ? '连续滚动' : '单页翻页' }}
+          </button>
+        </div>
       </div>
-      <div v-else class="book-reader__zoom-tools" role="group" aria-label="缩放调整">
+
+      <div class="book-reader__toolbar-right">
+        <div class="book-reader__modes" role="group" aria-label="阅读视图">
+          <button type="button" :aria-pressed="!textMode" aria-label="原版 PDF 阅读" @click="setMode(false)">
+            原版
+          </button>
+          <button type="button" :aria-pressed="textMode" aria-label="图文重排阅读" @click="setMode(true)">重排</button>
+        </div>
+
         <button
+          v-if="resourceId"
           type="button"
-          class="book-reader__zoom-btn"
-          :aria-label="`缩小书页，当前 ${zoomPercent}%`"
-          title="缩小"
-          :disabled="zoom <= MIN_ZOOM"
-          @click="adjustZoom(-ZOOM_STEP)"
+          class="book-reader__icon-btn"
+          aria-label="记笔记"
+          title="记笔记"
+          :disabled="loading"
+          @mousedown.prevent
+          @click="recordNote"
         >
-          −
+          <MobileIcon name="pencil" :size="18" />
         </button>
-        <button
-          type="button"
-          class="book-reader__zoom-readout"
-          :aria-label="`当前缩放 ${zoomPercent}%，点击重置为 100%`"
-          title="点击重置为默认大小"
-          @click="resetZoom"
-        >
-          {{ zoomPercent }}%
-        </button>
-        <button
-          type="button"
-          class="book-reader__zoom-btn"
-          :aria-label="`放大书页，当前 ${zoomPercent}%`"
-          title="放大"
-          :disabled="zoom >= MAX_ZOOM"
-          @click="adjustZoom(ZOOM_STEP)"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          class="book-reader__fit-btn"
-          :aria-pressed="fitMode === 'page'"
-          :aria-label="fitMode === 'page' ? '切换为适宽阅读' : '切换为整页完整显示'"
-          :title="fitMode === 'page' ? '切换为适宽阅读' : '整页完整显示'"
-          @click="toggleFitMode"
-        >
-          {{ fitMode === 'page' ? '整页' : '适宽' }}
-        </button>
+
+        <slot name="toolbar-end" />
       </div>
-      <button
-        v-if="resourceId"
-        type="button"
-        aria-label="记笔记"
-        title="记笔记"
-        :disabled="loading || rendering"
-        @mousedown.prevent
-        @click="recordNote"
-      >
-        <MobileIcon name="pencil" :size="20" />
-      </button>
-    </div>
-    <div ref="viewport" class="book-reader__viewport">
+    </header>
+
+    <div
+      ref="viewport"
+      class="book-reader__viewport"
+      :class="{ 'book-reader__viewport--continuous': !textMode && scrollMode }"
+      @scroll.passive="handleViewportScroll"
+    >
       <div v-if="error" class="book-reader__state" role="alert">
         <p>书页加载失败</p>
         <p v-if="errorDetail" class="book-reader__error-detail">{{ errorDetail }}</p>
-        <button type="button" @click="loadBook">重试</button>
+        <button type="button" class="book-reader__retry-btn" @click="loadBook">重试</button>
       </div>
-      <p v-else-if="loading || rendering" class="book-reader__state" role="status">正在加载书页…</p>
+
+      <div v-else-if="loading" class="book-reader__state" role="status">
+        <p>正在加载教材首页…</p>
+      </div>
+
+      <!-- 图文重排模式 -->
       <article
-        v-show="!error && !loading && !rendering && textMode"
+        v-else-if="textMode"
         class="book-reader__text"
-        :aria-label="`第 ${pageNumber} 页文字`"
+        :aria-label="`第 ${pageNumber} 页图文重排`"
         :style="{ fontSize: `${fontSize}px` }"
       >
-        <template v-for="(block, index) in readingBlocks" :key="index">
-          <h3 v-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
-          <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
-          <p v-else :class="{ 'book-reader__caption': block.type === 'caption' }">
-            <BookTextRuns :runs="block.runs" />
-          </p>
+        <p v-if="rendering" class="book-reader__inline-loading" role="status">正在排版图文…</p>
+        <template v-else>
+          <template v-for="(block, index) in readingBlocks" :key="index">
+            <figure v-if="block.type === 'figure' && block.imageUrl" class="book-reader__figure">
+              <img :src="block.imageUrl" :alt="`第 ${pageNumber} 页图解`" loading="lazy" />
+            </figure>
+            <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
+            <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
+            <p v-else :class="{ 'book-reader__caption': block.type === 'caption' }">
+              <BookTextRuns :runs="block.runs" />
+            </p>
+          </template>
+          <p v-if="!readingBlocks.length" class="book-reader__empty-tip">本页以整版图片为主，请切换「原版」查看。</p>
         </template>
-        <p v-if="!rendering && !readingBlocks.length">本页以图片为主，请切换原版查看。</p>
       </article>
-      <canvas
-        v-show="!error && !loading && !rendering && !textMode"
-        ref="canvas"
-        class="book-reader__page"
-        role="img"
-        :aria-label="`${title}，第 ${pageNumber} 页。可切换本页文字阅读。`"
-      />
+
+      <!-- 原版：连续上下滚动模式（虚拟按需渲染，接近浏览器原生 PDF 体验） -->
+      <div v-else-if="scrollMode" class="book-reader__continuous-stack">
+        <div
+          v-for="p in totalPages"
+          :key="p"
+          :ref="(el) => setContinuousPageRef(p, el as HTMLElement | null)"
+          :data-page="p"
+          class="book-reader__continuous-slot"
+          :style="continuousSlotStyle"
+        >
+          <canvas
+            :ref="(el) => setContinuousCanvasRef(p, el as HTMLCanvasElement | null)"
+            class="book-reader__page"
+            role="img"
+            :aria-label="`${title}，第 ${p} 页`"
+          />
+          <span v-if="!renderedContinuousPages.has(p)" class="book-reader__slot-placeholder">第 {{ p }} 页</span>
+        </div>
+      </div>
+
+      <!-- 原版：单页翻页模式 -->
+      <div v-else class="book-reader__single-wrap">
+        <p v-if="rendering" class="book-reader__inline-loading" role="status">正在渲染第 {{ pageNumber }} 页…</p>
+        <canvas
+          v-show="!rendering"
+          ref="canvas"
+          class="book-reader__page"
+          role="img"
+          :aria-label="`${title}，第 ${pageNumber} 页`"
+        />
+      </div>
     </div>
-    <a
-      v-if="sourceCredit"
-      class="book-reader__source-credit"
-      :href="sourceCredit.url"
-      target="_blank"
-      rel="noopener noreferrer"
-      >{{ sourceCredit.label }}</a
-    >
-    <nav class="book-reader__pagination" aria-label="教材翻页">
-      <button
-        type="button"
-        aria-label="上一页教材"
-        :disabled="pageNumber <= 1 || loading || rendering"
-        @click="goToPage(pageNumber - 1)"
+
+    <footer class="book-reader__statusbar">
+      <a
+        v-if="sourceCredit"
+        class="book-reader__source-credit"
+        :href="sourceCredit.url"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ sourceCredit.label }}</a
       >
-        ‹
-      </button>
-      <label
-        ><input
-          v-model="pageInput"
-          inputmode="numeric"
-          aria-label="教材页码"
-          :disabled="loading"
-          @change="jumpToPage"
-          @keydown.enter="jumpToPage"
-        /><span>/ {{ totalPages || '—' }}</span></label
+      <span class="book-reader__progress"
+        >第 {{ pageNumber }} / {{ totalPages || '—' }} 页 · 已读 {{ readingPercent }}%</span
       >
-      <button
-        type="button"
-        aria-label="下一页教材"
-        :disabled="pageNumber >= totalPages || loading || rendering"
-        @click="goToPage(pageNumber + 1)"
-      >
-        ›
-      </button>
-    </nav>
+    </footer>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
-import { measurePageInk, reflowPdfText, type PageBounds, type ReadingBlock } from '@/utils/pdfReadingLayout'
+import {
+  detectFigureRegions,
+  mergeFiguresIntoReadingBlocks,
+  reflowPdfText,
+  type ReadingBlock
+} from '@/utils/pdfReadingLayout'
 import { createPdfReadingSource } from '@/utils/pdfReadingSource'
 import BookTextRuns from './BookTextRuns.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
@@ -175,10 +330,145 @@ const props = defineProps<{
   sourceCredit?: { label: string; url: string }
   resourceId?: number
   initialPage?: number
+  showBack?: boolean
 }>()
+
+const emit = defineEmits<{
+  progress: [percentage: number]
+  pageChange: [page: number]
+  close: []
+}>()
+
 const { createNote } = useNoteWorkspace()
-const emit = defineEmits<{ progress: [percentage: number]; pageChange: [page: number] }>()
 const viewport = ref<HTMLElement>()
+const tocWrapperRef = ref<HTMLElement>()
+const canvas = ref<HTMLCanvasElement>()
+const pageNumber = ref(1)
+const pageInput = ref('1')
+const totalPages = ref(0)
+const loading = ref(true)
+const rendering = ref(false)
+const error = ref(false)
+const errorDetail = ref('')
+const tocOpen = ref(false)
+
+const zoom = ref(1)
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 2.6
+const ZOOM_STEP = 0.2
+const DESKTOP_COMFORT_PAGE_WIDTH = 860
+const fitMode = ref<'comfort' | 'page'>('comfort')
+const scrollMode = ref(true)
+const width = ref(860)
+const height = ref(720)
+const textMode = ref(false)
+const fontSize = ref(18)
+const MIN_FONT_SIZE = 14
+const MAX_FONT_SIZE = 26
+
+const basePageSize = reactive({ width: 612, height: 792 })
+const readingBlocks = ref<ReadingBlock[]>([])
+const chapters = ref<{ title: string; dest: string | unknown[] }[]>([])
+const chapterIndex = ref(-1)
+
+const renderedContinuousPages = reactive(new Set<number>())
+const continuousSlotRefs = new Map<number, HTMLElement>()
+const continuousCanvasRefs = new Map<number, HTMLCanvasElement>()
+const activeContinuousTasks = new Map<number, RenderTask>()
+const pageTextCache = new Map<number, ReadingBlock[]>()
+
+let explicitMode = false
+let pdfDoc: PDFDocumentProxy | undefined
+let readingSource: ReturnType<typeof createPdfReadingSource> | undefined
+let loadingTask: PDFDocumentLoadingTask | undefined
+let singleRenderTask: RenderTask | undefined
+let sharedPdfWorkerPort: Worker | undefined
+let observer: ResizeObserver | undefined
+let resizeTimer: ReturnType<typeof setTimeout> | undefined
+let scrollSyncFrame = 0
+let programmaticScrollUntil = 0
+let loadVersion = 0
+let renderVersion = 0
+let continuousVersion = 0
+let chapterVersion = 0
+let disposed = false
+
+const zoomPercent = computed(() => Math.round(zoom.value * 100))
+const readingPercent = computed(() =>
+  totalPages.value > 0 ? Math.min(100, Math.max(0, Math.round((pageNumber.value / totalPages.value) * 1000) / 10)) : 0
+)
+watch(readingPercent, (value) => emit('progress', value), { immediate: true })
+
+const computeScale = (pageWidth: number, pageHeight: number) => {
+  const availableWidth = Math.max(240, width.value - (width.value >= 760 ? 48 : 16))
+  const availableHeight = Math.max(260, height.value - 28)
+  const baseScale =
+    fitMode.value === 'page'
+      ? Math.min(availableWidth / pageWidth, availableHeight / pageHeight)
+      : Math.min(availableWidth, DESKTOP_COMFORT_PAGE_WIDTH) / pageWidth
+  return baseScale * zoom.value
+}
+
+const continuousSlotStyle = computed(() => {
+  const scale = computeScale(basePageSize.width, basePageSize.height)
+  return {
+    width: `${Math.round(basePageSize.width * scale)}px`,
+    height: `${Math.round(basePageSize.height * scale)}px`
+  }
+})
+
+const adjustZoom = (delta: number) => {
+  const next = Math.round((zoom.value + delta) * 100) / 100
+  zoom.value = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next))
+}
+const resetZoom = () => {
+  zoom.value = 1
+}
+const toggleFitMode = () => {
+  fitMode.value = fitMode.value === 'page' ? 'comfort' : 'page'
+  zoom.value = 1
+}
+const toggleScrollMode = () => {
+  scrollMode.value = !scrollMode.value
+  try {
+    localStorage.setItem('book-reader-scroll-mode', scrollMode.value ? 'continuous' : 'single')
+  } catch {
+    /* Optional preference. */
+  }
+}
+const adjustFontSize = (amount: number) => {
+  fontSize.value = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, fontSize.value + amount))
+}
+
+const setMode = (text: boolean) => {
+  explicitMode = true
+  textMode.value = text
+  tocOpen.value = false
+  viewport.value?.scrollTo(0, 0)
+  try {
+    localStorage.setItem('book-reader-mode', text ? 'text' : 'original')
+    localStorage.setItem(`book-reader-mode:${props.url}`, text ? 'text' : 'original')
+  } catch {
+    /* Optional preference. */
+  }
+}
+
+const restoreReadingPreferences = () => {
+  let modePref: string | null = null
+  let scrollPref: string | null = null
+  try {
+    modePref =
+      localStorage.getItem(`book-reader-mode:${props.url}`) ??
+      (props.preferOriginal ? null : localStorage.getItem('book-reader-mode'))
+    scrollPref = localStorage.getItem('book-reader-scroll-mode')
+  } catch {
+    /* Reading works without persistent preferences. */
+  }
+  explicitMode = modePref === 'text' || modePref === 'original'
+  textMode.value = explicitMode ? modePref === 'text' : false
+  scrollMode.value = scrollPref ? scrollPref === 'continuous' : true
+}
+
 const recordNote = () => {
   if (!props.resourceId) return
   const selection = window.getSelection()
@@ -198,121 +488,233 @@ const recordNote = () => {
     sourceExcerpt: selected
   })
 }
-const canvas = ref<HTMLCanvasElement>()
-const pageNumber = ref(1)
-const pageInput = ref('1')
-const totalPages = ref(0)
-const loading = ref(true)
-const rendering = ref(false)
-const error = ref(false)
-const errorDetail = ref('')
-const zoom = ref(1)
-const MIN_ZOOM = 0.5
-const MAX_ZOOM = 2.6
-const ZOOM_STEP = 0.2
-const DESKTOP_COMFORT_PAGE_WIDTH = 760
-const fitMode = ref<'comfort' | 'page'>('comfort')
-const width = ref(360)
-const height = ref(640)
-const textMode = ref(false)
-const fontSize = ref(18)
-const MIN_FONT_SIZE = 14
-const MAX_FONT_SIZE = 26
-const zoomPercent = computed(() => Math.round(zoom.value * 100))
-const adjustZoom = (delta: number) => {
-  const next = Math.round((zoom.value + delta) * 100) / 100
-  zoom.value = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next))
-}
-const resetZoom = () => {
-  zoom.value = 1
-}
-const toggleFitMode = () => {
-  fitMode.value = fitMode.value === 'page' ? 'comfort' : 'page'
-  zoom.value = 1
-  viewport.value?.scrollTo(0, 0)
-}
-const adjustFontSize = (amount: number) => {
-  fontSize.value = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, fontSize.value + amount))
-}
-const readingPercent = computed(() =>
-  totalPages.value > 0 ? Math.min(100, Math.max(0, Math.round((pageNumber.value / totalPages.value) * 1000) / 10)) : 0
-)
-watch(readingPercent, (value) => emit('progress', value), { immediate: true })
-const readingBlocks = ref<ReadingBlock[]>([])
-const pageLayouts = new Map<number, { blocks: ReadingBlock[]; textLoaded?: boolean; bounds?: PageBounds }>()
-let explicitMode = false
-const chapters = ref<{ title: string; dest: string | unknown[] }[]>([])
-const chapterIndex = ref(-1)
-let document: PDFDocumentProxy | undefined
-let readingSource: ReturnType<typeof createPdfReadingSource> | undefined
-let loadingTask: PDFDocumentLoadingTask | undefined
-let renderTask: RenderTask | undefined
-let sharedPdfWorkerPort: Worker | undefined
-let observer: ResizeObserver | undefined
-let resizeTimer: ReturnType<typeof setTimeout> | undefined
-let loadVersion = 0
-let renderVersion = 0
-let chapterVersion = 0
-let disposed = false
 
-const setMode = (text: boolean) => {
-  explicitMode = true
-  textMode.value = text
-  viewport.value?.scrollTo(0, 0)
-  try {
-    localStorage.setItem('book-reader-mode', text ? 'text' : 'original')
-    localStorage.setItem(`book-reader-mode:${props.url}`, text ? 'text' : 'original')
-  } catch {
-    /* Optional preference. */
+const setContinuousPageRef = (pageNum: number, el: HTMLElement | null) => {
+  if (el) continuousSlotRefs.set(pageNum, el)
+  else continuousSlotRefs.delete(pageNum)
+}
+
+const setContinuousCanvasRef = (pageNum: number, el: HTMLCanvasElement | null) => {
+  if (el) continuousCanvasRefs.set(pageNum, el)
+  else continuousCanvasRefs.delete(pageNum)
+}
+
+const cancelContinuousRenders = () => {
+  ++continuousVersion
+  for (const task of activeContinuousTasks.values()) task.cancel()
+  activeContinuousTasks.clear()
+  renderedContinuousPages.clear()
+  for (const el of continuousCanvasRefs.values()) {
+    el.width = 0
+    el.height = 0
   }
 }
 
-const restoreReadingMode = () => {
-  let preference: string | null = null
-  try {
-    preference =
-      localStorage.getItem(`book-reader-mode:${props.url}`) ??
-      (props.preferOriginal ? null : localStorage.getItem('book-reader-mode'))
-  } catch {
-    /* Reading works without persistent preferences. */
-  }
-  explicitMode = preference === 'text' || preference === 'original'
-  textMode.value = explicitMode ? preference === 'text' : !props.preferOriginal && window.innerWidth <= 760
+const scrollToContinuousPage = (targetPage: number, smooth = false) => {
+  const container = viewport.value
+  const slot = continuousSlotRefs.get(targetPage)
+  if (!container || !slot) return
+  programmaticScrollUntil = Date.now() + 450
+  const targetTop = Math.max(0, slot.offsetTop - 16)
+  container.scrollTo({ top: targetTop, behavior: smooth ? 'smooth' : 'auto' })
 }
 
-const goToPage = (value: number) => {
-  ++chapterVersion
-  if (Number.isInteger(value)) pageNumber.value = Math.max(1, Math.min(totalPages.value || 1, value))
-  chapterIndex.value = -1
-}
-const jumpToPage = () => {
-  const value = Number(pageInput.value)
-  goToPage(value)
-  pageInput.value = String(pageNumber.value)
-}
-const openChapter = async () => {
-  const version = ++chapterVersion
-  const book = document
-  const chapter = chapters.value[chapterIndex.value]
-  if (!book || !chapter) return
-  try {
-    const destination = typeof chapter.dest === 'string' ? await book.getDestination(chapter.dest) : chapter.dest
-    if (!destination || version !== chapterVersion || book !== document || disposed) return
-    const reference = destination[0]
-    const index =
-      typeof reference === 'number' ? reference : await book.getPageIndex(reference as { num: number; gen: number })
-    if (version === chapterVersion && book === document && !disposed)
-      pageNumber.value = Math.max(1, Math.min(book.numPages, index + 1))
-  } catch {
-    if (version === chapterVersion && !disposed) chapterIndex.value = -1
+const renderContinuousWindow = async (centerPage: number) => {
+  const book = pdfDoc
+  if (!book || loading.value || textMode.value || !scrollMode.value || disposed) return
+  const version = continuousVersion
+  const keepMin = Math.max(1, centerPage - 4)
+  const keepMax = Math.min(book.numPages, centerPage + 4)
+
+  // 回收离当前视口较远的页面 Canvas，释放显存避免滚动变卡。
+  for (const existingPage of Array.from(renderedContinuousPages)) {
+    if (existingPage < keepMin || existingPage > keepMax) {
+      activeContinuousTasks.get(existingPage)?.cancel()
+      activeContinuousTasks.delete(existingPage)
+      renderedContinuousPages.delete(existingPage)
+      const staleCanvas = continuousCanvasRefs.get(existingPage)
+      if (staleCanvas) {
+        staleCanvas.width = 0
+        staleCanvas.height = 0
+      }
+    }
+  }
+
+  // 优先渲染当前页，然后预渲染相邻上下两页。
+  const renderOrder = [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2].filter(
+    (p, idx, arr) => p >= 1 && p <= book.numPages && arr.indexOf(p) === idx
+  )
+
+  for (const p of renderOrder) {
+    if (version !== continuousVersion || disposed || book !== pdfDoc) return
+    if (renderedContinuousPages.has(p) || activeContinuousTasks.has(p)) continue
+    const targetCanvas = continuousCanvasRefs.get(p)
+    if (!targetCanvas) continue
+    try {
+      const page = await book.getPage(p)
+      if (version !== continuousVersion || disposed || book !== pdfDoc) return
+      const base = page.getViewport({ scale: 1 })
+      const scale = computeScale(base.width, base.height)
+      const view = page.getViewport({ scale })
+      const ratio = Math.min(
+        Math.max(window.devicePixelRatio || 1, 1.5),
+        2,
+        Math.sqrt(4500000 / Math.max(1, view.width * view.height))
+      )
+      targetCanvas.width = Math.ceil(view.width * ratio)
+      targetCanvas.height = Math.ceil(view.height * ratio)
+      targetCanvas.style.width = `${view.width}px`
+      targetCanvas.style.height = `${view.height}px`
+      const slot = continuousSlotRefs.get(p)
+      if (slot) {
+        slot.style.width = `${Math.round(view.width)}px`
+        slot.style.height = `${Math.round(view.height)}px`
+      }
+      const task = page.render({
+        canvas: targetCanvas,
+        viewport: view,
+        transform: [ratio, 0, 0, ratio, 0, 0]
+      })
+      activeContinuousTasks.set(p, task)
+      await task.promise
+      activeContinuousTasks.delete(p)
+      if (version === continuousVersion && !disposed) {
+        renderedContinuousPages.add(p)
+      }
+    } catch (exception) {
+      activeContinuousTasks.delete(p)
+      if (!(exception instanceof Error && exception.name === 'RenderingCancelledException')) {
+        // 单页偶发失败不中断其他页面滚动阅读。
+      }
+    }
   }
 }
-const renderPage = async () => {
-  const book = document
-  const target = canvas.value
-  if (!book || !target || loading.value || disposed) return
+
+const handleViewportScroll = () => {
+  if (textMode.value || !scrollMode.value || !pdfDoc || loading.value) return
+  if (scrollSyncFrame) return
+  scrollSyncFrame = window.requestAnimationFrame(() => {
+    scrollSyncFrame = 0
+    const container = viewport.value
+    if (!container || !pdfDoc || textMode.value || !scrollMode.value) return
+    if (Date.now() < programmaticScrollUntil) {
+      void renderContinuousWindow(pageNumber.value)
+      return
+    }
+    const probeY = container.scrollTop + container.clientHeight * 0.32
+    let bestPage = pageNumber.value
+    let bestDistance = Infinity
+    for (const [p, el] of continuousSlotRefs.entries()) {
+      const top = el.offsetTop
+      const bottom = top + el.offsetHeight
+      if (probeY >= top && probeY <= bottom) {
+        bestPage = p
+        break
+      }
+      const dist = Math.min(Math.abs(probeY - top), Math.abs(probeY - bottom))
+      if (dist < bestDistance) {
+        bestDistance = dist
+        bestPage = p
+      }
+    }
+    if (bestPage !== pageNumber.value) {
+      pageNumber.value = bestPage
+      pageInput.value = String(bestPage)
+      saveReadingPosition(bestPage)
+    }
+    void renderContinuousWindow(bestPage)
+  })
+}
+
+const saveReadingPosition = (pageIdx: number) => {
+  try {
+    localStorage.setItem(`book-page:${props.url}`, String(pageIdx))
+  } catch {
+    /* Optional reading position. */
+  }
+}
+
+const extractReflowFigures = async (
+  page: PDFPageProxy,
+  blocks: ReadingBlock[],
+  version: number
+): Promise<ReadingBlock[]> => {
+  const base = page.getViewport({ scale: 1 })
+  let hasEmbeddedImage = false
+  try {
+    const ops = await page.getOperatorList()
+    // PDF.js OPS image paint opcodes: 82 (paintImageMaskXObject), 85 (paintImageXObject), 88 (paintInlineImageXObject)
+    hasEmbeddedImage = ops.fnArray.some((fn) => fn === 82 || fn === 85 || fn === 88)
+  } catch {
+    hasEmbeddedImage = false
+  }
+  const hasFigureCaption = blocks.some((b) => b.type === 'caption')
+  const bodyChars = blocks.reduce((sum, b) => sum + b.text.replace(/\s+/g, '').length, 0)
+  // 纯文字页且无内嵌图片、无图注时直接跳过像素检测，保证重排秒开。
+  if (!hasEmbeddedImage && !hasFigureCaption && bodyChars >= 16) return blocks
+
+  const renderScale = Math.min(1.6, 900 / Math.max(base.width, base.height))
+  const view = page.getViewport({ scale: renderScale })
+  const offscreen = window.document.createElement('canvas')
+  offscreen.width = Math.ceil(view.width)
+  offscreen.height = Math.ceil(view.height)
+  const task = page.render({ canvas: offscreen, viewport: view })
+  try {
+    await task.promise
+    if (version !== renderVersion || disposed) return blocks
+    const ctx = offscreen.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return blocks
+    const pixels = ctx.getImageData(0, 0, offscreen.width, offscreen.height)
+    const regions = detectFigureRegions(pixels, blocks, hasEmbeddedImage)
+    if (!regions.length) return blocks
+
+    const extracted: { topRatio: number; bottomRatio: number; imageUrl: string; width: number; height: number }[] = []
+    for (const region of regions.slice(0, 4)) {
+      const sx = Math.max(0, Math.floor(region.leftRatio * offscreen.width))
+      const sy = Math.max(0, Math.floor(region.topRatio * offscreen.height))
+      const sw = Math.min(offscreen.width - sx, Math.ceil((region.rightRatio - region.leftRatio) * offscreen.width))
+      const sh = Math.min(offscreen.height - sy, Math.ceil((region.bottomRatio - region.topRatio) * offscreen.height))
+      if (sw < 40 || sh < 30) continue
+      const crop = window.document.createElement('canvas')
+      crop.width = sw
+      crop.height = sh
+      const cropCtx = crop.getContext('2d')
+      if (!cropCtx) continue
+      cropCtx.fillStyle = '#ffffff'
+      cropCtx.fillRect(0, 0, sw, sh)
+      cropCtx.drawImage(offscreen, sx, sy, sw, sh, 0, 0, sw, sh)
+      extracted.push({
+        topRatio: region.topRatio,
+        bottomRatio: region.bottomRatio,
+        imageUrl: crop.toDataURL('image/png'),
+        width: sw,
+        height: sh
+      })
+      crop.width = 0
+      crop.height = 0
+    }
+    return mergeFiguresIntoReadingBlocks(blocks, extracted)
+  } catch {
+    return blocks
+  } finally {
+    offscreen.width = 0
+    offscreen.height = 0
+  }
+}
+
+const renderActiveView = async () => {
+  const book = pdfDoc
+  if (!book || loading.value || disposed) return
+
+  if (!textMode.value && scrollMode.value) {
+    await nextTick()
+    scrollToContinuousPage(pageNumber.value, false)
+    await renderContinuousWindow(pageNumber.value)
+    return
+  }
+
   const version = ++renderVersion
-  const previous = renderTask
+  const previous = singleRenderTask
   previous?.cancel()
   rendering.value = true
   try {
@@ -322,90 +724,54 @@ const renderPage = async () => {
     const page = await book.getPage(pageIndex)
     if (version !== renderVersion || disposed) return
     const base = page.getViewport({ scale: 1 })
-    let layout = pageLayouts.get(pageIndex)
-    if (!layout) {
-      layout = { blocks: [] }
-      pageLayouts.set(pageIndex, layout)
-      if (pageLayouts.size > 8) pageLayouts.delete(pageLayouts.keys().next().value!)
-    }
-    // Optional colour data must never delay the original PDF rendering.
-    if (textMode.value && !layout.textLoaded) {
-      const richText = await readingSource?.page(pageIndex, base.width, base.height)
-      if (version !== renderVersion || disposed) return
-      const text = richText || (await page.getTextContent())
-      if (version !== renderVersion || disposed) return
-      layout.blocks = reflowPdfText(
-        text.items.filter((item) => 'str' in item),
-        text.styles,
-        base.height
-      )
-      layout.textLoaded = true
-    }
-    readingBlocks.value = layout.blocks
+
     if (textMode.value) {
-      error.value = false
-      try {
-        localStorage.setItem(`book-page:${props.url}`, String(pageIndex))
-      } catch {
-        /* Optional reading position. */
+      let cached = pageTextCache.get(pageIndex)
+      if (!cached) {
+        const richText = await readingSource?.page(pageIndex, base.width, base.height)
+        if (version !== renderVersion || disposed) return
+        const text = richText || (await page.getTextContent())
+        if (version !== renderVersion || disposed) return
+        const reflowed = reflowPdfText(
+          text.items.filter((item) => 'str' in item),
+          text.styles,
+          base.height
+        )
+        cached = await extractReflowFigures(page, reflowed, version)
+        if (version !== renderVersion || disposed) return
+        pageTextCache.set(pageIndex, cached)
+        if (pageTextCache.size > 12) pageTextCache.delete(pageTextCache.keys().next().value!)
       }
+      readingBlocks.value = cached
+      error.value = false
+      errorDetail.value = ''
+      saveReadingPosition(pageIndex)
       return
     }
-    if (!layout.bounds) {
-      if (pageIndex === 1) layout.bounds = { x: 0, y: 0, width: base.width, height: base.height }
-      else {
-        // Measure a small rendering once per page, including images and formulas.
-        const probe = window.document.createElement('canvas')
-        const probeView = page.getViewport({ scale: Math.min(1, 600 / Math.max(base.width, base.height)) })
-        probe.width = Math.ceil(probeView.width)
-        probe.height = Math.ceil(probeView.height)
-        renderTask = page.render({ canvas: probe, viewport: probeView })
-        await renderTask.promise
-        if (version !== renderVersion || disposed) return
-        const context = probe.getContext('2d', { willReadFrequently: true })
-        layout.bounds = context
-          ? measurePageInk(context.getImageData(0, 0, probe.width, probe.height), base.width, base.height)
-          : { x: 0, y: 0, width: base.width, height: base.height }
-        probe.width = 0
-        probe.height = 0
-      }
-    }
-    const bounds = layout.bounds
-    // 桌面端保留适度留白并贴合居中阅读窗口宽度；移动端贴合视口宽度。
-    const availableWidth = Math.max(200, width.value - (width.value >= 700 ? 28 : 0))
-    const availableHeight = Math.max(240, height.value - 20)
-    const baseScale =
-      fitMode.value === 'page'
-        ? Math.min(availableWidth / bounds.width, availableHeight / bounds.height)
-        : Math.min(availableWidth, DESKTOP_COMFORT_PAGE_WIDTH) / bounds.width
-    const scale = baseScale * zoom.value
+
+    const target = canvas.value
+    if (!target) return
+    const scale = computeScale(base.width, base.height)
     const view = page.getViewport({ scale })
-    const visibleWidth = bounds.width * scale,
-      visibleHeight = bounds.height * scale
-    // 控制单页 GPU 纹理像素上限，兼顾清晰度与滚动帧率，避免超高分辨率 canvas 造成滑动掉帧。
     const ratio = Math.min(
       Math.max(window.devicePixelRatio || 1, 1.5),
       2,
-      Math.sqrt(6000000 / Math.max(1, visibleWidth * visibleHeight))
+      Math.sqrt(5500000 / Math.max(1, view.width * view.height))
     )
-    target.width = Math.ceil(visibleWidth * ratio)
-    target.height = Math.ceil(visibleHeight * ratio)
-    target.style.width = `${visibleWidth}px`
-    target.style.height = `${visibleHeight}px`
-    renderTask = page.render({
+    target.width = Math.ceil(view.width * ratio)
+    target.height = Math.ceil(view.height * ratio)
+    target.style.width = `${view.width}px`
+    target.style.height = `${view.height}px`
+    singleRenderTask = page.render({
       canvas: target,
       viewport: view,
-      transform: [ratio, 0, 0, ratio, -bounds.x * scale * ratio, -bounds.y * scale * ratio]
+      transform: [ratio, 0, 0, ratio, 0, 0]
     })
-    await renderTask.promise
+    await singleRenderTask.promise
     if (version !== renderVersion || disposed) return
     error.value = false
     errorDetail.value = ''
-    try {
-      localStorage.setItem(`book-page:${props.url}`, String(pageNumber.value))
-    } catch {
-      /* Reading also works with storage disabled. */
-    }
+    saveReadingPosition(pageIndex)
   } catch (exception) {
     if (
       version === renderVersion &&
@@ -419,53 +785,134 @@ const renderPage = async () => {
     if (version === renderVersion && !disposed) rendering.value = false
   }
 }
+
+const goToPage = (value: number) => {
+  ++chapterVersion
+  if (!Number.isInteger(value)) return
+  const clamped = Math.max(1, Math.min(totalPages.value || 1, value))
+  pageNumber.value = clamped
+  pageInput.value = String(clamped)
+  chapterIndex.value = -1
+  if (!textMode.value && scrollMode.value) {
+    scrollToContinuousPage(clamped, false)
+    void renderContinuousWindow(clamped)
+  }
+}
+
+const jumpToPage = () => {
+  const value = Number(pageInput.value)
+  goToPage(value)
+  pageInput.value = String(pageNumber.value)
+}
+
+const selectChapter = async (index: number) => {
+  chapterIndex.value = index
+  tocOpen.value = false
+  const version = ++chapterVersion
+  const book = pdfDoc
+  const chapter = chapters.value[index]
+  if (!book || !chapter) return
+  try {
+    const destination = typeof chapter.dest === 'string' ? await book.getDestination(chapter.dest) : chapter.dest
+    if (!destination || version !== chapterVersion || book !== pdfDoc || disposed) return
+    const reference = destination[0]
+    const pageIdx =
+      typeof reference === 'number' ? reference : await book.getPageIndex(reference as { num: number; gen: number })
+    if (version === chapterVersion && book === pdfDoc && !disposed) {
+      const target = Math.max(1, Math.min(book.numPages, pageIdx + 1))
+      pageNumber.value = target
+      pageInput.value = String(target)
+      saveReadingPosition(target)
+      if (!textMode.value && scrollMode.value) {
+        await nextTick()
+        scrollToContinuousPage(target, false)
+        void renderContinuousWindow(target)
+      }
+    }
+  } catch {
+    if (version === chapterVersion && !disposed) chapterIndex.value = -1
+  }
+}
+
 const loadBook = async () => {
   const version = ++loadVersion
   ++chapterVersion
   ++renderVersion
-  renderTask?.cancel()
+  singleRenderTask?.cancel()
+  cancelContinuousRenders()
   readingSource?.dispose()
   readingSource = undefined
-  document = undefined
-  pageLayouts.clear()
+  pdfDoc = undefined
+  pageTextCache.clear()
   totalPages.value = 0
   loading.value = true
   error.value = false
   errorDetail.value = ''
   chapters.value = []
   chapterIndex.value = -1
+  tocOpen.value = false
   try {
     await loadingTask?.destroy()
     const pdf = await import('pdfjs-dist')
     if (version !== loadVersion || disposed) return
     if (!/^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(props.url)) throw new Error('Invalid document path')
-    // Vite `?worker` emits a `.js` module worker (application/javascript), avoiding `.mjs` octet-stream MIME errors on Nginx.
     if (!sharedPdfWorkerPort) {
       sharedPdfWorkerPort = new PdfWorker()
     }
     pdf.GlobalWorkerOptions.workerPort = sharedPdfWorkerPort
-    loadingTask = pdf.getDocument({ url: props.url, useSystemFonts: true, isEvalSupported: false })
+    // 启用按需 Range 分片拉取（disableAutoFetch），避免首次打开下载整本 16MB PDF 导致长时间卡白屏。
+    loadingTask = pdf.getDocument({
+      url: props.url,
+      rangeChunkSize: 65536 * 4,
+      disableAutoFetch: true,
+      disableStream: false,
+      useSystemFonts: true,
+      isEvalSupported: false
+    })
     const book = await loadingTask.promise
     if (version !== loadVersion || disposed) return
-    document = book
+    pdfDoc = book
     readingSource = createPdfReadingSource(props.url, book.numPages)
     totalPages.value = book.numPages
+
     let remembered = 1
     try {
       remembered = Number(localStorage.getItem(`book-page:${props.url}`)) || 1
     } catch {
       /* Optional reading position. */
     }
-    const outline = await book.getOutline()
-    if (version !== loadVersion || disposed) return
     const initialPage = props.initialPage
     const requestedPage = initialPage && Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : remembered
     pageNumber.value = Math.max(1, Math.min(book.numPages, Math.floor(requestedPage)))
     pageInput.value = String(pageNumber.value)
-    chapters.value = (outline || []).flatMap((item) => (item.dest ? [{ title: item.title, dest: item.dest }] : []))
+
+    // 先取首页尺寸，立即结束 loading 并渲染首屏；目录在后台异步加载，不阻塞首屏显示。
+    try {
+      const firstPage = await book.getPage(pageNumber.value)
+      if (version === loadVersion && !disposed) {
+        const vp = firstPage.getViewport({ scale: 1 })
+        basePageSize.width = vp.width
+        basePageSize.height = vp.height
+      }
+    } catch {
+      /* Fallback to standard letter ratio. */
+    }
+    if (version !== loadVersion || disposed) return
     loading.value = false
     await nextTick()
-    await renderPage()
+    await renderActiveView()
+
+    // 异步拉取目录，不阻塞首屏渲染。
+    void book
+      .getOutline()
+      .then((outline) => {
+        if (version === loadVersion && !disposed) {
+          chapters.value = (outline || []).flatMap((item) =>
+            item.dest ? [{ title: item.title, dest: item.dest }] : []
+          )
+        }
+      })
+      .catch(() => undefined)
   } catch (exception) {
     if (version === loadVersion && !disposed) {
       loading.value = false
@@ -474,40 +921,74 @@ const loadBook = async () => {
     }
   }
 }
+
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (!tocOpen.value) return
+  if (tocWrapperRef.value && !tocWrapperRef.value.contains(event.target as Node)) {
+    tocOpen.value = false
+  }
+}
+
 watch(pageNumber, (value) => {
   emit('pageChange', value)
   pageInput.value = String(value)
-  readingBlocks.value = []
-  viewport.value?.scrollTo(0, 0)
-  void renderPage()
+  if (textMode.value || !scrollMode.value) {
+    readingBlocks.value = []
+    viewport.value?.scrollTo(0, 0)
+    void renderActiveView()
+  }
 })
-watch([zoom, fitMode, width, textMode], () => {
-  void renderPage()
+
+watch([zoom, fitMode, width, textMode, scrollMode], () => {
+  if (!textMode.value && scrollMode.value) {
+    cancelContinuousRenders()
+    void nextTick(() => {
+      scrollToContinuousPage(pageNumber.value, false)
+      void renderContinuousWindow(pageNumber.value)
+    })
+  } else {
+    cancelContinuousRenders()
+    void renderActiveView()
+  }
 })
+
 watch(height, () => {
-  if (fitMode.value === 'page') void renderPage()
+  if (fitMode.value !== 'page') return
+  if (!textMode.value && scrollMode.value) {
+    cancelContinuousRenders()
+    void nextTick(() => {
+      scrollToContinuousPage(pageNumber.value, false)
+      void renderContinuousWindow(pageNumber.value)
+    })
+  } else {
+    void renderActiveView()
+  }
 })
+
 watch(
   () => props.initialPage,
   (value) => {
-    if (value && value !== pageNumber.value && Number.isSafeInteger(value) && value > 0 && document && !loading.value)
+    if (value && value !== pageNumber.value && Number.isSafeInteger(value) && value > 0 && pdfDoc && !loading.value) {
       goToPage(value)
+    }
   }
 )
+
 watch(
   () => props.url,
   () => {
-    restoreReadingMode()
+    restoreReadingPreferences()
     void loadBook()
   }
 )
+
 onMounted(() => {
-  restoreReadingMode()
+  restoreReadingPreferences()
+  window.document.addEventListener('pointerdown', handleDocumentPointerDown)
   observer = new ResizeObserver((entries) => {
     const rect = entries[0]?.contentRect
     const nextWidth = Math.round(rect?.width || 360)
     const nextHeight = Math.round(rect?.height || 640)
-    if (!explicitMode) textMode.value = !props.preferOriginal && window.innerWidth <= 760
     if (Math.abs(nextWidth - width.value) < 2 && Math.abs(nextHeight - height.value) < 2) return
     if (resizeTimer) clearTimeout(resizeTimer)
     resizeTimer = setTimeout(() => {
@@ -523,14 +1004,18 @@ onMounted(() => {
   }
   void loadBook()
 })
+
 onBeforeUnmount(() => {
   disposed = true
   ++chapterVersion
   ++loadVersion
   ++renderVersion
   if (resizeTimer) clearTimeout(resizeTimer)
+  if (scrollSyncFrame) window.cancelAnimationFrame(scrollSyncFrame)
+  window.document.removeEventListener('pointerdown', handleDocumentPointerDown)
   observer?.disconnect()
-  renderTask?.cancel()
+  singleRenderTask?.cancel()
+  cancelContinuousRenders()
   readingSource?.dispose()
   void loadingTask?.destroy()
   sharedPdfWorkerPort?.terminate()
@@ -544,105 +1029,308 @@ onBeforeUnmount(() => {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  background: #e8eaed;
   color: var(--text);
 }
-.book-reader__tools,
-.book-reader__pagination {
-  display: flex;
+.book-reader--text {
+  background: #ffffff;
+}
+.book-reader__toolbar {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   flex: none;
-  padding: 2px 12px;
-  background: var(--surface, #fff);
+  min-height: 48px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line-strong);
+  background: #f8f9fa;
 }
-.book-reader__source-credit {
-  flex: none;
-  padding: 5px 12px;
-  text-align: center;
-  font-size: 10px;
-  color: var(--muted);
-  background: var(--surface, #fff);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.book-reader button,
-.book-reader select,
-.book-reader input {
-  min-height: 38px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  border-radius: 8px;
-}
-.book-reader button {
-  min-width: 38px;
-  display: inline-flex;
-  justify-content: center;
+.book-reader__toolbar-left,
+.book-reader__toolbar-center,
+.book-reader__toolbar-right {
+  display: flex;
   align-items: center;
-  cursor: pointer;
-}
-.book-reader button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.book-reader button[aria-pressed='true'] {
-  background: #eaf2ee;
-}
-.book-reader :is(button, select, input):focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-.book-reader__title,
-.book-reader select {
+  gap: 6px;
   min-width: 0;
-  flex: 1;
+}
+.book-reader__toolbar-center {
+  justify-content: center;
+  flex-wrap: nowrap;
+}
+.book-reader__toolbar-right {
+  justify-content: flex-end;
+}
+.book-reader__title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
 }
-.book-reader select {
-  max-width: calc(100% - 104px);
+.book-reader__toc-wrap {
+  position: relative;
+  flex: none;
+}
+.book-reader__toc-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.book-reader__toc-trigger:hover,
+.book-reader__toc-trigger[aria-expanded='true'] {
+  background: #e8eaed;
+}
+.book-reader__toc-chevron {
+  transition: transform 0.16s ease;
+}
+.book-reader__toc-chevron.is-open {
+  transform: rotate(180deg);
+}
+.book-reader__toc-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 84vw);
+  max-height: min(68dvh, 520px);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.book-reader__toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.book-reader__toc-close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.book-reader__toc-close:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.book-reader__toc-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.book-reader__toc-list button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.book-reader__toc-list button:hover {
+  background: var(--bg-secondary);
+}
+.book-reader__toc-list button.is-active {
+  background: var(--brand-light);
+  color: var(--brand);
+  font-weight: 600;
+}
+.book-reader__group,
+.book-reader__pager,
+.book-reader__modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #eceef1;
+}
+.book-reader__tool-btn,
+.book-reader__pill-btn,
+.book-reader__readout,
+.book-reader__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.book-reader__icon-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.book-reader__tool-btn:hover:not(:disabled),
+.book-reader__pill-btn:hover:not(:disabled),
+.book-reader__readout:hover:not(:disabled),
+.book-reader__icon-btn:hover:not(:disabled) {
+  background: rgb(0 0 0 / 6%);
+  color: var(--text);
+}
+.book-reader__tool-btn:disabled,
+.book-reader__icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.book-reader__readout {
+  min-width: 46px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.book-reader__readout--static {
+  cursor: default;
+}
+.book-reader__pill-btn {
+  padding: 0 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.book-reader__pill-btn[aria-pressed='true'],
+.book-reader__modes button[aria-pressed='true'] {
+  background: #ffffff;
+  color: var(--brand);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+.book-reader__modes button {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.book-reader__page-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.book-reader__page-box input {
+  width: 44px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--text);
+  text-align: center;
+  font: inherit;
+  font-size: 12px;
 }
 .book-reader__viewport {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: var(--bg, #f5f5f5);
-  padding: 12px;
+  padding: 18px 16px 32px;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   contain: layout paint;
   will-change: scroll-position;
 }
+.book-reader--text .book-reader__viewport {
+  background: #ffffff;
+}
+.book-reader__continuous-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.book-reader__continuous-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: #ffffff;
+  border-radius: 2px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
+}
+.book-reader__slot-placeholder {
+  position: absolute;
+  color: var(--muted);
+  font-size: 13px;
+  pointer-events: none;
+}
+.book-reader__single-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .book-reader__page {
   display: block;
   margin: 0 auto;
-  background: #fff;
-  border-radius: 4px;
-  box-shadow: 0 1px 6px rgb(0 0 0 / 7%);
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
   transform: translateZ(0);
-  will-change: transform;
+}
+.book-reader__continuous-slot .book-reader__page {
+  box-shadow: none;
 }
 .book-reader__text {
-  max-width: 760px;
+  max-width: 780px;
   margin: 0 auto;
+  padding: 12px 16px 36px;
   font-size: 18px;
   line-height: 1.9;
-  padding: 12px 16px 32px;
   overflow-wrap: anywhere;
   color: #212629;
 }
-.book-reader--text .book-reader__viewport {
-  /* PDF text colours are authored against white paper, including in dark mode. */
-  background: #fff;
-}
 .book-reader__text h3 {
   margin: 1.2em 0 0.6em;
-  font-size: 1.13em;
+  font-size: 1.15em;
   line-height: 1.5;
-  color: inherit;
 }
 .book-reader__text p {
   margin: 0 0 0.85em;
@@ -657,124 +1345,116 @@ onBeforeUnmount(() => {
   font-size: 0.84em;
   white-space: pre;
 }
+.book-reader__figure {
+  margin: 18px auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+  text-align: center;
+}
+.book-reader__figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 6px;
+}
 .book-reader__caption {
   color: #697078;
-  font-size: 12px;
-}
-.book-reader__modes {
-  display: flex;
-  flex: none;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 10px;
-  background: var(--bg, #f5f5f5);
-}
-.book-reader__modes button {
-  padding: 0 8px;
   font-size: 13px;
-  min-height: 44px;
+  text-align: center;
 }
-.book-reader__modes button[aria-pressed='true'] {
-  background: var(--panel, #fff);
-  box-shadow: 0 1px 4px #00000008;
-}
-.book-reader__font-size {
-  font-size: 19px;
-}
-.book-reader__font-tools {
-  display: flex;
-  flex: none;
-  gap: 0;
-}
-.book-reader__zoom-tools {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 10px;
-  background: var(--bg, #f5f5f5);
-}
-.book-reader__zoom-tools button {
-  min-width: 34px;
-  min-height: 36px;
-  padding: 0 6px;
-  font-size: 13px;
-}
-.book-reader__zoom-btn {
-  font-size: 17px !important;
-  font-weight: 500;
-}
-.book-reader__zoom-readout {
-  min-width: 48px !important;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary) !important;
-}
-.book-reader__fit-btn {
-  padding: 0 9px !important;
-  border-left: 1px solid var(--line-strong) !important;
-  border-radius: 0 8px 8px 0 !important;
-}
-.book-reader__fit-btn[aria-pressed='true'] {
-  background: var(--panel, #fff) !important;
-  color: var(--brand) !important;
-  box-shadow: 0 1px 4px #00000008;
-}
-@media (max-width: 760px) {
-  .book-reader button,
-  .book-reader select,
-  .book-reader input {
-    min-height: 44px;
-  }
-  .book-reader button {
-    min-width: 44px;
-  }
-  .book-reader__viewport {
-    padding: 8px;
-  }
-  .book-reader__zoom-readout,
-  .book-reader__fit-btn {
-    display: none !important;
-  }
-}
-.book-reader__font-size span {
-  margin-left: 1px;
-  font-size: 12px;
+.book-reader__inline-loading,
+.book-reader__empty-tip {
+  text-align: center;
+  padding: 40px 12px;
+  color: var(--muted);
+  font-size: 14px;
 }
 .book-reader__state {
   text-align: center;
-  padding: 60px 12px;
-  color: var(--muted);
+  padding: 80px 16px;
+  color: var(--text-secondary);
   font-size: 14px;
 }
 .book-reader__error-detail {
   max-width: 460px;
-  margin: 6px auto 12px;
+  margin: 6px auto 14px;
   font-size: 12px;
   color: var(--muted);
-  opacity: 0.85;
   word-break: break-word;
 }
-.book-reader__pagination {
-  justify-content: center;
-  border-top: 1px solid var(--line);
+.book-reader__retry-btn {
+  height: 36px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
 }
-.book-reader__pagination button {
-  font-size: 28px;
-}
-.book-reader__pagination label {
+.book-reader__statusbar {
   display: flex;
   align-items: center;
-  font-size: 14px;
+  justify-content: center;
+  gap: 14px;
+  flex: none;
+  min-height: 28px;
+  padding: 3px 12px max(3px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line-strong);
+  background: #f8f9fa;
+  color: var(--muted);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.book-reader__pagination input {
-  width: 56px;
-  text-align: center;
-  font-size: 16px;
-}
-.book-reader__pagination span {
+.book-reader__source-credit {
   color: var(--muted);
-  padding-right: 10px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.book-toc-fade-enter-active,
+.book-toc-fade-leave-active {
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
+}
+.book-toc-fade-enter-from,
+.book-toc-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+@media (max-width: 960px) {
+  .book-reader__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .book-reader__toolbar-left {
+    flex: 1 1 auto;
+  }
+  .book-reader__toolbar-center {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    padding-top: 2px;
+  }
+  .book-reader__desktop-only {
+    display: none !important;
+  }
+}
+@media (max-width: 640px) {
+  .book-reader__title {
+    display: none;
+  }
+  .book-reader__viewport {
+    padding: 10px 8px 20px;
+  }
+  .book-reader__readout {
+    display: none;
+  }
 }
 </style>

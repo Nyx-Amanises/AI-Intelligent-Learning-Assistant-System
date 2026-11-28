@@ -12,8 +12,8 @@
       }"
       :style="{
         transform: docked ? 'none' : `translate3d(${position.x}px, ${position.y}px, 0)`,
-        '--assistant-width': `${docked ? 44 : WIDTH}px`,
-        '--assistant-height': `${docked ? 44 : HEIGHT}px`
+        '--assistant-width': `${docked ? 34 : WIDTH}px`,
+        '--assistant-height': `${docked ? 34 : HEIGHT}px`
       }"
       :aria-label="`打开${ASSISTANT_NAME}`"
       aria-haspopup="dialog"
@@ -28,7 +28,7 @@
       @click="handleClick"
       @keydown="handleKeydown"
     >
-      <AssistantMark :size="docked ? 26 : 28" />
+      <AssistantMark :size="docked ? 21 : 28" />
       <span v-if="!docked" class="floating-assistant__label">{{ ASSISTANT_NAME }}</span>
     </button>
   </Teleport>
@@ -296,8 +296,8 @@ defineExpose({ buttonRef })
   position: static;
   z-index: auto;
   flex-shrink: 0;
-  padding: 8px;
-  border-radius: 12px;
+  padding: 4px;
+  border-radius: 8px;
   box-shadow: none;
   touch-action: manipulation;
   transition: none;

@@ -35,6 +35,8 @@
             id="global-assistant-panel"
             ref="panelRef"
             class="assistant-panel"
+            :class="{ 'assistant-panel--dragging': panelDragging }"
+            :style="panelStyle"
             role="dialog"
             aria-modal="true"
             :aria-label="ASSISTANT_NAME"
@@ -67,9 +69,11 @@
                 :title="sessionDetail ? sessionDetail.title || '新对话' : ASSISTANT_NAME"
                 :loading="sessionPageLoading"
                 :mobile-sidebar-open="mobileSidebarOpen"
+                :draggable="!isCompactLayout"
                 @open-menu="openMobileSidebar"
                 @refresh="loadSessionPage(true)"
                 @close="closePanel"
+                @drag-start="startPanelDrag"
               />
 
               <div v-if="aiMockMode" class="assistant-mock-notice" role="status">
@@ -173,6 +177,10 @@ const aiConfigChecking = ref(false)
 const { nextZIndex } = useZIndex()
 const overlayZIndex = ref(0)
 const viewport = reactive({ height: 0, width: 0, top: 0, left: 0 })
+const panelOffset = reactive({ x: 0, y: 0 })
+const panelDragging = ref(false)
+let panelDragOrigin: { pointerId: number; startX: number; startY: number; originX: number; originY: number } | null =
+  null
 const overlayStyle = computed(() => ({
   zIndex: overlayZIndex.value,
   top: `${viewport.top}px`,
@@ -180,6 +188,60 @@ const overlayStyle = computed(() => ({
   width: `${viewport.width}px`,
   height: `${viewport.height}px`
 }))
+const panelStyle = computed(() =>
+  isCompactLayout.value || (panelOffset.x === 0 && panelOffset.y === 0)
+    ? undefined
+    : { transform: `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)` }
+)
+
+const clampPanelOffset = (nextX: number, nextY: number) => {
+  const panel = panelRef.value
+  if (!panel) return { x: nextX, y: nextY }
+  const vw = viewport.width || window.innerWidth
+  const vh = viewport.height || window.innerHeight
+  const pad = 16
+  // 面板默认停靠在右下角 (right: 16px, bottom: 16px)，向左上方拖动的位移为负值。
+  const maxLeftShift = Math.max(0, vw - panel.offsetWidth - pad * 2)
+  const maxUpShift = Math.max(0, vh - panel.offsetHeight - pad * 2)
+  return {
+    x: Math.min(0, Math.max(-maxLeftShift, nextX)),
+    y: Math.min(0, Math.max(-maxUpShift, nextY))
+  }
+}
+
+const onPanelPointerMove = (event: PointerEvent) => {
+  if (!panelDragOrigin || event.pointerId !== panelDragOrigin.pointerId) return
+  const clamped = clampPanelOffset(
+    panelDragOrigin.originX + (event.clientX - panelDragOrigin.startX),
+    panelDragOrigin.originY + (event.clientY - panelDragOrigin.startY)
+  )
+  panelOffset.x = clamped.x
+  panelOffset.y = clamped.y
+}
+
+const stopPanelDrag = () => {
+  if (!panelDragOrigin) return
+  panelDragOrigin = null
+  panelDragging.value = false
+  window.removeEventListener('pointermove', onPanelPointerMove)
+  window.removeEventListener('pointerup', stopPanelDrag)
+  window.removeEventListener('pointercancel', stopPanelDrag)
+}
+
+const startPanelDrag = (event: PointerEvent) => {
+  if (isCompactLayout.value || !event.isPrimary || event.button !== 0) return
+  panelDragOrigin = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originX: panelOffset.x,
+    originY: panelOffset.y
+  }
+  panelDragging.value = true
+  window.addEventListener('pointermove', onPanelPointerMove)
+  window.addEventListener('pointerup', stopPanelDrag)
+  window.addEventListener('pointercancel', stopPanelDrag)
+}
 
 const syncViewport = () => {
   const visual = window.visualViewport
@@ -187,6 +249,11 @@ const syncViewport = () => {
   viewport.width = visual?.width || window.innerWidth
   viewport.top = visual?.offsetTop || 0
   viewport.left = visual?.offsetLeft || 0
+  if (panelOffset.x !== 0 || panelOffset.y !== 0) {
+    const clamped = clampPanelOffset(panelOffset.x, panelOffset.y)
+    panelOffset.x = clamped.x
+    panelOffset.y = clamped.y
+  }
 }
 
 onMounted(() => {
@@ -197,6 +264,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopPanelDrag()
   window.removeEventListener('resize', syncViewport)
   window.visualViewport?.removeEventListener('resize', syncViewport)
   window.visualViewport?.removeEventListener('scroll', syncViewport)
@@ -438,6 +506,10 @@ defineExpose({ openPracticeAnalysis })
   box-shadow: var(--shadow-xl);
   outline: none;
   overflow: hidden;
+}
+.assistant-panel--dragging {
+  transition: none !important;
+  user-select: none;
 }
 
 /* 子组件里的按钮也统一使用品牌色焦点环。 */

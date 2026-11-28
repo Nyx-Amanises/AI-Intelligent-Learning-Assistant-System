@@ -1,5 +1,9 @@
 <template>
-  <header class="assistant-topbar">
+  <header
+    class="assistant-topbar"
+    :class="{ 'assistant-topbar--draggable': draggable }"
+    @pointerdown="handlePointerDown"
+  >
     <button
       ref="menuButtonRef"
       type="button"
@@ -11,7 +15,7 @@
       <AppIcon name="menu" :size="19" />
     </button>
     <div class="assistant-topbar__title-block">
-      <h1 :title="title">{{ title }}</h1>
+      <h1 :title="draggable ? `${title}（按住此处可拖动窗口）` : title">{{ title }}</h1>
     </div>
     <div class="assistant-topbar__actions">
       <button
@@ -40,17 +44,25 @@ import { ref } from 'vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
 
-defineProps<{
+const props = defineProps<{
   title: string
   loading: boolean
   mobileSidebarOpen: boolean
+  draggable?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'open-menu'): void
   (event: 'refresh'): void
   (event: 'close'): void
+  (event: 'drag-start', pointerEvent: PointerEvent): void
 }>()
+
+const handlePointerDown = (event: PointerEvent) => {
+  if (!props.draggable) return
+  if ((event.target as HTMLElement | null)?.closest('button, a, input, select, textarea')) return
+  emit('drag-start', event)
+}
 
 /** 移动端菜单按钮，收起侧栏后焦点回到这里。 */
 const menuButtonRef = ref<HTMLButtonElement | null>(null)
@@ -67,6 +79,14 @@ defineExpose({ menuButtonRef })
   gap: 12px;
   min-height: 44px;
   margin-bottom: 16px;
+}
+.assistant-topbar--draggable {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.assistant-topbar--draggable:active {
+  cursor: grabbing;
 }
 
 .assistant-topbar__title-block {

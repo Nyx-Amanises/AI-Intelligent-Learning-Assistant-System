@@ -1,70 +1,158 @@
 <template>
   <el-dialog
     v-model="visible"
-    :width="documentUrl ? 'min(860px, 94vw)' : 'min(600px, 92vw)'"
+    :width="isReadingView ? '100vw' : 'min(620px, 92vw)'"
+    :fullscreen="isReadingView"
     align-center
     append-to-body
     modal-class="resource-source-overlay"
     class="resource-source-dialog"
-    :class="{ 'resource-source-dialog--reading': documentUrl && !bookInfoVisible }"
+    :class="{ 'resource-source-dialog--reading': isReadingView }"
     header-class="resource-source-dialog__header"
     :show-close="false"
     @focusout.capture="allowNoteFocus"
     @keydown.tab.capture="allowNoteFocus"
     @closed="emit('closed')"
   >
-    <template #header="{ titleId }">
+    <template v-if="!isReadingView" #header="{ titleId }">
       <div class="resource-source-navigation">
         <button type="button" class="resource-icon-button" aria-label="返回资源列表" @click="visible = false">
           <MobileIcon name="back" :size="24" />
         </button>
-        <h2 :id="titleId">{{ documentUrl && !bookInfoVisible ? '阅读教材' : '资料详情' }}</h2>
+        <h2 :id="titleId">资料详情</h2>
         <button
           v-if="documentUrl"
           type="button"
           class="resource-icon-button"
-          :aria-label="bookInfoVisible ? '返回教材阅读' : '查看作者与来源'"
-          :aria-pressed="bookInfoVisible"
-          @click="bookInfoVisible = !bookInfoVisible"
+          aria-label="返回教材阅读"
+          title="返回教材阅读"
+          @click="bookInfoVisible = false"
+        >
+          <AppIcon name="book-open" :size="20" />
+        </button>
+        <span v-else aria-hidden="true" />
+      </div>
+    </template>
+
+    <div v-if="loading" class="resource-detail-loading" role="status" aria-label="正在加载来源">
+      <span class="skeleton resource-skeleton-title" /><span class="skeleton resource-skeleton-line" /><span
+        class="skeleton resource-skeleton-line"
+      />
+    </div>
+
+    <EmptyState v-else-if="error || !detail" class="resource-empty" variant="error" title="暂时无法加载来源">
+      <el-button v-if="targetId" class="resource-soft-button" @click="emit('reload', targetId)">重新加载</el-button>
+    </EmptyState>
+
+    <PdfBookReader
+      v-else-if="isReadingView && documentUrl"
+      :key="detail.id"
+      :url="documentUrl"
+      :resource-id="detail.id"
+      :initial-page="readerPage"
+      :prefer-original="foundationBookReading[documentUrl]?.preferOriginal"
+      :source-credit="
+        isOpenStaxBook ? { label: 'Access for free at openstax.org.', url: 'https://openstax.org/' } : undefined
+      "
+      :title="detail.title || ''"
+      show-back
+      @close="visible = false"
+      @progress="readingProgress = $event"
+      @page-change="readerPage = $event"
+    >
+      <template #toolbar-end>
+        <a
+          v-if="
+            !isAdminTab &&
+            detail.accessMode !== 'CATALOG_ONLY' &&
+            detail.status === 'PUBLISHED' &&
+            (documentUrl || allowHttpsUrl(detail.downloadUrl))
+          "
+          class="reader-action-btn"
+          :aria-label="documentUrl ? '下载完整 PDF' : '获取完整文件'"
+          :title="documentUrl ? '下载完整 PDF' : '获取完整文件'"
+          :href="documentUrl || allowHttpsUrl(detail.downloadUrl)"
+          :download="documentUrl ? `${detail.title}.pdf` : undefined"
+          target="_blank"
+          rel="noopener noreferrer"
         >
           <svg
-            width="21"
-            height="21"
+            width="18"
+            height="18"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.6"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5" />
+          </svg>
+        </a>
+
+        <button
+          v-if="!isAdminTab"
+          type="button"
+          class="reader-action-btn resource-bookmark"
+          :class="{ 'is-active': detail.bookmarked }"
+          :aria-label="detail.bookmarked ? '取消收藏' : '收藏资源'"
+          :title="detail.bookmarked ? '取消收藏' : '收藏资源'"
+          :aria-pressed="detail.bookmarked"
+          :aria-busy="bookmarkLoading"
+          :disabled="bookmarkLoading"
+          @click="emit('toggle-bookmark', detail)"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            :fill="detail.bookmarked ? 'currentColor' : 'none'"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
+          </svg>
+        </button>
+
+        <span class="resource-reader-assistant-slot" />
+
+        <a
+          class="reader-action-btn"
+          aria-label="在浏览器新标签页打开原生 PDF"
+          title="新标签页打开 PDF"
+          :href="documentUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <AppIcon name="arrow-up-right" :size="17" />
+        </a>
+
+        <button
+          type="button"
+          class="reader-action-btn"
+          aria-label="查看作者与来源"
+          title="查看作者与来源"
+          @click="bookInfoVisible = true"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
             aria-hidden="true"
           >
             <circle cx="12" cy="12" r="9" />
             <path d="M12 10v7M12 6.5v1" />
           </svg>
         </button>
-        <span v-else aria-hidden="true" />
-      </div>
-    </template>
-    <div v-if="loading" class="resource-detail-loading" role="status" aria-label="正在加载来源">
-      <span class="skeleton resource-skeleton-title" /><span class="skeleton resource-skeleton-line" /><span
-        class="skeleton resource-skeleton-line"
-      />
-    </div>
-    <EmptyState v-else-if="error || !detail" class="resource-empty" variant="error" title="暂时无法加载来源">
-      <el-button v-if="targetId" class="resource-soft-button" @click="emit('reload', targetId)">重新加载</el-button>
-    </EmptyState>
-    <PdfBookReader
-      v-else-if="documentUrl && !bookInfoVisible"
-      :key="detail?.id"
-      :url="documentUrl"
-      :resource-id="detail?.id"
-      :initial-page="readerPage"
-      :prefer-original="foundationBookReading[documentUrl]?.preferOriginal"
-      :source-credit="
-        isOpenStaxBook ? { label: 'Access for free at openstax.org.', url: 'https://openstax.org/' } : undefined
-      "
-      :title="detail?.title || ''"
-      @progress="readingProgress = $event"
-      @page-change="readerPage = $event"
-    />
+      </template>
+    </PdfBookReader>
+
     <div v-else-if="detail" class="resource-detail">
       <h3>{{ detail.title }}</h3>
       <p v-if="detail.summary" class="resource-detail__summary">{{ detail.summary }}</p>
@@ -133,7 +221,8 @@
         <p>{{ detail.contentText }}</p>
       </details>
     </div>
-    <template v-if="detail && !loading" #footer>
+
+    <template v-if="detail && !loading && !isReadingView" #footer>
       <div class="resource-detail-actions">
         <el-button
           v-if="isAdminTab && isAdmin"
@@ -143,14 +232,9 @@
           @click="emit('change-status', detail, detail.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
           >{{ detail.status === 'PUBLISHED' ? '下架' : '上架' }}</el-button
         >
-        <el-button
-          v-else-if="detail.resourceType === 'INTERNAL'"
-          class="resource-soft-button"
-          :loading="importingId === detail.id"
-          :disabled="importingId !== null || detail.status !== 'PUBLISHED'"
-          @click="emit('start-learning', detail)"
-          >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
-        >
+        <el-button v-else-if="documentUrl" class="resource-soft-button" @click="bookInfoVisible = false">
+          返回阅读教材
+        </el-button>
         <a
           v-else-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
           class="resource-link-button"
@@ -159,7 +243,16 @@
           rel="noopener noreferrer"
           >{{ formatReadingLabel(detail) }} <AppIcon name="arrow-up-right" :size="15"
         /></a>
+        <el-button
+          v-else-if="detail.resourceType === 'INTERNAL'"
+          class="resource-soft-button"
+          :loading="importingId === detail.id"
+          :disabled="importingId !== null || detail.status !== 'PUBLISHED'"
+          @click="emit('start-learning', detail)"
+          >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
+        >
         <el-button v-else class="resource-soft-button" disabled>暂不可用</el-button>
+
         <a
           v-if="
             !isAdminTab &&
@@ -213,15 +306,6 @@
             <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
           </svg>
         </button>
-        <span v-if="documentUrl && !bookInfoVisible" class="resource-reader-assistant-slot" />
-      </div>
-      <div
-        v-if="documentUrl && !bookInfoVisible"
-        class="resource-reading-progress"
-        role="status"
-        aria-label="阅读进度，按当前页码计算"
-      >
-        已读 {{ readingProgress }}%
       </div>
     </template>
   </el-dialog>
@@ -285,12 +369,14 @@ const readingProgress = ref(0)
 const { visible: noteVisible } = useNoteWorkspace()
 
 const allowNoteFocus = (event: Event) => {
-  // ElDrawer keeps an internal focus trap even without trap-focus; allow both split panes to receive focus.
   if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
 }
 
 const documentUrl = computed(() => resolveOpenBookPdfUrl(props.detail?.documentUrl))
 const isOpenStaxBook = computed(() => isOpenStaxSourceUrl(props.detail?.sourceUrl))
+const isReadingView = computed(() =>
+  Boolean(!props.loading && !props.error && props.detail && documentUrl.value && !bookInfoVisible.value)
+)
 
 watch(
   () => [props.modelValue, props.targetId] as const,
@@ -312,6 +398,29 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.reader-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-decoration: none;
+  cursor: pointer;
+}
+.reader-action-btn:hover:not(:disabled) {
+  background: rgb(0 0 0 / 6%);
+  color: var(--text);
+}
+.reader-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .resource-download-link {
   display: inline-flex;
   align-items: center;
@@ -417,22 +526,31 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   max-width: calc(100vw - 24px);
-  max-height: min(96dvh, 1080px);
+  max-height: min(94dvh, 960px);
   padding: 0;
   border-radius: 16px;
   overflow: hidden;
   transition:
     margin-right var(--duration) var(--ease-out),
+    width var(--duration) var(--ease-out),
     max-width var(--duration) var(--ease-out);
 }
 :global(:root .el-dialog.resource-source-dialog--reading) {
-  height: min(96dvh, 1080px);
+  width: 100vw !important;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 !important;
+  border-radius: 0;
 }
 :global(:root .el-dialog__header.resource-source-dialog__header) {
   flex: none;
-  padding: 4px 12px;
+  padding: 6px 12px;
   margin-right: 0;
   border-bottom: 1px solid var(--line);
+}
+:global(:root .el-dialog.resource-source-dialog--reading .el-dialog__header) {
+  display: none;
 }
 :global(:root .el-dialog.resource-source-dialog .el-dialog__body) {
   flex: 1 1 auto;
@@ -448,16 +566,20 @@ onUnmounted(() => {
 }
 :global(:root .el-dialog.resource-source-dialog .el-dialog__footer) {
   flex: none;
-  padding: 8px 16px max(8px, env(safe-area-inset-bottom));
+  padding: 10px 18px max(10px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
 }
 :global(:root .el-dialog.resource-source-dialog--reading .el-dialog__footer) {
-  padding: 4px 14px max(4px, env(safe-area-inset-bottom));
+  display: none;
 }
 @media (min-width: 1100px) {
   :global(body.note-split-open .el-dialog.resource-source-dialog) {
-    margin-right: 476px;
-    max-width: calc(100vw - 496px);
+    margin-right: 460px !important;
+    max-width: calc(100vw - 460px);
+  }
+  :global(body.note-split-open .el-dialog.resource-source-dialog--reading) {
+    width: calc(100vw - 460px) !important;
+    margin-left: 0 !important;
   }
 }
 @media (max-width: 760px) {
@@ -573,18 +695,12 @@ onUnmounted(() => {
   flex: 1;
 }
 .resource-reader-assistant-slot {
-  display: flex;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
-}
-.resource-reading-progress {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.4;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
 }
 .resource-admin-content {
   margin-top: 20px;
