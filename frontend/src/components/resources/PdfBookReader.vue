@@ -183,7 +183,6 @@
 
         <div class="book-reader__group" role="group" aria-label="翻页方式">
           <button
-            v-if="!textMode"
             type="button"
             class="book-reader__pill-btn"
             :aria-pressed="scrollMode"
@@ -223,7 +222,7 @@
     <div
       ref="viewport"
       class="book-reader__viewport"
-      :class="{ 'book-reader__viewport--continuous': !textMode && scrollMode }"
+      :class="{ 'book-reader__viewport--continuous': scrollMode }"
       @scroll.passive="handleViewportScroll"
     >
       <div v-if="error" class="book-reader__state" role="alert">
@@ -236,7 +235,54 @@
         <p>正在加载教材首页…</p>
       </div>
 
-      <!-- 图文重排模式 -->
+      <!-- 图文重排：连续上下滚动模式 -->
+      <div
+        v-else-if="textMode && scrollMode"
+        class="book-reader__text-continuous"
+        :style="{ fontSize: `${fontSize}px` }"
+      >
+        <div v-if="continuousTextRange.start > 1" class="book-reader__text-edge-action">
+          <button type="button" class="book-reader__edge-btn" :disabled="loadingPrevText" @click="loadPreviousTextPage">
+            {{ loadingPrevText ? '正在加载上一页…' : `加载上一页（第 ${continuousTextRange.start - 1} 页）` }}
+          </button>
+        </div>
+
+        <article
+          v-for="p in continuousTextPages"
+          :key="p"
+          :ref="(el) => setTextPageRef(p, el as HTMLElement | null)"
+          :data-page="p"
+          class="book-reader__text book-reader__text--section"
+          :aria-label="`第 ${p} 页图文重排`"
+        >
+          <div class="book-reader__text-divider">第 {{ p }} 页</div>
+          <p v-if="loadingTextPages.has(p)" class="book-reader__inline-loading" role="status">
+            正在排版第 {{ p }} 页图文…
+          </p>
+          <template v-else-if="textPageBlocks[p]?.length">
+            <template v-for="(block, index) in textPageBlocks[p]" :key="index">
+              <figure v-if="block.type === 'figure' && block.imageUrl" class="book-reader__figure">
+                <img :src="block.imageUrl" :alt="`第 ${p} 页图解`" loading="lazy" />
+              </figure>
+              <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
+              <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
+              <p v-else :class="{ 'book-reader__caption': block.type === 'caption' }">
+                <BookTextRuns :runs="block.runs" />
+              </p>
+            </template>
+          </template>
+          <p v-else class="book-reader__empty-tip">本页以整版图片为主，请切换「原版」查看。</p>
+        </article>
+
+        <div v-if="continuousTextRange.end < totalPages" class="book-reader__text-edge-action">
+          <button type="button" class="book-reader__edge-btn" @click="appendNextTextPage">
+            继续加载第 {{ continuousTextRange.end + 1 }} 页
+          </button>
+        </div>
+        <p v-else-if="totalPages > 0" class="book-reader__text-end-tip">已到全书末尾</p>
+      </div>
+
+      <!-- 图文重排：单页翻页模式 -->
       <article
         v-else-if="textMode"
         class="book-reader__text"
@@ -377,6 +423,21 @@ const continuousCanvasRefs = new Map<number, HTMLCanvasElement>()
 const activeContinuousTasks = new Map<number, RenderTask>()
 const pageTextCache = new Map<number, ReadingBlock[]>()
 
+const continuousTextRange = reactive({ start: 1, end: 1 })
+const textPageBlocks = reactive<Record<number, ReadingBlock[]>>({})
+const loadingTextPages = reactive(new Set<number>())
+const loadingPrevText = ref(false)
+const textPageRefs = new Map<number, HTMLElement>()
+const continuousTextPages = computed(() => {
+  if (totalPages.value <= 0) return []
+  const start = Math.max(1, Math.min(totalPages.value, continuousTextRange.start))
+  const end = Math.max(start, Math.min(totalPages.value, continuousTextRange.end))
+  const pages: number[] = []
+  for (let p = start; p <= end; p++) pages.push(p)
+  return pages
+})
+let textStreamVersion = 0
+
 let explicitMode = false
 let pdfDoc: PDFDocumentProxy | undefined
 let readingSource: ReturnType<typeof createPdfReadingSource> | undefined
@@ -499,6 +560,117 @@ const setContinuousCanvasRef = (pageNum: number, el: HTMLCanvasElement | null) =
   else continuousCanvasRefs.delete(pageNum)
 }
 
+const setTextPageRef = (pageNum: number, el: HTMLElement | null) => {
+  if (el) textPageRefs.set(pageNum, el)
+  else textPageRefs.delete(pageNum)
+}
+
+const loadReflowPage = async (pageIndex: number, isStale: () => boolean): Promise<ReadingBlock[] | null> => {
+  const book = pdfDoc
+  if (!book || pageIndex < 1 || pageIndex > book.numPages) return null
+  const cached = pageTextCache.get(pageIndex)
+  if (cached) return cached
+  const page = await book.getPage(pageIndex)
+  if (isStale() || disposed || book !== pdfDoc) return null
+  const base = page.getViewport({ scale: 1 })
+  const richText = await readingSource?.page(pageIndex, base.width, base.height)
+  if (isStale() || disposed || book !== pdfDoc) return null
+  const text = richText || (await page.getTextContent())
+  if (isStale() || disposed || book !== pdfDoc) return null
+  const reflowed = reflowPdfText(
+    text.items.filter((item) => 'str' in item),
+    text.styles,
+    base.height
+  )
+  const merged = await extractReflowFigures(page, reflowed, isStale)
+  if (isStale() || disposed || book !== pdfDoc) return null
+  pageTextCache.set(pageIndex, merged)
+  if (pageTextCache.size > 30) pageTextCache.delete(pageTextCache.keys().next().value!)
+  return merged
+}
+
+const ensureTextPageLoaded = async (pageIndex: number, version: number) => {
+  if (!pdfDoc || pageIndex < 1 || pageIndex > pdfDoc.numPages) return
+  if (textPageBlocks[pageIndex]) return
+  if (loadingTextPages.has(pageIndex)) return
+  loadingTextPages.add(pageIndex)
+  try {
+    const blocks = await loadReflowPage(pageIndex, () => version !== textStreamVersion)
+    if (blocks && version === textStreamVersion && !disposed) {
+      textPageBlocks[pageIndex] = blocks
+    }
+  } catch {
+    if (version === textStreamVersion && !disposed && !textPageBlocks[pageIndex]) {
+      textPageBlocks[pageIndex] = []
+    }
+  } finally {
+    loadingTextPages.delete(pageIndex)
+  }
+}
+
+const resetContinuousTextAround = async (targetPage: number) => {
+  if (!pdfDoc || loading.value || !textMode.value || !scrollMode.value || disposed) return
+  const version = ++textStreamVersion
+  const clamped = Math.max(1, Math.min(pdfDoc.numPages, targetPage))
+  continuousTextRange.start = clamped
+  continuousTextRange.end = Math.min(pdfDoc.numPages, clamped + 1)
+  loadingTextPages.clear()
+  programmaticScrollUntil = Date.now() + 450
+  await nextTick()
+  viewport.value?.scrollTo({ top: 0, behavior: 'auto' })
+  await ensureTextPageLoaded(clamped, version)
+  if (continuousTextRange.end > clamped && version === textStreamVersion && !disposed) {
+    void ensureTextPageLoaded(clamped + 1, version)
+  }
+}
+
+const appendNextTextPage = async () => {
+  if (!pdfDoc || !textMode.value || !scrollMode.value || disposed) return
+  if (continuousTextRange.end >= pdfDoc.numPages) return
+  const version = textStreamVersion
+  const nextPage = continuousTextRange.end + 1
+  continuousTextRange.end = nextPage
+  await ensureTextPageLoaded(nextPage, version)
+}
+
+const loadPreviousTextPage = async () => {
+  if (!pdfDoc || !textMode.value || !scrollMode.value || disposed || loadingPrevText.value) return
+  if (continuousTextRange.start <= 1) return
+  const container = viewport.value
+  const prevScrollHeight = container?.scrollHeight || 0
+  const prevScrollTop = container?.scrollTop || 0
+  const version = textStreamVersion
+  const prevPage = continuousTextRange.start - 1
+  loadingPrevText.value = true
+  continuousTextRange.start = prevPage
+  try {
+    await ensureTextPageLoaded(prevPage, version)
+    await nextTick()
+    if (container && version === textStreamVersion && !disposed) {
+      const delta = container.scrollHeight - prevScrollHeight
+      programmaticScrollUntil = Date.now() + 300
+      container.scrollTop = prevScrollTop + Math.max(0, delta)
+    }
+  } finally {
+    loadingPrevText.value = false
+  }
+}
+
+const scrollToTextPage = async (targetPage: number) => {
+  if (!pdfDoc || !textMode.value || !scrollMode.value) return
+  if (targetPage < continuousTextRange.start || targetPage > continuousTextRange.end) {
+    await resetContinuousTextAround(targetPage)
+    return
+  }
+  await nextTick()
+  const container = viewport.value
+  const section = textPageRefs.get(targetPage)
+  if (container && section) {
+    programmaticScrollUntil = Date.now() + 450
+    container.scrollTo({ top: Math.max(0, section.offsetTop - 12), behavior: 'auto' })
+  }
+}
+
 const cancelContinuousRenders = () => {
   ++continuousVersion
   for (const task of activeContinuousTasks.values()) task.cancel()
@@ -591,12 +763,51 @@ const renderContinuousWindow = async (centerPage: number) => {
 }
 
 const handleViewportScroll = () => {
-  if (textMode.value || !scrollMode.value || !pdfDoc || loading.value) return
+  if (!scrollMode.value || !pdfDoc || loading.value) return
   if (scrollSyncFrame) return
   scrollSyncFrame = window.requestAnimationFrame(() => {
     scrollSyncFrame = 0
     const container = viewport.value
-    if (!container || !pdfDoc || textMode.value || !scrollMode.value) return
+    if (!container || !pdfDoc || !scrollMode.value) return
+
+    // 重排模式连续滚动：实时更新当前页码，滚到底部附近自动衔接下一页。
+    if (textMode.value) {
+      if (Date.now() >= programmaticScrollUntil) {
+        const probeY = container.scrollTop + container.clientHeight * 0.28
+        let bestPage = pageNumber.value
+        let bestDist = Infinity
+        for (const p of continuousTextPages.value) {
+          const el = textPageRefs.get(p)
+          if (!el) continue
+          const top = el.offsetTop
+          const bottom = top + el.offsetHeight
+          if (probeY >= top && probeY <= bottom) {
+            bestPage = p
+            break
+          }
+          const dist = Math.min(Math.abs(probeY - top), Math.abs(probeY - bottom))
+          if (dist < bestDist) {
+            bestDist = dist
+            bestPage = p
+          }
+        }
+        if (bestPage !== pageNumber.value) {
+          pageNumber.value = bestPage
+          pageInput.value = String(bestPage)
+          saveReadingPosition(bestPage)
+        }
+      }
+      const distanceToBottom = container.scrollHeight - container.scrollTop - container.clientHeight
+      if (
+        distanceToBottom < 480 &&
+        continuousTextRange.end < pdfDoc.numPages &&
+        !loadingTextPages.has(continuousTextRange.end)
+      ) {
+        void appendNextTextPage()
+      }
+      return
+    }
+
     if (Date.now() < programmaticScrollUntil) {
       void renderContinuousWindow(pageNumber.value)
       return
@@ -637,7 +848,7 @@ const saveReadingPosition = (pageIdx: number) => {
 const extractReflowFigures = async (
   page: PDFPageProxy,
   blocks: ReadingBlock[],
-  version: number
+  isStale: () => boolean
 ): Promise<ReadingBlock[]> => {
   const base = page.getViewport({ scale: 1 })
   let hasEmbeddedImage = false
@@ -661,7 +872,7 @@ const extractReflowFigures = async (
   const task = page.render({ canvas: offscreen, viewport: view })
   try {
     await task.promise
-    if (version !== renderVersion || disposed) return blocks
+    if (isStale() || disposed) return blocks
     const ctx = offscreen.getContext('2d', { willReadFrequently: true })
     if (!ctx) return blocks
     const pixels = ctx.getImageData(0, 0, offscreen.width, offscreen.height)
@@ -706,6 +917,11 @@ const renderActiveView = async () => {
   const book = pdfDoc
   if (!book || loading.value || disposed) return
 
+  if (textMode.value && scrollMode.value) {
+    await resetContinuousTextAround(pageNumber.value)
+    return
+  }
+
   if (!textMode.value && scrollMode.value) {
     await nextTick()
     scrollToContinuousPage(pageNumber.value, false)
@@ -721,33 +937,20 @@ const renderActiveView = async () => {
     if (previous) await previous.promise.catch(() => undefined)
     if (version !== renderVersion || disposed) return
     const pageIndex = pageNumber.value
-    const page = await book.getPage(pageIndex)
-    if (version !== renderVersion || disposed) return
-    const base = page.getViewport({ scale: 1 })
 
     if (textMode.value) {
-      let cached = pageTextCache.get(pageIndex)
-      if (!cached) {
-        const richText = await readingSource?.page(pageIndex, base.width, base.height)
-        if (version !== renderVersion || disposed) return
-        const text = richText || (await page.getTextContent())
-        if (version !== renderVersion || disposed) return
-        const reflowed = reflowPdfText(
-          text.items.filter((item) => 'str' in item),
-          text.styles,
-          base.height
-        )
-        cached = await extractReflowFigures(page, reflowed, version)
-        if (version !== renderVersion || disposed) return
-        pageTextCache.set(pageIndex, cached)
-        if (pageTextCache.size > 12) pageTextCache.delete(pageTextCache.keys().next().value!)
-      }
-      readingBlocks.value = cached
+      const blocks = await loadReflowPage(pageIndex, () => version !== renderVersion)
+      if (!blocks || version !== renderVersion || disposed) return
+      readingBlocks.value = blocks
       error.value = false
       errorDetail.value = ''
       saveReadingPosition(pageIndex)
       return
     }
+
+    const page = await book.getPage(pageIndex)
+    if (version !== renderVersion || disposed) return
+    const base = page.getViewport({ scale: 1 })
 
     const target = canvas.value
     if (!target) return
@@ -793,9 +996,13 @@ const goToPage = (value: number) => {
   pageNumber.value = clamped
   pageInput.value = String(clamped)
   chapterIndex.value = -1
-  if (!textMode.value && scrollMode.value) {
-    scrollToContinuousPage(clamped, false)
-    void renderContinuousWindow(clamped)
+  if (scrollMode.value) {
+    if (textMode.value) {
+      void scrollToTextPage(clamped)
+    } else {
+      scrollToContinuousPage(clamped, false)
+      void renderContinuousWindow(clamped)
+    }
   }
 }
 
@@ -823,10 +1030,14 @@ const selectChapter = async (index: number) => {
       pageNumber.value = target
       pageInput.value = String(target)
       saveReadingPosition(target)
-      if (!textMode.value && scrollMode.value) {
-        await nextTick()
-        scrollToContinuousPage(target, false)
-        void renderContinuousWindow(target)
+      if (scrollMode.value) {
+        if (textMode.value) {
+          void scrollToTextPage(target)
+        } else {
+          await nextTick()
+          scrollToContinuousPage(target, false)
+          void renderContinuousWindow(target)
+        }
       }
     }
   } catch {
@@ -840,6 +1051,9 @@ const loadBook = async () => {
   ++renderVersion
   singleRenderTask?.cancel()
   cancelContinuousRenders()
+  ++textStreamVersion
+  for (const key of Object.keys(textPageBlocks)) delete textPageBlocks[Number(key)]
+  loadingTextPages.clear()
   readingSource?.dispose()
   readingSource = undefined
   pdfDoc = undefined
@@ -932,7 +1146,7 @@ const handleDocumentPointerDown = (event: PointerEvent) => {
 watch(pageNumber, (value) => {
   emit('pageChange', value)
   pageInput.value = String(value)
-  if (textMode.value || !scrollMode.value) {
+  if (!scrollMode.value) {
     readingBlocks.value = []
     viewport.value?.scrollTo(0, 0)
     void renderActiveView()
@@ -940,13 +1154,18 @@ watch(pageNumber, (value) => {
 })
 
 watch([zoom, fitMode, width, textMode, scrollMode], () => {
-  if (!textMode.value && scrollMode.value) {
+  if (textMode.value && scrollMode.value) {
+    cancelContinuousRenders()
+    void resetContinuousTextAround(pageNumber.value)
+  } else if (!textMode.value && scrollMode.value) {
+    ++textStreamVersion
     cancelContinuousRenders()
     void nextTick(() => {
       scrollToContinuousPage(pageNumber.value, false)
       void renderContinuousWindow(pageNumber.value)
     })
   } else {
+    ++textStreamVersion
     cancelContinuousRenders()
     void renderActiveView()
   }
@@ -1016,6 +1235,9 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   singleRenderTask?.cancel()
   cancelContinuousRenders()
+  ++textStreamVersion
+  for (const key of Object.keys(textPageBlocks)) delete textPageBlocks[Number(key)]
+  loadingTextPages.clear()
   readingSource?.dispose()
   void loadingTask?.destroy()
   sharedPdfWorkerPort?.terminate()
@@ -1326,6 +1548,59 @@ onBeforeUnmount(() => {
   line-height: 1.9;
   overflow-wrap: anywhere;
   color: #212629;
+}
+.book-reader__text-continuous {
+  max-width: 780px;
+  margin: 0 auto;
+  padding-bottom: 40px;
+}
+.book-reader__text--section {
+  padding: 4px 16px 24px;
+}
+.book-reader__text-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 18px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.book-reader__text-divider::before,
+.book-reader__text-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.book-reader__text-edge-action {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+}
+.book-reader__edge-btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+.book-reader__edge-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.book-reader__edge-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.book-reader__text-end-tip {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 16px 0;
 }
 .book-reader__text h3 {
   margin: 1.2em 0 0.6em;
