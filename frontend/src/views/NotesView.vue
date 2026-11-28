@@ -244,6 +244,7 @@
               <template #dropdown
                 ><el-dropdown-menu
                   ><el-dropdown-item command="open">打开小记</el-dropdown-item
+                  ><el-dropdown-item command="flashcards">转成闪卡</el-dropdown-item
                   ><el-dropdown-item command="favorite">{{ note.favorite ? '取消置顶' : '置顶' }}</el-dropdown-item
                   ><el-dropdown-item command="delete" divided class="menu-item--danger"
                     >删除小记</el-dropdown-item
@@ -335,9 +336,12 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
+import { generateFlashcardsFromNoteApi } from '@/api/modules/review'
 import {
   createNotebookApi,
   deleteNotebookApi,
@@ -369,6 +373,7 @@ const NOTEBOOK_COLORS = [
 ]
 const notebookColor = (value?: string | null) =>
   NOTEBOOK_COLORS.find((color) => color.value === value) || NOTEBOOK_COLORS[0]!
+const router = useRouter()
 const noteWorkspace = useNoteWorkspace()
 const activeTab = ref<NotesTab>('notes')
 const notes = ref<PersonalNote[]>([])
@@ -607,6 +612,21 @@ function handleCreate() {
 async function handleNoteCommand(command: string, note: PersonalNote) {
   if (command === 'open') return openExistingNote(note.id)
   if (noteBusyIds.has(note.id)) return
+  if (command === 'flashcards') {
+    noteBusyIds.add(note.id)
+    actionError.value = ''
+    try {
+      const res = await generateFlashcardsFromNoteApi(note.id, 6)
+      const count = res.data.data?.createdCount ?? 0
+      ElMessage.success(count > 0 ? `已从笔记生成 ${count} 张闪卡，可在间隔复习中刷背` : '该笔记要点已转过闪卡')
+      void router.push('/review')
+    } catch (error) {
+      actionError.value = getErrorMessage(error, '生成闪卡失败，请稍后重试')
+    } finally {
+      noteBusyIds.delete(note.id)
+    }
+    return
+  }
   if (command === 'delete' && !(await confirmDanger(`删除“${noteTitle(note)}”？`, { title: '删除小记' }))) return
   if (!['favorite', 'delete'].includes(command)) return
   noteBusyIds.add(note.id)

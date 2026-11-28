@@ -6,6 +6,7 @@
         <p class="page-desc">看看错在哪里，再做一遍。重做会保留原成绩，掌握后可以手动移出错题本。</p>
       </div>
       <div class="toolbar toolbar--flush">
+        <el-button @click="router.push('/review')"><AppIcon name="spark" :size="16" />艾宾浩斯间隔复习</el-button>
         <el-button type="primary" @click="router.push('/quiz')"><AppIcon name="plus" :size="16" />选择题集</el-button>
       </div>
     </header>

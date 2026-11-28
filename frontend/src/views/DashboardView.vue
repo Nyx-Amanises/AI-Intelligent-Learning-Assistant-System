@@ -6,8 +6,17 @@
       :practice="draft"
       :material="continueMaterial"
       :wrong-count="wrongState.loaded && !wrongState.error ? wrongCount : null"
+      :due-review-count="reviewState.loaded && !reviewState.error ? (reviewOverview?.dueCount ?? 0) : null"
       :material-count="materialsState.loaded && !materialsState.error ? materialTotal : null"
       @reload="reloadAll"
+    />
+    <DashboardTodayReviewCard
+      class="home-review reveal"
+      style="--i: 0"
+      :loading="reviewState.loading"
+      :error="reviewState.error"
+      :overview="reviewOverview"
+      @reload="loadReviewOverview"
     />
     <div class="home-grid">
       <DashboardWeekCard
@@ -37,10 +46,12 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
 import { getLearningAnalyticsOverviewApi, type LearningAnalyticsOverviewPayload } from '@/api/modules/learningAnalytics'
+import { getReviewTodayApi, type ReviewTodayOverview } from '@/api/modules/review'
 import { getWrongQuestionPageApi } from '@/api/modules/wrongQuestion'
 import { getPracticeDetailApi } from '@/api/modules/practice'
 import type { ContinuePractice } from '@/components/dashboard/DashboardContinueCard.vue'
 import DashboardRecentCard from '@/components/dashboard/DashboardRecentCard.vue'
+import DashboardTodayReviewCard from '@/components/dashboard/DashboardTodayReviewCard.vue'
 import DashboardWeekCard from '@/components/dashboard/DashboardWeekCard.vue'
 import MobileStudyHome from '@/components/dashboard/MobileStudyHome.vue'
 import { groupAnswers, type PracticeDetail } from '@/components/practice/practiceHelpers'
@@ -108,6 +119,17 @@ const loadWrongCount = () =>
     }
   )
 
+const reviewOverview = ref<ReviewTodayOverview | null>(null)
+const reviewState = useSection()
+const loadReviewOverview = () =>
+  run(
+    reviewState,
+    () => getReviewTodayApi(4),
+    (res) => {
+      reviewOverview.value = res.data.data
+    }
+  )
+
 // 未交卷的练习只保存在本机草稿里（练习记录接口只返回已提交的练习）。
 const draft = ref<ContinuePractice | null>(null)
 const draftState = useSection()
@@ -145,7 +167,8 @@ const continueMaterial = computed(
 )
 const continueLoading = computed(() => draftState.loading || (materialsState.loading && !materials.value.length))
 
-const reloadAll = () => void Promise.all([loadMaterials(), loadDraft(), loadWeek(), loadWrongCount()])
+const reloadAll = () =>
+  void Promise.all([loadMaterials(), loadDraft(), loadWeek(), loadWrongCount(), loadReviewOverview()])
 
 onMounted(reloadAll)
 onUnmounted(() => {
@@ -158,12 +181,15 @@ onUnmounted(() => {
   max-width: 1200px;
   margin: 0 auto;
 }
+.home-review {
+  margin-top: 20px;
+}
 .home-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   align-items: stretch;
   gap: 20px;
-  margin-top: 24px;
+  margin-top: 20px;
 }
 .home-grid > * {
   min-width: 0;
@@ -174,6 +200,9 @@ onUnmounted(() => {
   }
 }
 @media (max-width: 760px) {
+  .home-review {
+    margin: 16px 16px 24px;
+  }
   .home-grid {
     display: none;
   }

@@ -59,7 +59,13 @@ export const navigationSections: NavigationSection[] = [
     items: [
       { path: '/quiz', label: '题集', icon: 'quiz', keywords: '题集 出题 生成 练习题' },
       { path: '/practice', label: '练习记录', icon: 'practice', keywords: '练习 作答 成绩 交卷' },
-      { path: '/wrong-questions', label: '错题本', icon: 'wrong', keywords: '错题 复习 重做' }
+      { path: '/wrong-questions', label: '错题本', icon: 'wrong', keywords: '错题 复习 重做' },
+      {
+        path: '/review',
+        label: '间隔复习',
+        icon: 'spark',
+        keywords: '艾宾浩斯 遗忘曲线 SM2 闪卡 flashcards 记忆卡片 今日待复习'
+      }
     ]
   },
   {

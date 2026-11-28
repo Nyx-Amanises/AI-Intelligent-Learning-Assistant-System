@@ -141,6 +141,15 @@
           </div>
           <div class="record-row__actions" role="group" :aria-label="`${item.materialTitle || '这份总结'}的操作`">
             <el-button v-if="isSummaryReady(item)" size="small" @click="openSummaryDialog(item)">阅读</el-button>
+            <el-button
+              v-if="isSummaryReady(item)"
+              size="small"
+              type="primary"
+              plain
+              :loading="convertingSummaryId === item.recordId"
+              @click="convertSummaryToFlashcards(item)"
+              >转闪卡</el-button
+            >
             <el-button v-else-if="getSummaryStatus(item) === 'FAILED'" size="small" @click="router.push('/ai-tasks')"
               >查看原因</el-button
             >
@@ -267,6 +276,12 @@
       </details>
       <template #footer>
         <el-button @click="previewMaterial(activeSummary)">查看原文</el-button>
+        <el-button
+          v-if="activeSummary?.recordId"
+          :loading="convertingSummaryId === activeSummary.recordId"
+          @click="convertSummaryToFlashcards(activeSummary)"
+          >一键转成闪卡</el-button
+        >
         <el-button type="primary" @click="goQuiz(activeSummary?.materialId)">根据这份资料出题</el-button>
       </template>
     </el-dialog>
@@ -327,6 +342,7 @@ import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { getAllSummaryHistoryApi, submitSummaryTaskApi, type AiTaskDetail } from '@/api/modules/ai'
 import { getMaterialDetailApi, type MaterialPageItem } from '@/api/modules/material'
+import { generateFlashcardsFromSummaryApi } from '@/api/modules/review'
 import { isAiTaskSuccess, isAiTaskTerminal, parseAiTaskResult, waitForAiTaskUntilTerminal } from '@/utils/aiTask'
 import { getErrorMessage } from '@/utils/errorMessage'
 import {
@@ -421,6 +437,7 @@ const detailError = ref('')
 const previewMaterialId = ref(0)
 const previewTitle = ref('')
 const generating = ref(false)
+const convertingSummaryId = ref<number | null>(null)
 const historyLoading = ref(false)
 const loadError = ref('')
 const currentTask = ref<AiTaskDetail | null>(null)
@@ -599,6 +616,28 @@ const goQuiz = (id?: number) => {
   if (!id) return
   summaryDialogVisible.value = false
   void router.push({ path: '/quiz', query: { materialId: String(id), generate: '1' } })
+}
+
+const convertSummaryToFlashcards = async (item?: SummaryHistoryItem | null) => {
+  if (!item?.recordId || convertingSummaryId.value !== null) return
+  convertingSummaryId.value = item.recordId
+  try {
+    const res = await generateFlashcardsFromSummaryApi(item.recordId, 6)
+    const createdCount = res.data.data?.createdCount ?? 0
+    if (createdCount > 0) {
+      ElMessage.success(`已生成 ${createdCount} 张记忆闪卡，可在「间隔复习」中刷背`)
+      summaryDialogVisible.value = false
+      void router.push('/review')
+    } else {
+      ElMessage.info('这份总结的要点已转过闪卡，直接去间隔复习刷背吧')
+      summaryDialogVisible.value = false
+      void router.push('/review')
+    }
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '生成闪卡失败，请稍后重试'))
+  } finally {
+    convertingSummaryId.value = null
+  }
 }
 
 const quickGenerateForMaterial = (id: number) => {

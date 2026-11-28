@@ -61,6 +61,16 @@
         <button
           class="note-icon"
           type="button"
+          aria-label="转成记忆闪卡"
+          title="一键转成闪卡"
+          :disabled="!noteId || convertingFlashcards"
+          @click="convertNoteToFlashcards"
+        >
+          <AppIcon name="spark" :size="18" />
+        </button>
+        <button
+          class="note-icon"
+          type="button"
           aria-label="导出笔记"
           title="导出笔记"
           :disabled="exporting"
@@ -247,6 +257,7 @@ import {
   type NoteNotebook,
   type PersonalNote
 } from '@/api/modules/note'
+import { generateFlashcardsFromNoteApi } from '@/api/modules/review'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useUserStore } from '@/stores/user'
 import { emptyNoteDocument, noteSourceRoute, readNoteDocument } from '@/utils/noteDocument'
@@ -279,6 +290,7 @@ const imageInput = ref<HTMLInputElement>()
 const imageUploading = ref(0)
 const imageError = ref('')
 const exporting = ref(false)
+const convertingFlashcards = ref(false)
 let failedImages: File[] = []
 let imageInsertionPosition: number | undefined
 let imageUploadController: AbortController | null = null
@@ -670,6 +682,25 @@ function preserveEditorSelection(event: MouseEvent) {
 function jumpHeading(pos: number) {
   editor.value?.chain().focus().setTextSelection(pos).scrollIntoView().run()
   showOutline.value = false
+}
+async function convertNoteToFlashcards() {
+  if (!noteId.value || convertingFlashcards.value) return
+  if (dirty.value) {
+    const saved = await save()
+    if (!saved) return
+  }
+  convertingFlashcards.value = true
+  try {
+    const res = await generateFlashcardsFromNoteApi(noteId.value, 6)
+    const count = res.data.data?.createdCount ?? 0
+    ElMessage.success(count > 0 ? `已生成 ${count} 张记忆闪卡，可在「间隔复习」中刷背` : '这篇笔记的要点已转过闪卡')
+    visible.value = false
+    void router.push('/review')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '生成闪卡失败，请稍后重试'))
+  } finally {
+    convertingFlashcards.value = false
+  }
 }
 async function exportNote() {
   if (exporting.value || imageUploading.value) return
