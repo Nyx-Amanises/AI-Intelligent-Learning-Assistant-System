@@ -26,7 +26,7 @@
           全部
         </button>
         <button
-          v-for="kind in browseKinds"
+          v-for="kind in RESOURCE_BROWSE_KINDS"
           :key="kind.value"
           type="button"
           :aria-pressed="activeTab === 'featured' && resourceKind === kind.value"
@@ -59,7 +59,7 @@
 
     <nav v-if="activeTab !== 'admin'" class="resource-subjects" aria-label="课程">
       <button
-        v-for="course in subjects"
+        v-for="course in RESOURCE_SUBJECTS"
         :key="course.value"
         type="button"
         :aria-pressed="subject === course.value"
@@ -78,7 +78,7 @@
     </p>
     <nav v-if="activeTab === 'admin' && userStore.isAdmin" class="resource-status-tabs" aria-label="资源上架状态">
       <button
-        v-for="item in statusOptions"
+        v-for="item in RESOURCE_STATUS_OPTIONS"
         :key="item.value"
         type="button"
         :aria-pressed="adminStatus === item.value"
@@ -108,76 +108,27 @@
       >
     </EmptyState>
     <ul v-else class="resource-grid" aria-label="资源列表">
-      <li v-for="item in resources" :key="item.id" class="resource-card">
-        <ResourceCover
-          class="resource-card__cover"
-          :subject="item.subject"
-          :title="item.title"
-          :resource-kind="item.resourceKind"
-          :cover-url="item.coverUrl"
-        />
-        <div class="resource-card__body">
-          <div class="resource-card__heading">
-            <h2>
-              <button
-                type="button"
-                class="resource-card__open"
-                :aria-label="`打开：${item.title}`"
-                @click="openSource(item)"
-              >
-                {{ item.title }}
-              </button>
-            </h2>
-            <button
-              v-if="activeTab !== 'admin'"
-              type="button"
-              class="resource-icon-button resource-bookmark"
-              :class="{ 'is-active': item.bookmarked }"
-              :aria-label="`${item.bookmarked ? '取消收藏' : '收藏'}：${item.title}`"
-              :aria-pressed="item.bookmarked"
-              :aria-busy="bookmarkPending.has(item.id)"
-              :disabled="bookmarkPending.has(item.id)"
-              @click="toggleBookmark(item)"
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                :fill="item.bookmarked ? 'currentColor' : 'none'"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
-              </svg>
-            </button>
-          </div>
-          <p v-if="item.author" class="resource-card__author" :title="item.author">{{ item.author }}</p>
-          <p
-            v-if="item.publisher || item.sourceName"
-            class="resource-card__publisher"
-            :title="item.publisher || item.sourceName"
-          >
-            {{ item.publisher || item.sourceName }}
-          </p>
-          <el-button
-            v-if="activeTab === 'admin' && userStore.isAdmin"
-            class="resource-soft-button resource-card__status"
-            :loading="statusPending.has(item.id)"
-            :disabled="statusPending.has(item.id)"
-            @click="changeResourceStatus(item, item.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
-          >
-            {{ item.status === 'PUBLISHED' ? '下架' : '上架' }}
-          </el-button>
-        </div>
-      </li>
+      <ResourceCard
+        v-for="item in resources"
+        :key="item.id"
+        :item="item"
+        :is-admin-tab="activeTab === 'admin'"
+        :is-admin="userStore.isAdmin"
+        :bookmark-loading="bookmarkPending.has(item.id)"
+        :status-loading="statusPending.has(item.id)"
+        @open="openSource"
+        @toggle-bookmark="toggleBookmark"
+        @change-status="changeResourceStatus"
+      />
     </ul>
 
-    <div v-if="!loading && !loadError && total > PAGE_SIZE && !showRecommendations" class="resource-pagination">
+    <div
+      v-if="!loading && !loadError && total > RESOURCE_PAGE_SIZE && !showRecommendations"
+      class="resource-pagination"
+    >
       <el-pagination
         :current-page="currentPage"
-        :page-size="PAGE_SIZE"
+        :page-size="RESOURCE_PAGE_SIZE"
         :pager-count="5"
         layout="prev, pager, next"
         :total="total"
@@ -185,232 +136,24 @@
       />
     </div>
 
-    <el-drawer
+    <ResourceSourceDrawer
       v-model="sourceVisible"
-      :size="documentUrl ? 'min(1100px, 100%)' : 'min(600px, 100%)'"
-      class="resource-source-drawer"
-      :class="{ 'resource-source-drawer--reading': documentUrl && !bookInfoVisible }"
-      header-class="resource-source-drawer__header"
-      :show-close="false"
-      :aria-modal="!noteVisible"
-      @focusout.capture="allowNoteFocus"
-      @keydown.tab.capture="allowNoteFocus"
+      v-model:start-page="readerStartPage"
+      :detail="detail"
+      :target-id="detailTargetId"
+      :loading="detailLoading"
+      :error="detailError"
+      :is-admin-tab="activeTab === 'admin'"
+      :is-admin="userStore.isAdmin"
+      :importing-id="importingId"
+      :bookmark-loading="Boolean(detail && bookmarkPending.has(detail.id))"
+      :status-loading="Boolean(detail && statusPending.has(detail.id))"
       @closed="closeSource"
-    >
-      <template #header="{ titleId }">
-        <div class="resource-source-navigation">
-          <button type="button" class="resource-icon-button" aria-label="返回资源列表" @click="sourceVisible = false">
-            <MobileIcon name="back" :size="24" />
-          </button>
-          <h2 :id="titleId">{{ documentUrl && !bookInfoVisible ? '阅读教材' : '资料详情' }}</h2>
-          <button
-            v-if="documentUrl"
-            type="button"
-            class="resource-icon-button"
-            :aria-label="bookInfoVisible ? '返回教材阅读' : '查看作者与来源'"
-            :aria-pressed="bookInfoVisible"
-            @click="bookInfoVisible = !bookInfoVisible"
-          >
-            <svg
-              width="21"
-              height="21"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 10v7M12 6.5v1" />
-            </svg>
-          </button>
-          <span v-else aria-hidden="true" />
-        </div>
-      </template>
-      <div v-if="detailLoading" class="resource-detail-loading" role="status" aria-label="正在加载来源">
-        <span class="skeleton resource-skeleton-title" /><span class="skeleton resource-skeleton-line" /><span
-          class="skeleton resource-skeleton-line"
-        />
-      </div>
-      <EmptyState v-else-if="detailError || !detail" class="resource-empty" variant="error" title="暂时无法加载来源">
-        <el-button v-if="detailTargetId" class="resource-soft-button" @click="loadDetail(detailTargetId)"
-          >重新加载</el-button
-        >
-      </EmptyState>
-      <PdfBookReader
-        v-else-if="documentUrl && !bookInfoVisible"
-        :key="detail?.id"
-        :url="documentUrl"
-        :resource-id="detail?.id"
-        :initial-page="readerStartPage"
-        :prefer-original="foundationBookReading[documentUrl]?.preferOriginal"
-        :source-credit="
-          isOpenStaxBook ? { label: 'Access for free at openstax.org.', url: 'https://openstax.org/' } : undefined
-        "
-        :title="detail?.title || ''"
-        @progress="readingProgress = $event"
-        @page-change="readerStartPage = $event"
-      />
-      <div v-else-if="detail" class="resource-detail">
-        <h3>{{ detail.title }}</h3>
-        <p v-if="detail.summary" class="resource-detail__summary">{{ detail.summary }}</p>
-        <dl class="resource-attribution">
-          <div v-if="detail.isbn">
-            <dt>ISBN</dt>
-            <dd>{{ detail.isbn }}</dd>
-          </div>
-          <div v-if="detail.publisher">
-            <dt>出版</dt>
-            <dd>
-              {{ detail.publisher }}<template v-if="detail.publicationYear"> · {{ detail.publicationYear }}</template>
-            </dd>
-          </div>
-          <div v-if="detail.educationLevel">
-            <dt>层次</dt>
-            <dd>{{ detail.educationLevel }}</dd>
-          </div>
-          <div v-if="detail.coverageNote">
-            <dt>范围</dt>
-            <dd>{{ detail.coverageNote }}</dd>
-          </div>
-          <div>
-            <dt>来源</dt>
-            <dd>
-              <a
-                v-if="allowURL(detail.sourceUrl)"
-                :href="allowURL(detail.sourceUrl)"
-                target="_blank"
-                rel="noopener noreferrer"
-                >{{ detail.sourceName || '查看来源' }} <AppIcon name="arrow-up-right" :size="14" /></a
-              ><span v-else>{{ detail.sourceName || '站内资源' }}</span>
-            </dd>
-          </div>
-          <div>
-            <dt>作者</dt>
-            <dd>{{ detail.author || '未注明' }}</dd>
-          </div>
-          <div>
-            <dt>{{ detail.licenseCode === 'LINK_ONLY' ? '获取' : '许可' }}</dt>
-            <dd>
-              {{
-                detail.accessMode === 'CATALOG_ONLY'
-                  ? '书目信息，全文获取以出版社说明为准'
-                  : licenseLabel(detail.licenseCode)
-              }}
-            </dd>
-          </div>
-        </dl>
-        <div class="resource-license-note">
-          <p v-if="detail.licenseNote">{{ detail.licenseNote }}</p>
-          <p v-else>{{ detail.resourceType === 'INTERNAL' ? 'AI 辅助编写，可结合来源核对。' : '仅在原站阅读。' }}</p>
-          <a
-            v-if="allowURL(detail.licenseUrl)"
-            :href="allowURL(detail.licenseUrl)"
-            target="_blank"
-            rel="noopener noreferrer"
-            >查看许可 <AppIcon name="arrow-up-right" :size="14"
-          /></a>
-        </div>
-        <details
-          v-if="activeTab === 'admin' && userStore.isAdmin && detail.resourceType === 'INTERNAL' && detail.contentText"
-          class="resource-admin-content"
-        >
-          <summary>查看内容 <AppIcon name="chevron-down" :size="16" /></summary>
-          <p>{{ detail.contentText }}</p>
-        </details>
-      </div>
-      <template v-if="detail && !detailLoading" #footer>
-        <div class="resource-detail-actions">
-          <el-button
-            v-if="activeTab === 'admin' && userStore.isAdmin"
-            class="resource-soft-button"
-            :loading="statusPending.has(detail.id)"
-            :disabled="statusPending.has(detail.id)"
-            @click="changeResourceStatus(detail, detail.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
-            >{{ detail.status === 'PUBLISHED' ? '下架' : '上架' }}</el-button
-          >
-          <el-button
-            v-else-if="detail.resourceType === 'INTERNAL'"
-            class="resource-soft-button"
-            :loading="importingId === detail.id"
-            :disabled="importingId !== null || detail.status !== 'PUBLISHED'"
-            @click="startLearning(detail)"
-            >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
-          >
-          <a
-            v-else-if="allowURL(detail.sourceUrl) && detail.status === 'PUBLISHED'"
-            class="resource-link-button"
-            :href="allowURL(detail.sourceUrl)"
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ readingLabel(detail) }} <AppIcon name="arrow-up-right" :size="15"
-          /></a>
-          <el-button v-else class="resource-soft-button" disabled>暂不可用</el-button>
-          <a
-            v-if="
-              activeTab !== 'admin' &&
-              detail.accessMode !== 'CATALOG_ONLY' &&
-              detail.status === 'PUBLISHED' &&
-              (documentUrl || allowURL(detail.downloadUrl))
-            "
-            class="resource-download-link resource-icon-button"
-            :aria-label="documentUrl ? '下载完整 PDF' : '获取完整文件'"
-            :title="documentUrl ? '下载完整 PDF' : '获取完整文件'"
-            :href="documentUrl || allowURL(detail.downloadUrl)"
-            :download="documentUrl ? `${detail.title}.pdf` : undefined"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <svg
-              width="21"
-              height="21"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5" />
-            </svg>
-          </a>
-          <button
-            v-if="activeTab !== 'admin'"
-            type="button"
-            class="resource-icon-button resource-bookmark"
-            :class="{ 'is-active': detail.bookmarked }"
-            :aria-label="detail.bookmarked ? '取消收藏' : '收藏资源'"
-            :aria-pressed="detail.bookmarked"
-            :aria-busy="bookmarkPending.has(detail.id)"
-            :disabled="bookmarkPending.has(detail.id)"
-            @click="toggleBookmark(detail)"
-          >
-            <svg
-              width="21"
-              height="21"
-              viewBox="0 0 24 24"
-              :fill="detail.bookmarked ? 'currentColor' : 'none'"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
-            </svg>
-          </button>
-          <span v-if="documentUrl && !bookInfoVisible" class="resource-reader-assistant-slot" />
-        </div>
-        <div
-          v-if="documentUrl && !bookInfoVisible"
-          class="resource-reading-progress"
-          role="status"
-          aria-label="阅读进度，按当前页码计算"
-        >
-          已读 {{ readingProgress }}%
-        </div>
-      </template>
-    </el-drawer>
+      @reload="loadDetail"
+      @start-learning="startLearning"
+      @toggle-bookmark="toggleBookmark"
+      @change-status="changeResourceStatus"
+    />
   </section>
 </template>
 
@@ -419,107 +162,86 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import MobileIcon from '@/components/MobileIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import ResourceCover from '@/components/resources/ResourceCover.vue'
-import PdfBookReader from '@/components/resources/PdfBookReader.vue'
-import { foundationBookReading } from '@/config/foundationBookReading'
+import ResourceCard from '@/components/resources/ResourceCard.vue'
+import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
+import {
+  RESOURCE_BROWSE_KINDS,
+  RESOURCE_PAGE_SIZE,
+  RESOURCE_STATUS_OPTIONS,
+  RESOURCE_SUBJECTS,
+  stringQuery,
+  type MutationOverride,
+  type ResourceTab
+} from '@/components/resources/resourceHelpers'
 import { useUserStore } from '@/stores/user'
 import { useLatestRequest } from '@/composables/useLatestRequest'
-import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { confirmDanger } from '@/utils/confirm'
 import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import {
-  getResourcePageApi,
-  getResourceDetailApi,
-  getResourceRecommendationsApi,
-  getResourceAdminPageApi,
   getResourceAdminDetailApi,
+  getResourceAdminPageApi,
+  getResourceDetailApi,
+  getResourcePageApi,
+  getResourceRecommendationsApi,
   importResourceApi,
   setResourceBookmarkApi,
   setResourceStatusApi,
-  type ResourceVO,
+  type ResourceKind,
   type ResourceStatus,
-  type ResourceKind
+  type ResourceVO
 } from '@/api/modules/resource'
 
-type ResourceTab = 'featured' | 'bookmarks' | 'admin'
-interface MutationOverride<T> {
-  value: T
-  version: number
-  pending: boolean
-}
-const PAGE_SIZE = 12
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const stringQuery = (value: unknown) => (typeof value === 'string' ? value : '')
+
 const keyword = computed(() => stringQuery(route.query.keyword).trim().slice(0, 100))
 const keywordInput = ref(keyword.value)
 const knowledgePoint = computed(() => stringQuery(route.query.knowledgePoint).trim())
 const subject = computed(() => stringQuery(route.query.subject).trim())
-const browseKinds: { value: ResourceKind; label: string }[] = [
-  { value: 'TEXTBOOK', label: '教材' },
-  { value: 'COURSE_PACK', label: '课程' },
-  { value: 'REVIEW_PACK', label: '复习' }
-]
-const resourceKind = computed(() => browseKinds.find((kind) => kind.value === route.query.resourceKind)?.value)
+const resourceKind = computed(
+  () => RESOURCE_BROWSE_KINDS.find((kind) => kind.value === route.query.resourceKind)?.value
+)
 const accessMode = computed(() => {
   if (route.query.tab === 'admin') return undefined
   return route.query.accessMode === 'OPEN_RESOURCE' ? route.query.accessMode : undefined
 })
-const subjects = [
-  { value: '', label: '全部' },
-  { value: '高等数学', label: '高数' },
-  { value: '线性代数', label: '线代' },
-  { value: '概率论与数理统计', label: '概率' },
-  { value: '大学物理', label: '物理' },
-  { value: '大学英语', label: '英语' },
-  { value: '计算机', label: '计算机' },
-  { value: '经济学', label: '经济' },
-  { value: '心理学', label: '心理' }
-]
-const readingLabel = (item: ResourceVO) =>
-  item.accessMode === 'CATALOG_ONLY'
-    ? '查看书目'
-    : item.resourceKind === 'TEXTBOOK'
-      ? '阅读教材'
-      : item.resourceKind === 'REVIEW_PACK'
-        ? '查看复习资料'
-        : '进入课程'
+
 const practiceTarget = computed(() => {
   const materialId = Number(route.query.practiceMaterialId)
   return !knowledgePointPracticeReason(knowledgePoint.value) && Number.isSafeInteger(materialId) && materialId > 0
     ? { path: '/quiz', query: { materialId: String(materialId), knowledgePoint: knowledgePoint.value, generate: '1' } }
     : undefined
 })
+
 const activeTab = computed<ResourceTab>(() => {
   if (route.query.tab === 'admin' && userStore.isAdmin) return 'admin'
   return route.query.tab === 'bookmarks' ? 'bookmarks' : 'featured'
 })
-const currentPage = computed(() => {
-  if (linkedResourceId.value) return 1
-  const page = Number(route.query.page)
-  return Number.isSafeInteger(page) && page > 0 ? page : 1
-})
+
 const linkedResourceId = computed(() => {
   const value = stringQuery(route.query.resourceId)
   const id = Number(value)
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : undefined
 })
+
 const linkedBookPage = computed(() => {
   if (!linkedResourceId.value) return undefined
   const value = Number(route.query.page)
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
 })
-const statusOptions: { value: ResourceStatus; label: string }[] = [
-  { value: 'DRAFT', label: '草稿' },
-  { value: 'PUBLISHED', label: '已上架' },
-  { value: 'WITHDRAWN', label: '已下架' }
-]
+
+const currentPage = computed(() => {
+  if (linkedResourceId.value) return 1
+  const page = Number(route.query.page)
+  return Number.isSafeInteger(page) && page > 0 ? page : 1
+})
+
 const adminStatus = computed<ResourceStatus>(
-  () => statusOptions.find((item) => item.value === route.query.status)?.value || 'DRAFT'
+  () => RESOURCE_STATUS_OPTIONS.find((item) => item.value === route.query.status)?.value || 'DRAFT'
 )
+
 const showRecommendations = computed(
   () =>
     activeTab.value === 'featured' &&
@@ -529,6 +251,7 @@ const showRecommendations = computed(
     !resourceKind.value &&
     !accessMode.value
 )
+
 const hasSearchContext = computed(() =>
   Boolean(
     keyword.value ||
@@ -537,35 +260,21 @@ const hasSearchContext = computed(() =>
     (activeTab.value !== 'admin' && (knowledgePoint.value || subject.value))
   )
 )
+
 const emptyTitle = computed(() => {
   if (hasSearchContext.value) return '没有找到相关资源'
   if (activeTab.value === 'bookmarks') return '还没有收藏的资源'
   if (activeTab.value === 'admin') return '暂无这类资源'
   return '资源正在准备中'
 })
+
 const resources = ref<ResourceVO[]>([])
 const total = ref(0)
 const loading = ref(true)
 const loadError = ref(false)
 const sourceVisible = ref(false)
 const detail = ref<ResourceVO | null>(null)
-const bookInfoVisible = ref(false)
-const readingProgress = ref(0)
 const readerStartPage = ref<number>()
-const { visible: noteVisible } = useNoteWorkspace()
-const allowNoteFocus = (event: Event) => {
-  // ElDrawer keeps an internal focus trap even without trap-focus; allow both split panes to receive focus.
-  if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
-}
-const documentUrl = computed(() => {
-  const url = detail.value?.documentUrl
-  return url && /^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
-})
-const isOpenStaxBook = computed(() => /^https:\/\/github\.com\/openstax\//i.test(detail.value?.sourceUrl || ''))
-const rootScrollLockClass = 'resource-reader-scroll-lock'
-watch([sourceVisible, documentUrl], ([visible, url]) => {
-  document.documentElement.classList.toggle(rootScrollLockClass, Boolean(visible && url))
-})
 const detailTargetId = ref<number | null>(null)
 const detailLoading = ref(false)
 const detailError = ref(false)
@@ -579,32 +288,6 @@ const listRequest = useLatestRequest()
 const detailRequest = useLatestRequest()
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
-
-/** 资源链接只允许无凭据的 HTTPS 地址，站外内容交由原站呈现。 */
-const allowURL = (value?: string) => {
-  if (!value) return undefined
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? url.href : undefined
-  } catch {
-    return undefined
-  }
-}
-
-const licenseLabels: Record<string, string> = {
-  INTERNAL: '本站编写',
-  LINK_ONLY: '原站获取',
-  'CC-BY-4.0': 'CC BY 4.0 · 署名',
-  'CC-BY-SA-4.0': 'CC BY-SA 4.0 · 署名、相同方式共享',
-  'CC-BY-NC-SA-4.0': 'CC BY-NC-SA 4.0 · 署名、非商业、相同方式共享',
-  'CC-BY-NC-3.0': 'CC BY-NC 3.0 · 署名、非商业',
-  'CC-BY-SA-3.0-US': 'CC BY-SA 3.0 US · 署名、相同方式共享',
-  'GFDL-1.2-or-later': 'GNU FDL 1.2 或后续版本 · 自由文档许可',
-  'GFDL-1.3-or-later': 'GNU FDL 1.3 或后续版本 · 自由文档许可',
-  'CC0-1.0': 'CC0 · 公共领域',
-  CC0: 'CC0 · 公共领域'
-}
-const licenseLabel = (code: string) => licenseLabels[code] || code || '见来源说明'
 
 const cancelSearch = () => {
   if (searchTimer !== undefined) clearTimeout(searchTimer)
@@ -701,7 +384,7 @@ const loadResources = async () => {
               resourceKind: resourceKind.value,
               accessMode: accessMode.value,
               current: currentPage.value,
-              size: PAGE_SIZE
+              size: RESOURCE_PAGE_SIZE
             })
           : await getResourcePageApi({
               keyword: keyword.value || knowledgePoint.value || undefined,
@@ -710,12 +393,12 @@ const loadResources = async () => {
               accessMode: accessMode.value,
               bookmarkedOnly: activeTab.value === 'bookmarks',
               current: currentPage.value,
-              size: PAGE_SIZE
+              size: RESOURCE_PAGE_SIZE
             })
       if (disposed || !listRequest.isLatest(requestId)) return
       const data = response.data.data
       total.value = data.total || 0
-      const lastPage = Math.max(1, Math.ceil(total.value / PAGE_SIZE))
+      const lastPage = Math.max(1, Math.ceil(total.value / RESOURCE_PAGE_SIZE))
       if (currentPage.value > lastPage) {
         await updateQuery({ page: lastPage > 1 ? String(lastPage) : undefined })
         return
@@ -824,11 +507,11 @@ const loadDetail = async (id: number) => {
 
 const openSource = (item: ResourceVO) => {
   readerStartPage.value = undefined
-  bookInfoVisible.value = false
   detailTargetId.value = item.id
   sourceVisible.value = true
   void loadDetail(item.id)
 }
+
 const closeSource = () => {
   if (sourceVisible.value) return
   detailRequest.invalidate()
@@ -898,6 +581,7 @@ watch(
   },
   { flush: 'sync' }
 )
+
 watch(
   listKey,
   () => {
@@ -907,6 +591,7 @@ watch(
   },
   { immediate: true, flush: 'sync' }
 )
+
 watch(
   () => userStore.isAdmin,
   (isAdmin) => {
@@ -918,13 +603,16 @@ watch(
   },
   { immediate: true }
 )
+
 watch(sourceVisible, (visible) => {
   if (!visible) detailRequest.invalidate()
 })
+
 watch(activeTab, () => {
   sourceVisible.value = false
   closeSource()
 })
+
 watch(
   [linkedResourceId, linkedBookPage],
   ([id], [previousId]) => {
@@ -933,7 +621,6 @@ watch(
       return
     }
     readerStartPage.value = linkedBookPage.value
-    bookInfoVisible.value = false
     if (sourceVisible.value && detailTargetId.value === id) return
     detailTargetId.value = id
     sourceVisible.value = true
@@ -943,7 +630,6 @@ watch(
 )
 
 onUnmounted(() => {
-  document.documentElement.classList.remove(rootScrollLockClass)
   disposed = true
   cancelSearch()
   listRequest.invalidate()
@@ -1047,40 +733,12 @@ onUnmounted(() => {
   color: var(--blue);
   background: var(--blue-soft);
 }
-.resource-card__author,
-.resource-card__publisher {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  overflow: hidden;
-  margin: 6px 0 0;
-  font-size: 12px;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-.resource-card__author {
-  color: var(--text-secondary);
-}
-.resource-card__publisher {
-  margin-top: 2px;
-  color: var(--muted);
-}
 .resource-practice-link {
   flex-shrink: 0;
   margin-left: auto;
   padding: 12px 2px;
   color: inherit;
   font-weight: 500;
-}
-.resource-download-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 6px;
-  color: var(--blue);
-  font-size: 13px;
-  text-decoration: none;
 }
 .resource-icon-button {
   display: inline-flex;
@@ -1102,9 +760,6 @@ onUnmounted(() => {
 .resource-icon-button:disabled {
   opacity: 0.45;
   cursor: default;
-}
-.resource-bookmark.is-active {
-  color: var(--brand);
 }
 .resource-context {
   display: flex;
@@ -1146,69 +801,10 @@ onUnmounted(() => {
   border-radius: 14px;
   background: var(--panel);
 }
-.resource-card__cover {
-  width: 72px;
-  margin-top: 3px;
-}
 .resource-card__body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.resource-card__heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-.resource-card__heading h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 14px;
-}
-.resource-card__open {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  width: 100%;
-  overflow: hidden;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  line-height: 1.5;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.resource-card__open::after {
-  position: absolute;
-  inset: 0;
-  border-radius: 14px;
-  content: '';
-}
-.resource-card__open:focus-visible {
-  outline: none;
-}
-.resource-card__open:focus-visible::after {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-.resource-card__heading .resource-bookmark {
-  position: relative;
-  z-index: 1;
-  margin-top: -9px;
-  margin-bottom: -8px;
-  margin-right: -6px;
-}
-.resource-card__status {
-  position: relative;
-  z-index: 1;
-  align-self: flex-start;
-  margin-top: 6px;
 }
 :root .el-button.resource-soft-button {
   --el-button-text-color: var(--blue);
@@ -1228,28 +824,7 @@ onUnmounted(() => {
   font-size: 13px;
   box-shadow: none;
 }
-.resource-link-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 10px;
-  background: var(--blue-soft);
-  color: var(--blue);
-  font-size: 13px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.resource-link-button:hover {
-  background: color-mix(in srgb, var(--blue) 15%, var(--panel));
-}
-.resource-view button:not(.resource-card__open):focus-visible,
-.resource-source-drawer button:focus-visible,
-.resource-link-button:focus-visible,
-.resource-attribution a:focus-visible,
-.resource-license-note a:focus-visible {
+.resource-view button:not(.resource-card__open):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -1298,176 +873,6 @@ onUnmounted(() => {
   justify-content: center;
   padding-block: 24px;
 }
-:global(:root .el-drawer__header.resource-source-drawer__header) {
-  padding: 6px 12px;
-  margin-bottom: 0;
-}
-:global(:root .resource-source-drawer) {
-  max-width: 100%;
-  max-height: 100dvh;
-}
-@media (min-width: 1100px) {
-  :global(body.note-split-open .resource-source-drawer) {
-    right: 460px;
-    max-width: calc(100% - 460px);
-  }
-}
-:global(html.resource-reader-scroll-lock) {
-  overflow: hidden;
-  scrollbar-gutter: auto;
-}
-:global(.resource-source-drawer--reading .el-drawer__body) {
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-}
-:global(.resource-source-drawer--reading .el-drawer__footer) {
-  padding: 6px 16px max(6px, env(safe-area-inset-bottom));
-}
-.resource-source-navigation {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: center;
-  width: 100%;
-}
-.resource-source-navigation h2 {
-  min-width: 0;
-  margin: 0;
-  color: var(--text);
-  font-size: 18px;
-  font-weight: 600;
-  text-align: center;
-}
-.resource-source-navigation .resource-icon-button {
-  color: var(--text);
-}
-.resource-detail-loading {
-  display: grid;
-  gap: 20px;
-  padding-top: 10px;
-}
-.resource-detail h3 {
-  margin: 0 0 12px;
-  color: var(--text);
-  font-size: 19px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-.resource-detail__summary {
-  margin: 0 0 24px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.85;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.resource-attribution {
-  display: grid;
-  gap: 18px;
-  margin: 0;
-}
-.resource-attribution > div {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 14px;
-  font-size: 14px;
-  line-height: 1.75;
-}
-.resource-attribution dt {
-  color: var(--muted);
-}
-.resource-attribution dd {
-  margin: 0;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-.resource-attribution a,
-.resource-license-note a {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  margin-block: -9px;
-  color: var(--blue);
-  text-decoration: none;
-}
-.resource-license-note {
-  margin-top: 24px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--bg);
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
-}
-.resource-license-note p {
-  margin: 0;
-  white-space: pre-wrap;
-}
-.resource-license-note p + p {
-  margin-top: 8px;
-}
-.resource-license-note a {
-  margin-top: 4px;
-}
-.resource-detail-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 640px;
-  margin-inline: auto;
-}
-.resource-detail-actions > .resource-soft-button,
-.resource-detail-actions > .resource-link-button {
-  flex: 1;
-}
-.resource-reader-assistant-slot {
-  display: flex;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
-}
-.resource-reading-progress {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.4;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.resource-admin-content {
-  margin-top: 20px;
-  border-top: 1px solid var(--line);
-}
-.resource-admin-content summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 48px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  list-style: none;
-  cursor: pointer;
-}
-.resource-admin-content summary::-webkit-details-marker {
-  display: none;
-}
-.resource-admin-content summary:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-.resource-admin-content[open] summary :deep(.app-icon) {
-  transform: rotate(180deg);
-}
-.resource-admin-content p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.85;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 @media (max-width: 760px) {
   .resource-view > .page-header {
     display: none;
@@ -1484,9 +889,6 @@ onUnmounted(() => {
   }
   .resource-tabs button {
     padding-inline: 10px;
-  }
-  .resource-detail h3 {
-    font-size: 17px;
   }
 }
 @media (min-width: 761px) {
@@ -1528,19 +930,6 @@ onUnmounted(() => {
   .resource-card {
     min-height: 142px;
     padding: 16px;
-    border-radius: 18px;
-  }
-  .resource-card:hover {
-    border-color: var(--line-strong);
-  }
-  .resource-card__heading h2 {
-    font-size: 15px;
-  }
-  .resource-card__author,
-  .resource-card__publisher {
-    font-size: 13px;
-  }
-  .resource-card__open::after {
     border-radius: 18px;
   }
 }

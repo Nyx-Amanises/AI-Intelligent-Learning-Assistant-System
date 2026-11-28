@@ -1,0 +1,749 @@
+<template>
+  <el-drawer
+    :model-value="modelValue"
+    class="material-library-modal"
+    :class="{ 'material-library-modal--book': documentUrl }"
+    title="资料详情"
+    :size="documentUrl ? 'min(1100px, 100vw)' : 'min(720px, 100vw)'"
+    header-class="material-library-detail__header"
+    :show-close="false"
+    :aria-modal="!noteVisible"
+    :before-close="closeDetail"
+    @update:model-value="emit('update:modelValue', $event)"
+    @focusout.capture="allowNoteFocus"
+    @keydown.tab.capture="allowNoteFocus"
+    @closed="emit('closed')"
+  >
+    <template #header="{ titleId }">
+      <div class="material-library-detail__navigation">
+        <button
+          type="button"
+          class="material-library-detail__back"
+          :aria-label="returnToHome ? '返回首页' : returnToResources ? '返回找资料' : '返回资料库'"
+          @click="closeDetail()"
+        >
+          <MobileIcon name="back" :size="24" />
+        </button>
+        <h2 :id="titleId" class="material-library-detail__title">资料详情</h2>
+        <span aria-hidden="true" />
+      </div>
+    </template>
+    <div ref="materialReader" class="material-library-detail" :class="{ 'material-library-detail--book': documentUrl }">
+      <div v-if="loading" class="material-library-detail__loading" role="status">
+        <span class="material-detail-spinner"></span>
+        <p>正在打开资料…</p>
+      </div>
+      <EmptyState v-else-if="error" variant="error" icon="refresh" title="这份资料打不开" :description="error">
+        <el-button @click="emit('retry', detailId)">重试</el-button>
+      </EmptyState>
+      <template v-else-if="detail">
+        <div class="material-library-detail__intro">
+          <div class="material-library-detail__heading">
+            <button
+              type="button"
+              class="material-detail-cover"
+              aria-label="更换封面"
+              @click="emit('open-cover', detail)"
+            >
+              <MaterialCover :material-id="detail.id" :title="detail.title" :cover-url="detail.coverUrl" />
+              <span class="material-detail-cover__edit"><AppIcon name="camera" :size="14" /></span>
+            </button>
+            <div>
+              <h2 :title="detail.title">{{ detail.title }}</h2>
+              <p class="material-library-detail__brief">
+                {{ documentUrl ? 'PDF' : formatMaterialType(detail.materialType) }}
+              </p>
+            </div>
+          </div>
+          <el-alert
+            v-if="detail.parseStatus === 'FAILED'"
+            :title="detail.parseErrorMessage || '没有记录失败原因，重新解析一次可以看到详情。'"
+            type="error"
+            :closable="false"
+            show-icon
+          />
+          <div class="material-library-detail__actions material-library-detail__study-actions">
+            <button
+              v-if="!documentUrl"
+              type="button"
+              class="material-note-button"
+              aria-label="记笔记"
+              title="记笔记"
+              @mousedown.prevent
+              @click="recordMaterialNote()"
+            >
+              <MobileIcon name="pencil" :size="20" />
+            </button>
+            <el-button
+              v-if="detail.parseStatus !== 'SUCCESS'"
+              type="primary"
+              :loading="actionLoadingId === detail.id || detail.parseStatus === 'PROCESSING'"
+              :disabled="detail.parseStatus === 'PROCESSING'"
+              @click="emit('parse', detail.id)"
+              >{{ detail.parseStatus === 'PROCESSING' ? '解析中' : '解析资料' }}</el-button
+            >
+            <el-button v-else type="primary" aria-label="查看总结" title="查看总结" @click="emit('summary', detail.id)"
+              ><AppIcon name="summary" :size="20" /><span class="material-library-detail__action-label"
+                >查看总结</span
+              ></el-button
+            >
+            <el-button
+              :disabled="detail.parseStatus !== 'SUCCESS'"
+              aria-label="出题"
+              title="出题"
+              @click="emit('quiz', detail.id)"
+              ><AppIcon name="quiz" :size="20" /><span class="material-library-detail__action-label"
+                >出题</span
+              ></el-button
+            >
+          </div>
+        </div>
+        <PdfBookReader
+          v-if="documentUrl && modelValue"
+          :key="detail.id"
+          class="material-library-detail__book"
+          :url="documentUrl"
+          :title="detail.title"
+          :resource-id="detail.resourceId || undefined"
+          :initial-page="readerStartPage"
+          prefer-original
+          @progress="readingProgress = $event"
+          @page-change="readerStartPage = $event"
+        />
+        <p v-if="documentUrl" class="material-library-detail__progress">已读 {{ readingProgress }}%</p>
+        <article v-else-if="readableParagraphs.length" class="material-library-detail__body" aria-label="资料正文">
+          <p v-for="(paragraph, index) in readableParagraphs" :key="index">{{ paragraph }}</p>
+        </article>
+        <div v-else class="material-library-detail__empty">解析后可以在这里阅读原文。</div>
+        <details v-if="!documentUrl && !isMobileViewport" :key="detail.id" class="material-library-detail__tools">
+          <summary>资料信息与工具<MobileIcon name="down" :size="18" /></summary>
+          <dl class="material-library-detail__meta">
+            <div>
+              <dt>添加时间</dt>
+              <dd>{{ formatDateTime(detail.createdAt) }}</dd>
+            </div>
+            <div>
+              <dt>内容长度</dt>
+              <dd>{{ formatCharacters(detail.totalCharacters) }}</dd>
+            </div>
+            <div>
+              <dt>解析状态</dt>
+              <dd>{{ formatParseStatus(detail.parseStatus) }}</dd>
+            </div>
+            <div>
+              <dt>分块方式</dt>
+              <dd>{{ formatChunking(detail) }}</dd>
+            </div>
+            <div>
+              <dt>学习总结</dt>
+              <dd>
+                {{ formatSummaryStatus(detail.summaryStatus) }}
+                <GenerationModeBadge v-if="detail.summaryStatus === 'SUCCESS'" :mode="detail.summaryGenerationMode" />
+              </dd>
+            </div>
+            <div>
+              <dt>向量索引</dt>
+              <dd>{{ formatEmbeddingStatus(detail.embeddingStatus) }} · {{ formatEmbeddingProgress(detail) }}</dd>
+            </div>
+            <div>
+              <dt>标签</dt>
+              <dd>{{ getTags(detail.tags).join('、') || '没有标签' }}</dd>
+            </div>
+            <div>
+              <dt>难度</dt>
+              <dd>{{ formatDifficulty(detail.difficultyLevel) }}</dd>
+            </div>
+            <div class="material-library-detail__meta-wide">
+              <dt>说明</dt>
+              <dd :class="{ 'is-empty': !detail.description }">
+                {{ detail.description || '还没有说明，可以在“编辑信息”里补充来源或版本。' }}
+              </dd>
+            </div>
+          </dl>
+          <div class="material-library-detail__actions">
+            <el-button @click="emit('edit', detail)">编辑信息</el-button>
+          </div>
+          <section class="material-library-detail__retrieval" aria-labelledby="material-detail-retrieval-title">
+            <div class="material-library-detail__retrieval-heading">
+              <h3 id="material-detail-retrieval-title">向量检索</h3>
+              <RouterLink to="/ai-config#vector-model"
+                >配置向量模型<AppIcon name="arrow-up-right" :size="14"
+              /></RouterLink>
+            </div>
+            <p>
+              {{
+                detail.parseStatus === 'SUCCESS'
+                  ? '生成向量后，可以按问题的意思找到资料里的相关片段。'
+                  : '先解析资料，再生成向量。'
+              }}
+            </p>
+            <div class="material-library-detail__actions">
+              <el-button
+                :disabled="detail.parseStatus !== 'SUCCESS' || detail.embeddingStatus === 'RUNNING'"
+                :loading="actionLoadingId === detail.id"
+                @click="emit('embedding', detail)"
+                >{{ getEmbeddingActionLabel(detail) }}</el-button
+              >
+              <el-button :disabled="detail.parseStatus !== 'SUCCESS'" @click="emit('retrieval', detail)"
+                ><AppIcon name="search" :size="16" />检索预览</el-button
+              >
+              <RouterLink
+                v-if="detail.embeddingStatus === 'RUNNING'"
+                class="material-library-detail__task-link"
+                to="/ai-tasks"
+                >查看进度</RouterLink
+              >
+            </div>
+          </section>
+        </details>
+      </template>
+    </div>
+  </el-drawer>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import AppIcon from '@/components/AppIcon.vue'
+import MobileIcon from '@/components/MobileIcon.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
+import MaterialCover from '@/components/resources/MaterialCover.vue'
+import PdfBookReader from '@/components/resources/PdfBookReader.vue'
+import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { formatCharacters, formatDateTime } from '@/utils/format'
+import { formatDifficulty, formatMaterialType, formatParseStatus } from '@/utils/labels'
+import {
+  formatChunking,
+  formatEmbeddingProgress,
+  formatEmbeddingStatus,
+  formatSummaryStatus,
+  getEmbeddingActionLabel,
+  getTags,
+  type MaterialDetail
+} from './materialHelpers'
+
+const props = defineProps<{
+  modelValue: boolean
+  detail: MaterialDetail | null
+  detailId: number
+  loading: boolean
+  error: string
+  isMobileViewport: boolean
+  returnToHome: boolean
+  returnToResources: boolean
+  actionLoadingId: number | null
+}>()
+
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+  'close-request': []
+  closed: []
+  retry: [id: number]
+  'open-cover': [material: MaterialDetail]
+  parse: [id: number]
+  summary: [id: number]
+  quiz: [id: number]
+  edit: [material: MaterialDetail]
+  embedding: [material: MaterialDetail]
+  retrieval: [material: MaterialDetail]
+}>()
+
+const { createNote, visible: noteVisible } = useNoteWorkspace()
+const materialReader = ref<HTMLElement>()
+const readerStartPage = ref<number>()
+const readingProgress = ref(0)
+
+watch(
+  () => props.detailId,
+  () => {
+    readerStartPage.value = undefined
+    readingProgress.value = 0
+  }
+)
+
+const documentUrl = computed(() => {
+  const url = props.detail?.documentUrl
+  return url && /^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
+})
+
+const readableParagraphs = computed(() => {
+  if (documentUrl.value) return []
+  const original = props.detail?.contentText
+  if (original?.trim()) return [original]
+  return (props.detail?.segments || []).map((segment) => segment.contentText?.trim() || '').filter(Boolean)
+})
+
+const allowNoteFocus = (event: Event) => {
+  // ElDrawer keeps an internal focus trap even without trap-focus; allow both split panes to receive focus.
+  if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
+}
+
+const recordMaterialNote = () => {
+  if (!props.detail) return
+  const selection = window.getSelection()
+  const selected =
+    selection?.anchorNode &&
+    selection.focusNode &&
+    materialReader.value?.contains(selection.anchorNode) &&
+    materialReader.value.contains(selection.focusNode)
+      ? selection.toString().trim()
+      : ''
+  createNote({
+    sourceType: 'MATERIAL',
+    sourceId: props.detail.id,
+    sourceTitle: props.detail.title,
+    sourceExcerpt: selected.slice(0, 2000)
+  })
+}
+
+const closeDetail = (done?: () => void) => {
+  if (done) done()
+  else emit('update:modelValue', false)
+  emit('close-request')
+}
+</script>
+
+<style scoped>
+.material-note-button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.material-note-button:hover {
+  color: var(--brand);
+  background: var(--brand-light);
+}
+.material-note-button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+:global(:root .el-drawer__header.material-library-detail__header) {
+  padding: 6px 12px;
+}
+:global(.material-library-modal--book .el-drawer__header) {
+  margin-bottom: 0;
+}
+:global(.material-library-modal--book .el-drawer__body) {
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+@media (min-width: 1100px) {
+  :global(body.note-split-open .el-drawer.material-library-modal) {
+    right: 460px;
+    max-width: calc(100% - 460px);
+  }
+}
+.material-library-detail__navigation {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  width: 100%;
+}
+.material-library-detail__title {
+  margin: 0;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+}
+.material-library-detail__back {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.material-library-detail__back:active {
+  background: var(--bg-secondary);
+}
+.material-library-detail__back:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.material-detail-spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: zx-spin 0.8s linear infinite;
+}
+.material-library-detail {
+  min-width: 0;
+}
+.material-library-detail--book {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.material-library-detail--book .material-library-detail__intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  flex: none;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.material-library-detail--book .material-library-detail__heading {
+  grid-column: 1;
+  grid-row: 1;
+  gap: 10px;
+  min-width: 0;
+}
+.material-library-detail--book .material-detail-cover {
+  --resource-cover-width: 36px;
+  padding: 4px;
+}
+.material-library-detail--book .material-library-detail__heading h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.material-library-detail--book .material-library-detail__study-actions {
+  grid-column: 2;
+  grid-row: 1;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 0;
+}
+.material-library-detail--book .material-library-detail__action-label {
+  display: none;
+}
+.material-library-detail--book .material-library-detail__study-actions .el-button[aria-label] {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.material-library-detail--book .material-library-detail__intro :deep(.el-alert) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.material-library-detail__book {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.material-library-detail__progress {
+  flex: none;
+  margin: 0;
+  padding: 3px 12px max(6px, env(safe-area-inset-bottom));
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: center;
+}
+.material-library-detail__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 320px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.material-library-detail__loading p {
+  margin: 0;
+}
+.material-library-detail__heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.material-detail-cover {
+  --resource-cover-width: 72px;
+  position: relative;
+  flex: 0 0 auto;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.material-detail-cover__edit {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+.material-detail-cover:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+}
+.material-library-detail__heading > div {
+  min-width: 0;
+}
+.material-library-detail__brief {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.material-library-detail__heading h2 {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.material-library-detail__meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin: 20px 0;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.material-library-detail__meta div {
+  min-width: 0;
+}
+.material-library-detail__meta dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.material-library-detail__meta dd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.material-library-detail__meta .material-library-detail__meta-wide {
+  grid-column: 1 / -1;
+}
+.material-library-detail__meta dd.is-empty {
+  color: var(--muted);
+}
+.material-library-detail__tools {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.material-library-detail__tools > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  list-style: none;
+  cursor: pointer;
+}
+.material-library-detail__tools > summary::-webkit-details-marker {
+  display: none;
+}
+.material-library-detail__tools > summary:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.material-library-detail__tools[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.material-library-detail__study-actions {
+  margin-top: 20px;
+}
+.material-library-detail :deep(.el-alert) {
+  margin-block: 16px;
+}
+.material-library-detail__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.material-library-detail__actions .el-button {
+  margin: 0;
+}
+.material-library-detail__retrieval {
+  margin-top: 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.material-library-detail__retrieval-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.material-library-detail__retrieval h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.material-library-detail__retrieval p {
+  margin: 4px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.material-library-detail__retrieval a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand);
+  font-size: 13px;
+  text-decoration: none;
+}
+.material-library-detail__retrieval a:hover {
+  color: var(--brand-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.material-library-detail__body {
+  margin-top: 24px;
+}
+.material-library-detail__body p {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.material-library-detail__body p + p {
+  margin-top: 1em;
+}
+.material-library-detail__empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 14px;
+}
+@media (max-width: 760px) {
+  .material-library-detail__heading {
+    align-items: flex-start;
+  }
+  .material-library-detail__heading h2 {
+    margin-top: 0;
+    font-size: 22px;
+    line-height: 1.5;
+  }
+  .material-library-detail__study-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .material-library-detail .material-library-detail__study-actions .el-button[aria-label] {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--brand) 5%, var(--panel));
+    color: var(--text-secondary);
+  }
+  .material-library-detail .material-library-detail__study-actions .el-button[aria-label]:hover:not(.is-disabled) {
+    background: color-mix(in srgb, var(--brand) 10%, var(--panel));
+  }
+  .material-library-detail .material-library-detail__study-actions .el-button[aria-label].is-disabled {
+    background: var(--bg-secondary);
+    color: var(--muted);
+    opacity: 0.45;
+  }
+  .material-library-detail__study-actions .material-library-detail__action-label {
+    display: none;
+  }
+  .material-library-detail__meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px 0 16px;
+    margin-block: 0 8px;
+    gap: 14px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .material-library-detail__meta dd {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .material-library-detail__meta-wide dd {
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .material-library-detail__retrieval {
+    margin-top: 20px;
+    padding: 16px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .material-library-detail__retrieval h3 {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .material-library-detail__retrieval p {
+    margin-top: 8px;
+    font-size: 14px;
+    line-height: 1.85;
+  }
+}
+@media (min-width: 761px) {
+  .material-library-detail .material-library-detail__study-actions .el-button[aria-label] {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    box-shadow: none;
+  }
+  .material-library-detail .material-library-detail__study-actions .el-button[aria-label]:hover:not(.is-disabled) {
+    background: var(--brand-light);
+  }
+  .material-library-detail__study-actions .material-library-detail__action-label {
+    display: none;
+  }
+}
+</style>
