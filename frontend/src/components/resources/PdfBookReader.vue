@@ -71,6 +71,7 @@
     <div ref="viewport" class="book-reader__viewport">
       <div v-if="error" class="book-reader__state" role="alert">
         <p>书页加载失败</p>
+        <p v-if="errorDetail" class="book-reader__error-detail">{{ errorDetail }}</p>
         <button type="button" @click="loadBook">重试</button>
       </div>
       <p v-else-if="loading || rendering" class="book-reader__state" role="status">正在加载书页…</p>
@@ -139,7 +140,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
 import { measurePageInk, reflowPdfText, type PageBounds, type ReadingBlock } from '@/utils/pdfReadingLayout'
 import { createPdfReadingSource } from '@/utils/pdfReadingSource'
 import BookTextRuns from './BookTextRuns.vue'
@@ -183,6 +184,7 @@ const totalPages = ref(0)
 const loading = ref(true)
 const rendering = ref(false)
 const error = ref(false)
+const errorDetail = ref('')
 const zoom = ref(1)
 const width = ref(360)
 const textMode = ref(false)
@@ -205,6 +207,7 @@ let document: PDFDocumentProxy | undefined
 let readingSource: ReturnType<typeof createPdfReadingSource> | undefined
 let loadingTask: PDFDocumentLoadingTask | undefined
 let renderTask: RenderTask | undefined
+let sharedPdfWorkerPort: Worker | undefined
 let observer: ResizeObserver | undefined
 let loadVersion = 0
 let renderVersion = 0
@@ -349,6 +352,7 @@ const renderPage = async () => {
     await renderTask.promise
     if (version !== renderVersion || disposed) return
     error.value = false
+    errorDetail.value = ''
     try {
       localStorage.setItem(`book-page:${props.url}`, String(pageNumber.value))
     } catch {
@@ -359,8 +363,10 @@ const renderPage = async () => {
       version === renderVersion &&
       !disposed &&
       !(exception instanceof Error && exception.name === 'RenderingCancelledException')
-    )
+    ) {
       error.value = true
+      errorDetail.value = exception instanceof Error && exception.message ? exception.message : ''
+    }
   } finally {
     if (version === renderVersion && !disposed) rendering.value = false
   }
@@ -377,6 +383,7 @@ const loadBook = async () => {
   totalPages.value = 0
   loading.value = true
   error.value = false
+  errorDetail.value = ''
   chapters.value = []
   chapterIndex.value = -1
   try {
@@ -384,7 +391,11 @@ const loadBook = async () => {
     const pdf = await import('pdfjs-dist')
     if (version !== loadVersion || disposed) return
     if (!/^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(props.url)) throw new Error('Invalid document path')
-    pdf.GlobalWorkerOptions.workerSrc = pdfWorker
+    // Vite `?worker` emits a `.js` module worker (application/javascript), avoiding `.mjs` octet-stream MIME errors on Nginx.
+    if (!sharedPdfWorkerPort) {
+      sharedPdfWorkerPort = new PdfWorker()
+    }
+    pdf.GlobalWorkerOptions.workerPort = sharedPdfWorkerPort
     loadingTask = pdf.getDocument({ url: props.url, useSystemFonts: true, isEvalSupported: false })
     const book = await loadingTask.promise
     if (version !== loadVersion || disposed) return
@@ -407,10 +418,11 @@ const loadBook = async () => {
     loading.value = false
     await nextTick()
     await renderPage()
-  } catch {
+  } catch (exception) {
     if (version === loadVersion && !disposed) {
       loading.value = false
       error.value = true
+      errorDetail.value = exception instanceof Error && exception.message ? exception.message : ''
     }
   }
 }
@@ -456,6 +468,8 @@ onBeforeUnmount(() => {
   renderTask?.cancel()
   readingSource?.dispose()
   void loadingTask?.destroy()
+  sharedPdfWorkerPort?.terminate()
+  sharedPdfWorkerPort = undefined
 })
 </script>
 
@@ -611,6 +625,14 @@ onBeforeUnmount(() => {
   padding: 60px 12px;
   color: var(--muted);
   font-size: 14px;
+}
+.book-reader__error-detail {
+  max-width: 460px;
+  margin: 6px auto 12px;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0.85;
+  word-break: break-word;
 }
 .book-reader__pagination {
   justify-content: center;

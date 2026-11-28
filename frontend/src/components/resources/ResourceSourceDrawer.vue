@@ -1,12 +1,13 @@
 <template>
-  <el-drawer
+  <el-dialog
     v-model="visible"
-    :size="documentUrl ? 'min(1100px, 100%)' : 'min(600px, 100%)'"
-    class="resource-source-drawer"
-    :class="{ 'resource-source-drawer--reading': documentUrl && !bookInfoVisible }"
-    header-class="resource-source-drawer__header"
+    :width="documentUrl ? 'min(1160px, 94vw)' : 'min(620px, 92vw)'"
+    align-center
+    append-to-body
+    class="resource-source-dialog"
+    :class="{ 'resource-source-dialog--reading': documentUrl && !bookInfoVisible }"
+    header-class="resource-source-dialog__header"
     :show-close="false"
-    :aria-modal="!noteVisible"
     @focusout.capture="allowNoteFocus"
     @keydown.tab.capture="allowNoteFocus"
     @closed="emit('closed')"
@@ -222,7 +223,7 @@
         已读 {{ readingProgress }}%
       </div>
     </template>
-  </el-drawer>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -379,7 +380,7 @@ onUnmounted(() => {
 .resource-link-button:hover {
   background: color-mix(in srgb, var(--blue) 15%, var(--panel));
 }
-.resource-source-drawer button:focus-visible,
+.resource-source-dialog button:focus-visible,
 .resource-link-button:focus-visible,
 .resource-attribution a:focus-visible,
 .resource-license-note a:focus-visible {
@@ -407,31 +408,66 @@ onUnmounted(() => {
   font-size: 15px;
   font-weight: 500;
 }
-:global(:root .el-drawer__header.resource-source-drawer__header) {
-  padding: 6px 12px;
-  margin-bottom: 0;
+:global(:root .el-dialog.resource-source-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 32px);
+  max-height: min(92dvh, 960px);
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  transition:
+    margin-right var(--duration) var(--ease-out),
+    max-width var(--duration) var(--ease-out);
 }
-:global(:root .resource-source-drawer) {
-  max-width: 100%;
-  max-height: 100dvh;
+:global(:root .el-dialog.resource-source-dialog--reading) {
+  height: min(92dvh, 960px);
+}
+:global(:root .el-dialog__header.resource-source-dialog__header) {
+  flex: none;
+  padding: 8px 14px;
+  margin-right: 0;
+  border-bottom: 1px solid var(--line);
+}
+:global(:root .el-dialog.resource-source-dialog .el-dialog__body) {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 20px 24px;
+  overflow: auto;
+}
+:global(:root .el-dialog.resource-source-dialog--reading .el-dialog__body) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+:global(:root .el-dialog.resource-source-dialog .el-dialog__footer) {
+  flex: none;
+  padding: 10px 18px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+:global(:root .el-dialog.resource-source-dialog--reading .el-dialog__footer) {
+  padding: 6px 16px max(6px, env(safe-area-inset-bottom));
 }
 @media (min-width: 1100px) {
-  :global(body.note-split-open .resource-source-drawer) {
-    right: 460px;
-    max-width: calc(100% - 460px);
+  :global(body.note-split-open .el-dialog.resource-source-dialog) {
+    margin-right: 476px;
+    max-width: calc(100vw - 496px);
+  }
+}
+@media (max-width: 760px) {
+  :global(:root .el-dialog.resource-source-dialog) {
+    width: 100vw !important;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
   }
 }
 :global(html.resource-reader-scroll-lock) {
   overflow: hidden;
   scrollbar-gutter: auto;
-}
-:global(.resource-source-drawer--reading .el-drawer__body) {
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-}
-:global(.resource-source-drawer--reading .el-drawer__footer) {
-  padding: 6px 16px max(6px, env(safe-area-inset-bottom));
 }
 .resource-source-navigation {
   display: grid;
