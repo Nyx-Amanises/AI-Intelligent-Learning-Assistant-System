@@ -21,6 +21,10 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTable;
+import org.apache.poi.xslf.usermodel.XSLFTableRow;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -229,6 +233,82 @@ class MaterialFileParserTest {
         BusinessException error = assertThrows(BusinessException.class, () -> MaterialFileParser.parse(path, "DOCX"));
 
         assertTrue(error.getMessage().contains("没有可解析"));
+    }
+
+    @Test
+    void pptxExtractsSlideTextAndTablesWithSlideNumbers() throws Exception {
+        Path path = directory.resolve("lecture.pptx");
+        try (XMLSlideShow show = new XMLSlideShow(); OutputStream output = Files.newOutputStream(path)) {
+            XSLFSlide slide1 = show.createSlide();
+            slide1.createTextBox().setText("第1章 计算机网络体系结构\nOSI 七层模型与 TCP/IP 五层模型");
+            XSLFSlide slide2 = show.createSlide();
+            slide2.createTextBox().setText("协议对比表");
+            XSLFTable table = slide2.createTable();
+            XSLFTableRow row = table.addRow();
+            row.addCell().setText("TCP");
+            row.addCell().setText("面向连接可靠传输");
+            show.write(output);
+        }
+
+        var parsed = MaterialFileParser.parse(path, "PPTX");
+
+        assertEquals(2, parsed.totalPages());
+        assertEquals(List.of(1, 2), parsed.pages().stream().map(MaterialFileParser.ParsedPage::pageNo).toList());
+        assertTrue(parsed.pages().get(0).text().contains("OSI 七层模型"));
+        assertTrue(parsed.pages().get(1).text().contains("TCP | 面向连接可靠传输"));
+    }
+
+    @Test
+    void markdownCleansFrontMatterAndPreservesReadableContent() throws Exception {
+        String md = """
+                ---
+                title: 操作系统复习
+                tags: [OS]
+                ---
+                # 虚拟内存
+                参考 [维基百科](https://example.com/vm) 与示意图 ![分页图](https://example.com/a.png)。
+                """;
+        Path path = Files.writeString(directory.resolve("notes.md"), md, StandardCharsets.UTF_8);
+
+        var parsed = MaterialFileParser.parse(path, "MARKDOWN");
+
+        assertFalse(parsed.text().contains("tags: [OS]"));
+        assertTrue(parsed.text().contains("# 虚拟内存"));
+        assertTrue(parsed.text().contains("维基百科"));
+        assertFalse(parsed.text().contains("https://example.com/vm"));
+    }
+
+    @Test
+    void scannedPdfUsesOcrFallbackWhenExtractorReturnsText() throws Exception {
+        Path path = directory.resolve("scan-ocr.pdf");
+        try (PDDocument document = new PDDocument()) {
+            addImagePage(document);
+            document.save(path.toFile());
+        }
+
+        var parsed = MaterialFileParser.parse(path, "PDF", (file, type) -> new MaterialFileParser.ParsedFile(
+                "OCR 识别出的扫描版试题文本",
+                1,
+                List.of(new MaterialFileParser.ParsedPage(1, "OCR 识别出的扫描版试题文本"))
+        ));
+
+        assertEquals(1, parsed.totalPages());
+        assertEquals("OCR 识别出的扫描版试题文本", parsed.text());
+    }
+
+    @Test
+    void imageMaterialDelegatesToOcrFallbackOrExplainsVisionRequirement() throws Exception {
+        Path path = Files.write(directory.resolve("photo.png"), new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a});
+
+        BusinessException noOcr = assertThrows(BusinessException.class, () -> MaterialFileParser.parse(path, "IMAGE"));
+        assertTrue(noOcr.getMessage().contains("OCR"));
+
+        var parsed = MaterialFileParser.parse(path, "IMAGE", (file, type) -> new MaterialFileParser.ParsedFile(
+                "例题：求极限 lim(x->0) sin(x)/x = 1",
+                1,
+                List.of(new MaterialFileParser.ParsedPage(1, "例题：求极限 lim(x->0) sin(x)/x = 1"))
+        ));
+        assertTrue(parsed.text().contains("sin(x)/x"));
     }
 
     private void addTextPage(PDDocument document, String text) throws Exception {

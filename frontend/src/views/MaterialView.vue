@@ -10,6 +10,7 @@
         <p class="page-desc">上传讲义、教材或笔记，解析完成后可以阅读原文、生成总结和练习题。</p>
       </div>
       <div class="toolbar toolbar--flush">
+        <el-button @click="urlDialogVisible = true"><AppIcon name="arrow-up-right" :size="16" />导入网页</el-button>
         <el-button @click="textDialogVisible = true"><AppIcon name="summary" :size="16" />粘贴文本</el-button>
         <el-button type="primary" @click="uploadDialogVisible = true"
           ><AppIcon name="upload" :size="16" />上传资料</el-button
@@ -209,6 +210,8 @@
 
     <MaterialTextDialog v-model="textDialogVisible" @created="loadMaterials" />
 
+    <MaterialUrlDialog v-model="urlDialogVisible" @imported="handleUploaded" />
+
     <MaterialEditDialog v-model="editDialogVisible" :material="editTarget" @saved="handleMaterialInfoSaved" />
 
     <MaterialDetailDrawer
@@ -261,6 +264,7 @@ import StatusPill from '@/components/StatusPill.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import MaterialUploadDialog from '@/components/materials/MaterialUploadDialog.vue'
 import MaterialTextDialog from '@/components/materials/MaterialTextDialog.vue'
+import MaterialUrlDialog from '@/components/materials/MaterialUrlDialog.vue'
 import MaterialEditDialog from '@/components/materials/MaterialEditDialog.vue'
 import MaterialParseDialog from '@/components/materials/MaterialParseDialog.vue'
 import MaterialRetrievalDialog from '@/components/materials/MaterialRetrievalDialog.vue'
@@ -319,6 +323,7 @@ const detailError = ref('')
 const drawerVisible = ref(false)
 
 const uploadDialogVisible = ref(false)
+const urlDialogVisible = ref(false)
 const textDialogVisible = ref(false)
 const editDialogVisible = ref(false)
 const editTarget = ref<MaterialPageItem | null>(null)

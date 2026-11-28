@@ -13,13 +13,24 @@ const props = withDefaults(defineProps<{ type?: string | null; size?: number }>(
 const kind = computed(() => String(props.type || '').toUpperCase())
 const label = computed(
   () =>
-    ({ PDF: 'PDF', DOCX: 'DOC', DOC: 'DOC', WORD: 'DOC', MARKDOWN: 'MD', TXT: 'TXT', TEXT: 'TXT' })[kind.value] ||
-    'FILE'
+    ({
+      PDF: 'PDF',
+      PPTX: 'PPT',
+      PPT: 'PPT',
+      DOCX: 'DOC',
+      DOC: 'DOC',
+      WORD: 'DOC',
+      MARKDOWN: 'MD',
+      WEB: 'WEB',
+      IMAGE: 'IMG',
+      TXT: 'TXT',
+      TEXT: 'TXT'
+    })[kind.value] || 'FILE'
 )
 const tone = computed(() => {
-  if (kind.value === 'PDF') return 'pdf'
-  if (['DOCX', 'DOC', 'WORD'].includes(kind.value)) return 'word'
-  if (['MARKDOWN', 'TXT', 'TEXT'].includes(kind.value)) return 'text'
+  if (kind.value === 'PDF' || kind.value === 'PPTX' || kind.value === 'PPT') return 'pdf'
+  if (['DOCX', 'DOC', 'WORD', 'WEB'].includes(kind.value)) return 'word'
+  if (['MARKDOWN', 'TXT', 'TEXT', 'IMAGE'].includes(kind.value)) return 'text'
   return 'other'
 })
 </script>

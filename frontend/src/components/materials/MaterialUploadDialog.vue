@@ -18,16 +18,19 @@
         :http-request="uploadMaterial"
         :before-upload="beforeUpload"
         :disabled="uploading"
-        accept=".pdf,.docx,.txt"
+        accept=".pdf,.pptx,.docx,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp"
       >
         <span class="material-library-upload__icon"><AppIcon name="upload" :size="24" /></span>
         <strong>{{
-          uploading ? '正在上传…' : isMobileViewport ? '选择学习资料' : '把文件拖到这里，或点击选择'
+          uploading ? '正在上传并解析…' : isMobileViewport ? '选择学习资料' : '把文件拖到这里，或点击选择'
         }}</strong>
-        <span>支持 PDF、Word（.docx）和 TXT</span>
+        <span>支持 PDF、PPTX 课件、Word（.docx）、Markdown（.md）、TXT 与拍照图片（PNG/JPG/WebP）</span>
         <span v-if="uploading" class="material-upload-spinner" role="status" aria-label="上传中"></span>
       </el-upload>
-      <p class="material-library-upload__note">扫描版 PDF 里没有可以复制的文字，需要先做 OCR 识别再上传。</p>
+      <p class="material-library-upload__note">
+        PPTX 课件会自动按页提取正文、表格与讲师备注；扫描版 PDF 或拍照题目在配置真实多模态视觉模型后会自动触发 OCR
+        识别。
+      </p>
     </div>
     <template #footer>
       <div class="material-library-dialog__footer">
@@ -63,8 +66,8 @@ const uploading = ref(false)
 
 const beforeUpload = (file: File) => {
   if (uploading.value) return false
-  if (!/\.(pdf|docx|txt)$/i.test(file.name)) {
-    ElMessage.warning('请选择 PDF、Word（.docx）或 TXT 文件')
+  if (!/\.(pdf|pptx|docx|md|markdown|txt|png|jpe?g|webp)$/i.test(file.name)) {
+    ElMessage.warning('请选择 PDF、PPTX、Word（.docx）、Markdown（.md）、TXT 或 PNG/JPG/WebP 图片文件')
     return false
   }
   return true

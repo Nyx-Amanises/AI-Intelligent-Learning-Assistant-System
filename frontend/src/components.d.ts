@@ -78,6 +78,7 @@ declare module 'vue' {
     MaterialTextDialog: typeof import('./components/materials/MaterialTextDialog.vue')['default']
     MaterialTypeBadge: typeof import('./components/MaterialTypeBadge.vue')['default']
     MaterialUploadDialog: typeof import('./components/materials/MaterialUploadDialog.vue')['default']
+    MaterialUrlDialog: typeof import('./components/materials/MaterialUrlDialog.vue')['default']
     MobileAnalyticsOverview: typeof import('./components/mobile/MobileAnalyticsOverview.vue')['default']
     MobileContentHub: typeof import('./components/mobile/MobileContentHub.vue')['default']
     MobileFilterToggle: typeof import('./components/MobileFilterToggle.vue')['default']

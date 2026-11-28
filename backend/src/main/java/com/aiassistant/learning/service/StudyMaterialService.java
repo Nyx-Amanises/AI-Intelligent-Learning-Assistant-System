@@ -4,6 +4,7 @@ import com.aiassistant.learning.dto.material.MaterialCreateRequest;
 import com.aiassistant.learning.dto.material.MaterialPageQuery;
 import com.aiassistant.learning.dto.material.MaterialParseRequest;
 import com.aiassistant.learning.dto.material.MaterialUpdateRequest;
+import com.aiassistant.learning.dto.material.MaterialUrlImportRequest;
 import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.vo.material.MaterialPageVO;
 import com.aiassistant.learning.vo.material.MaterialDetailVO;
@@ -37,6 +38,11 @@ public interface StudyMaterialService extends IService<StudyMaterial> {
      * @return 新资料 ID
      */
     Long uploadMaterial(Long userId, MultipartFile file);
+
+    /**
+     * 通过公开网页 URL 抓取正文并导入为学习资料。
+     */
+    Long importUrlMaterial(Long userId, MaterialUrlImportRequest request);
 
     /**
      * 分页查询资料列表。

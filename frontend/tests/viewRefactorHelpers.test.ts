@@ -6,7 +6,8 @@ import {
   getEmbeddingActionLabel,
   getProcessingText,
   getTags,
-  isProcessingMaterial
+  isProcessingMaterial,
+  MATERIAL_TYPES
 } from '@/components/materials/materialHelpers'
 import {
   buildSampleFormPayload,
@@ -47,6 +48,7 @@ describe('materialHelpers', () => {
     expect(
       formatChunking({ id: 1, title: 'A', chunkStrategy: 'CHAR_WINDOW_V2', chunkSize: 800, chunkOverlap: 120 })
     ).toBe('每段 800 字符，重叠 120 字符')
+    expect(MATERIAL_TYPES.map((t) => t.value)).toEqual(expect.arrayContaining(['PPTX', 'MARKDOWN', 'WEB', 'IMAGE']))
   })
 })
 

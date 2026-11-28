@@ -11,6 +11,7 @@ import com.aiassistant.learning.dto.material.MaterialCreateRequest;
 import com.aiassistant.learning.dto.material.MaterialPageQuery;
 import com.aiassistant.learning.dto.material.MaterialParseRequest;
 import com.aiassistant.learning.dto.material.MaterialUpdateRequest;
+import com.aiassistant.learning.dto.material.MaterialUrlImportRequest;
 import com.aiassistant.learning.entity.MaterialSegment;
 import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.entity.StudyResource;
@@ -48,6 +49,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -77,20 +79,39 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
     private final AiTaskService aiTaskService;
     private final AiConfigService aiConfigService;
     private final TransactionTemplate parseTransaction;
+    private final WebPageContentFetcher webPageContentFetcher;
+    private final MultimodalOcrService multimodalOcrService;
 
+    public StudyMaterialServiceImpl(
+            MaterialSegmentMapper materialSegmentMapper,
+            FileStorageProperties fileStorageProperties,
+            VectorStoreService vectorStoreService,
+            AiTaskService aiTaskService,
+            AiConfigService aiConfigService,
+            PlatformTransactionManager transactionManager
+    ) {
+        this(materialSegmentMapper, fileStorageProperties, vectorStoreService, aiTaskService, aiConfigService,
+                transactionManager, null, null);
+    }
+
+    @Autowired
     public StudyMaterialServiceImpl(
             MaterialSegmentMapper materialSegmentMapper,
             FileStorageProperties fileStorageProperties,
             VectorStoreService vectorStoreService,
             @Lazy AiTaskService aiTaskService,
             AiConfigService aiConfigService,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            WebPageContentFetcher webPageContentFetcher,
+            MultimodalOcrService multimodalOcrService
     ) {
         this.materialSegmentMapper = materialSegmentMapper;
         this.fileStorageProperties = fileStorageProperties;
         this.vectorStoreService = vectorStoreService;
         this.aiTaskService = aiTaskService;
         this.aiConfigService = aiConfigService;
+        this.webPageContentFetcher = webPageContentFetcher;
+        this.multimodalOcrService = multimodalOcrService;
         this.parseTransaction = new TransactionTemplate(transactionManager);
         this.parseTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -196,6 +217,43 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         if (!this.updateById(material)) throw new BusinessException(500, "解析结果保存失败，请稍后重试");
         dispatchAutoTasksAfterReady(userId, material.getId());
 
+        return material.getId();
+    }
+
+    /**
+     * 抓取网页链接正文并保存为可检索、可重新分块的学习资料。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long importUrlMaterial(Long userId, MaterialUrlImportRequest request) {
+        if (webPageContentFetcher == null) {
+            throw new BusinessException(500, "网页抓取服务未初始化");
+        }
+        WebPageContentFetcher.FetchedWebPage fetched = webPageContentFetcher.fetch(request.getUrl());
+        Options options = MaterialTextChunker.options(null, null);
+        ParsedContent parsedContent = buildParsedContent(fetched.contentText(), null, options);
+
+        StudyMaterial material = new StudyMaterial();
+        material.setUserId(userId);
+        material.setTitle(StringUtils.hasText(request.getTitle()) ? request.getTitle().trim() : fetched.title());
+        material.setMaterialType("WEB");
+        material.setSourceType("MANUAL");
+        material.setParseStatus("SUCCESS");
+        material.setSummaryStatus("PENDING");
+        material.setDifficultyLevel(request.getDifficultyLevel() == null ? 3 : request.getDifficultyLevel());
+        material.setTags(normalizeTags(request.getTags()));
+        String desc = StringUtils.hasText(request.getDescription())
+                ? request.getDescription().trim()
+                : "来源网页：" + fetched.finalUrl();
+        material.setDescription(desc.length() > 500 ? desc.substring(0, 500) : desc);
+        material.setTotalCharacters(parsedContent.text().length());
+        material.setSourceText(parsedContent.text());
+        applyChunkMetadata(material, parsedContent, options);
+        material.setDeleted(0);
+        this.save(material);
+
+        saveSegments(material.getId(), parsedContent.segments());
+        dispatchAutoTasksAfterReady(userId, material.getId());
         return material.getId();
     }
 
@@ -900,7 +958,10 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
      * @return 解析出的全文、页数和分段
      */
     private ParsedContent parseFile(StudyMaterial material, Options options) {
-        MaterialFileParser.ParsedFile parsed = MaterialFileParser.parse(Path.of(material.getFileUrl()), material.getMaterialType());
+        MaterialFileParser.OcrExtractor ocrExtractor =
+                multimodalOcrService == null ? null : multimodalOcrService.forUser(material.getUserId());
+        MaterialFileParser.ParsedFile parsed =
+                MaterialFileParser.parse(Path.of(material.getFileUrl()), material.getMaterialType(), ocrExtractor);
         List<ParsedSegment> segments = new ArrayList<>();
         for (MaterialFileParser.ParsedPage page : parsed.pages()) {
             if (StringUtils.hasText(page.text())) {
@@ -1060,14 +1121,28 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                     throw new BusinessException("文件内容不是有效的 Word（.docx）文档；旧版 .doc 请先另存为 .docx");
                 }
             }
-            case "TXT" -> {
+            case "PPTX" -> {
+                if (head.length < 4 || head[0] != 'P' || head[1] != 'K' || head[2] != 3 || head[3] != 4) {
+                    throw new BusinessException("文件内容不是有效的 PowerPoint（.pptx）课件；旧版 .ppt 请先另存为 .pptx");
+                }
+            }
+            case "TXT", "MARKDOWN" -> {
                 for (byte value : head) {
                     if (value == 0) {
-                        throw new BusinessException("TXT 资料需为 UTF-8、GBK 或 GB18030 编码的纯文本文件；UTF-16/UTF-32 请先另存为 UTF-8");
+                        throw new BusinessException(materialType + " 资料需为 UTF-8、GBK 或 GB18030 编码的纯文本文件；UTF-16/UTF-32 请先另存为 UTF-8");
                     }
                 }
             }
-            default -> throw new BusinessException("仅支持上传 pdf、docx、txt 文件");
+            case "IMAGE" -> {
+                boolean isPng = head.length >= 4 && (head[0] & 0xff) == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G';
+                boolean isJpg = head.length >= 3 && (head[0] & 0xff) == 0xff && (head[1] & 0xff) == 0xd8 && (head[2] & 0xff) == 0xff;
+                boolean isWebp = head.length >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+                        && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P';
+                if (!isPng && !isJpg && !isWebp) {
+                    throw new BusinessException("图片文件格式不受支持或已损坏，请上传 PNG、JPG 或 WebP 图片");
+                }
+            }
+            default -> throw new BusinessException("仅支持上传 pdf、docx、pptx、md、txt 或 png/jpg/webp 图片文件");
         }
     }
 
@@ -1148,8 +1223,11 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         return switch (extension) {
             case ".pdf" -> "PDF";
             case ".docx" -> "DOCX";
+            case ".pptx" -> "PPTX";
+            case ".md", ".markdown" -> "MARKDOWN";
             case ".txt" -> "TXT";
-            default -> throw new BusinessException("仅支持上传 pdf、docx、txt 文件");
+            case ".png", ".jpg", ".jpeg", ".webp" -> "IMAGE";
+            default -> throw new BusinessException("仅支持上传 pdf、docx、pptx、md、txt 或 png/jpg/webp 图片文件");
         };
     }
 

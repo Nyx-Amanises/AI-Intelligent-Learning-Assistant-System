@@ -1,12 +1,14 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.RateLimit;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.material.MaterialCreateRequest;
 import com.aiassistant.learning.dto.material.MaterialPageQuery;
 import com.aiassistant.learning.dto.material.MaterialParseRequest;
 import com.aiassistant.learning.dto.material.MaterialRenameRequest;
 import com.aiassistant.learning.dto.material.MaterialUpdateRequest;
+import com.aiassistant.learning.dto.material.MaterialUrlImportRequest;
 import com.aiassistant.learning.service.StudyMaterialService;
 import com.aiassistant.learning.vo.material.MaterialDetailVO;
 import com.aiassistant.learning.vo.material.MaterialPageVO;
@@ -73,6 +75,17 @@ public class StudyMaterialController {
     public ApiResponse<Long> uploadMaterial(MultipartFile file) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success("上传资料成功", studyMaterialService.uploadMaterial(userId, file));
+    }
+
+    /**
+     * 通过网页 URL 抓取正文导入学习资料（带 SSRF 校验与用户级频控）。
+     */
+    @RateLimit(key = "material-url-import", maxRequests = 12, windowSeconds = 60, scope = RateLimit.Scope.USER,
+            message = "网页导入过于频繁")
+    @PostMapping("/url")
+    public ApiResponse<Long> importUrlMaterial(@Valid @RequestBody MaterialUrlImportRequest request) {
+        Long userId = UserContext.getCurrentUserId();
+        return ApiResponse.success("网页资料导入成功", studyMaterialService.importUrlMaterial(userId, request));
     }
 
     /**

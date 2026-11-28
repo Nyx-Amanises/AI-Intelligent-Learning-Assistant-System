@@ -14,10 +14,13 @@ export interface MaterialRow extends MaterialPageItem {
 
 export const MATERIAL_TYPES = [
   { value: 'PDF', label: 'PDF' },
+  { value: 'PPTX', label: 'PPTX 课件' },
   { value: 'DOCX', label: 'Word' },
+  { value: 'MARKDOWN', label: 'Markdown' },
+  { value: 'WEB', label: '网页文章' },
+  { value: 'IMAGE', label: '图片 OCR' },
   { value: 'TXT', label: 'TXT 文件' },
   { value: 'TEXT', label: '纯文本' },
-  { value: 'MARKDOWN', label: 'Markdown' },
   { value: 'FILE', label: '其他格式' }
 ] as const
 

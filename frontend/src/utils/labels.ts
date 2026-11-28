@@ -40,12 +40,16 @@ export const formatDifficulty = (level?: number | null, fallback = '适中') =>
 
 export const MATERIAL_TYPE_LABELS: Record<string, string> = {
   PDF: 'PDF',
+  PPTX: 'PPTX 课件',
+  PPT: 'PPT 课件',
   DOCX: 'Word',
   DOC: 'Word',
   WORD: 'Word',
   TEXT: '文本',
   TXT: '文本',
-  MARKDOWN: 'Markdown'
+  MARKDOWN: 'Markdown',
+  WEB: '网页文章',
+  IMAGE: '图片 OCR'
 }
 
 export const formatMaterialType = (value?: string | null, fallback = '学习文档') =>
@@ -55,8 +59,10 @@ export const formatMaterialType = (value?: string | null, fallback = '学习文�
 export const materialTypeIcon = (value?: string | null) => {
   const type = upper(value)
   if (type === 'PDF') return 'file-pdf'
+  if (type === 'PPTX' || type === 'PPT') return 'file-ppt'
   if (type === 'DOCX' || type === 'DOC' || type === 'WORD') return 'file-word'
-  return ['TEXT', 'TXT', 'MARKDOWN'].includes(type) ? 'file-text' : 'file-unknown'
+  if (type === 'IMAGE') return 'file-image'
+  return ['TEXT', 'TXT', 'MARKDOWN', 'WEB'].includes(type) ? 'file-text' : 'file-unknown'
 }
 
 export const PARSE_STATUS_LABELS: Record<string, string> = {

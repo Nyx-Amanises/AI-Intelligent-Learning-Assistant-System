@@ -42,7 +42,18 @@ export interface MaterialUpdatePayload {
   description?: string
 }
 
+export interface MaterialUrlImportPayload {
+  url: string
+  title?: string
+  tags?: string
+  difficultyLevel?: number
+  description?: string
+}
+
 export const createTextMaterialApi = (data: MaterialForm) => http.post('/material/text', data)
+
+export const importUrlMaterialApi = (data: MaterialUrlImportPayload) =>
+  http.post('/material/url', data, { timeout: 30000 })
 
 export const updateMaterialApi = (id: number, data: MaterialUpdatePayload) => http.put(`/material/${id}`, data)
 
