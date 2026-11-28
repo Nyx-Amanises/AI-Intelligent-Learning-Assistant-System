@@ -84,7 +84,7 @@ jobs:
 
       - name: Set up JDK 17
         if: steps.changes.outputs.backend == 'true'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -110,7 +110,7 @@ jobs:
         env:
           VITE_API_BASE_URL: ''
         run: |
-          npm ci
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
           npm run build
           tar -czf /tmp/frontend-core.tar.gz --exclude='open-books' -C dist .
 
