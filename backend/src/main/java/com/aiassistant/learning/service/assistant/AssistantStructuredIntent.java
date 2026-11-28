@@ -70,6 +70,27 @@ public class AssistantStructuredIntent {
     /** 练习记录列表页码，默认第一页。 */
     private Integer practicePage;
 
+    /** 个人笔记操作类型：SEARCH 或 SAVE。 */
+    private String noteAction;
+
+    /** 检索个人笔记的关键词。 */
+    private String noteKeyword;
+
+    /** 写入个人笔记的标题。 */
+    private String noteTitle;
+
+    /** 写入个人笔记的正文内容。 */
+    private String noteContent;
+
+    /** 错题本分析筛选关键词或知识点。 */
+    private String wrongQuestionKeyword;
+
+    /** 学习资源库推荐或搜索关键词/知识点。 */
+    private String resourceKeyword;
+
+    /** 学习资源库学科筛选条件。 */
+    private String resourceSubject;
+
     /** 是否要查看章节目录。 */
     private Boolean chapterBrowse;
 

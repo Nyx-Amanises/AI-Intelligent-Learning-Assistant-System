@@ -101,7 +101,7 @@ public class AssistantStructuredIntentExtractor {
                 本轮显式修改优先于历史配置；例如本轮改为整份资料时，knowledgePoints 必须为 []，不能恢复历史知识点。
 
                 规则：
-                1. interactionMode 仅允许：TASK_CREATE、TASK_CONFIG_REPLY、MATERIAL_SELECTION、MATERIAL_BROWSE、TASK_BROWSE、QUESTION_SET_BROWSE、PRACTICE_BROWSE、PRACTICE_QA、CHAPTER_BROWSE、CONTEXT_CHALLENGE、STUDY_QA、CHAT、UNSUPPORTED、UNKNOWN。
+                1. interactionMode 仅允许：TASK_CREATE、TASK_CONFIG_REPLY、MATERIAL_SELECTION、MATERIAL_BROWSE、TASK_BROWSE、QUESTION_SET_BROWSE、PRACTICE_BROWSE、PRACTICE_QA、NOTE_ACTION、WRONG_QUESTION_ANALYSIS、RESOURCE_RECOMMEND、CHAPTER_BROWSE、CONTEXT_CHALLENGE、STUDY_QA、CHAT、UNSUPPORTED、UNKNOWN。
                 2. 如果用户是在正常聊天、问候、感谢、寒暄，interactionMode=CHAT。
                 3. 如果用户是在提问资料内容、让你讲解知识点、带学、解释概念、根据资料回答问题，interactionMode=STUDY_QA。
                 4. 如果用户是在明确要求“生成总结/出题”，interactionMode=TASK_CREATE。

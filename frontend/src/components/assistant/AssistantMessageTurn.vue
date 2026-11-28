@@ -44,6 +44,26 @@
       助手长时间没有响应，已停止等待。可以重新发送试试。
     </p>
 
+    <div v-if="!isUser && !streaming && hasNoteableContent" class="assistant-turn__actions">
+      <button
+        type="button"
+        class="assistant-turn__action-btn"
+        :disabled="savingNote || savedNoteId !== null"
+        @click="saveExplanationToNote"
+      >
+        <AppIcon :name="savedNoteId ? 'check' : 'book-open'" :size="14" />
+        <span>{{ savingNote ? '正在写入笔记…' : savedNoteId ? '已写入个人笔记' : '一键写入个人笔记' }}</span>
+      </button>
+      <RouterLink
+        v-if="savedNoteId"
+        class="assistant-turn__action-link"
+        :to="{ path: '/notes', query: { noteId: savedNoteId } }"
+        @click="emit('openPractice')"
+      >
+        查看笔记 →
+      </RouterLink>
+    </div>
+
     <AssistantCitations v-if="!isUser && evidence" :evidence="evidence" />
 
     <AssistantToolActivity
@@ -66,8 +86,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import type { AssistantMessage, AssistantRelevantMemory, AssistantToolCall } from '@/api/modules/assistant'
+import { createNoteApi } from '@/api/modules/note'
 import AppIcon from '@/components/AppIcon.vue'
 import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import AssistantCitations from '@/components/assistant/AssistantCitations.vue'
@@ -75,6 +97,7 @@ import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
+import { getErrorMessage } from '@/utils/errorMessage'
 
 const props = defineProps<{
   message: AssistantMessage
@@ -87,6 +110,75 @@ const props = defineProps<{
 const emit = defineEmits<{ openPractice: [] }>()
 
 const isUser = computed(() => isUserMessage(props.message.role))
+const hasNoteableContent = computed(() => (props.message.contentText || '').trim().length >= 12)
+const savingNote = ref(false)
+const savedNoteId = ref<number | null>(null)
+
+const buildNoteDocumentJson = (text: string) => {
+  const blocks = text
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      if (line.startsWith('### ')) {
+        return { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: line.slice(4).trim() }] }
+      }
+      if (line.startsWith('## ')) {
+        return { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: line.slice(3).trim() }] }
+      }
+      if (line.startsWith('# ')) {
+        return { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: line.slice(2).trim() }] }
+      }
+      return { type: 'paragraph', content: [{ type: 'text', text: line }] }
+    })
+  return JSON.stringify({
+    type: 'doc',
+    content: blocks.length ? blocks : [{ type: 'paragraph' }]
+  })
+}
+
+const buildNoteTitle = (text: string) => {
+  const firstLine = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[#>*\-\d.\s]+/, '').trim())
+    .find((line) => line.length >= 4)
+  if (!firstLine) return 'AI 讲解笔记'
+  return firstLine.length <= 48 ? firstLine : `${firstLine.slice(0, 48)}…`
+}
+
+const generateUuid = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const r = Math.floor(Math.random() * 16)
+    const v = char === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
+const saveExplanationToNote = async () => {
+  const contentText = (props.message.contentText || '').trim()
+  if (!contentText || savingNote.value || savedNoteId.value !== null) return
+  savingNote.value = true
+  try {
+    const res = await createNoteApi({
+      clientKey: generateUuid(),
+      title: buildNoteTitle(contentText),
+      contentText,
+      contentJson: buildNoteDocumentJson(contentText),
+      sourceType: 'GENERAL',
+      favorite: false
+    })
+    savedNoteId.value = res.data.data.id
+    ElMessage.success('已写入个人笔记')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '写入个人笔记失败'))
+  } finally {
+    savingNote.value = false
+  }
+}
 
 /** 本轮资料问答的检索依据；没有调用 rag.retrieve 时为 null。 */
 const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.toolCalls)))
@@ -194,6 +286,53 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 
 .assistant-turn__note--warn {
   color: var(--accent);
+}
+
+.assistant-turn__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.assistant-turn__action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+
+.assistant-turn__action-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-light);
+  color: var(--brand);
+}
+
+.assistant-turn__action-btn:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.assistant-turn__action-link {
+  color: var(--brand);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.assistant-turn__action-link:hover {
+  text-decoration: underline;
 }
 
 .assistant-thinking {

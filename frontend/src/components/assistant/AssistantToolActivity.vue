@@ -22,6 +22,11 @@
             {{ record.label }} <span>查看练习 →</span>
           </RouterLink>
         </nav>
+        <nav v-if="toolEntityLinks(tool).length" class="assistant-tool-activity__records" aria-label="相关学习入口">
+          <RouterLink v-for="link in toolEntityLinks(tool)" :key="link.key" :to="link.to" @click="emit('openPractice')">
+            {{ link.label }} <span>{{ link.actionLabel }}</span>
+          </RouterLink>
+        </nav>
         <p v-if="tool.errorMessage && tool.summaryText" class="assistant-tool-activity__error">
           错误：{{ clipToolText(tool.errorMessage) }}
         </p>
@@ -71,6 +76,7 @@ import {
   readableToolStatus,
   toolDetailText,
   toolDuration,
+  toolEntityLinks,
   toolFailed,
   toolPracticeRecords,
   toolQueryObject,

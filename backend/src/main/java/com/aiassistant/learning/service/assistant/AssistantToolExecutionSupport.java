@@ -95,6 +95,15 @@ public class AssistantToolExecutionSupport {
         if (interactionMode == AssistantInteractionMode.PRACTICE_BROWSE) {
             addPlan(plan, toolNames, "practice.list", "查询自己的练习记录");
         }
+        if (interactionMode == AssistantInteractionMode.NOTE_ACTION) {
+            addPlan(plan, toolNames, "note.personal", "检索个人笔记或将 AI 讲解写入笔记");
+        }
+        if (interactionMode == AssistantInteractionMode.WRONG_QUESTION_ANALYSIS) {
+            addPlan(plan, toolNames, "wrong_question.analyze", "分析错题本高频错因并推荐配套课程资源");
+        }
+        if (interactionMode == AssistantInteractionMode.RESOURCE_RECOMMEND) {
+            addPlan(plan, toolNames, "study_resource.recommend", "按薄弱知识点或主题推荐学习资源库教材与章节");
+        }
         if (interactionMode != AssistantInteractionMode.QUESTION_SET_BROWSE
                 && AssistantToolSupport.resolveQuestionSetId(session) != null
                 && AssistantToolSupport.containsAnyIgnoreCase(normalizedMessage, QUESTION_SET_KEYWORDS)) {
@@ -264,6 +273,23 @@ public class AssistantToolExecutionSupport {
             setIfPresent(args, "queryText", intent::setStudyQuery);
             return;
         }
+        if ("note.personal".equals(toolName)) {
+            setIfPresent(args, "action", intent::setNoteAction);
+            setIfPresent(args, "keyword", intent::setNoteKeyword);
+            setIfPresent(args, "title", intent::setNoteTitle);
+            setIfPresent(args, "content", intent::setNoteContent);
+            return;
+        }
+        if ("wrong_question.analyze".equals(toolName)) {
+            setIfPresent(args, "keyword", intent::setWrongQuestionKeyword);
+            return;
+        }
+        if ("study_resource.recommend".equals(toolName)) {
+            setIfPresent(args, "knowledgePoint", intent::setResourceKeyword);
+            setIfPresent(args, "keyword", intent::setResourceKeyword);
+            setIfPresent(args, "subject", intent::setResourceSubject);
+            return;
+        }
         if ("material.search".equals(toolName)) {
             setMaterialQueryIfPresent(intent, readTextArg(args, "queryText"));
             return;
@@ -346,6 +372,13 @@ public class AssistantToolExecutionSupport {
                 .practiceSessionId(structuredIntent == null ? null : structuredIntent.getPracticeSessionId())
                 .practiceList(structuredIntent == null ? null : structuredIntent.getPracticeList())
                 .practicePage(structuredIntent == null ? null : structuredIntent.getPracticePage())
+                .noteAction(structuredIntent == null ? null : structuredIntent.getNoteAction())
+                .noteKeyword(structuredIntent == null ? null : structuredIntent.getNoteKeyword())
+                .noteTitle(structuredIntent == null ? null : structuredIntent.getNoteTitle())
+                .noteContent(structuredIntent == null ? null : structuredIntent.getNoteContent())
+                .wrongQuestionKeyword(structuredIntent == null ? null : structuredIntent.getWrongQuestionKeyword())
+                .resourceKeyword(structuredIntent == null ? null : structuredIntent.getResourceKeyword())
+                .resourceSubject(structuredIntent == null ? null : structuredIntent.getResourceSubject())
                 .chapterBrowse(structuredIntent == null ? null : structuredIntent.getChapterBrowse())
                 .chapterKeyword(structuredIntent == null ? null : structuredIntent.getChapterKeyword())
                 .studyQuery(structuredIntent == null ? null : structuredIntent.getStudyQuery())

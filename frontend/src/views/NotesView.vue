@@ -337,7 +337,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
@@ -373,6 +373,7 @@ const NOTEBOOK_COLORS = [
 ]
 const notebookColor = (value?: string | null) =>
   NOTEBOOK_COLORS.find((color) => color.value === value) || NOTEBOOK_COLORS[0]!
+const route = useRoute()
 const router = useRouter()
 const noteWorkspace = useNoteWorkspace()
 const activeTab = ref<NotesTab>('notes')
@@ -701,8 +702,19 @@ async function handleNotebookCommand(command: string, book: NoteNotebook) {
   }
 }
 
+function openRouteNoteIfNeeded() {
+  const raw = Array.isArray(route.query.noteId) ? route.query.noteId[0] : route.query.noteId
+  const targetId = Number(raw)
+  if (!Number.isSafeInteger(targetId) || targetId <= 0) return
+  void openExistingNote(targetId)
+}
+
 watch(noteWorkspace.refreshVersion, refreshAll)
-onMounted(refreshAll)
+watch(() => route.query.noteId, openRouteNoteIfNeeded)
+onMounted(() => {
+  void refreshAll()
+  openRouteNoteIfNeeded()
+})
 onBeforeUnmount(() => {
   active = false
   notesRequest++

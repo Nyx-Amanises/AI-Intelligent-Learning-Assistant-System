@@ -12,6 +12,9 @@ const TOOL_LABELS: Record<string, string> = {
   'question_set.list': '查找题集',
   'question_set.detail': '读取题集',
   'rag.retrieve': '检索资料依据',
+  'note.personal': '个人笔记联动',
+  'wrong_question.analyze': '错题本错因分析',
+  'study_resource.recommend': '学习资源库推荐',
   'task.list': '查询学习任务',
   'task.get_status': '查询任务进度',
   'task.submit_summary': '提交总结任务',
@@ -56,7 +59,9 @@ export const toolQueryObject = (tool: AssistantToolCall) => {
     const value = readableValue(args[key])
     if (value) parts.push(`${label} #${value}`)
   }
-  const query = readableValue(args.queryText || args.keyword || args.materialQuery || args.query)
+  const query = readableValue(
+    args.queryText || args.keyword || args.knowledgePoint || args.materialQuery || args.title || args.query
+  )
   if (query) parts.push(`查询：${clipToolText(query, 100)}`)
   return parts.join(' · ')
 }
@@ -70,6 +75,80 @@ export const toolDuration = (tool: AssistantToolCall) => {
 export interface ToolPracticeRecord {
   id: number
   label: string
+}
+export interface ToolEntityLink {
+  key: string
+  label: string
+  actionLabel: string
+  to: { path: string; query?: Record<string, string | number> }
+}
+export const toolEntityLinks = (tool: AssistantToolCall): ToolEntityLink[] => {
+  if (String(tool.status || '').toUpperCase() !== 'SUCCESS') return []
+  const result = parseObject(tool.toolResultJson)
+  const links: ToolEntityLink[] = []
+
+  if (tool.toolName === 'note.personal') {
+    const rawNotes = Array.isArray(result.notes) ? result.notes : result.note ? [result.note] : []
+    for (const item of rawNotes.slice(0, 6)) {
+      if (!item || typeof item !== 'object') continue
+      const row = item as Record<string, unknown>
+      const id = Number(row.id)
+      if (!Number.isSafeInteger(id) || id <= 0) continue
+      const title = readableValue(row.title).trim() || `笔记 #${id}`
+      links.push({
+        key: `note-${id}`,
+        label: `笔记 · ${clipToolText(title, 60)}`,
+        actionLabel: '打开笔记 →',
+        to: { path: '/notes', query: { noteId: id } }
+      })
+    }
+    return links
+  }
+
+  if (tool.toolName === 'wrong_question.analyze') {
+    const focus = readableValue(result.focusKnowledgePoint).trim()
+    links.push({
+      key: 'wrong-book',
+      label: focus ? `错题本 · 聚焦「${clipToolText(focus, 40)}」` : '前往错题本集中复盘',
+      actionLabel: '去错题本 →',
+      to: focus ? { path: '/wrong-questions', query: { knowledgePoint: focus } } : { path: '/wrong-questions' }
+    })
+    const resources = Array.isArray(result.recommendedResources) ? result.recommendedResources : []
+    for (const item of resources.slice(0, 4)) {
+      if (!item || typeof item !== 'object') continue
+      const row = item as Record<string, unknown>
+      const id = Number(row.id)
+      if (!Number.isSafeInteger(id) || id <= 0) continue
+      const title = readableValue(row.title).trim() || `资源 #${id}`
+      links.push({
+        key: `wq-res-${id}`,
+        label: `配套资源 · ${clipToolText(title, 60)}`,
+        actionLabel: '查看资源 →',
+        to: { path: '/resources', query: { resourceId: id } }
+      })
+    }
+    return links
+  }
+
+  if (tool.toolName === 'study_resource.recommend') {
+    const resources = Array.isArray(result.resources) ? result.resources : []
+    for (const item of resources.slice(0, 6)) {
+      if (!item || typeof item !== 'object') continue
+      const row = item as Record<string, unknown>
+      const id = Number(row.id)
+      if (!Number.isSafeInteger(id) || id <= 0) continue
+      const title = readableValue(row.title).trim() || `资源 #${id}`
+      links.push({
+        key: `res-${id}`,
+        label: `资源 · ${clipToolText(title, 60)}`,
+        actionLabel: '打开资源 →',
+        to: { path: '/resources', query: { resourceId: id } }
+      })
+    }
+    return links
+  }
+
+  return links
 }
 export const toolPracticeRecords = (tool: AssistantToolCall): ToolPracticeRecord[] => {
   if (String(tool.status || '').toUpperCase() !== 'SUCCESS') return []

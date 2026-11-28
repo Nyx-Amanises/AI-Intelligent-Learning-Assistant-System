@@ -48,6 +48,22 @@ public class AssistantInteractionModeResolver {
     private static final List<String> PENDING_CANCEL_KEYWORDS = List.of(
             "算了", "取消", "不出了", "不做了", "先不", "不用了", "换一个", "重新来", "别继续"
     );
+    /** 个人笔记检索或写入关键词。 */
+    private static final List<String> PERSONAL_NOTE_ACTION_KEYWORDS = List.of(
+            "我的笔记", "个人笔记", "查笔记", "搜笔记", "找笔记", "翻笔记", "引用笔记", "查看笔记", "笔记列表", "哪些笔记",
+            "写入笔记", "写进笔记", "存到笔记", "存进笔记", "保存为笔记", "保存到个人笔记", "保存到我的笔记",
+            "记到笔记", "记进笔记", "记录到笔记", "整理进笔记", "转成笔记", "转为笔记", "创建笔记"
+    );
+    /** 错题本高频错因分析关键词。 */
+    private static final List<String> WRONG_QUESTION_ANALYSIS_KEYWORDS = List.of(
+            "错题本", "高频错题", "高频错因", "错因分析", "分析错题", "分析一下错题", "总结错题", "复盘错题",
+            "我的错题", "错题分析", "常错知识点", "易错知识点", "哪些错题"
+    );
+    /** 学习资源库教材/章节推荐关键词。 */
+    private static final List<String> STUDY_RESOURCE_RECOMMEND_KEYWORDS = List.of(
+            "学习资源库", "资源库", "推荐教材", "推荐课程", "推荐资源", "课程资源", "找教材", "找资源",
+            "薄弱知识点推荐", "按薄弱知识点", "补强资源", "配套教材", "配套课程", "推荐几本", "推荐章节"
+    );
 
     private final AssistantTaskIntentParser taskIntentParser;
     private final AssistantSessionStateSupport sessionState;
@@ -151,6 +167,15 @@ public class AssistantInteractionModeResolver {
         if (taskIntentParser.looksLikeChapterBrowseRequest(userMessage, structuredIntent)) {
             return AssistantInteractionMode.CHAPTER_BROWSE;
         }
+        if (looksLikePersonalNoteAction(userMessage, structuredIntent)) {
+            return AssistantInteractionMode.NOTE_ACTION;
+        }
+        if (looksLikeWrongQuestionAnalysis(userMessage, structuredIntent)) {
+            return AssistantInteractionMode.WRONG_QUESTION_ANALYSIS;
+        }
+        if (looksLikeStudyResourceRecommend(userMessage, structuredIntent)) {
+            return AssistantInteractionMode.RESOURCE_RECOMMEND;
+        }
         if (looksLikeStudyQaMessage(session, userMessage, structuredIntent)) {
             return AssistantInteractionMode.STUDY_QA;
         }
@@ -181,6 +206,11 @@ public class AssistantInteractionModeResolver {
         boolean mentionsPractice = userMessage.contains("练习");
         boolean explicitMaterialQuestion = !mentionsPractice && (userMessage.contains("资料") || userMessage.contains("《"));
         if (explicitMaterialQuestion) return AssistantInteractionMode.UNKNOWN;
+        if (!mentionsPractice && (looksLikePersonalNoteAction(userMessage, intent)
+                || looksLikeWrongQuestionAnalysis(userMessage, intent)
+                || looksLikeStudyResourceRecommend(userMessage, intent))) {
+            return AssistantInteractionMode.UNKNOWN;
+        }
         Long explicitId = AssistantToolSupport.explicitPracticeSessionId(userMessage);
         if (explicitId != null) return AssistantInteractionMode.PRACTICE_QA;
         boolean currentPractice = AssistantToolSupport.containsAnyIgnoreCase(userMessage,
@@ -349,6 +379,9 @@ public class AssistantInteractionModeResolver {
                 || taskIntentParser.looksLikeTaskListRequest(userMessage, structuredIntent)
                 || taskIntentParser.looksLikeQuestionSetListRequest(userMessage, structuredIntent)
                 || taskIntentParser.looksLikeChapterBrowseRequest(userMessage, structuredIntent)
+                || looksLikePersonalNoteAction(userMessage, structuredIntent)
+                || looksLikeWrongQuestionAnalysis(userMessage, structuredIntent)
+                || looksLikeStudyResourceRecommend(userMessage, structuredIntent)
                 || looksLikeExplicitTaskRequest(userMessage, structuredIntent)
                 || looksLikeCasualChat(userMessage)) {
             return false;
@@ -442,8 +475,47 @@ public class AssistantInteractionModeResolver {
                 || taskIntentParser.looksLikeTaskListRequest(userMessage, structuredIntent)
                 || taskIntentParser.looksLikeQuestionSetListRequest(userMessage, structuredIntent)
                 || taskIntentParser.looksLikeChapterBrowseRequest(userMessage, structuredIntent)
+                || looksLikePersonalNoteAction(userMessage, structuredIntent)
+                || looksLikeWrongQuestionAnalysis(userMessage, structuredIntent)
+                || looksLikeStudyResourceRecommend(userMessage, structuredIntent)
                 || taskIntentParser.looksLikeMaterialAmbiguityChallenge(userMessage)
                 || AssistantToolSupport.containsAnyIgnoreCase(userMessage, STUDY_QA_HINT_KEYWORDS);
+    }
+
+    public boolean looksLikePersonalNoteAction(String userMessage, AssistantStructuredIntent structuredIntent) {
+        if (structuredIntent != null && (StringUtils.hasText(structuredIntent.getNoteAction())
+                || StringUtils.hasText(structuredIntent.getNoteKeyword())
+                || StringUtils.hasText(structuredIntent.getNoteContent()))) {
+            return true;
+        }
+        if (!StringUtils.hasText(userMessage)) {
+            return false;
+        }
+        if (taskIntentParser.looksLikeSummaryRequest(userMessage)) {
+            return false;
+        }
+        return AssistantToolSupport.containsAnyIgnoreCase(userMessage, PERSONAL_NOTE_ACTION_KEYWORDS);
+    }
+
+    public boolean looksLikeWrongQuestionAnalysis(String userMessage, AssistantStructuredIntent structuredIntent) {
+        if (structuredIntent != null && StringUtils.hasText(structuredIntent.getWrongQuestionKeyword())) {
+            return true;
+        }
+        if (!StringUtils.hasText(userMessage)) {
+            return false;
+        }
+        return AssistantToolSupport.containsAnyIgnoreCase(userMessage, WRONG_QUESTION_ANALYSIS_KEYWORDS);
+    }
+
+    public boolean looksLikeStudyResourceRecommend(String userMessage, AssistantStructuredIntent structuredIntent) {
+        if (structuredIntent != null && (StringUtils.hasText(structuredIntent.getResourceKeyword())
+                || StringUtils.hasText(structuredIntent.getResourceSubject()))) {
+            return true;
+        }
+        if (!StringUtils.hasText(userMessage)) {
+            return false;
+        }
+        return AssistantToolSupport.containsAnyIgnoreCase(userMessage, STUDY_RESOURCE_RECOMMEND_KEYWORDS);
     }
 
     private boolean looksLikePendingCancelMessage(String userMessage) {
