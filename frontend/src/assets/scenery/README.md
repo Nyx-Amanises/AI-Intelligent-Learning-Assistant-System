@@ -4,7 +4,9 @@
 
 | 文件 | 内容 | 来源 |
 | --- | --- | --- |
-| `quiet-lake.webp` | 群山、湖面与小舟，桌面横幅 2200 × 1250 | [Unsplash 原图](https://images.unsplash.com/photo-1501785888041-af3ef285b470) |
+| `home-horizon-wide.webp` | 清晨海面与柔光天际线，首页桌面横幅 1800 × 760 | [Unsplash 原图](https://images.unsplash.com/photo-1507525428034-b723cf961d3e) |
+| `home-horizon-mobile.webp` | 同一照片的手机竖版裁切，900 × 1500 | 同上 |
+| `quiet-lake.webp` | 群山与湖面，2200 × 1250 | [Unsplash 原图](https://images.unsplash.com/photo-1501785888041-af3ef285b470) |
 | `quiet-lake-mobile.webp` | 同一照片的手机裁切，900 × 1360 | 同上 |
 | `forest-light.webp` | 林间山色，笔记入口配图，800 × 980 | [Unsplash 原图](https://images.unsplash.com/photo-1473448912268-2022ce9509d8) |
 

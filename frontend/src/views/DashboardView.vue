@@ -240,27 +240,24 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  gap: 20px;
-  margin-top: 22px;
+  gap: 18px;
+  margin-top: 20px;
 }
 .home-today-grid > *,
 .home-grid > * {
   min-width: 0;
-  transition:
-    box-shadow var(--duration) ease,
-    border-color var(--duration) ease;
+  transition: border-color var(--duration) ease;
 }
 .home-today-grid > *:hover,
 .home-grid > *:hover {
-  border-color: color-mix(in srgb, var(--line-strong) 80%, transparent);
-  box-shadow: 0 14px 30px -24px rgb(29 42 36 / 26%);
+  border-color: color-mix(in srgb, var(--line-strong) 75%, transparent);
 }
 .home-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   align-items: stretch;
-  gap: 20px;
-  margin-top: 20px;
+  gap: 18px;
+  margin-top: 18px;
 }
 @media (min-width: 761px) and (max-width: 1040px) {
   .home-today-grid,

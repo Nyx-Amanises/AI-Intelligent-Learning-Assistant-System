@@ -15,10 +15,10 @@
             <p class="login-form-description">
               {{
                 mode === 'register'
-                  ? '创建账号，保存资料和练习记录。'
+                  ? '创建账号，管理你的资料、笔记与学习进度。'
                   : mode === 'reset'
                     ? '通过账号绑定的邮箱验证码安全重置登录密码。'
-                    : '登录后，继续上次的学习。'
+                    : '登录你的学习空间。'
               }}
             </p>
           </header>
@@ -324,51 +324,18 @@
         </div>
       </section>
 
-      <aside class="login-visual" aria-labelledby="login-visual-title">
-        <div class="login-visual__glow login-visual__glow--top" aria-hidden="true" />
-        <div class="login-visual__glow login-visual__glow--bottom" aria-hidden="true" />
+      <aside class="login-visual" aria-hidden="true">
         <img
           v-if="showVisualPhoto"
           class="login-visual__image"
-          :src="botanicalPhoto"
+          :src="minimalPhoto"
           alt=""
-          width="1400"
-          height="1051"
+          width="1080"
+          height="1350"
           fetchpriority="high"
           decoding="async"
           draggable="false"
         />
-        <div class="login-visual__inner">
-          <div class="login-visual__badge">
-            <span class="login-visual__badge-dot" aria-hidden="true" />
-            <span>AI 智能学习工作台</span>
-          </div>
-
-          <figure class="login-visual__copy" aria-live="polite" aria-atomic="true">
-            <blockquote class="login-visual__quote">
-              <p id="login-visual-title">{{ dailyQuote.text }}</p>
-            </blockquote>
-            <figcaption class="login-visual__attribution">
-              <span>— {{ dailyQuote.author }}</span>
-              <cite>《{{ dailyQuote.source }}》</cite>
-            </figcaption>
-          </figure>
-
-          <ul class="login-visual__highlights" aria-label="核心学习能力">
-            <li>
-              <strong>多格式资料解析</strong>
-              <span>PDF / PPTX / 网页 / OCR 智能提炼知识脉络</span>
-            </li>
-            <li>
-              <strong>AI 计划与间隔复习</strong>
-              <span>遗忘曲线自动排期，每日学习清晰可控</span>
-            </li>
-            <li>
-              <strong>知序学习助手</strong>
-              <span>联动个人笔记、错题本与课程资源库</span>
-            </li>
-          </ul>
-        </div>
       </aside>
     </div>
   </main>
@@ -386,11 +353,10 @@ import {
   type EmailCodeSendResult
 } from '@/api/modules/auth'
 import { useUserStore } from '@/stores/user'
-import { useDailyQuote } from '@/composables/useDailyQuote'
 import { APP_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
-import botanicalPhoto from '@/assets/auth/botanical-study.webp'
+import minimalPhoto from '@/assets/auth/login-minimal.webp'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 // 手机端右侧配图整体隐藏，这里不渲染 <img>，避免白白下载一张大图。
@@ -409,7 +375,6 @@ type ResetField = 'account' | 'code' | 'newPassword' | 'confirmPassword'
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
-const dailyQuote = useDailyQuote()
 const mode = ref<AuthMode>('login')
 const isRegister = computed(() => mode.value === 'register')
 const submitting = ref(false)
@@ -701,28 +666,22 @@ watch(
   min-height: 100svh;
   display: grid;
   place-items: center;
-  padding: 36px 28px;
-  background:
-    radial-gradient(640px 420px at 14% 12%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 72%),
-    radial-gradient(560px 420px at 88% 88%, rgb(47 122 82 / 10%), transparent 74%),
-    linear-gradient(180deg, #faf8f4 0%, #f3f1ec 100%);
+  padding: 32px 24px;
+  background: #f6f6f4;
   color: var(--auth-ink);
   font-family: var(--font-sans);
 }
 
 .login-shell {
   display: grid;
-  grid-template-columns: 1fr 1.06fr;
-  width: min(1140px, 100%);
-  min-height: 688px;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--line-strong) 75%, transparent);
-  border-radius: 26px;
-  background: rgb(255 255 255 / 92%);
-  box-shadow:
-    0 24px 60px -24px rgb(29 36 33 / 16%),
-    0 2px 6px rgb(29 36 33 / 4%);
-  backdrop-filter: blur(12px);
+  grid-template-columns: 1fr 1.02fr;
+  width: min(1040px, 100%);
+  min-height: 640px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 18px 48px -32px rgb(20 24 22 / 14%);
   animation: auth-reveal var(--duration-slow) var(--ease-out) both;
 }
 
@@ -730,7 +689,7 @@ watch(
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 30px 48px 24px;
+  padding: 28px 44px 24px;
 }
 
 .login-brand {
@@ -950,22 +909,20 @@ watch(
   align-items: center;
   justify-content: center;
   gap: 10px;
-  min-height: 50px;
+  min-height: 48px;
   margin-top: 6px;
-  padding: 12px 45px;
+  padding: 12px 44px;
   border: 0;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #c75106 0%, #a53d00 100%);
+  border-radius: 10px;
+  background: var(--brand);
   color: var(--on-brand);
   font: inherit;
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 10px 22px -12px rgb(185 71 0 / 65%);
   transition:
-    transform 0.16s ease,
-    filter 0.18s ease,
-    box-shadow 0.18s ease;
+    background-color 0.18s ease,
+    transform 0.14s ease;
 }
 .auth-submit > .app-icon {
   position: absolute;
@@ -973,9 +930,10 @@ watch(
   transition: transform 0.18s ease;
 }
 .auth-submit:hover:not(:disabled) {
-  filter: brightness(1.04);
-  transform: translateY(-1px);
-  box-shadow: 0 14px 26px -12px rgb(185 71 0 / 72%);
+  background: var(--brand-hover, #9e3d00);
+}
+.auth-submit:active:not(:disabled) {
+  transform: scale(0.99);
 }
 .auth-submit:hover:not(:disabled) > .app-icon {
   transform: translateX(3px);
@@ -1033,141 +991,18 @@ watch(
 
 .login-visual {
   position: relative;
-  isolation: isolate;
-  display: flex;
+  display: block;
   min-width: 0;
   overflow: hidden;
-  border-radius: 18px;
-  background: linear-gradient(155deg, #1d352e 0%, #24453c 48%, #182b27 100%);
-  color: #f6f4ee;
-}
-.login-visual__glow {
-  position: absolute;
-  z-index: -1;
-  border-radius: 50%;
-  pointer-events: none;
-  filter: blur(46px);
-}
-.login-visual__glow--top {
-  top: -70px;
-  right: -60px;
-  width: 280px;
-  height: 280px;
-  background: rgb(255 148 74 / 26%);
-}
-.login-visual__glow--bottom {
-  bottom: -90px;
-  left: -70px;
-  width: 300px;
-  height: 300px;
-  background: rgb(95 190 158 / 22%);
+  border-radius: 14px;
+  background: #efeeea;
 }
 .login-visual__image {
-  position: absolute;
-  z-index: -2;
-  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 52% center;
-  opacity: 0.24;
-  mix-blend-mode: luminosity;
-  filter: contrast(1.08);
-}
-.login-visual::after {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: linear-gradient(180deg, rgb(18 34 30 / 18%) 0%, rgb(16 30 27 / 32%) 55%, rgb(14 26 23 / 72%) 100%);
-  content: '';
-}
-.login-visual__inner {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 28px;
-  padding: 40px 40px 36px;
-}
-.login-visual__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  padding: 6px 13px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 8%);
-  color: #f3efe6;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  backdrop-filter: blur(8px);
-}
-.login-visual__badge-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #ff9c54;
-  box-shadow: 0 0 0 3px rgb(255 156 84 / 24%);
-}
-.login-visual__copy {
-  margin: auto 0;
-  padding: 0;
-}
-.login-visual__quote {
-  margin: 0;
-}
-.login-visual__quote p {
-  margin: 0;
-  color: #fdfbf6;
-  font-family: var(--font-serif);
-  font-size: clamp(26px, 2.4vw, 34px);
-  font-weight: 400;
-  line-height: 1.65;
-  letter-spacing: 0.5px;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.login-visual__attribution {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 18px;
-  color: rgb(243 239 230 / 74%);
-  font-size: 13px;
-  line-height: 1.7;
-}
-.login-visual__attribution cite {
-  font-style: normal;
-}
-.login-visual__highlights {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.login-visual__highlights li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 15px;
-  border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 13px;
-  background: rgb(255 255 255 / 7%);
-  backdrop-filter: blur(8px);
-}
-.login-visual__highlights strong {
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-}
-.login-visual__highlights span {
-  color: rgb(240 237 228 / 76%);
-  font-size: 12px;
-  line-height: 1.55;
+  object-position: center 42%;
 }
 .login-shell--register .login-form-content {
   padding-block: 30px;
@@ -1204,12 +1039,6 @@ watch(
   }
   .login-form-panel {
     padding: 28px 30px 24px;
-  }
-  .login-visual__inner {
-    padding: 32px 28px;
-  }
-  .login-visual__quote p {
-    font-size: 27px;
   }
 }
 
