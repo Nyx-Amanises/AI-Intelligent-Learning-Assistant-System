@@ -30,7 +30,17 @@ export default defineConfigWithVueTs(
       'vue/require-default-prop': 'off',
       // 接口返回结构尚未全部建模，any 先降为警告，逐步收敛
       '@typescript-eslint/no-explicit-any': 'warn',
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' }]
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' }
+      ]
+    }
+  },
+  {
+    name: 'app/test-rules',
+    files: ['tests/**/*.ts'],
+    rules: {
+      'vue/one-component-per-file': 'off'
     }
   }
 )
