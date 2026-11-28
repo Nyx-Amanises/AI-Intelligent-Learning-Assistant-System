@@ -65,6 +65,12 @@ export const navigationSections: NavigationSection[] = [
         label: '间隔复习',
         icon: 'spark',
         keywords: '艾宾浩斯 遗忘曲线 SM2 闪卡 flashcards 记忆卡片 今日待复习'
+      },
+      {
+        path: '/study-plan',
+        label: '学习计划',
+        icon: 'calendar',
+        keywords: '备考 计划 打卡 考试 日历 每日任务 study plan'
       }
     ]
   },

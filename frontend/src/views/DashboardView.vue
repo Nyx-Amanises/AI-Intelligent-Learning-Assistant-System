@@ -10,14 +10,26 @@
       :material-count="materialsState.loaded && !materialsState.error ? materialTotal : null"
       @reload="reloadAll"
     />
-    <DashboardTodayReviewCard
-      class="home-review reveal"
-      style="--i: 0"
-      :loading="reviewState.loading"
-      :error="reviewState.error"
-      :overview="reviewOverview"
-      @reload="loadReviewOverview"
-    />
+    <div class="home-today-grid">
+      <DashboardTodayPlanCard
+        class="reveal"
+        style="--i: 0"
+        :loading="planState.loading"
+        :error="planState.error"
+        :overview="planOverview"
+        :toggling-task-id="togglingPlanTaskId"
+        @reload="loadPlanOverview"
+        @toggle-task="handleTogglePlanTask"
+      />
+      <DashboardTodayReviewCard
+        class="reveal"
+        style="--i: 0"
+        :loading="reviewState.loading"
+        :error="reviewState.error"
+        :overview="reviewOverview"
+        @reload="loadReviewOverview"
+      />
+    </div>
     <div class="home-grid">
       <DashboardWeekCard
         class="home-week reveal"
@@ -44,13 +56,21 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
 import { getLearningAnalyticsOverviewApi, type LearningAnalyticsOverviewPayload } from '@/api/modules/learningAnalytics'
 import { getReviewTodayApi, type ReviewTodayOverview } from '@/api/modules/review'
+import {
+  getStudyPlanTodayApi,
+  updateStudyPlanTaskStatusApi,
+  type StudyPlanTaskItem,
+  type StudyPlanTodayOverview
+} from '@/api/modules/studyPlan'
 import { getWrongQuestionPageApi } from '@/api/modules/wrongQuestion'
 import { getPracticeDetailApi } from '@/api/modules/practice'
 import type { ContinuePractice } from '@/components/dashboard/DashboardContinueCard.vue'
 import DashboardRecentCard from '@/components/dashboard/DashboardRecentCard.vue'
+import DashboardTodayPlanCard from '@/components/dashboard/DashboardTodayPlanCard.vue'
 import DashboardTodayReviewCard from '@/components/dashboard/DashboardTodayReviewCard.vue'
 import DashboardWeekCard from '@/components/dashboard/DashboardWeekCard.vue'
 import MobileStudyHome from '@/components/dashboard/MobileStudyHome.vue'
@@ -130,6 +150,32 @@ const loadReviewOverview = () =>
     }
   )
 
+const planOverview = ref<StudyPlanTodayOverview | null>(null)
+const planState = useSection()
+const togglingPlanTaskId = ref<number | null>(null)
+const loadPlanOverview = () =>
+  run(
+    planState,
+    () => getStudyPlanTodayApi(),
+    (res) => {
+      planOverview.value = res.data.data
+    }
+  )
+const handleTogglePlanTask = async (task: StudyPlanTaskItem) => {
+  if (togglingPlanTaskId.value !== null) return
+  togglingPlanTaskId.value = task.id
+  const nextStatus = task.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED'
+  try {
+    await updateStudyPlanTaskStatusApi(task.id, nextStatus)
+    ElMessage.success(nextStatus === 'COMPLETED' ? '今日计划任务已打卡' : '已取消该任务打卡')
+    await loadPlanOverview()
+  } catch {
+    ElMessage.error('更新打卡状态失败，请重试')
+  } finally {
+    togglingPlanTaskId.value = null
+  }
+}
+
 // 未交卷的练习只保存在本机草稿里（练习记录接口只返回已提交的练习）。
 const draft = ref<ContinuePractice | null>(null)
 const draftState = useSection()
@@ -168,7 +214,14 @@ const continueMaterial = computed(
 const continueLoading = computed(() => draftState.loading || (materialsState.loading && !materials.value.length))
 
 const reloadAll = () =>
-  void Promise.all([loadMaterials(), loadDraft(), loadWeek(), loadWrongCount(), loadReviewOverview()])
+  void Promise.all([
+    loadMaterials(),
+    loadDraft(),
+    loadWeek(),
+    loadWrongCount(),
+    loadReviewOverview(),
+    loadPlanOverview()
+  ])
 
 onMounted(reloadAll)
 onUnmounted(() => {
@@ -181,8 +234,15 @@ onUnmounted(() => {
   max-width: 1200px;
   margin: 0 auto;
 }
-.home-review {
+.home-today-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 20px;
   margin-top: 20px;
+}
+.home-today-grid > * {
+  min-width: 0;
 }
 .home-grid {
   display: grid;
@@ -195,12 +255,15 @@ onUnmounted(() => {
   min-width: 0;
 }
 @media (min-width: 761px) and (max-width: 1040px) {
+  .home-today-grid,
   .home-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 760px) {
-  .home-review {
+  .home-today-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
     margin: 16px 16px 24px;
   }
   .home-grid {

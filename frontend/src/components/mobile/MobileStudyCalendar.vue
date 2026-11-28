@@ -36,17 +36,17 @@
           :class="{
             'is-today': date === today,
             'is-future': date > today,
-            'has-practice': countForDate(date) > 0,
+            'has-practice': countForDate(date) > 0 || isPlanCheckedIn(date),
             'is-selected': !compact && selectedDate === date
           }"
-          :aria-label="`${date}${date === today ? '，今天' : ''}${loading || error ? '' : `，${countForDate(date)} 次练习`}`"
+          :aria-label="`${date}${date === today ? '，今天' : ''}${loading || error ? '' : `，${countForDate(date)} 次练习，计划打卡 ${planCompletedForDate(date)}/${planPlannedForDate(date)}`}`"
           :aria-current="date === today ? 'date' : undefined"
           :aria-pressed="compact ? undefined : selectedDate === date"
           :disabled="date > today || loading || Boolean(error)"
           @click="selectDate(date)"
         >
           <span>{{ date === today ? '今' : Number(date.slice(-2)) }}</span
-          ><i v-if="countForDate(date) > 0" aria-hidden="true" />
+          ><i v-if="countForDate(date) > 0 || isPlanCheckedIn(date)" aria-hidden="true" />
         </button>
       </template>
     </div>
@@ -59,8 +59,8 @@
           loading
             ? '正在读取练习记录…'
             : selectedDate
-              ? `${Number(selectedDate.slice(5, 7))} 月 ${Number(selectedDate.slice(-2))} 日 · ${countForDate(selectedDate)} 次练习`
-              : '选择日期查看练习次数'
+              ? `${Number(selectedDate.slice(5, 7))} 月 ${Number(selectedDate.slice(-2))} 日 · ${countForDate(selectedDate)} 次练习${planPlannedForDate(selectedDate) ? ` · 计划打卡 ${planCompletedForDate(selectedDate)}/${planPlannedForDate(selectedDate)}` : ''}`
+              : '选择日期查看练习与计划打卡'
         }}
       </p>
       <dl class="mobile-study-calendar__metrics">
@@ -73,7 +73,7 @@
           <dd>{{ loading ? '—' : totalCount }}<small>次</small></dd>
         </div>
       </dl>
-      <p class="mobile-study-calendar__note"><i aria-hidden="true" />标记有已提交练习的日期</p>
+      <p class="mobile-study-calendar__note"><i aria-hidden="true" />标记有已提交练习或学习计划打卡的日期</p>
     </template>
   </section>
 </template>
@@ -83,6 +83,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import MobileIcon from '@/components/MobileIcon.vue'
 import { getLearningAnalyticsOverviewApi, type PracticeCountTrend } from '@/api/modules/learningAnalytics'
+import { getStudyPlanTodayApi, type StudyPlanCalendarDay } from '@/api/modules/studyPlan'
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const router = useRouter()
@@ -100,6 +101,7 @@ const selectedDate = ref(today)
 const loading = ref(false)
 const error = ref(false)
 const trend = ref<PracticeCountTrend | null>(null)
+const planDays = ref<StudyPlanCalendarDay[]>([])
 let requestId = 0
 const dateFromIso = (value: string) => new Date(`${value}T00:00:00Z`)
 const isoFromDate = (value: Date) => value.toISOString().slice(0, 10)
@@ -130,26 +132,41 @@ const counts = computed(
     )
 )
 const countForDate = (date: string) => counts.value.get(date) || 0
-const activeDays = computed(() => [...counts.value.values()].filter((count) => count > 0).length)
+const planDayMap = computed(() => new Map(planDays.value.map((day) => [day.date, day])))
+const planPlannedForDate = (date: string) => planDayMap.value.get(date)?.plannedCount || 0
+const planCompletedForDate = (date: string) => planDayMap.value.get(date)?.completedCount || 0
+const isPlanCheckedIn = (date: string) => Boolean(planDayMap.value.get(date)?.checkedIn)
+const activeDays = computed(
+  () =>
+    displayedDates.value.filter(
+      (date) => Boolean(date) && date <= today && (countForDate(date) > 0 || isPlanCheckedIn(date))
+    ).length
+)
 const totalCount = computed(() => [...counts.value.values()].reduce((sum, count) => sum + count, 0))
 const loadCalendar = async () => {
   const currentRequest = ++requestId
   loading.value = true
   error.value = false
   trend.value = null
+  planDays.value = []
   const startDate = props.compact ? weekStart.value : `${month.value}-01`
   const dates = displayedDates.value.filter(Boolean)
   const lastDate = dates[dates.length - 1]
+  const endDate = lastDate > today ? today : lastDate
   try {
-    const response = await getLearningAnalyticsOverviewApi({
-      startDate,
-      endDate: lastDate > today ? today : lastDate,
-      trendLimit: 5
-    })
+    const [response, planResponse] = await Promise.all([
+      getLearningAnalyticsOverviewApi({
+        startDate,
+        endDate,
+        trendLimit: 5
+      }),
+      getStudyPlanTodayApi({ startDate, endDate }).catch(() => null)
+    ])
     if (currentRequest !== requestId) return
     const result = response.data.data.practiceCountTrend as PracticeCountTrend | null
     if (!result || result.granularity !== 'DAY') throw new Error('Daily practice data unavailable')
     trend.value = result
+    planDays.value = planResponse?.data?.data?.calendarDays || []
   } catch {
     if (currentRequest === requestId) error.value = true
   } finally {
