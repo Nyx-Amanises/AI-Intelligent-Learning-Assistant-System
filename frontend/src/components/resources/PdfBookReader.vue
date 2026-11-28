@@ -210,7 +210,7 @@ const zoom = ref(1)
 const MIN_ZOOM = 0.5
 const MAX_ZOOM = 2.6
 const ZOOM_STEP = 0.2
-const DESKTOP_COMFORT_PAGE_WIDTH = 780
+const DESKTOP_COMFORT_PAGE_WIDTH = 760
 const fitMode = ref<'comfort' | 'page'>('comfort')
 const width = ref(360)
 const height = ref(640)
@@ -249,6 +249,7 @@ let loadingTask: PDFDocumentLoadingTask | undefined
 let renderTask: RenderTask | undefined
 let sharedPdfWorkerPort: Worker | undefined
 let observer: ResizeObserver | undefined
+let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let loadVersion = 0
 let renderVersion = 0
 let chapterVersion = 0
@@ -370,9 +371,9 @@ const renderPage = async () => {
       }
     }
     const bounds = layout.bounds
-    // 桌面端保留适度边距、限制单页默认宽度避免被宽弹窗拉伸得过大；移动端仍贴合视口宽度。
-    const availableWidth = Math.max(200, width.value - (width.value >= 760 ? 32 : 0))
-    const availableHeight = Math.max(240, height.value - 24)
+    // 桌面端保留适度留白并贴合居中阅读窗口宽度；移动端贴合视口宽度。
+    const availableWidth = Math.max(200, width.value - (width.value >= 700 ? 28 : 0))
+    const availableHeight = Math.max(240, height.value - 20)
     const baseScale =
       fitMode.value === 'page'
         ? Math.min(availableWidth / bounds.width, availableHeight / bounds.height)
@@ -381,10 +382,11 @@ const renderPage = async () => {
     const view = page.getViewport({ scale })
     const visibleWidth = bounds.width * scale,
       visibleHeight = bounds.height * scale
+    // 控制单页 GPU 纹理像素上限，兼顾清晰度与滚动帧率，避免超高分辨率 canvas 造成滑动掉帧。
     const ratio = Math.min(
-      Math.max(window.devicePixelRatio || 1, 2),
-      3,
-      Math.sqrt(12000000 / (visibleWidth * visibleHeight))
+      Math.max(window.devicePixelRatio || 1, 1.5),
+      2,
+      Math.sqrt(6000000 / Math.max(1, visibleWidth * visibleHeight))
     )
     target.width = Math.ceil(visibleWidth * ratio)
     target.height = Math.ceil(visibleHeight * ratio)
@@ -479,8 +481,11 @@ watch(pageNumber, (value) => {
   viewport.value?.scrollTo(0, 0)
   void renderPage()
 })
-watch([zoom, fitMode, width, height, textMode], () => {
+watch([zoom, fitMode, width, textMode], () => {
   void renderPage()
+})
+watch(height, () => {
+  if (fitMode.value === 'page') void renderPage()
 })
 watch(
   () => props.initialPage,
@@ -500,11 +505,22 @@ onMounted(() => {
   restoreReadingMode()
   observer = new ResizeObserver((entries) => {
     const rect = entries[0]?.contentRect
-    width.value = Math.round(rect?.width || 360)
-    height.value = Math.round(rect?.height || 640)
+    const nextWidth = Math.round(rect?.width || 360)
+    const nextHeight = Math.round(rect?.height || 640)
     if (!explicitMode) textMode.value = !props.preferOriginal && window.innerWidth <= 760
+    if (Math.abs(nextWidth - width.value) < 2 && Math.abs(nextHeight - height.value) < 2) return
+    if (resizeTimer) clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(() => {
+      if (Math.abs(nextWidth - width.value) >= 2) width.value = nextWidth
+      if (Math.abs(nextHeight - height.value) >= 2) height.value = nextHeight
+    }, 120)
   })
-  if (viewport.value) observer.observe(viewport.value)
+  if (viewport.value) {
+    const rect = viewport.value.getBoundingClientRect()
+    if (rect.width > 0) width.value = Math.round(rect.width)
+    if (rect.height > 0) height.value = Math.round(rect.height)
+    observer.observe(viewport.value)
+  }
   void loadBook()
 })
 onBeforeUnmount(() => {
@@ -512,6 +528,7 @@ onBeforeUnmount(() => {
   ++chapterVersion
   ++loadVersion
   ++renderVersion
+  if (resizeTimer) clearTimeout(resizeTimer)
   observer?.disconnect()
   renderTask?.cancel()
   readingSource?.dispose()
@@ -535,7 +552,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   flex: none;
-  padding: 4px 12px;
+  padding: 2px 12px;
   background: var(--surface, #fff);
 }
 .book-reader__source-credit {
@@ -551,7 +568,7 @@ onBeforeUnmount(() => {
 .book-reader button,
 .book-reader select,
 .book-reader input {
-  min-height: 44px;
+  min-height: 38px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -559,7 +576,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 .book-reader button {
-  min-width: 44px;
+  min-width: 38px;
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -593,16 +610,20 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: auto;
   background: var(--bg, #f5f5f5);
-  padding: 16px 12px;
+  padding: 12px;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  contain: layout paint;
+  will-change: scroll-position;
 }
 .book-reader__page {
   display: block;
   margin: 0 auto;
   background: #fff;
   border-radius: 4px;
-  box-shadow: 0 2px 14px rgb(0 0 0 / 8%);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 7%);
+  transform: translateZ(0);
+  will-change: transform;
 }
 .book-reader__text {
   max-width: 760px;
@@ -700,6 +721,14 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 4px #00000008;
 }
 @media (max-width: 760px) {
+  .book-reader button,
+  .book-reader select,
+  .book-reader input {
+    min-height: 44px;
+  }
+  .book-reader button {
+    min-width: 44px;
+  }
   .book-reader__viewport {
     padding: 8px;
   }

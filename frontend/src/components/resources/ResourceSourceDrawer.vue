@@ -1,9 +1,10 @@
 <template>
   <el-dialog
     v-model="visible"
-    :width="documentUrl ? 'min(1160px, 94vw)' : 'min(620px, 92vw)'"
+    :width="documentUrl ? 'min(860px, 94vw)' : 'min(600px, 92vw)'"
     align-center
     append-to-body
+    modal-class="resource-source-overlay"
     class="resource-source-dialog"
     :class="{ 'resource-source-dialog--reading': documentUrl && !bookInfoVisible }"
     header-class="resource-source-dialog__header"
@@ -408,11 +409,15 @@ onUnmounted(() => {
   font-size: 15px;
   font-weight: 500;
 }
+:global(:root .el-overlay.resource-source-overlay) {
+  backdrop-filter: none;
+  background-color: rgb(20 24 22 / 46%);
+}
 :global(:root .el-dialog.resource-source-dialog) {
   display: flex;
   flex-direction: column;
-  max-width: calc(100vw - 32px);
-  max-height: min(92dvh, 960px);
+  max-width: calc(100vw - 24px);
+  max-height: min(96dvh, 1080px);
   padding: 0;
   border-radius: 16px;
   overflow: hidden;
@@ -421,11 +426,11 @@ onUnmounted(() => {
     max-width var(--duration) var(--ease-out);
 }
 :global(:root .el-dialog.resource-source-dialog--reading) {
-  height: min(92dvh, 960px);
+  height: min(96dvh, 1080px);
 }
 :global(:root .el-dialog__header.resource-source-dialog__header) {
   flex: none;
-  padding: 8px 14px;
+  padding: 4px 12px;
   margin-right: 0;
   border-bottom: 1px solid var(--line);
 }
@@ -443,11 +448,11 @@ onUnmounted(() => {
 }
 :global(:root .el-dialog.resource-source-dialog .el-dialog__footer) {
   flex: none;
-  padding: 10px 18px max(10px, env(safe-area-inset-bottom));
+  padding: 8px 16px max(8px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
 }
 :global(:root .el-dialog.resource-source-dialog--reading .el-dialog__footer) {
-  padding: 6px 16px max(6px, env(safe-area-inset-bottom));
+  padding: 4px 14px max(4px, env(safe-area-inset-bottom));
 }
 @media (min-width: 1100px) {
   :global(body.note-split-open .el-dialog.resource-source-dialog) {
