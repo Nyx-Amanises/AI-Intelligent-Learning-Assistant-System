@@ -1,0 +1,198 @@
+name: Deploy to Aliyun ECS
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/deploy-ecs.yml'
+  workflow_dispatch:
+    inputs:
+      deploy_backend:
+        description: 'Build and deploy backend (Spring Boot)'
+        type: boolean
+        default: true
+      deploy_frontend:
+        description: 'Build and deploy frontend (Vue + Vite)'
+        type: boolean
+        default: true
+      sync_open_books:
+        description: 'Sync frontend/public/open-books (large files, incremental via rsync)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-aliyun-ecs
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect changed components
+        id: changes
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "backend=${{ inputs.deploy_backend }}" >> "$GITHUB_OUTPUT"
+            echo "frontend=${{ inputs.deploy_frontend }}" >> "$GITHUB_OUTPUT"
+            echo "open_books=${{ inputs.sync_open_books }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BEFORE="${{ github.event.before }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "open_books=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          BACKEND=false
+          FRONTEND=false
+          OPEN_BOOKS=false
+
+          if echo "$CHANGED" | grep -qE '^(backend/|\.github/workflows/deploy-ecs\.yml$)'; then
+            BACKEND=true
+          fi
+          if echo "$CHANGED" | grep -qE '^frontend/' && echo "$CHANGED" | grep -v '^frontend/public/open-books/' | grep -qE '^frontend/'; then
+            FRONTEND=true
+          fi
+          if echo "$CHANGED" | grep -qE '^\.github/workflows/deploy-ecs\.yml$'; then
+            FRONTEND=true
+          fi
+          if echo "$CHANGED" | grep -qE '^frontend/public/open-books/'; then
+            OPEN_BOOKS=true
+          fi
+
+          echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
+          echo "frontend=$FRONTEND" >> "$GITHUB_OUTPUT"
+          echo "open_books=$OPEN_BOOKS" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        if: steps.changes.outputs.backend == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Build backend JAR
+        if: steps.changes.outputs.backend == 'true'
+        working-directory: backend
+        run: mvn -B -DskipTests clean package
+
+      - name: Set up Node.js 20
+        if: steps.changes.outputs.frontend == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend bundle
+        if: steps.changes.outputs.frontend == 'true'
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ''
+        run: |
+          npm ci
+          npm run build
+          tar -czf /tmp/frontend-core.tar.gz --exclude='open-books' -C dist .
+
+      - name: Configure SSH for Aliyun ECS
+        shell: bash
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_PORT: ${{ secrets.ECS_PORT }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ECS_SSH_KEY" > ~/.ssh/ecs_deploy_key
+          chmod 600 ~/.ssh/ecs_deploy_key
+          PORT="${ECS_PORT:-22}"
+          ssh-keyscan -p "$PORT" -H "$ECS_HOST" >> ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host ecs
+            HostName ${ECS_HOST}
+            Port ${PORT}
+            User ${ECS_USER:-root}
+            IdentityFile ~/.ssh/ecs_deploy_key
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+            ServerAliveCountMax 5
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Deploy backend to ECS
+        if: steps.changes.outputs.backend == 'true'
+        shell: bash
+        run: |
+          scp backend/target/ai-learning-assistant-backend-1.0.0.jar ecs:/opt/ai-learning-assistant/backend/app.jar.new
+          ssh ecs 'set -euo pipefail
+            if [ -f /opt/ai-learning-assistant/backend/app.jar ]; then
+              cp /opt/ai-learning-assistant/backend/app.jar /opt/ai-learning-assistant/backend/app.jar.bak
+            fi
+            mv /opt/ai-learning-assistant/backend/app.jar.new /opt/ai-learning-assistant/backend/app.jar
+            systemctl restart ai-learning-backend
+            for i in $(seq 1 45); do
+              if curl -sf http://127.0.0.1:8083/api/health; then
+                echo ""
+                echo "Backend healthy after deploy."
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Backend health check failed; rolling back..." >&2
+            journalctl -u ai-learning-backend -n 50 --no-pager >&2 || true
+            if [ -f /opt/ai-learning-assistant/backend/app.jar.bak ]; then
+              cp /opt/ai-learning-assistant/backend/app.jar.bak /opt/ai-learning-assistant/backend/app.jar
+              systemctl restart ai-learning-backend || true
+            fi
+            exit 1'
+
+      - name: Deploy frontend core to ECS
+        if: steps.changes.outputs.frontend == 'true'
+        shell: bash
+        run: |
+          scp /tmp/frontend-core.tar.gz ecs:/tmp/frontend-core.tar.gz
+          ssh ecs 'set -euo pipefail
+            mkdir -p /opt/ai-learning-assistant/frontend/open-books
+            find /opt/ai-learning-assistant/frontend -mindepth 1 -maxdepth 1 ! -name "open-books" -exec rm -rf {} +
+            tar -xzf /tmp/frontend-core.tar.gz -C /opt/ai-learning-assistant/frontend
+            rm -f /tmp/frontend-core.tar.gz
+            chmod -R a+rX /opt/ai-learning-assistant/frontend
+            nginx -t
+            systemctl reload nginx'
+
+      - name: Sync open-books incrementally to ECS
+        if: steps.changes.outputs.open_books == 'true'
+        shell: bash
+        run: |
+          rsync -az --delete frontend/public/open-books/ ecs:/opt/ai-learning-assistant/frontend/open-books/
+          ssh ecs 'chmod -R a+rX /opt/ai-learning-assistant/frontend/open-books'
+
+      - name: Verify public endpoint
+        shell: bash
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+        run: |
+          curl -sf "http://${ECS_HOST}/" > /dev/null
+          curl -sf "http://${ECS_HOST}/api/health"
+          echo ""
