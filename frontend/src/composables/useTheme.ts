@@ -37,6 +37,10 @@ const applyThemeToDom = (theme: ThemeMode) => {
   const root = document.documentElement
   root.setAttribute('data-theme', theme)
   root.classList.remove('dark')
+  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (themeMeta) {
+    themeMeta.content = theme === 'eye-care' ? '#eee8dc' : '#a64b38'
+  }
 }
 
 export const initTheme = (): ThemeMode => {

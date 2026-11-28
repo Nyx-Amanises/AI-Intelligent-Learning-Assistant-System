@@ -259,6 +259,7 @@ import {
 } from '@/api/modules/note'
 import { generateFlashcardsFromNoteApi } from '@/api/modules/review'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { notifyLocalNoteDraftsChanged } from '@/composables/usePwa'
 import { useUserStore } from '@/stores/user'
 import { emptyNoteDocument, noteSourceRoute, readNoteDocument } from '@/utils/noteDocument'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -394,7 +395,10 @@ const outline = computed(() => {
 
 function removeDraft() {
   try {
-    if (draftKey) localStorage.removeItem(draftKey)
+    if (draftKey) {
+      localStorage.removeItem(draftKey)
+      notifyLocalNoteDraftsChanged()
+    }
   } catch {
     /* A saved server copy remains available. */
   }
@@ -411,6 +415,7 @@ function persistDraft() {
       JSON.stringify({ ...form, id: noteId.value, version, clientKey, source: source.value })
     )
     localDraftStored = true
+    notifyLocalNoteDraftsChanged()
   } catch {
     localDraftStored = false
   }
@@ -825,10 +830,16 @@ watch(
     }
   }
 )
+function handleOnlineReconnect() {
+  if (visible.value && !loading.value && !loadError.value && dirty.value && !conflict.value) {
+    void save()
+  }
+}
 onMounted(() => {
   media = window.matchMedia('(max-width: 1099px)')
   media.addEventListener('change', syncLayout)
   window.addEventListener('beforeunload', beforeUnload)
+  window.addEventListener('online', handleOnlineReconnect)
 })
 onBeforeUnmount(() => {
   imageUploadController?.abort()
@@ -837,6 +848,7 @@ onBeforeUnmount(() => {
   if (timer) clearTimeout(timer)
   media?.removeEventListener('change', syncLayout)
   window.removeEventListener('beforeunload', beforeUnload)
+  window.removeEventListener('online', handleOnlineReconnect)
   document.body.classList.remove('note-split-open')
 })
 </script>

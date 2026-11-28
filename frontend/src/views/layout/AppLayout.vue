@@ -19,6 +19,7 @@
       @touchend.passive="handleTouchEnd"
     >
       <WorkspaceSectionNav v-if="currentSection" :section="currentSection" />
+      <PwaStatusBanner />
       <div class="workspace-view-container">
         <RouterView v-slot="{ Component, route: currentRoute }">
           <Transition name="page">
@@ -53,6 +54,7 @@ import WorkspaceBottomNav from '@/components/layout/WorkspaceBottomNav.vue'
 import WorkspaceSearchDialog from '@/components/layout/WorkspaceSearchDialog.vue'
 import WorkspaceSectionNav from '@/components/layout/WorkspaceSectionNav.vue'
 import WorkspaceTopbar from '@/components/layout/WorkspaceTopbar.vue'
+import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
 import { findNavigationItem, findSection, primaryLinks } from '@/config/navigation'
 import { usePageProgress } from '@/composables/usePageProgress'

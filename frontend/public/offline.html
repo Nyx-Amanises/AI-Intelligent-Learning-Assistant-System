@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#a64b38" />
+    <title>离线模式 · 知序</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f5f5;
+        --panel: #ffffff;
+        --text: #292b2d;
+        --muted: #66686a;
+        --brand: #a64b38;
+        --line: #e8e6e1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      .offline-card {
+        width: min(420px, 100%);
+        padding: 28px 24px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--panel);
+        text-align: center;
+        box-shadow: 0 10px 28px rgb(29 42 36 / 8%);
+      }
+      .offline-seal {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 14px;
+        border-radius: 14px;
+        background: var(--brand);
+        color: #fffdf7;
+        display: grid;
+        place-items: center;
+        font-size: 24px;
+        font-weight: 700;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+      }
+      p {
+        margin: 0 0 14px;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.7;
+      }
+      .draft-note {
+        padding: 10px 12px;
+        margin-bottom: 18px;
+        border-radius: 10px;
+        background: #fff3e9;
+        color: #792e00;
+        font-size: 13px;
+        text-align: left;
+      }
+      button {
+        min-height: 42px;
+        padding: 0 22px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--brand);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="offline-card">
+      <div class="offline-seal" aria-hidden="true">知</div>
+      <h1>当前处于离线状态</h1>
+      <p>网络连接恢复后，可立即重新加载知序学习工作台。</p>
+      <div id="draft-hint" class="draft-note" hidden></div>
+      <button type="button" onclick="window.location.reload()">重新连接</button>
+    </main>
+    <script>
+      (function () {
+        try {
+          var count = 0
+          for (var i = 0; i < localStorage.length; i++) {
+            var key = localStorage.key(i)
+            if (key && key.indexOf('personal-note-draft:') === 0) count++
+          }
+          if (count > 0) {
+            var el = document.getElementById('draft-hint')
+            el.hidden = false
+            el.textContent = '本机已安全保留 ' + count + ' 份未同步的个人笔记草稿，恢复联网后打开「我的笔记」即可自动同步。'
+          }
+        } catch (e) {}
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,65 @@
+{
+  "id": "/",
+  "name": "知序 · AI 智能学习助手",
+  "short_name": "知序",
+  "description": "上传学习资料，生成总结与练习题，借助艾宾浩斯间隔复习、个性化学习计划与 AI 助手构建闭环学习体验。",
+  "lang": "zh-CN",
+  "start_url": "/dashboard?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "theme_color": "#a64b38",
+  "background_color": "#f5f5f5",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "今日复习",
+      "short_name": "复习",
+      "description": "打开艾宾浩斯今日待复习清单与闪卡",
+      "url": "/review",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "我的笔记",
+      "short_name": "笔记",
+      "description": "查看并继续编辑个人笔记与本地草稿",
+      "url": "/notes",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "学习计划",
+      "short_name": "计划",
+      "description": "查看今日 AI 个性化学习计划并打卡",
+      "url": "/study-plan",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "错题本",
+      "short_name": "错题",
+      "description": "回顾高频错题并针对性重做",
+      "url": "/wrong-questions",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

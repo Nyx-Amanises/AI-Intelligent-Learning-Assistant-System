@@ -95,6 +95,7 @@ declare module 'vue' {
     PracticeCountTrendChart: typeof import('./components/charts/PracticeCountTrendChart.vue')['default']
     PracticeHistoryList: typeof import('./components/practice/PracticeHistoryList.vue')['default']
     PracticePaper: typeof import('./components/practice/PracticePaper.vue')['default']
+    PwaStatusBanner: typeof import('./components/layout/PwaStatusBanner.vue')['default']
     QuizGenerateDialog: typeof import('./components/quiz/QuizGenerateDialog.vue')['default']
     QuizPreviewDrawer: typeof import('./components/quiz/QuizPreviewDrawer.vue')['default']
     RagBatchImportDialog: typeof import('./components/rag/RagBatchImportDialog.vue')['default']

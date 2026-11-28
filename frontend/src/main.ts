@@ -7,9 +7,11 @@ import App from './App.vue'
 import router from './router'
 import './styles/index.css'
 import { initTheme } from './composables/useTheme'
+import { initPwa } from './composables/usePwa'
 
-// Initialize theme immediately
+// Initialize theme and PWA lifecycle immediately
 initTheme()
+initPwa()
 
 const app = createApp(App)
 
