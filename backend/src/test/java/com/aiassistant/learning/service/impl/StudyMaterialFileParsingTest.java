@@ -21,6 +21,7 @@ import com.aiassistant.learning.dto.material.MaterialPageQuery;
 import com.aiassistant.learning.entity.MaterialSegment;
 import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.mapper.MaterialSegmentMapper;
+import com.aiassistant.learning.mapper.StudyMaterialMapper;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiTaskService;
 import com.aiassistant.learning.service.VectorStoreService;
@@ -62,6 +63,7 @@ class StudyMaterialFileParsingTest {
     private static final long USER_ID = 7L;
     private static final long MATERIAL_ID = 42L;
 
+    private final StudyMaterialMapper materialMapper = mock(StudyMaterialMapper.class);
     private final MaterialSegmentMapper segments = mock(MaterialSegmentMapper.class);
     private final FileStorageProperties storage = new FileStorageProperties();
     private final VectorStoreService vectorStore = mock(VectorStoreService.class);
@@ -88,6 +90,7 @@ class StudyMaterialFileParsingTest {
     @SuppressWarnings({"unchecked", "rawtypes"})
     void setUp() {
         storage.setUploadDir(directory.toString());
+        doReturn(materialMapper).when(service).getBaseMapper();
         when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(transactionStatus);
         when(transactionStatus.createSavepoint()).thenReturn(new Object());
         doAnswer(invocation -> {

@@ -96,11 +96,11 @@ jobs:
         working-directory: backend
         run: mvn -B -DskipTests clean package
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         if: steps.changes.outputs.frontend == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
