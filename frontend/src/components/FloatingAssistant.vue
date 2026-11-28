@@ -127,7 +127,8 @@ async function syncSurface() {
   const topDialog = dialogs.at(-1)
   const readingSlot =
     topDialog?.classList.contains('resource-source-dialog--reading') ||
-    topDialog?.classList.contains('resource-source-drawer--reading')
+    topDialog?.classList.contains('resource-source-drawer--reading') ||
+    topDialog?.classList.contains('material-library-modal--book')
       ? topDialog.querySelector<HTMLElement>('.resource-reader-assistant-slot')
       : null
   const target = readingSlot && isVisible(readingSlot) ? readingSlot : topDialog || 'body'

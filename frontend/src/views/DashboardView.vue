@@ -8,6 +8,8 @@
       :wrong-count="wrongState.loaded && !wrongState.error ? wrongCount : null"
       :due-review-count="reviewState.loaded && !reviewState.error ? (reviewOverview?.dueCount ?? 0) : null"
       :material-count="materialsState.loaded && !materialsState.error ? materialTotal : null"
+      :today-plan-completed="planState.loaded && !planState.error ? (planOverview?.todayCompletedTasks ?? 0) : null"
+      :today-plan-total="planState.loaded && !planState.error ? (planOverview?.todayTotalTasks ?? 0) : null"
       @reload="reloadAll"
     />
     <div class="home-today-grid">
@@ -239,10 +241,19 @@ onUnmounted(() => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: 20px;
-  margin-top: 20px;
+  margin-top: 22px;
 }
-.home-today-grid > * {
+.home-today-grid > *,
+.home-grid > * {
   min-width: 0;
+  transition:
+    box-shadow var(--duration) ease,
+    border-color var(--duration) ease;
+}
+.home-today-grid > *:hover,
+.home-grid > *:hover {
+  border-color: color-mix(in srgb, var(--line-strong) 80%, transparent);
+  box-shadow: 0 14px 30px -24px rgb(29 42 36 / 26%);
 }
 .home-grid {
   display: grid;
@@ -250,9 +261,6 @@ onUnmounted(() => {
   align-items: stretch;
   gap: 20px;
   margin-top: 20px;
-}
-.home-grid > * {
-  min-width: 0;
 }
 @media (min-width: 761px) and (max-width: 1040px) {
   .home-today-grid,

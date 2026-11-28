@@ -1,20 +1,23 @@
 <template>
-  <el-drawer
+  <el-dialog
     :model-value="modelValue"
-    class="material-library-modal"
+    :width="documentUrl ? '100vw' : 'min(920px, calc(100vw - 32px))'"
+    :fullscreen="Boolean(documentUrl)"
+    align-center
+    append-to-body
+    modal-class="material-detail-overlay"
+    class="material-library-modal material-detail-dialog"
     :class="{ 'material-library-modal--book': documentUrl }"
     title="资料详情"
-    :size="documentUrl ? 'min(1100px, 100vw)' : 'min(720px, 100vw)'"
     header-class="material-library-detail__header"
     :show-close="false"
-    :aria-modal="!noteVisible"
     :before-close="closeDetail"
     @update:model-value="emit('update:modelValue', $event)"
     @focusout.capture="allowNoteFocus"
     @keydown.tab.capture="allowNoteFocus"
     @closed="emit('closed')"
   >
-    <template #header="{ titleId }">
+    <template v-if="!documentUrl" #header="{ titleId }">
       <div class="material-library-detail__navigation">
         <button
           type="button"
@@ -25,7 +28,9 @@
           <MobileIcon name="back" :size="24" />
         </button>
         <h2 :id="titleId" class="material-library-detail__title">资料详情</h2>
-        <span aria-hidden="true" />
+        <button type="button" class="material-library-detail__back" aria-label="关闭资料详情" @click="closeDetail()">
+          <AppIcon name="close" :size="20" />
+        </button>
       </div>
     </template>
     <div ref="materialReader" class="material-library-detail" :class="{ 'material-library-detail--book': documentUrl }">
@@ -37,67 +42,6 @@
         <el-button @click="emit('retry', detailId)">重试</el-button>
       </EmptyState>
       <template v-else-if="detail">
-        <div class="material-library-detail__intro">
-          <div class="material-library-detail__heading">
-            <button
-              type="button"
-              class="material-detail-cover"
-              aria-label="更换封面"
-              @click="emit('open-cover', detail)"
-            >
-              <MaterialCover :material-id="detail.id" :title="detail.title" :cover-url="detail.coverUrl" />
-              <span class="material-detail-cover__edit"><AppIcon name="camera" :size="14" /></span>
-            </button>
-            <div>
-              <h2 :title="detail.title">{{ detail.title }}</h2>
-              <p class="material-library-detail__brief">
-                {{ documentUrl ? 'PDF' : formatMaterialType(detail.materialType) }}
-              </p>
-            </div>
-          </div>
-          <el-alert
-            v-if="detail.parseStatus === 'FAILED'"
-            :title="detail.parseErrorMessage || '没有记录失败原因，重新解析一次可以看到详情。'"
-            type="error"
-            :closable="false"
-            show-icon
-          />
-          <div class="material-library-detail__actions material-library-detail__study-actions">
-            <button
-              v-if="!documentUrl"
-              type="button"
-              class="material-note-button"
-              aria-label="记笔记"
-              title="记笔记"
-              @mousedown.prevent
-              @click="recordMaterialNote()"
-            >
-              <MobileIcon name="pencil" :size="20" />
-            </button>
-            <el-button
-              v-if="detail.parseStatus !== 'SUCCESS'"
-              type="primary"
-              :loading="actionLoadingId === detail.id || detail.parseStatus === 'PROCESSING'"
-              :disabled="detail.parseStatus === 'PROCESSING'"
-              @click="emit('parse', detail.id)"
-              >{{ detail.parseStatus === 'PROCESSING' ? '解析中' : '解析资料' }}</el-button
-            >
-            <el-button v-else type="primary" aria-label="查看总结" title="查看总结" @click="emit('summary', detail.id)"
-              ><AppIcon name="summary" :size="20" /><span class="material-library-detail__action-label"
-                >查看总结</span
-              ></el-button
-            >
-            <el-button
-              :disabled="detail.parseStatus !== 'SUCCESS'"
-              aria-label="出题"
-              title="出题"
-              @click="emit('quiz', detail.id)"
-              ><AppIcon name="quiz" :size="20" /><span class="material-library-detail__action-label"
-                >出题</span
-              ></el-button
-            >
-          </div>
-        </div>
         <PdfBookReader
           v-if="documentUrl && modelValue"
           :key="detail.id"
@@ -107,98 +51,199 @@
           :resource-id="detail.resourceId || undefined"
           :initial-page="readerStartPage"
           prefer-original
+          show-back
+          @close="closeDetail()"
           @progress="readingProgress = $event"
           @page-change="readerStartPage = $event"
-        />
-        <p v-if="documentUrl" class="material-library-detail__progress">已读 {{ readingProgress }}%</p>
-        <article v-else-if="readableParagraphs.length" class="material-library-detail__body" aria-label="资料正文">
-          <p v-for="(paragraph, index) in readableParagraphs" :key="index">{{ paragraph }}</p>
-        </article>
-        <div v-else class="material-library-detail__empty">解析后可以在这里阅读原文。</div>
-        <details v-if="!documentUrl && !isMobileViewport" :key="detail.id" class="material-library-detail__tools">
-          <summary>资料信息与工具<MobileIcon name="down" :size="18" /></summary>
-          <dl class="material-library-detail__meta">
-            <div>
-              <dt>添加时间</dt>
-              <dd>{{ formatDateTime(detail.createdAt) }}</dd>
+        >
+          <template #toolbar-end>
+            <button
+              v-if="detail.parseStatus !== 'SUCCESS'"
+              type="button"
+              class="material-reader-action"
+              :disabled="actionLoadingId === detail.id || detail.parseStatus === 'PROCESSING'"
+              @click="emit('parse', detail.id)"
+            >
+              {{ detail.parseStatus === 'PROCESSING' ? '解析中' : '解析' }}
+            </button>
+            <button
+              v-else
+              type="button"
+              class="material-reader-icon-btn"
+              aria-label="查看总结"
+              title="查看总结"
+              @click="emit('summary', detail.id)"
+            >
+              <AppIcon name="summary" :size="18" />
+            </button>
+            <button
+              type="button"
+              class="material-reader-icon-btn"
+              :disabled="detail.parseStatus !== 'SUCCESS'"
+              aria-label="出题"
+              title="出题"
+              @click="emit('quiz', detail.id)"
+            >
+              <AppIcon name="quiz" :size="18" />
+            </button>
+            <span class="resource-reader-assistant-slot" />
+          </template>
+        </PdfBookReader>
+        <template v-else>
+          <div class="material-library-detail__intro">
+            <div class="material-library-detail__heading">
+              <button
+                type="button"
+                class="material-detail-cover"
+                aria-label="更换封面"
+                @click="emit('open-cover', detail)"
+              >
+                <MaterialCover :material-id="detail.id" :title="detail.title" :cover-url="detail.coverUrl" />
+                <span class="material-detail-cover__edit"><AppIcon name="camera" :size="14" /></span>
+              </button>
+              <div>
+                <h2 :title="detail.title">{{ detail.title }}</h2>
+                <p class="material-library-detail__brief">
+                  {{ formatMaterialType(detail.materialType) }}
+                </p>
+              </div>
             </div>
-            <div>
-              <dt>内容长度</dt>
-              <dd>{{ formatCharacters(detail.totalCharacters) }}</dd>
-            </div>
-            <div>
-              <dt>解析状态</dt>
-              <dd>{{ formatParseStatus(detail.parseStatus) }}</dd>
-            </div>
-            <div>
-              <dt>分块方式</dt>
-              <dd>{{ formatChunking(detail) }}</dd>
-            </div>
-            <div>
-              <dt>学习总结</dt>
-              <dd>
-                {{ formatSummaryStatus(detail.summaryStatus) }}
-                <GenerationModeBadge v-if="detail.summaryStatus === 'SUCCESS'" :mode="detail.summaryGenerationMode" />
-              </dd>
-            </div>
-            <div>
-              <dt>向量索引</dt>
-              <dd>{{ formatEmbeddingStatus(detail.embeddingStatus) }} · {{ formatEmbeddingProgress(detail) }}</dd>
-            </div>
-            <div>
-              <dt>标签</dt>
-              <dd>{{ getTags(detail.tags).join('、') || '没有标签' }}</dd>
-            </div>
-            <div>
-              <dt>难度</dt>
-              <dd>{{ formatDifficulty(detail.difficultyLevel) }}</dd>
-            </div>
-            <div class="material-library-detail__meta-wide">
-              <dt>说明</dt>
-              <dd :class="{ 'is-empty': !detail.description }">
-                {{ detail.description || '还没有说明，可以在“编辑信息”里补充来源或版本。' }}
-              </dd>
-            </div>
-          </dl>
-          <div class="material-library-detail__actions">
-            <el-button @click="emit('edit', detail)">编辑信息</el-button>
-          </div>
-          <section class="material-library-detail__retrieval" aria-labelledby="material-detail-retrieval-title">
-            <div class="material-library-detail__retrieval-heading">
-              <h3 id="material-detail-retrieval-title">向量检索</h3>
-              <RouterLink v-if="userStore.isAdmin" to="/ai-config#vector-model"
-                >配置向量模型<AppIcon name="arrow-up-right" :size="14"
-              /></RouterLink>
-            </div>
-            <p>
-              {{
-                detail.parseStatus === 'SUCCESS'
-                  ? '生成向量后，可以按问题的意思找到资料里的相关片段。'
-                  : '先解析资料，再生成向量。'
-              }}
-            </p>
-            <div class="material-library-detail__actions">
+            <el-alert
+              v-if="detail.parseStatus === 'FAILED'"
+              :title="detail.parseErrorMessage || '没有记录失败原因，重新解析一次可以看到详情。'"
+              type="error"
+              :closable="false"
+              show-icon
+            />
+            <div class="material-library-detail__actions material-library-detail__study-actions">
+              <button
+                type="button"
+                class="material-note-button"
+                aria-label="记笔记"
+                title="记笔记"
+                @mousedown.prevent
+                @click="recordMaterialNote()"
+              >
+                <MobileIcon name="pencil" :size="20" />
+              </button>
               <el-button
-                :disabled="detail.parseStatus !== 'SUCCESS' || detail.embeddingStatus === 'RUNNING'"
-                :loading="actionLoadingId === detail.id"
-                @click="emit('embedding', detail)"
-                >{{ getEmbeddingActionLabel(detail) }}</el-button
+                v-if="detail.parseStatus !== 'SUCCESS'"
+                type="primary"
+                :loading="actionLoadingId === detail.id || detail.parseStatus === 'PROCESSING'"
+                :disabled="detail.parseStatus === 'PROCESSING'"
+                @click="emit('parse', detail.id)"
+                >{{ detail.parseStatus === 'PROCESSING' ? '解析中' : '解析资料' }}</el-button
               >
-              <el-button :disabled="detail.parseStatus !== 'SUCCESS'" @click="emit('retrieval', detail)"
-                ><AppIcon name="search" :size="16" />检索预览</el-button
+              <el-button
+                v-else
+                type="primary"
+                aria-label="查看总结"
+                title="查看总结"
+                @click="emit('summary', detail.id)"
+                ><AppIcon name="summary" :size="20" /><span class="material-library-detail__action-label"
+                  >查看总结</span
+                ></el-button
               >
-              <RouterLink
-                v-if="detail.embeddingStatus === 'RUNNING'"
-                class="material-library-detail__task-link"
-                to="/ai-tasks"
-                >查看进度</RouterLink
+              <el-button
+                :disabled="detail.parseStatus !== 'SUCCESS'"
+                aria-label="出题"
+                title="出题"
+                @click="emit('quiz', detail.id)"
+                ><AppIcon name="quiz" :size="20" /><span class="material-library-detail__action-label"
+                  >出题</span
+                ></el-button
               >
             </div>
-          </section>
-        </details>
+          </div>
+          <article v-if="readableParagraphs.length" class="material-library-detail__body" aria-label="资料正文">
+            <p v-for="(paragraph, index) in readableParagraphs" :key="index">{{ paragraph }}</p>
+          </article>
+          <div v-else class="material-library-detail__empty">解析后可以在这里阅读原文。</div>
+          <details v-if="!isMobileViewport" :key="detail.id" class="material-library-detail__tools">
+            <summary>资料信息与工具<MobileIcon name="down" :size="18" /></summary>
+            <dl class="material-library-detail__meta">
+              <div>
+                <dt>添加时间</dt>
+                <dd>{{ formatDateTime(detail.createdAt) }}</dd>
+              </div>
+              <div>
+                <dt>内容长度</dt>
+                <dd>{{ formatCharacters(detail.totalCharacters) }}</dd>
+              </div>
+              <div>
+                <dt>解析状态</dt>
+                <dd>{{ formatParseStatus(detail.parseStatus) }}</dd>
+              </div>
+              <div>
+                <dt>分块方式</dt>
+                <dd>{{ formatChunking(detail) }}</dd>
+              </div>
+              <div>
+                <dt>学习总结</dt>
+                <dd>
+                  {{ formatSummaryStatus(detail.summaryStatus) }}
+                  <GenerationModeBadge v-if="detail.summaryStatus === 'SUCCESS'" :mode="detail.summaryGenerationMode" />
+                </dd>
+              </div>
+              <div>
+                <dt>向量索引</dt>
+                <dd>{{ formatEmbeddingStatus(detail.embeddingStatus) }} · {{ formatEmbeddingProgress(detail) }}</dd>
+              </div>
+              <div>
+                <dt>标签</dt>
+                <dd>{{ getTags(detail.tags).join('、') || '没有标签' }}</dd>
+              </div>
+              <div>
+                <dt>难度</dt>
+                <dd>{{ formatDifficulty(detail.difficultyLevel) }}</dd>
+              </div>
+              <div class="material-library-detail__meta-wide">
+                <dt>说明</dt>
+                <dd :class="{ 'is-empty': !detail.description }">
+                  {{ detail.description || '还没有说明，可以在“编辑信息”里补充来源或版本。' }}
+                </dd>
+              </div>
+            </dl>
+            <div class="material-library-detail__actions">
+              <el-button @click="emit('edit', detail)">编辑信息</el-button>
+            </div>
+            <section class="material-library-detail__retrieval" aria-labelledby="material-detail-retrieval-title">
+              <div class="material-library-detail__retrieval-heading">
+                <h3 id="material-detail-retrieval-title">向量检索</h3>
+                <RouterLink v-if="userStore.isAdmin" to="/ai-config#vector-model"
+                  >配置向量模型<AppIcon name="arrow-up-right" :size="14"
+                /></RouterLink>
+              </div>
+              <p>
+                {{
+                  detail.parseStatus === 'SUCCESS'
+                    ? '生成向量后，可以按问题的意思找到资料里的相关片段。'
+                    : '先解析资料，再生成向量。'
+                }}
+              </p>
+              <div class="material-library-detail__actions">
+                <el-button
+                  :disabled="detail.parseStatus !== 'SUCCESS' || detail.embeddingStatus === 'RUNNING'"
+                  :loading="actionLoadingId === detail.id"
+                  @click="emit('embedding', detail)"
+                  >{{ getEmbeddingActionLabel(detail) }}</el-button
+                >
+                <el-button :disabled="detail.parseStatus !== 'SUCCESS'" @click="emit('retrieval', detail)"
+                  ><AppIcon name="search" :size="16" />检索预览</el-button
+                >
+                <RouterLink
+                  v-if="detail.embeddingStatus === 'RUNNING'"
+                  class="material-library-detail__task-link"
+                  to="/ai-tasks"
+                  >查看进度</RouterLink
+                >
+              </div>
+            </section>
+          </details>
+        </template>
       </template>
     </div>
-  </el-drawer>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -328,21 +373,122 @@ const closeDetail = (done?: () => void) => {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
-:global(:root .el-drawer__header.material-library-detail__header) {
-  padding: 6px 12px;
+.material-reader-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
-:global(.material-library-modal--book .el-drawer__header) {
-  margin-bottom: 0;
+.material-reader-icon-btn:hover:not(:disabled) {
+  background: rgb(0 0 0 / 6%);
+  color: var(--text);
 }
-:global(.material-library-modal--book .el-drawer__body) {
+.material-reader-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.material-reader-action {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.material-reader-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.resource-reader-assistant-slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+}
+:global(:root .el-overlay.material-detail-overlay) {
+  backdrop-filter: none;
+  background-color: rgb(20 24 22 / 46%);
+}
+:global(:root .el-dialog.material-detail-dialog) {
+  display: flex;
+  flex-direction: column;
+  height: min(88dvh, 880px);
+  max-height: min(92dvh, 920px);
+  padding: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  transition:
+    margin-right var(--duration) var(--ease-out),
+    width var(--duration) var(--ease-out),
+    max-width var(--duration) var(--ease-out);
+}
+:global(:root .el-dialog.material-detail-dialog.material-library-modal--book) {
+  width: 100vw !important;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 !important;
+  border-radius: 0;
+}
+:global(:root .el-dialog__header.material-library-detail__header) {
+  flex: none;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+:global(:root .el-dialog.material-library-modal--book .el-dialog__header) {
+  display: none;
+}
+:global(:root .el-dialog.material-detail-dialog .el-dialog__body) {
+  flex: 1 1 auto;
   min-height: 0;
+  padding: 20px 28px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  contain: layout paint;
+  will-change: scroll-position;
+}
+:global(:root .el-dialog.material-library-modal--book .el-dialog__body) {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   overflow: hidden;
 }
 @media (min-width: 1100px) {
-  :global(body.note-split-open .el-drawer.material-library-modal) {
-    right: 460px;
-    max-width: calc(100% - 460px);
+  :global(body.note-split-open .el-dialog.material-detail-dialog) {
+    margin-right: 460px !important;
+    max-width: calc(100vw - 460px);
+  }
+  :global(body.note-split-open .el-dialog.material-detail-dialog.material-library-modal--book) {
+    width: calc(100vw - 460px) !important;
+    margin-left: 0 !important;
+  }
+}
+@media (max-width: 760px) {
+  :global(:root .el-dialog.material-detail-dialog) {
+    width: 100vw !important;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+  :global(:root .el-dialog.material-detail-dialog .el-dialog__body) {
+    padding: 16px 16px 24px;
   }
 }
 .material-library-detail__navigation {

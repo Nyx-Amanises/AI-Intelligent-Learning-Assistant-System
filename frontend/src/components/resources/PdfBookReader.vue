@@ -275,8 +275,8 @@
         </article>
 
         <div v-if="continuousTextRange.end < totalPages" class="book-reader__text-edge-action">
-          <button type="button" class="book-reader__edge-btn" @click="appendNextTextPage">
-            继续加载第 {{ continuousTextRange.end + 1 }} 页
+          <button type="button" class="book-reader__edge-btn" :disabled="loadingNextText" @click="appendNextTextPage">
+            {{ loadingNextText ? '正在加载下一页…' : `继续加载第 ${continuousTextRange.end + 1} 页` }}
           </button>
         </div>
         <p v-else-if="totalPages > 0" class="book-reader__text-end-tip">已到全书末尾</p>
@@ -427,6 +427,7 @@ const continuousTextRange = reactive({ start: 1, end: 1 })
 const textPageBlocks = reactive<Record<number, ReadingBlock[]>>({})
 const loadingTextPages = reactive(new Set<number>())
 const loadingPrevText = ref(false)
+const loadingNextText = ref(false)
 const textPageRefs = new Map<number, HTMLElement>()
 const continuousTextPages = computed(() => {
   if (totalPages.value <= 0) return []
@@ -636,12 +637,17 @@ const resetContinuousTextAround = async (targetPage: number) => {
 }
 
 const appendNextTextPage = async () => {
-  if (!pdfDoc || !textMode.value || !scrollMode.value || disposed) return
+  if (!pdfDoc || !textMode.value || !scrollMode.value || disposed || loadingNextText.value) return
   if (continuousTextRange.end >= pdfDoc.numPages) return
   const version = textStreamVersion
   const nextPage = continuousTextRange.end + 1
+  loadingNextText.value = true
   continuousTextRange.end = nextPage
-  await ensureTextPageLoaded(nextPage, version)
+  try {
+    await ensureTextPageLoaded(nextPage, version)
+  } finally {
+    loadingNextText.value = false
+  }
 }
 
 const loadPreviousTextPage = async () => {
@@ -1164,7 +1170,7 @@ watch(pageNumber, (value) => {
   }
 })
 
-watch([zoom, fitMode, width, textMode, scrollMode], () => {
+watch([textMode, scrollMode], () => {
   if (textMode.value && scrollMode.value) {
     cancelContinuousRenders()
     void resetContinuousTextAround(pageNumber.value)
@@ -1182,9 +1188,23 @@ watch([zoom, fitMode, width, textMode, scrollMode], () => {
   }
 })
 
+// 缩放、适配模式与容器宽度变化只影响原版 PDF Canvas 渲染；重排文本通过 CSS 自适应，绝不能因此重置已加载页面。
+watch([zoom, fitMode, width], () => {
+  if (textMode.value || loading.value || !pdfDoc) return
+  if (scrollMode.value) {
+    cancelContinuousRenders()
+    void nextTick(() => {
+      scrollToContinuousPage(pageNumber.value, false)
+      void renderContinuousWindow(pageNumber.value)
+    })
+  } else {
+    void renderActiveView()
+  }
+})
+
 watch(height, () => {
-  if (fitMode.value !== 'page') return
-  if (!textMode.value && scrollMode.value) {
+  if (textMode.value || fitMode.value !== 'page' || loading.value || !pdfDoc) return
+  if (scrollMode.value) {
     cancelContinuousRenders()
     void nextTick(() => {
       scrollToContinuousPage(pageNumber.value, false)
@@ -1505,6 +1525,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 18px 16px 32px;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
