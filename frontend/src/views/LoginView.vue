@@ -15,10 +15,10 @@
             <p class="login-form-description">
               {{
                 mode === 'register'
-                  ? '创建账号，管理你的资料、笔记与学习进度。'
+                  ? '创建账号，保存资料和练习记录。'
                   : mode === 'reset'
                     ? '通过账号绑定的邮箱验证码安全重置登录密码。'
-                    : '登录你的学习空间。'
+                    : '登录后，继续上次的学习。'
               }}
             </p>
           </header>
@@ -324,18 +324,27 @@
         </div>
       </section>
 
-      <aside class="login-visual" aria-hidden="true">
+      <aside class="login-visual" aria-labelledby="login-visual-title">
         <img
           v-if="showVisualPhoto"
           class="login-visual__image"
-          :src="minimalPhoto"
+          :src="botanicalPhoto"
           alt=""
-          width="1080"
-          height="1350"
+          width="1400"
+          height="1051"
           fetchpriority="high"
           decoding="async"
           draggable="false"
         />
+        <figure class="login-visual__copy" aria-live="polite" aria-atomic="true">
+          <blockquote class="login-visual__quote">
+            <p id="login-visual-title">{{ dailyQuote.text }}</p>
+          </blockquote>
+          <figcaption class="login-visual__attribution">
+            <span>— {{ dailyQuote.author }}</span>
+            <cite>《{{ dailyQuote.source }}》</cite>
+          </figcaption>
+        </figure>
       </aside>
     </div>
   </main>
@@ -353,10 +362,11 @@ import {
   type EmailCodeSendResult
 } from '@/api/modules/auth'
 import { useUserStore } from '@/stores/user'
+import { useDailyQuote } from '@/composables/useDailyQuote'
 import { APP_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
-import minimalPhoto from '@/assets/auth/login-minimal.webp'
+import botanicalPhoto from '@/assets/auth/botanical-study.webp'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 // 手机端右侧配图整体隐藏，这里不渲染 <img>，避免白白下载一张大图。
@@ -375,6 +385,7 @@ type ResetField = 'account' | 'code' | 'newPassword' | 'confirmPassword'
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
+const dailyQuote = useDailyQuote()
 const mode = ref<AuthMode>('login')
 const isRegister = computed(() => mode.value === 'register')
 const submitting = ref(false)
@@ -662,26 +673,25 @@ watch(
   --auth-muted: var(--muted);
   --auth-green: var(--brand);
   --auth-line: var(--line);
-  position: relative;
   min-height: 100svh;
   display: grid;
   place-items: center;
-  padding: 32px 24px;
-  background: #f6f6f4;
+  padding: 40px 32px;
+  background: var(--bg);
   color: var(--auth-ink);
   font-family: var(--font-sans);
 }
 
 .login-shell {
   display: grid;
-  grid-template-columns: 1fr 1.02fr;
-  width: min(1040px, 100%);
-  min-height: 640px;
+  grid-template-columns: 1.02fr 1fr;
+  width: min(1180px, 100%);
+  min-height: 704px;
   padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  border-radius: 22px;
-  background: #ffffff;
-  box-shadow: 0 18px 48px -32px rgb(20 24 22 / 14%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
   animation: auth-reveal var(--duration-slow) var(--ease-out) both;
 }
 
@@ -689,26 +699,26 @@ watch(
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 28px 44px 24px;
+  padding: 32px 52px 25px;
 }
 
 .login-brand {
   display: flex;
   align-items: center;
-  width: min(368px, 100%);
+  width: min(352px, 100%);
   margin-inline: auto;
 }
 .login-brand__logo {
-  width: 176px;
+  width: 184px;
   max-width: 100%;
 }
 .login-form-content {
-  width: min(368px, 100%);
+  width: min(352px, 100%);
   margin: auto;
-  padding: 34px 0 28px;
+  padding: 48px 0;
 }
 .login-form-heading {
-  margin-bottom: 28px;
+  margin-bottom: 32px;
 }
 .login-form-description {
   margin: 8px 0 0;
@@ -718,10 +728,10 @@ watch(
 }
 .login-form-heading h1 {
   margin: 0;
-  font-size: 30px;
-  font-weight: 650;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
 }
 
 .auth-form {
@@ -909,20 +919,22 @@ watch(
   align-items: center;
   justify-content: center;
   gap: 10px;
-  min-height: 48px;
-  margin-top: 6px;
-  padding: 12px 44px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--brand);
+  min-height: 50px;
+  margin-top: 5px;
+  padding: 12px 45px;
+  border: 1px solid var(--auth-green);
+  border-radius: var(--el-border-radius-base);
+  background: var(--auth-green);
   color: var(--on-brand);
   font: inherit;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
+  box-shadow: var(--shadow-sm);
   transition:
     background-color 0.18s ease,
-    transform 0.14s ease;
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 .auth-submit > .app-icon {
   position: absolute;
@@ -930,10 +942,9 @@ watch(
   transition: transform 0.18s ease;
 }
 .auth-submit:hover:not(:disabled) {
-  background: var(--brand-hover, #9e3d00);
-}
-.auth-submit:active:not(:disabled) {
-  transform: scale(0.99);
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+  box-shadow: var(--shadow);
 }
 .auth-submit:hover:not(:disabled) > .app-icon {
   transform: translateX(3px);
@@ -991,18 +1002,62 @@ watch(
 
 .login-visual {
   position: relative;
-  display: block;
+  isolation: isolate;
   min-width: 0;
   overflow: hidden;
-  border-radius: 14px;
-  background: #efeeea;
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
 }
 .login-visual__image {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 42%;
+  object-position: 52% center;
+  mix-blend-mode: multiply;
+  filter: saturate(0.82);
+}
+.login-visual::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(239 241 230 / 30%), transparent 42%, transparent 78%, rgb(236 239 226 / 24%));
+  content: '';
+}
+.login-visual__image {
+  z-index: -2;
+}
+.login-visual__copy {
+  position: relative;
+  margin: 0;
+  padding: 47px 42px;
+}
+.login-visual__quote {
+  margin: 0;
+}
+.login-visual__quote p {
+  margin: 0;
+  color: var(--brand-hover);
+  font-family: var(--font-serif);
+  font-size: clamp(27px, 2.6vw, 36px);
+  font-weight: 400;
+  line-height: 1.7;
+  letter-spacing: 0.7px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.login-visual__attribution {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 20px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.login-visual__attribution cite {
+  font-style: normal;
 }
 .login-shell--register .login-form-content {
   padding-block: 30px;
@@ -1035,10 +1090,16 @@ watch(
 
 @media (max-width: 1040px) {
   .login-page {
-    padding: 24px;
+    padding: 28px;
   }
   .login-form-panel {
-    padding: 28px 30px 24px;
+    padding: 32px 30px 25px;
+  }
+  .login-visual__copy {
+    padding: 45px 32px;
+  }
+  .login-visual__quote p {
+    font-size: 30px;
   }
 }
 

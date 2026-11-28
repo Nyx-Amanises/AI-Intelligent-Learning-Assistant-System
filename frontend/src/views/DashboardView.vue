@@ -8,8 +8,6 @@
       :wrong-count="wrongState.loaded && !wrongState.error ? wrongCount : null"
       :due-review-count="reviewState.loaded && !reviewState.error ? (reviewOverview?.dueCount ?? 0) : null"
       :material-count="materialsState.loaded && !materialsState.error ? materialTotal : null"
-      :today-plan-completed="planState.loaded && !planState.error ? (planOverview?.todayCompletedTasks ?? 0) : null"
-      :today-plan-total="planState.loaded && !planState.error ? (planOverview?.todayTotalTasks ?? 0) : null"
       @reload="reloadAll"
     />
     <div class="home-today-grid">
@@ -240,24 +238,21 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  gap: 18px;
+  gap: 20px;
   margin-top: 20px;
 }
-.home-today-grid > *,
-.home-grid > * {
+.home-today-grid > * {
   min-width: 0;
-  transition: border-color var(--duration) ease;
-}
-.home-today-grid > *:hover,
-.home-grid > *:hover {
-  border-color: color-mix(in srgb, var(--line-strong) 75%, transparent);
 }
 .home-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   align-items: stretch;
-  gap: 18px;
-  margin-top: 18px;
+  gap: 20px;
+  margin-top: 20px;
+}
+.home-grid > * {
+  min-width: 0;
 }
 @media (min-width: 761px) and (max-width: 1040px) {
   .home-today-grid,
