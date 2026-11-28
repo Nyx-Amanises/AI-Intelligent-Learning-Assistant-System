@@ -24,9 +24,40 @@ export interface ChangePasswordPayload {
   confirmPassword: string
 }
 
+export interface SendPasswordResetCodePayload {
+  account: string
+}
+
+export interface ResetPasswordPayload {
+  account: string
+  code: string
+  newPassword: string
+  confirmPassword: string
+}
+
+export interface EmailCodeSendResult {
+  maskedEmail: string
+  expireSeconds: number
+  cooldownSeconds: number
+}
+
+export interface SendBindEmailCodePayload {
+  email: string
+}
+
+export interface VerifyBindEmailPayload {
+  email: string
+  code: string
+}
+
 export const loginApi = (data: LoginPayload) => http.post('/auth/login', data)
 
 export const registerApi = (data: RegisterPayload) => http.post('/auth/register', data)
+
+export const sendPasswordResetCodeApi = (data: SendPasswordResetCodePayload) =>
+  http.post('/auth/password-reset/send-code', data)
+
+export const resetPasswordApi = (data: ResetPasswordPayload) => http.post('/auth/password-reset/confirm', data)
 
 /** 修改密码成功后旧 token 全部失效，响应 data.token 是当前设备需要换上的新 token。 */
 export const changePasswordApi = (data: ChangePasswordPayload) => http.put('/auth/password', data)
@@ -34,6 +65,10 @@ export const changePasswordApi = (data: ChangePasswordPayload) => http.put('/aut
 export const getProfileApi = () => http.get('/user/profile')
 
 export const updateProfileApi = (data: UpdateProfilePayload) => http.put('/user/profile', data)
+
+export const sendBindEmailCodeApi = (data: SendBindEmailCodePayload) => http.post('/user/email/send-code', data)
+
+export const verifyBindEmailApi = (data: VerifyBindEmailPayload) => http.post('/user/email/verify', data)
 
 export const uploadAvatarApi = (file: File) => {
   const formData = new FormData()

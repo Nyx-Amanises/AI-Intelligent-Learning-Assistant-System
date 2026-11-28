@@ -9,9 +9,17 @@
 
         <div class="login-form-content">
           <header class="login-form-heading">
-            <h1 id="login-form-title">{{ isRegister ? '创建账号' : '欢迎回来' }}</h1>
+            <h1 id="login-form-title">
+              {{ mode === 'register' ? '创建账号' : mode === 'reset' ? '找回密码' : '欢迎回来' }}
+            </h1>
             <p class="login-form-description">
-              {{ isRegister ? '创建账号，保存资料和练习记录。' : '登录后，继续上次的学习。' }}
+              {{
+                mode === 'register'
+                  ? '创建账号，保存资料和练习记录。'
+                  : mode === 'reset'
+                    ? '通过账号绑定的邮箱验证码安全重置登录密码。'
+                    : '登录后，继续上次的学习。'
+              }}
             </p>
           </header>
 
@@ -20,7 +28,139 @@
           </p>
           <p v-if="submitError" class="auth-notice auth-notice--error" role="alert">{{ submitError }}</p>
 
-          <form class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
+          <form
+            v-if="mode === 'reset'"
+            class="auth-form"
+            novalidate
+            :aria-busy="submitting"
+            @submit.prevent="submitReset"
+          >
+            <div class="auth-field">
+              <label for="reset-account">用户名或绑定邮箱</label>
+              <input
+                id="reset-account"
+                ref="resetAccountInput"
+                v-model="resetForm.account"
+                name="account"
+                type="text"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="100"
+                required
+                :disabled="submitting"
+                placeholder="输入用户名或已绑定的邮箱"
+                :aria-invalid="Boolean(resetErrors.account)"
+                :aria-describedby="resetErrors.account ? 'reset-account-error' : undefined"
+                @blur="validateResetField('account')"
+              />
+              <p v-if="resetErrors.account" id="reset-account-error" class="auth-field-error">
+                {{ resetErrors.account }}
+              </p>
+            </div>
+
+            <div class="auth-field">
+              <label for="reset-code">邮箱验证码</label>
+              <div class="auth-code-row">
+                <input
+                  id="reset-code"
+                  v-model="resetForm.code"
+                  name="code"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  maxlength="6"
+                  required
+                  :disabled="submitting"
+                  placeholder="6 位数字验证码"
+                  :aria-invalid="Boolean(resetErrors.code)"
+                  :aria-describedby="resetErrors.code ? 'reset-code-error' : undefined"
+                  @blur="validateResetField('code')"
+                />
+                <button
+                  type="button"
+                  class="auth-code-btn"
+                  :disabled="sendingResetCode || resetCooldown > 0 || submitting"
+                  @click="sendResetCode"
+                >
+                  {{ sendingResetCode ? '发送中…' : resetCooldown > 0 ? `${resetCooldown}s 后重发` : '获取验证码' }}
+                </button>
+              </div>
+              <p v-if="resetCodeSentTip" class="auth-field-hint">{{ resetCodeSentTip }}</p>
+              <p v-if="resetErrors.code" id="reset-code-error" class="auth-field-error">{{ resetErrors.code }}</p>
+            </div>
+
+            <div class="auth-field">
+              <label for="reset-newPassword">新密码</label>
+              <div class="auth-password">
+                <input
+                  id="reset-newPassword"
+                  v-model="resetForm.newPassword"
+                  name="newPassword"
+                  :type="passwordVisible ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  minlength="8"
+                  maxlength="20"
+                  required
+                  :disabled="submitting"
+                  placeholder="设置新密码"
+                  :aria-invalid="Boolean(resetErrors.newPassword)"
+                  @blur="validateResetField('newPassword')"
+                />
+                <button
+                  type="button"
+                  class="auth-password__toggle"
+                  :disabled="submitting"
+                  :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+                  :aria-pressed="passwordVisible"
+                  @click="passwordVisible = !passwordVisible"
+                >
+                  <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="19" />
+                </button>
+              </div>
+              <p class="auth-field-hint">8–20 位，至少包含字母和数字。</p>
+              <p v-if="resetErrors.newPassword" class="auth-field-error">{{ resetErrors.newPassword }}</p>
+            </div>
+
+            <div class="auth-field">
+              <label for="reset-confirmPassword">确认新密码</label>
+              <div class="auth-password">
+                <input
+                  id="reset-confirmPassword"
+                  v-model="resetForm.confirmPassword"
+                  name="confirmPassword"
+                  :type="confirmPasswordVisible ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  minlength="8"
+                  maxlength="20"
+                  required
+                  :disabled="submitting"
+                  placeholder="再次输入新密码"
+                  :aria-invalid="Boolean(resetErrors.confirmPassword)"
+                  @blur="validateResetField('confirmPassword')"
+                />
+                <button
+                  type="button"
+                  class="auth-password__toggle"
+                  :disabled="submitting"
+                  :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'"
+                  :aria-pressed="confirmPasswordVisible"
+                  @click="confirmPasswordVisible = !confirmPasswordVisible"
+                >
+                  <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="19" />
+                </button>
+              </div>
+              <p v-if="resetErrors.confirmPassword" class="auth-field-error">{{ resetErrors.confirmPassword }}</p>
+            </div>
+
+            <button class="auth-submit" type="submit" :disabled="submitting">
+              <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
+              <span>{{ submitting ? '正在重置密码…' : '重置密码' }}</span>
+              <AppIcon v-if="!submitting" name="arrow-right" :size="18" />
+            </button>
+          </form>
+
+          <form v-else class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
             <div class="auth-name-row" :class="{ 'auth-name-row--register': isRegister }">
               <div class="auth-field">
                 <label for="auth-username">用户名</label>
@@ -64,8 +204,39 @@
               </div>
             </div>
 
+            <div v-if="isRegister" class="auth-field">
+              <label for="auth-email">邮箱<span>选填，用于找回密码</span></label>
+              <input
+                id="auth-email"
+                v-model="form.email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                inputmode="email"
+                maxlength="100"
+                spellcheck="false"
+                :disabled="submitting"
+                placeholder="name@example.com"
+                :aria-invalid="Boolean(errors.email)"
+                :aria-describedby="errors.email ? 'auth-email-error' : undefined"
+                @blur="validateField('email')"
+              />
+              <p v-if="errors.email" id="auth-email-error" class="auth-field-error">{{ errors.email }}</p>
+            </div>
+
             <div class="auth-field">
-              <label for="auth-password">密码</label>
+              <div class="auth-label-row">
+                <label for="auth-password">密码</label>
+                <button
+                  v-if="!isRegister"
+                  type="button"
+                  class="auth-inline-link"
+                  :disabled="submitting"
+                  @click="switchMode('reset')"
+                >
+                  忘记密码？
+                </button>
+              </div>
               <div class="auth-password">
                 <input
                   id="auth-password"
@@ -144,9 +315,9 @@
           </form>
 
           <div class="auth-switch">
-            <span>{{ isRegister ? '已经有账号？' : '还没有账号？' }}</span>
-            <button type="button" :disabled="submitting" @click="toggleMode(!isRegister)">
-              {{ isRegister ? '返回登录' : '创建账号' }}
+            <span>{{ mode === 'login' ? '还没有账号？' : '记起密码了？' }}</span>
+            <button type="button" :disabled="submitting" @click="switchMode(mode === 'login' ? 'register' : 'login')">
+              {{ mode === 'login' ? '创建账号' : '返回登录' }}
               <AppIcon name="arrow-up-right" :size="13" />
             </button>
           </div>
@@ -183,7 +354,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
-import { loginApi, registerApi } from '@/api/modules/auth'
+import {
+  loginApi,
+  registerApi,
+  resetPasswordApi,
+  sendPasswordResetCodeApi,
+  type EmailCodeSendResult
+} from '@/api/modules/auth'
 import { useUserStore } from '@/stores/user'
 import { useDailyQuote } from '@/composables/useDailyQuote'
 import { APP_NAME } from '@/config/brand'
@@ -201,22 +378,62 @@ const syncVisualPhoto = () => {
 onMounted(() => visualMediaQuery?.addEventListener('change', syncVisualPhoto))
 onBeforeUnmount(() => visualMediaQuery?.removeEventListener('change', syncVisualPhoto))
 
-type AuthField = 'username' | 'nickname' | 'password' | 'confirmPassword'
+type AuthMode = 'login' | 'register' | 'reset'
+type AuthField = 'username' | 'nickname' | 'email' | 'password' | 'confirmPassword'
+type ResetField = 'account' | 'code' | 'newPassword' | 'confirmPassword'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const dailyQuote = useDailyQuote()
-const isRegister = ref(false)
+const mode = ref<AuthMode>('login')
+const isRegister = computed(() => mode.value === 'register')
 const submitting = ref(false)
+const sendingResetCode = ref(false)
+const resetCooldown = ref(0)
+const resetCodeSentTip = ref('')
+let resetCooldownTimer: number | undefined
 const passwordVisible = ref(false)
 const confirmPasswordVisible = ref(false)
 const submitError = ref('')
 const registrationNotice = ref('')
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
-const form = reactive({ username: '', password: '', confirmPassword: '', nickname: '' })
-const errors = reactive<Record<AuthField, string>>({ username: '', nickname: '', password: '', confirmPassword: '' })
+const resetAccountInput = ref<HTMLInputElement | null>(null)
+const form = reactive({ username: '', email: '', password: '', confirmPassword: '', nickname: '' })
+const errors = reactive<Record<AuthField, string>>({
+  username: '',
+  nickname: '',
+  email: '',
+  password: '',
+  confirmPassword: ''
+})
+const resetForm = reactive({ account: '', code: '', newPassword: '', confirmPassword: '' })
+const resetErrors = reactive<Record<ResetField, string>>({
+  account: '',
+  code: '',
+  newPassword: '',
+  confirmPassword: ''
+})
+
+const startResetCooldown = (seconds: number) => {
+  window.clearInterval(resetCooldownTimer)
+  resetCooldown.value = Math.max(1, seconds)
+  resetCooldownTimer = window.setInterval(() => {
+    if (resetCooldown.value <= 1) {
+      resetCooldown.value = 0
+      window.clearInterval(resetCooldownTimer)
+      resetCooldownTimer = undefined
+      return
+    }
+    resetCooldown.value -= 1
+  }, 1000)
+}
+
+onBeforeUnmount(() => {
+  window.clearInterval(resetCooldownTimer)
+})
+
 const passwordDescription = computed(
   () =>
     [isRegister.value ? 'auth-password-hint' : '', errors.password ? 'auth-password-error' : '']
@@ -230,6 +447,8 @@ const validateField = (field: AuthField) => {
     if (!value) message = '请输入用户名。'
     else if (isRegister.value && (value.length < 4 || value.length > 20)) message = '用户名需要 4–20 个字符。'
     else if (isRegister.value && /\s/.test(value)) message = '用户名不能包含空格。'
+  } else if (field === 'email' && isRegister.value) {
+    if (value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) message = '请输入有效的邮箱地址。'
   } else if (field === 'password') {
     if (!value) message = '请输入密码。'
     else if (isRegister.value && (form.password.length < 8 || form.password.length > 20))
@@ -247,9 +466,29 @@ const validateField = (field: AuthField) => {
   return !message
 }
 
-const toggleMode = async (value: boolean) => {
+const validateResetField = (field: ResetField) => {
+  let message = ''
+  const value = resetForm[field].trim()
+  if (field === 'account') {
+    if (!value) message = '请输入用户名或绑定邮箱。'
+  } else if (field === 'code') {
+    if (!/^\d{6}$/.test(value)) message = '请输入 6 位数字验证码。'
+  } else if (field === 'newPassword') {
+    if (!resetForm.newPassword) message = '请输入新密码。'
+    else if (resetForm.newPassword.length < 8 || resetForm.newPassword.length > 20) message = '新密码需要 8–20 个字符。'
+    else if (!/[A-Za-z]/.test(resetForm.newPassword) || !/[0-9]/.test(resetForm.newPassword))
+      message = '新密码需同时包含字母和数字。'
+  } else if (field === 'confirmPassword') {
+    if (!resetForm.confirmPassword) message = '请再次输入新密码。'
+    else if (resetForm.confirmPassword !== resetForm.newPassword) message = '两次输入的新密码不一致。'
+  }
+  resetErrors[field] = message
+  return !message
+}
+
+const switchMode = async (nextMode: AuthMode) => {
   if (submitting.value) return
-  isRegister.value = value
+  mode.value = nextMode
   passwordVisible.value = false
   confirmPasswordVisible.value = false
   form.password = ''
@@ -257,15 +496,82 @@ const toggleMode = async (value: boolean) => {
   submitError.value = ''
   registrationNotice.value = ''
   for (const field of Object.keys(errors) as AuthField[]) errors[field] = ''
+  for (const field of Object.keys(resetErrors) as ResetField[]) resetErrors[field] = ''
+  if (nextMode === 'reset' && form.username.trim() && !resetForm.account.trim()) {
+    resetForm.account = form.username.trim()
+  }
   await nextTick()
-  usernameInput.value?.focus()
+  if (nextMode === 'reset') resetAccountInput.value?.focus()
+  else usernameInput.value?.focus()
+}
+
+const sendResetCode = async () => {
+  if (sendingResetCode.value || resetCooldown.value > 0) return
+  submitError.value = ''
+  if (!validateResetField('account')) {
+    resetAccountInput.value?.focus()
+    return
+  }
+  sendingResetCode.value = true
+  try {
+    const res = await sendPasswordResetCodeApi({ account: resetForm.account.trim() })
+    const data = res.data?.data as EmailCodeSendResult | undefined
+    const masked = data?.maskedEmail || '绑定邮箱'
+    const minutes = Math.max(1, Math.round((data?.expireSeconds || 300) / 60))
+    resetCodeSentTip.value = `验证码已发送至 ${masked}，${minutes} 分钟内有效。`
+    startResetCooldown(data?.cooldownSeconds || 60)
+    ElMessage.success('验证码已发送，请查收邮件')
+  } catch (error) {
+    submitError.value = getErrorMessage(error, '发送验证码失败，请稍后重试。')
+  } finally {
+    sendingResetCode.value = false
+  }
+}
+
+const submitReset = async () => {
+  if (submitting.value) return
+  submitError.value = ''
+  const fields: ResetField[] = ['account', 'code', 'newPassword', 'confirmPassword']
+  const invalidFields = fields.filter((field) => !validateResetField(field))
+  if (invalidFields.length) {
+    await nextTick()
+    document.getElementById('reset-' + invalidFields[0])?.focus()
+    return
+  }
+  submitting.value = true
+  try {
+    await resetPasswordApi({
+      account: resetForm.account.trim(),
+      code: resetForm.code.trim(),
+      newPassword: resetForm.newPassword,
+      confirmPassword: resetForm.confirmPassword
+    })
+    const accountUsed = resetForm.account.trim()
+    resetForm.code = ''
+    resetForm.newPassword = ''
+    resetForm.confirmPassword = ''
+    resetCodeSentTip.value = ''
+    mode.value = 'login'
+    if (!accountUsed.includes('@')) form.username = accountUsed
+    form.password = ''
+    registrationNotice.value = '密码已重置，请使用新密码登录。'
+    ElMessage.success('密码重置成功')
+  } catch (error) {
+    submitError.value = getErrorMessage(error, '重置密码失败，请稍后重试。')
+  } finally {
+    submitting.value = false
+    if (registrationNotice.value) {
+      await nextTick()
+      passwordInput.value?.focus()
+    }
+  }
 }
 
 const submit = async () => {
   if (submitting.value) return
   submitError.value = ''
   const fields: AuthField[] = isRegister.value
-    ? ['username', 'nickname', 'password', 'confirmPassword']
+    ? ['username', 'nickname', 'email', 'password', 'confirmPassword']
     : ['username', 'password']
   const invalidFields = fields.filter((field) => !validateField(field))
   if (invalidFields.length) {
@@ -281,9 +587,10 @@ const submit = async () => {
         username: form.username.trim(),
         password: form.password,
         confirmPassword: form.confirmPassword,
-        nickname: form.nickname.trim()
+        nickname: form.nickname.trim(),
+        email: form.email.trim() || undefined
       })
-      isRegister.value = false
+      mode.value = 'login'
       passwordVisible.value = false
       confirmPasswordVisible.value = false
       form.password = ''
@@ -328,9 +635,17 @@ watch(
 )
 
 watch(
-  isRegister,
-  (registering) => {
-    document.title = `${registering ? '注册' : '登录'} · ${APP_NAME}`
+  () => resetForm.newPassword,
+  () => {
+    if (mode.value === 'reset' && resetForm.confirmPassword) validateResetField('confirmPassword')
+  }
+)
+
+watch(
+  mode,
+  (currentMode) => {
+    const label = currentMode === 'register' ? '注册' : currentMode === 'reset' ? '找回密码' : '登录'
+    document.title = `${label} · ${APP_NAME}`
   },
   { immediate: true }
 )
@@ -448,6 +763,58 @@ watch(
   color: var(--auth-muted);
   font-size: 11px;
   font-weight: 400;
+}
+.auth-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.auth-label-row label {
+  margin-bottom: 0;
+}
+.auth-inline-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--auth-green);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.auth-inline-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.auth-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.auth-code-btn {
+  min-width: 112px;
+  height: 50px;
+  padding: 0 14px;
+  border: 1px solid var(--auth-green);
+  border-radius: var(--el-border-radius-base);
+  background: var(--brand-light);
+  color: var(--auth-green);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s ease,
+    opacity 0.18s ease;
+}
+.auth-code-btn:hover:not(:disabled) {
+  background: var(--brand-soft);
+}
+.auth-code-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 .auth-field input {
   width: 100%;

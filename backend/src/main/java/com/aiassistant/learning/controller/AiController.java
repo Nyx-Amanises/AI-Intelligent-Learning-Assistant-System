@@ -1,6 +1,7 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.RateLimit;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.ai.AiConfigUpdateRequest;
 import com.aiassistant.learning.dto.ai.QuestionGenerateRequest;
@@ -8,6 +9,8 @@ import com.aiassistant.learning.dto.ai.SummaryGenerateRequest;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiQuestionService;
 import com.aiassistant.learning.service.AiSummaryService;
+import com.aiassistant.learning.service.security.SecurityAuditService;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.aiassistant.learning.vo.ai.AiConfigVO;
 import com.aiassistant.learning.vo.ai.SummaryHistoryVO;
 import com.aiassistant.learning.vo.ai.SummaryResultVO;
@@ -36,22 +39,30 @@ public class AiController {
     private final AiQuestionService aiQuestionService;
     private final AiSummaryService aiSummaryService;
     private final AiConfigService aiConfigService;
+    private final SecurityAuditService securityAuditService;
 
     /**
-     * 构造方法注入 AI 相关服务。
-     *
-     * @param aiQuestionService AI 出题服务
-     * @param aiSummaryService AI 摘要服务
-     * @param aiConfigService AI 配置服务
+     * 兼容历史测试的三参构造方法。
      */
     public AiController(
             AiQuestionService aiQuestionService,
             AiSummaryService aiSummaryService,
             AiConfigService aiConfigService
     ) {
+        this(aiQuestionService, aiSummaryService, aiConfigService, null);
+    }
+
+    @Autowired
+    public AiController(
+            AiQuestionService aiQuestionService,
+            AiSummaryService aiSummaryService,
+            AiConfigService aiConfigService,
+            SecurityAuditService securityAuditService
+    ) {
         this.aiQuestionService = aiQuestionService;
         this.aiSummaryService = aiSummaryService;
         this.aiConfigService = aiConfigService;
+        this.securityAuditService = securityAuditService;
     }
 
     /**
@@ -87,7 +98,18 @@ public class AiController {
 
     @PutMapping("/config/global")
     public ApiResponse<AiConfigVO> updateGlobalConfig(@RequestBody AiConfigUpdateRequest request) {
-        return ApiResponse.success("共享 AI 配置已更新", aiConfigService.updateGlobalConfig(UserContext.getCurrentUserId(), request));
+        Long userId = UserContext.getCurrentUserId();
+        AiConfigVO updated = aiConfigService.updateGlobalConfig(userId, request);
+        if (securityAuditService != null) {
+            securityAuditService.record(
+                    SecurityAuditService.EVENT_GLOBAL_AI_CONFIG_UPDATED,
+                    userId,
+                    "user#" + userId,
+                    SecurityAuditService.RESULT_SUCCESS,
+                    "管理员更新共享 AI 配置 mockMode=" + updated.getMockMode() + " model=" + updated.getDefaultModel()
+            );
+        }
+        return ApiResponse.success("共享 AI 配置已更新", updated);
     }
 
     /**
@@ -97,6 +119,7 @@ public class AiController {
      * @param request 摘要生成参数
      * @return 摘要生成结果
      */
+    @RateLimit(key = "ai:summary-sync", maxRequests = 10, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "AI 总结请求过于频繁，请稍后再试")
     @PostMapping("/material/{id}/summary")
     public ApiResponse<SummaryResultVO> generateSummary(
             @PathVariable Long id,
@@ -148,6 +171,7 @@ public class AiController {
     }
 
     /** 为指定资料生成题集。 */
+    @RateLimit(key = "ai:question-set-sync", maxRequests = 10, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "AI 出题请求过于频繁，请稍后再试")
     @PostMapping("/material/{id}/question-set")
     public ApiResponse<QuestionSetDetailVO> generateQuestionSet(
             @PathVariable Long id,

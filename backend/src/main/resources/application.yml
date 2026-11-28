@@ -30,6 +30,23 @@ spring:
     multipart:
       max-file-size: 20MB
       max-request-size: 20MB
+  mail:
+    host: ${SPRING_MAIL_HOST:smtp.qq.com}
+    port: ${SPRING_MAIL_PORT:465}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: ${SPRING_MAIL_SSL_ENABLED:true}
+          starttls:
+            enable: ${SPRING_MAIL_STARTTLS_ENABLED:false}
+          connectiontimeout: 8000
+          timeout: 10000
+          writetimeout: 10000
 
 mybatis-plus:
   configuration:
@@ -44,6 +61,17 @@ app:
   security:
     # 只用于首次初始化或替换历史默认 admin 密码；留空时默认管理员保持锁定。
     bootstrap-admin-password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+    rate-limit-enabled: ${APP_SECURITY_RATE_LIMIT_ENABLED:true}
+    login-max-failures: ${APP_SECURITY_LOGIN_MAX_FAILURES:5}
+    login-lock-minutes: ${APP_SECURITY_LOGIN_LOCK_MINUTES:15}
+    email-code-expire-minutes: ${APP_SECURITY_EMAIL_CODE_EXPIRE_MINUTES:5}
+    email-code-cooldown-seconds: ${APP_SECURITY_EMAIL_CODE_COOLDOWN_SECONDS:60}
+    email-code-ip-hourly-limit: ${APP_SECURITY_EMAIL_CODE_IP_HOURLY_LIMIT:20}
+    email-code-max-verify-attempts: ${APP_SECURITY_EMAIL_CODE_MAX_VERIFY_ATTEMPTS:5}
+    mail:
+      enabled: ${APP_MAIL_ENABLED:false}
+      from: ${APP_MAIL_FROM:${SPRING_MAIL_USERNAME:}}
+      from-name: ${APP_MAIL_FROM_NAME:知序 · AI 智能学习助手}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*,https://ai-intelligent-learning-assistant-s.vercel.app,https://ai-intelligent-learning-assistant-system-8ur2sob6j.vercel.app}
   ai:

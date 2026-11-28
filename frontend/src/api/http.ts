@@ -20,7 +20,7 @@ const DEFAULT_NETWORK_ERROR = '\u7f51\u7edc\u5f02\u5e38\uff0c\u8bf7\u7a0d\u540e\
 let authRedirecting = false
 
 const isAuthEndpoint = (url?: string) =>
-  Boolean(url && ['/auth/login', '/auth/register'].some((path) => url.includes(path)))
+  Boolean(url && ['/auth/login', '/auth/register', '/auth/password-reset/'].some((path) => url.includes(path)))
 
 export const handleAuthExpired = (message = AUTH_EXPIRED_MESSAGE) => {
   const userStore = useUserStore()

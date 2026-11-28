@@ -1,6 +1,7 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.RateLimit;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import com.aiassistant.learning.context.UserContext;
@@ -112,6 +113,7 @@ public class AssistantController {
     /**
      * 发送一条普通非流式消息，等待助手完整回复后返回。
      */
+    @RateLimit(key = "ai:assistant-chat", maxRequests = 20, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "助手提问过于频繁，请稍后再试")
     @PostMapping("/{sessionId}/messages")
     public ApiResponse<AssistantChatReplyVO> sendMessage(
             @PathVariable Long sessionId,
@@ -124,6 +126,7 @@ public class AssistantController {
     /**
      * 发送流式消息，后端通过 SSE 持续推送助手回复片段。
      */
+    @RateLimit(key = "ai:assistant-stream", maxRequests = 20, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "助手流式对话过于频繁，请稍后再试")
     @PostMapping(path = "/{sessionId}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> streamMessage(
             @PathVariable Long sessionId,

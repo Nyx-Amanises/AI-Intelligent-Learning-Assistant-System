@@ -1,36 +1,42 @@
 package com.aiassistant.learning.config;
 
 import com.aiassistant.learning.interceptor.AuthInterceptor;
+import com.aiassistant.learning.interceptor.RateLimitInterceptor;
+import java.util.Arrays;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
-import java.util.Arrays;
 
 /**
  * Spring MVC 配置类。
  *
- * <p>主要用于注册 Web 层相关扩展。本项目在这里注册登录鉴权拦截器，
- * 让大部分 /api 接口都需要携带有效 token 才能访问。</p>
+ * <p>注册 CORS、登录鉴权拦截器以及基于 Redis 的接口限流拦截器。</p>
  */
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
+    private final RateLimitInterceptor rateLimitInterceptor;
     private final String corsAllowedOrigins;
 
-    /**
-     * 通过构造方法注入鉴权拦截器。
-     *
-     * @param authInterceptor 登录鉴权拦截器
-     */
     public WebMvcConfig(
             AuthInterceptor authInterceptor,
+            String corsAllowedOrigins
+    ) {
+        this(authInterceptor, null, corsAllowedOrigins);
+    }
+
+    @Autowired
+    public WebMvcConfig(
+            AuthInterceptor authInterceptor,
+            RateLimitInterceptor rateLimitInterceptor,
             @Value("${app.cors.allowed-origins:}") String corsAllowedOrigins
     ) {
         this.authInterceptor = authInterceptor;
+        this.rateLimitInterceptor = rateLimitInterceptor;
         this.corsAllowedOrigins = corsAllowedOrigins;
     }
 
@@ -49,15 +55,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .allowedOriginPatterns(allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders("Authorization")
+                .exposedHeaders("Authorization", "Retry-After")
                 .maxAge(3600);
     }
 
-    /**
-     * 注册拦截器，并配置需要拦截和放行的路径。
-     *
-     * @param registry Spring MVC 提供的拦截器注册器
-     */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(authInterceptor)
@@ -65,9 +66,17 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/api/auth/register",
                         "/api/auth/login",
+                        "/api/auth/password-reset/send-code",
+                        "/api/auth/password-reset/confirm",
                         "/api/user/avatar/files/**",
                         "/api/health",
                         "/api/health/**"
-                );
+                )
+                .order(1);
+        if (rateLimitInterceptor != null) {
+            registry.addInterceptor(rateLimitInterceptor)
+                    .addPathPatterns("/api/**")
+                    .order(2);
+        }
     }
 }

@@ -6,22 +6,30 @@ import com.aiassistant.learning.common.security.UserRoles;
 import com.aiassistant.learning.dto.auth.ChangePasswordRequest;
 import com.aiassistant.learning.dto.auth.LoginRequest;
 import com.aiassistant.learning.dto.auth.RegisterRequest;
+import com.aiassistant.learning.dto.auth.ResetPasswordRequest;
+import com.aiassistant.learning.dto.auth.SendPasswordResetCodeRequest;
 import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.service.AuthService;
 import com.aiassistant.learning.service.SysUserService;
+import com.aiassistant.learning.service.security.EmailDeliveryService;
+import com.aiassistant.learning.service.security.EmailVerificationCodeService;
+import com.aiassistant.learning.service.security.RedisRateLimitService;
+import com.aiassistant.learning.service.security.SecurityAuditService;
 import com.aiassistant.learning.util.JwtTokenUtil;
+import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
 import com.aiassistant.learning.vo.auth.LoginVO;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import java.time.LocalDateTime;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 /**
  * 认证业务实现类。
  *
- * <p>这里负责注册、登录、修改密码的核心规则：检查用户名是否重复、加密密码、
- * 校验密码、生成 token、记录最后登录时间等。</p>
+ * <p>负责注册、登录（含防爆破锁定与审计）、修改密码以及基于邮箱验证码的忘记密码重置。</p>
  */
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -29,32 +37,38 @@ public class AuthServiceImpl implements AuthService {
     private final SysUserService sysUserService;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenUtil jwtTokenUtil;
+    private final RedisRateLimitService rateLimitService;
+    private final EmailVerificationCodeService emailVerificationCodeService;
+    private final SecurityAuditService securityAuditService;
 
     /**
-     * 通过构造方法注入依赖。
-     *
-     * @param sysUserService 用户服务，用于查询和保存用户
-     * @param passwordEncoder 密码加密器，用于加密和校验密码
-     * @param jwtTokenUtil JWT 工具类，用于登录成功后生成 token
+     * 兼容历史单元测试的三参构造方法（未注入限流/邮件/审计服务时安全跳过）。
      */
     public AuthServiceImpl(
             SysUserService sysUserService,
             PasswordEncoder passwordEncoder,
             JwtTokenUtil jwtTokenUtil
     ) {
+        this(sysUserService, passwordEncoder, jwtTokenUtil, null, null, null);
+    }
+
+    @Autowired
+    public AuthServiceImpl(
+            SysUserService sysUserService,
+            PasswordEncoder passwordEncoder,
+            JwtTokenUtil jwtTokenUtil,
+            RedisRateLimitService rateLimitService,
+            EmailVerificationCodeService emailVerificationCodeService,
+            SecurityAuditService securityAuditService
+    ) {
         this.sysUserService = sysUserService;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenUtil = jwtTokenUtil;
+        this.rateLimitService = rateLimitService;
+        this.emailVerificationCodeService = emailVerificationCodeService;
+        this.securityAuditService = securityAuditService;
     }
 
-    /**
-     * 注册新用户。
-     *
-     * <p>流程：先检查用户名是否已存在，再创建用户实体并加密密码，最后保存到数据库。
-     * {@link Transactional} 表示该方法在事务中执行，出现异常会回滚数据库操作。</p>
-     *
-     * @param request 注册请求参数
-     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void register(RegisterRequest request) {
@@ -67,38 +81,89 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException("用户名已存在");
         }
 
+        String normalizedEmail = StringUtils.hasText(request.getEmail()) ? request.getEmail().trim() : null;
+        if (normalizedEmail != null && sysUserService.getByEmail(normalizedEmail) != null) {
+            throw new BusinessException("该邮箱已被其他账号绑定");
+        }
+
         SysUser user = new SysUser();
         user.setUsername(request.getUsername());
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         user.setNickname(request.getNickname());
-        user.setEmail(request.getEmail());
+        user.setEmail(normalizedEmail);
         user.setRoleCode("USER");
         user.setStatus(1);
         user.setDeleted(0);
         sysUserService.save(user);
+
+        recordAudit(
+                SecurityAuditService.EVENT_REGISTER_SUCCESS,
+                user.getId(),
+                user.getUsername(),
+                SecurityAuditService.RESULT_SUCCESS,
+                normalizedEmail != null
+                        ? "注册新用户并绑定邮箱 " + EmailDeliveryService.maskEmail(normalizedEmail)
+                        : "注册新用户"
+        );
     }
 
-    /**
-     * 用户登录。
-     *
-     * <p>流程：根据用户名查用户，校验密码和账号状态，更新最后登录时间，
-     * 然后生成 JWT token 返回给前端。</p>
-     *
-     * @param request 登录请求参数
-     * @return 登录成功后的用户信息和 token
-     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LoginVO login(LoginRequest request) {
-        SysUser user = sysUserService.getByUsername(request.getUsername());
+        String username = request.getUsername();
+        if (rateLimitService != null) {
+            try {
+                rateLimitService.assertLoginNotLocked(username, null);
+            } catch (BusinessException locked) {
+                recordAudit(
+                        SecurityAuditService.EVENT_LOGIN_LOCKED,
+                        null,
+                        username,
+                        SecurityAuditService.RESULT_BLOCKED,
+                        locked.getMessage()
+                );
+                throw locked;
+            }
+        }
+
+        SysUser user = sysUserService.getByUsername(username);
         if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            boolean lockedNow = rateLimitService != null && rateLimitService.recordLoginFailure(username);
+            recordAudit(
+                    lockedNow ? SecurityAuditService.EVENT_LOGIN_LOCKED : SecurityAuditService.EVENT_LOGIN_FAILURE,
+                    user == null ? null : user.getId(),
+                    username,
+                    lockedNow ? SecurityAuditService.RESULT_BLOCKED : SecurityAuditService.RESULT_FAILURE,
+                    lockedNow ? "连续输错密码达到阈值，已触发账号临时锁定" : "用户名或密码错误"
+            );
+            if (lockedNow) {
+                throw new BusinessException(429, "密码连续错误次数过多，账号已临时锁定，请稍后再试或使用忘记密码重置");
+            }
             throw new BusinessException(401, "用户名或密码错误");
         }
         if (DefaultAdminCredentialGuard.isBlocked(user)) {
+            recordAudit(
+                    SecurityAuditService.EVENT_LOGIN_FAILURE,
+                    user.getId(),
+                    user.getUsername(),
+                    SecurityAuditService.RESULT_BLOCKED,
+                    "管理员历史默认密码被拦截"
+            );
             throw new BusinessException(403, "管理员默认密码已停用，请联系部署者设置私人管理员密码");
         }
         if (!Integer.valueOf(1).equals(user.getStatus())) {
+            recordAudit(
+                    SecurityAuditService.EVENT_LOGIN_FAILURE,
+                    user.getId(),
+                    user.getUsername(),
+                    SecurityAuditService.RESULT_BLOCKED,
+                    "账号已禁用或处于锁定状态"
+            );
             throw new BusinessException(403, "账号已被禁用");
+        }
+
+        if (rateLimitService != null) {
+            rateLimitService.clearLoginFailures(username);
         }
 
         sysUserService.update(new LambdaUpdateWrapper<SysUser>()
@@ -106,6 +171,13 @@ public class AuthServiceImpl implements AuthService {
                 .set(SysUser::getLastLoginTime, LocalDateTime.now()));
 
         String token = jwtTokenUtil.createToken(user.getId(), user.getUsername(), tokenVersionOf(user));
+        recordAudit(
+                SecurityAuditService.EVENT_LOGIN_SUCCESS,
+                user.getId(),
+                user.getUsername(),
+                SecurityAuditService.RESULT_SUCCESS,
+                "登录成功"
+        );
         return LoginVO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
@@ -114,19 +186,6 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
-    /**
-     * 修改密码。
-     *
-     * <p>流程：校验两次新密码一致 -> 校验原密码 -> 拒绝与原密码相同的新密码 ->
-     * 写入新密码哈希并把令牌版本号加一。版本号变化后，拦截器会拒绝所有旧 token，
-     * 其他设备上的登录随之失效；当前设备使用这里返回的新 token 继续访问。</p>
-     *
-     * <p>更新时以读取到的版本号作为条件，两个请求同时改密只会有一个成功。</p>
-     *
-     * @param userId 当前登录用户 ID
-     * @param request 原密码、新密码和确认密码
-     * @return 携带新 token 的登录信息
-     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LoginVO changePassword(Long userId, ChangePasswordRequest request) {
@@ -157,12 +216,128 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(409, "密码刚刚已被修改，请重新登录后再试");
         }
 
+        if (rateLimitService != null) {
+            rateLimitService.clearLoginFailures(user.getUsername());
+        }
+        recordAudit(
+                SecurityAuditService.EVENT_PASSWORD_CHANGED,
+                user.getId(),
+                user.getUsername(),
+                SecurityAuditService.RESULT_SUCCESS,
+                "用户主动修改密码，旧令牌已全部失效"
+        );
+
         return LoginVO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
                 .nickname(user.getNickname())
                 .token(jwtTokenUtil.createToken(user.getId(), user.getUsername(), nextVersion))
                 .build();
+    }
+
+    @Override
+    public EmailCodeSendVO sendPasswordResetCode(SendPasswordResetCodeRequest request, String clientIp) {
+        if (emailVerificationCodeService == null) {
+            throw new BusinessException(503, "邮箱验证码服务暂不可用");
+        }
+        SysUser user = findUserByAccount(request.getAccount());
+        if (user == null) {
+            throw new BusinessException("未找到对应的账号，请检查用户名或绑定邮箱");
+        }
+        if (!Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(403, "该账号当前不可重置密码，请联系管理员");
+        }
+        if (!StringUtils.hasText(user.getEmail())) {
+            throw new BusinessException("该账号尚未绑定邮箱，请先在个人中心绑定邮箱或联系管理员");
+        }
+
+        EmailVerificationCodeService.SendResult result = emailVerificationCodeService.sendCode(
+                EmailVerificationCodeService.Purpose.PASSWORD_RESET,
+                user.getEmail(),
+                clientIp
+        );
+        recordAudit(
+                SecurityAuditService.EVENT_PASSWORD_RESET_CODE_SENT,
+                user.getId(),
+                user.getUsername(),
+                SecurityAuditService.RESULT_SUCCESS,
+                "已发送重置密码验证码至 " + result.maskedEmail()
+        );
+        return EmailCodeSendVO.builder()
+                .maskedEmail(result.maskedEmail())
+                .expireSeconds(result.expireSeconds())
+                .cooldownSeconds(result.cooldownSeconds())
+                .build();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resetPassword(ResetPasswordRequest request) {
+        if (emailVerificationCodeService == null) {
+            throw new BusinessException(503, "邮箱验证码服务暂不可用");
+        }
+        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+            throw new BusinessException("两次输入的新密码不一致");
+        }
+
+        SysUser user = findUserByAccount(request.getAccount());
+        if (user == null || !StringUtils.hasText(user.getEmail())) {
+            throw new BusinessException("未找到绑定了邮箱的账号");
+        }
+        if (!Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(403, "该账号当前不可重置密码，请联系管理员");
+        }
+        if (UserRoles.isAdmin(user) && DefaultAdminCredentialGuard.isRetiredPassword(request.getNewPassword())) {
+            throw new BusinessException("管理员不能使用已公开的默认密码");
+        }
+
+        emailVerificationCodeService.verifyAndConsume(
+                EmailVerificationCodeService.Purpose.PASSWORD_RESET,
+                user.getEmail(),
+                request.getCode()
+        );
+
+        int currentVersion = tokenVersionOf(user);
+        int nextVersion = currentVersion + 1;
+        boolean updated = sysUserService.update(new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, user.getId())
+                .eq(SysUser::getTokenVersion, currentVersion)
+                .set(SysUser::getPasswordHash, passwordEncoder.encode(request.getNewPassword()))
+                .set(SysUser::getTokenVersion, nextVersion));
+        if (!updated) {
+            throw new BusinessException(409, "账号密码状态刚刚发生变化，请重新获取验证码后再试");
+        }
+
+        if (rateLimitService != null) {
+            rateLimitService.clearLoginFailures(user.getUsername());
+        }
+        recordAudit(
+                SecurityAuditService.EVENT_PASSWORD_RESET_SUCCESS,
+                user.getId(),
+                user.getUsername(),
+                SecurityAuditService.RESULT_SUCCESS,
+                "通过邮箱验证码重置密码，旧令牌已失效并解除登录锁定"
+        );
+    }
+
+    private SysUser findUserByAccount(String account) {
+        if (!StringUtils.hasText(account)) {
+            return null;
+        }
+        String trimmed = account.trim();
+        if (trimmed.contains("@")) {
+            SysUser byEmail = sysUserService.getByEmail(trimmed);
+            if (byEmail != null) {
+                return byEmail;
+            }
+        }
+        return sysUserService.getByUsername(trimmed);
+    }
+
+    private void recordAudit(String eventType, Long userId, String username, String result, String detail) {
+        if (securityAuditService != null) {
+            securityAuditService.record(eventType, userId, username, result, detail);
+        }
     }
 
     private int tokenVersionOf(SysUser user) {

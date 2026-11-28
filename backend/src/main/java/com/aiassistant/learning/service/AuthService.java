@@ -3,6 +3,9 @@ package com.aiassistant.learning.service;
 import com.aiassistant.learning.dto.auth.ChangePasswordRequest;
 import com.aiassistant.learning.dto.auth.LoginRequest;
 import com.aiassistant.learning.dto.auth.RegisterRequest;
+import com.aiassistant.learning.dto.auth.ResetPasswordRequest;
+import com.aiassistant.learning.dto.auth.SendPasswordResetCodeRequest;
+import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
 import com.aiassistant.learning.vo.auth.LoginVO;
 
 /**
@@ -38,4 +41,20 @@ public interface AuthService {
      * @return 携带新 token 的登录信息
      */
     LoginVO changePassword(Long userId, ChangePasswordRequest request);
+
+    /**
+     * 发送忘记密码邮箱验证码。
+     *
+     * @param request 用户名或已绑定邮箱
+     * @param clientIp 客户端 IP（用于限流和审计）
+     * @return 发送结果
+     */
+    EmailCodeSendVO sendPasswordResetCode(SendPasswordResetCodeRequest request, String clientIp);
+
+    /**
+     * 校验邮箱验证码并重置密码（递增 tokenVersion 使所有旧令牌失效，并解除登录锁定）。
+     *
+     * @param request 重置密码参数
+     */
+    void resetPassword(ResetPasswordRequest request);
 }

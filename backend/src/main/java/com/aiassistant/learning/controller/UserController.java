@@ -1,11 +1,17 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.ClientIpResolver;
+import com.aiassistant.learning.common.security.RateLimit;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.context.UserContext;
+import com.aiassistant.learning.dto.user.SendBindEmailCodeRequest;
 import com.aiassistant.learning.dto.user.UpdateProfileRequest;
+import com.aiassistant.learning.dto.user.VerifyBindEmailRequest;
 import com.aiassistant.learning.service.SysUserService;
+import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
 import com.aiassistant.learning.vo.user.UserProfileVO;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.MalformedURLException;
 import java.nio.file.Files;
@@ -66,6 +72,24 @@ public class UserController {
     public ApiResponse<UserProfileVO> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success("个人信息已更新", sysUserService.updateCurrentUserProfile(userId, request));
+    }
+
+    @RateLimit(key = "user:bind-email-code", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.USER, message = "发送邮箱验证码过于频繁")
+    @PostMapping("/email/send-code")
+    public ApiResponse<EmailCodeSendVO> sendBindEmailCode(
+            @Valid @RequestBody SendBindEmailCodeRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        Long userId = UserContext.getCurrentUserId();
+        String clientIp = ClientIpResolver.resolve(httpRequest);
+        return ApiResponse.success("验证码已发送至邮箱，请注意查收", sysUserService.sendBindEmailCode(userId, request, clientIp));
+    }
+
+    @RateLimit(key = "user:bind-email-verify", maxRequests = 15, windowSeconds = 600, scope = RateLimit.Scope.USER, message = "邮箱验证尝试过于频繁")
+    @PostMapping("/email/verify")
+    public ApiResponse<UserProfileVO> verifyBindEmail(@Valid @RequestBody VerifyBindEmailRequest request) {
+        Long userId = UserContext.getCurrentUserId();
+        return ApiResponse.success("邮箱验证并绑定成功", sysUserService.verifyAndBindEmail(userId, request));
     }
 
     @PostMapping(value = "/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

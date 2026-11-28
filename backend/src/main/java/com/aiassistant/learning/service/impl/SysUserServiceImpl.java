@@ -2,10 +2,16 @@ package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.config.FileStorageProperties;
+import com.aiassistant.learning.dto.user.SendBindEmailCodeRequest;
 import com.aiassistant.learning.dto.user.UpdateProfileRequest;
+import com.aiassistant.learning.dto.user.VerifyBindEmailRequest;
 import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.mapper.SysUserMapper;
 import com.aiassistant.learning.service.SysUserService;
+import com.aiassistant.learning.service.security.EmailDeliveryService;
+import com.aiassistant.learning.service.security.EmailVerificationCodeService;
+import com.aiassistant.learning.service.security.SecurityAuditService;
+import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
 import com.aiassistant.learning.vo.user.UserProfileVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -18,6 +24,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -53,9 +60,22 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     );
 
     private final FileStorageProperties fileStorageProperties;
+    private final EmailVerificationCodeService emailVerificationCodeService;
+    private final SecurityAuditService securityAuditService;
 
     public SysUserServiceImpl(FileStorageProperties fileStorageProperties) {
+        this(fileStorageProperties, null, null);
+    }
+
+    @Autowired
+    public SysUserServiceImpl(
+            FileStorageProperties fileStorageProperties,
+            EmailVerificationCodeService emailVerificationCodeService,
+            SecurityAuditService securityAuditService
+    ) {
         this.fileStorageProperties = fileStorageProperties;
+        this.emailVerificationCodeService = emailVerificationCodeService;
+        this.securityAuditService = securityAuditService;
     }
 
     /**
@@ -71,6 +91,16 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     public SysUser getByUsername(String username) {
         return this.getOne(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getUsername, username)
+                .last("limit 1"));
+    }
+
+    @Override
+    public SysUser getByEmail(String email) {
+        if (!StringUtils.hasText(email)) {
+            return null;
+        }
+        return this.getOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getEmail, email.trim())
                 .last("limit 1"));
     }
 
@@ -159,6 +189,79 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         this.update(new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, userId)
                 .set(SysUser::getAvatarUrl, AVATAR_PUBLIC_PATH + storedFilename));
+        return this.getCurrentUserProfile(userId);
+    }
+
+    @Override
+    public EmailCodeSendVO sendBindEmailCode(Long userId, SendBindEmailCodeRequest request, String clientIp) {
+        if (userId == null) {
+            throw new BusinessException(401, "请先登录");
+        }
+        if (emailVerificationCodeService == null) {
+            throw new BusinessException(503, "邮箱验证码服务暂不可用");
+        }
+        SysUser user = this.getRequiredById(userId);
+        String targetEmail = request.getEmail().trim();
+        SysUser owner = this.getByEmail(targetEmail);
+        if (owner != null && !userId.equals(owner.getId())) {
+            throw new BusinessException("该邮箱已被其他账号绑定");
+        }
+
+        EmailVerificationCodeService.SendResult result = emailVerificationCodeService.sendCode(
+                EmailVerificationCodeService.Purpose.BIND_EMAIL,
+                targetEmail,
+                clientIp
+        );
+        if (securityAuditService != null) {
+            securityAuditService.record(
+                    SecurityAuditService.EVENT_EMAIL_CODE_SENT,
+                    user.getId(),
+                    user.getUsername(),
+                    SecurityAuditService.RESULT_SUCCESS,
+                    "已发送绑定邮箱验证码至 " + result.maskedEmail()
+            );
+        }
+        return EmailCodeSendVO.builder()
+                .maskedEmail(result.maskedEmail())
+                .expireSeconds(result.expireSeconds())
+                .cooldownSeconds(result.cooldownSeconds())
+                .build();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public UserProfileVO verifyAndBindEmail(Long userId, VerifyBindEmailRequest request) {
+        if (userId == null) {
+            throw new BusinessException(401, "请先登录");
+        }
+        if (emailVerificationCodeService == null) {
+            throw new BusinessException(503, "邮箱验证码服务暂不可用");
+        }
+        SysUser user = this.getRequiredById(userId);
+        String targetEmail = request.getEmail().trim();
+        SysUser owner = this.getByEmail(targetEmail);
+        if (owner != null && !userId.equals(owner.getId())) {
+            throw new BusinessException("该邮箱已被其他账号绑定");
+        }
+
+        emailVerificationCodeService.verifyAndConsume(
+                EmailVerificationCodeService.Purpose.BIND_EMAIL,
+                targetEmail,
+                request.getCode()
+        );
+
+        this.update(new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, userId)
+                .set(SysUser::getEmail, targetEmail));
+        if (securityAuditService != null) {
+            securityAuditService.record(
+                    SecurityAuditService.EVENT_EMAIL_VERIFIED,
+                    user.getId(),
+                    user.getUsername(),
+                    SecurityAuditService.RESULT_SUCCESS,
+                    "通过验证码绑定邮箱 " + EmailDeliveryService.maskEmail(targetEmail)
+            );
+        }
         return this.getCurrentUserProfile(userId);
     }
 

@@ -1,6 +1,7 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.RateLimit;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import com.aiassistant.learning.context.UserContext;
@@ -54,6 +55,7 @@ public class AiTaskController {
      * @param request 通用任务创建请求
      * @return 任务详情
      */
+    @RateLimit(key = "ai:task-create", maxRequests = 12, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "AI 任务提交过于频繁，请稍后再试")
     @PostMapping
     public ApiResponse<AiTaskDetailVO> create(@Valid @RequestBody AiTaskCreateRequest request) {
         Long userId = UserContext.getCurrentUserId();
@@ -67,6 +69,7 @@ public class AiTaskController {
      * @param request 摘要生成参数
      * @return 任务详情
      */
+    @RateLimit(key = "ai:summary", maxRequests = 10, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "AI 总结请求过于频繁，请稍后再试")
     @PostMapping("/material/{materialId}/summary")
     public ApiResponse<AiTaskDetailVO> submitSummaryTask(
             @PathVariable Long materialId,
@@ -83,6 +86,7 @@ public class AiTaskController {
      * @param request 出题参数
      * @return 任务详情
      */
+    @RateLimit(key = "ai:question-set", maxRequests = 10, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "AI 出题请求过于频繁，请稍后再试")
     @PostMapping("/material/{materialId}/question-set")
     public ApiResponse<AiTaskDetailVO> submitQuestionGenerateTask(
             @PathVariable Long materialId,
@@ -98,6 +102,7 @@ public class AiTaskController {
      * @param sessionId 练习会话 ID
      * @return 任务详情
      */
+    @RateLimit(key = "ai:practice-review", maxRequests = 12, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "AI 判分请求过于频繁，请稍后再试")
     @PostMapping("/practice/{sessionId}/review")
     public ApiResponse<AiTaskDetailVO> submitPracticeReviewTask(@PathVariable Long sessionId) {
         Long userId = UserContext.getCurrentUserId();
@@ -111,6 +116,7 @@ public class AiTaskController {
      * @param request 向量化参数
      * @return 任务详情
      */
+    @RateLimit(key = "ai:embedding", maxRequests = 8, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "向量化请求过于频繁，请稍后再试")
     @PostMapping("/material/{materialId}/embedding")
     public ApiResponse<AiTaskDetailVO> submitEmbeddingTask(
             @PathVariable Long materialId,

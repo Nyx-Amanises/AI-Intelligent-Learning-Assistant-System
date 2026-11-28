@@ -1,7 +1,10 @@
 package com.aiassistant.learning.service;
 
+import com.aiassistant.learning.dto.user.SendBindEmailCodeRequest;
 import com.aiassistant.learning.dto.user.UpdateProfileRequest;
+import com.aiassistant.learning.dto.user.VerifyBindEmailRequest;
 import com.aiassistant.learning.entity.SysUser;
+import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
 import com.aiassistant.learning.vo.user.UserProfileVO;
 import com.baomidou.mybatisplus.extension.service.IService;
 import org.springframework.web.multipart.MultipartFile;
@@ -21,6 +24,14 @@ public interface SysUserService extends IService<SysUser> {
      * @return 查询到的用户；不存在时返回 null
      */
     SysUser getByUsername(String username);
+
+    /**
+     * 根据邮箱查询用户。
+     *
+     * @param email 邮箱地址
+     * @return 查询到的用户；不存在时返回 null
+     */
+    SysUser getByEmail(String email);
 
     /**
      * 根据 ID 查询用户，不存在时直接抛出业务异常。
@@ -55,4 +66,14 @@ public interface SysUserService extends IService<SysUser> {
      * @return updated user profile
      */
     UserProfileVO uploadAvatar(Long userId, MultipartFile file);
+
+    /**
+     * 发送个人中心绑定/更换邮箱验证码。
+     */
+    EmailCodeSendVO sendBindEmailCode(Long userId, SendBindEmailCodeRequest request, String clientIp);
+
+    /**
+     * 校验验证码并绑定/更换当前用户邮箱。
+     */
+    UserProfileVO verifyAndBindEmail(Long userId, VerifyBindEmailRequest request);
 }

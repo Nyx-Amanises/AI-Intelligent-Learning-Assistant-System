@@ -113,22 +113,61 @@
                 </p>
               </div>
               <div class="profile-field">
-                <label for="profile-email">邮箱<span class="profile-label-detail">选填</span></label>
-                <input
-                  id="profile-email"
-                  ref="emailInputRef"
-                  v-model="form.email"
-                  type="email"
-                  autocomplete="email"
-                  inputmode="email"
-                  maxlength="100"
-                  spellcheck="false"
-                  :aria-invalid="Boolean(fieldErrors.email)"
-                  :aria-describedby="'profile-email-help' + (fieldErrors.email ? ' profile-email-error' : '')"
-                  @blur="validateField('email')"
-                  @input="handleFieldInput('email')"
-                />
-                <p id="profile-email-help" class="profile-field-help">留空保存，可清除已填写的邮箱。</p>
+                <label for="profile-email">邮箱<span class="profile-label-detail">用于找回密码</span></label>
+                <div class="profile-email-row">
+                  <input
+                    id="profile-email"
+                    ref="emailInputRef"
+                    v-model="form.email"
+                    type="email"
+                    autocomplete="email"
+                    inputmode="email"
+                    maxlength="100"
+                    spellcheck="false"
+                    :aria-invalid="Boolean(fieldErrors.email)"
+                    :aria-describedby="'profile-email-help' + (fieldErrors.email ? ' profile-email-error' : '')"
+                    @blur="validateField('email')"
+                    @input="handleFieldInput('email')"
+                  />
+                  <el-button
+                    native-type="button"
+                    :loading="emailCodeSending"
+                    :disabled="busy || emailCodeCooldown > 0 || !form.email.trim()"
+                    @click="sendEmailVerifyCode"
+                  >
+                    {{ emailCodeCooldown > 0 ? `${emailCodeCooldown}s 后重发` : '发送验证码' }}
+                  </el-button>
+                </div>
+                <div v-if="emailVerifyVisible" class="profile-email-verify-row">
+                  <input
+                    v-model="emailVerifyCode"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="6"
+                    placeholder="输入 6 位邮箱验证码"
+                    aria-label="邮箱验证码"
+                  />
+                  <el-button
+                    type="primary"
+                    native-type="button"
+                    :loading="emailVerifying"
+                    :disabled="busy || !/^\d{6}$/.test(emailVerifyCode.trim())"
+                    @click="verifyAndBindEmail"
+                  >
+                    验证并绑定
+                  </el-button>
+                </div>
+                <p id="profile-email-help" class="profile-field-help">
+                  可发送验证码核验邮箱可用性；留空点下方“保存修改”可清除已填邮箱。
+                </p>
+                <p
+                  v-if="emailVerifyFeedback"
+                  class="profile-feedback"
+                  :class="{ 'profile-feedback--error': emailVerifyFeedback.type === 'error' }"
+                  :role="emailVerifyFeedback.type === 'error' ? 'alert' : 'status'"
+                >
+                  {{ emailVerifyFeedback.message }}
+                </p>
                 <p v-if="fieldErrors.email" id="profile-email-error" class="profile-field-error" role="alert">
                   {{ fieldErrors.email }}
                 </p>
@@ -246,7 +285,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { changePasswordApi, getProfileApi, updateProfileApi, uploadAvatarApi } from '@/api/modules/auth'
+import {
+  changePasswordApi,
+  getProfileApi,
+  sendBindEmailCodeApi,
+  updateProfileApi,
+  uploadAvatarApi,
+  verifyBindEmailApi,
+  type EmailCodeSendResult
+} from '@/api/modules/auth'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileLearningPreferences from '@/components/mobile/MobileLearningPreferences.vue'
 import { useUserStore, type UserProfile } from '@/stores/user'
@@ -296,15 +343,30 @@ const loaded = ref(false)
 const submitting = ref(false)
 const avatarUploading = ref(false)
 const passwordSubmitting = ref(false)
+const emailCodeSending = ref(false)
+const emailVerifying = ref(false)
+const emailVerifyVisible = ref(false)
+const emailVerifyCode = ref('')
+const emailCodeCooldown = ref(0)
+let emailCooldownTimer: number | undefined
 const loadError = ref('')
 const saveFeedback = ref<Feedback | null>(null)
 const avatarFeedback = ref<Feedback | null>(null)
 const passwordFeedback = ref<Feedback | null>(null)
+const emailVerifyFeedback = ref<Feedback | null>(null)
 const avatarLoadFailed = ref(false)
 const avatarInputRef = ref<HTMLInputElement | null>(null)
 const nicknameInputRef = ref<HTMLInputElement | null>(null)
 const emailInputRef = ref<HTMLInputElement | null>(null)
-const busy = computed(() => loading.value || submitting.value || avatarUploading.value || passwordSubmitting.value)
+const busy = computed(
+  () =>
+    loading.value ||
+    submitting.value ||
+    avatarUploading.value ||
+    passwordSubmitting.value ||
+    emailCodeSending.value ||
+    emailVerifying.value
+)
 const dirty = computed(() => form.nickname.trim() !== savedForm.nickname || form.email.trim() !== savedForm.email)
 const passwordDirty = computed(() => Object.values(passwordForm).some(Boolean))
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '学习者')
@@ -494,6 +556,77 @@ async function submitPasswordChange() {
   }
 }
 
+function startEmailCooldown(seconds: number) {
+  window.clearInterval(emailCooldownTimer)
+  emailCodeCooldown.value = Math.max(1, seconds)
+  emailCooldownTimer = window.setInterval(() => {
+    if (emailCodeCooldown.value <= 1) {
+      emailCodeCooldown.value = 0
+      window.clearInterval(emailCooldownTimer)
+      emailCooldownTimer = undefined
+      return
+    }
+    emailCodeCooldown.value -= 1
+  }, 1000)
+}
+
+async function sendEmailVerifyCode() {
+  if (busy.value || emailCodeCooldown.value > 0) return
+  emailVerifyFeedback.value = null
+  if (!form.email.trim()) {
+    fieldErrors.email = '请先填写邮箱地址'
+    emailInputRef.value?.focus()
+    return
+  }
+  if (!validateField('email')) {
+    emailInputRef.value?.focus()
+    return
+  }
+  emailCodeSending.value = true
+  try {
+    const response = await sendBindEmailCodeApi({ email: form.email.trim() })
+    const data = response.data.data as EmailCodeSendResult | undefined
+    emailVerifyVisible.value = true
+    startEmailCooldown(data?.cooldownSeconds || 60)
+    const minutes = Math.max(1, Math.round((data?.expireSeconds || 300) / 60))
+    emailVerifyFeedback.value = {
+      type: 'success',
+      message: `验证码已发送至 ${data?.maskedEmail || form.email.trim()}，${minutes} 分钟内有效。`
+    }
+  } catch (error) {
+    emailVerifyFeedback.value = { type: 'error', message: getErrorMessage(error, '验证码发送失败，请稍后重试。') }
+  } finally {
+    emailCodeSending.value = false
+  }
+}
+
+async function verifyAndBindEmail() {
+  if (busy.value || !validateField('email')) return
+  const code = emailVerifyCode.value.trim()
+  if (!/^\d{6}$/.test(code)) {
+    emailVerifyFeedback.value = { type: 'error', message: '请输入 6 位数字验证码。' }
+    return
+  }
+  emailVerifying.value = true
+  emailVerifyFeedback.value = null
+  const requestToken = userStore.token
+  try {
+    const response = await verifyBindEmailApi({ email: form.email.trim(), code })
+    if (!requestToken || userStore.token !== requestToken) return
+    const profile = response.data.data as UserProfile | undefined
+    if (!profile) throw new Error('未能完成邮箱绑定。')
+    updateSavedProfile(profile)
+    form.email = savedForm.email
+    emailVerifyCode.value = ''
+    emailVerifyVisible.value = false
+    emailVerifyFeedback.value = { type: 'success', message: '邮箱已通过验证并绑定成功。' }
+  } catch (error) {
+    emailVerifyFeedback.value = { type: 'error', message: getErrorMessage(error, '邮箱验证失败，请检查验证码。') }
+  } finally {
+    emailVerifying.value = false
+  }
+}
+
 watch(avatarSrc, () => {
   avatarLoadFailed.value = false
 })
@@ -502,6 +635,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   active = false
+  window.clearInterval(emailCooldownTimer)
 })
 </script>
 
@@ -678,6 +812,20 @@ onUnmounted(() => {
 }
 .profile-field-error {
   color: var(--red);
+}
+.profile-email-row,
+.profile-email-verify-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.profile-email-verify-row {
+  margin-top: 8px;
+}
+.profile-email-row input,
+.profile-email-verify-row input {
+  flex: 1;
+  min-width: 0;
 }
 .profile-feedback {
   margin: 14px 0 0;

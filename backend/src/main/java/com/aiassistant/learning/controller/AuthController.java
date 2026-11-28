@@ -1,12 +1,18 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.ClientIpResolver;
+import com.aiassistant.learning.common.security.RateLimit;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.auth.ChangePasswordRequest;
 import com.aiassistant.learning.dto.auth.LoginRequest;
 import com.aiassistant.learning.dto.auth.RegisterRequest;
+import com.aiassistant.learning.dto.auth.ResetPasswordRequest;
+import com.aiassistant.learning.dto.auth.SendPasswordResetCodeRequest;
 import com.aiassistant.learning.service.AuthService;
+import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
 import com.aiassistant.learning.vo.auth.LoginVO;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -45,6 +51,7 @@ public class AuthController {
      * @param request 前端提交的注册信息
      * @return 注册成功提示
      */
+    @RateLimit(key = "auth:register", maxRequests = 5, windowSeconds = 3600, scope = RateLimit.Scope.IP, message = "注册请求过于频繁")
     @PostMapping("/register")
     public ApiResponse<Void> register(@Valid @RequestBody RegisterRequest request) {
         authService.register(request);
@@ -57,9 +64,33 @@ public class AuthController {
      * @param request 前端提交的用户名和密码
      * @return 登录成功后的用户基础信息和 token
      */
+    @RateLimit(key = "auth:login", maxRequests = 20, windowSeconds = 60, scope = RateLimit.Scope.IP, message = "登录请求过于频繁")
     @PostMapping("/login")
     public ApiResponse<LoginVO> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.success(authService.login(request));
+    }
+
+    /**
+     * 发送忘记密码邮箱验证码。
+     */
+    @RateLimit(key = "auth:reset-code", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.IP, message = "验证码请求过于频繁")
+    @PostMapping("/password-reset/send-code")
+    public ApiResponse<EmailCodeSendVO> sendPasswordResetCode(
+            @Valid @RequestBody SendPasswordResetCodeRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String clientIp = ClientIpResolver.resolve(httpRequest);
+        return ApiResponse.success("验证码已发送至绑定邮箱，请注意查收", authService.sendPasswordResetCode(request, clientIp));
+    }
+
+    /**
+     * 校验邮箱验证码并重置密码。
+     */
+    @RateLimit(key = "auth:reset-submit", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.IP, message = "重置密码尝试过于频繁")
+    @PostMapping("/password-reset/confirm")
+    public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ApiResponse.success("密码已重置，请使用新密码登录", null);
     }
 
     /**
@@ -71,6 +102,7 @@ public class AuthController {
      * @param request 原密码、新密码和确认密码
      * @return 携带新 token 的登录信息
      */
+    @RateLimit(key = "auth:change-password", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.USER, message = "修改密码过于频繁")
     @PutMapping("/password")
     public ApiResponse<LoginVO> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         Long userId = UserContext.getCurrentUserId();
