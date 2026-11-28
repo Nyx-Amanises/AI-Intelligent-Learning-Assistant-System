@@ -36,26 +36,47 @@
           A<span>+</span>
         </button>
       </div>
-      <button
-        v-else
-        type="button"
-        :aria-label="zoom === 1 ? '放大书页' : '适合屏幕宽度'"
-        @click="zoom = zoom === 1 ? 1.8 : 1"
-      >
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          aria-hidden="true"
+      <div v-else class="book-reader__zoom-tools" role="group" aria-label="缩放调整">
+        <button
+          type="button"
+          class="book-reader__zoom-btn"
+          :aria-label="`缩小书页，当前 ${zoomPercent}%`"
+          title="缩小"
+          :disabled="zoom <= MIN_ZOOM"
+          @click="adjustZoom(-ZOOM_STEP)"
         >
-          <circle cx="10.5" cy="10.5" r="6.5" />
-          <path d="m16 16 5 5M7 10.5h7" />
-          <path v-if="zoom === 1" d="M10.5 7v7" />
-        </svg>
-      </button>
+          −
+        </button>
+        <button
+          type="button"
+          class="book-reader__zoom-readout"
+          :aria-label="`当前缩放 ${zoomPercent}%，点击重置为 100%`"
+          title="点击重置为默认大小"
+          @click="resetZoom"
+        >
+          {{ zoomPercent }}%
+        </button>
+        <button
+          type="button"
+          class="book-reader__zoom-btn"
+          :aria-label="`放大书页，当前 ${zoomPercent}%`"
+          title="放大"
+          :disabled="zoom >= MAX_ZOOM"
+          @click="adjustZoom(ZOOM_STEP)"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          class="book-reader__fit-btn"
+          :aria-pressed="fitMode === 'page'"
+          :aria-label="fitMode === 'page' ? '切换为适宽阅读' : '切换为整页完整显示'"
+          :title="fitMode === 'page' ? '切换为适宽阅读' : '整页完整显示'"
+          @click="toggleFitMode"
+        >
+          {{ fitMode === 'page' ? '整页' : '适宽' }}
+        </button>
+      </div>
       <button
         v-if="resourceId"
         type="button"
@@ -186,11 +207,30 @@ const rendering = ref(false)
 const error = ref(false)
 const errorDetail = ref('')
 const zoom = ref(1)
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 2.6
+const ZOOM_STEP = 0.2
+const DESKTOP_COMFORT_PAGE_WIDTH = 780
+const fitMode = ref<'comfort' | 'page'>('comfort')
 const width = ref(360)
+const height = ref(640)
 const textMode = ref(false)
 const fontSize = ref(18)
 const MIN_FONT_SIZE = 14
 const MAX_FONT_SIZE = 26
+const zoomPercent = computed(() => Math.round(zoom.value * 100))
+const adjustZoom = (delta: number) => {
+  const next = Math.round((zoom.value + delta) * 100) / 100
+  zoom.value = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next))
+}
+const resetZoom = () => {
+  zoom.value = 1
+}
+const toggleFitMode = () => {
+  fitMode.value = fitMode.value === 'page' ? 'comfort' : 'page'
+  zoom.value = 1
+  viewport.value?.scrollTo(0, 0)
+}
 const adjustFontSize = (amount: number) => {
   fontSize.value = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, fontSize.value + amount))
 }
@@ -330,8 +370,14 @@ const renderPage = async () => {
       }
     }
     const bounds = layout.bounds
-    // ResizeObserver already reports the content width, excluding padding.
-    const scale = (Math.max(200, width.value) / bounds.width) * zoom.value
+    // 桌面端保留适度边距、限制单页默认宽度避免被宽弹窗拉伸得过大；移动端仍贴合视口宽度。
+    const availableWidth = Math.max(200, width.value - (width.value >= 760 ? 32 : 0))
+    const availableHeight = Math.max(240, height.value - 24)
+    const baseScale =
+      fitMode.value === 'page'
+        ? Math.min(availableWidth / bounds.width, availableHeight / bounds.height)
+        : Math.min(availableWidth, DESKTOP_COMFORT_PAGE_WIDTH) / bounds.width
+    const scale = baseScale * zoom.value
     const view = page.getViewport({ scale })
     const visibleWidth = bounds.width * scale,
       visibleHeight = bounds.height * scale
@@ -433,7 +479,7 @@ watch(pageNumber, (value) => {
   viewport.value?.scrollTo(0, 0)
   void renderPage()
 })
-watch([zoom, width, textMode], () => {
+watch([zoom, fitMode, width, height, textMode], () => {
   void renderPage()
 })
 watch(
@@ -453,7 +499,9 @@ watch(
 onMounted(() => {
   restoreReadingMode()
   observer = new ResizeObserver((entries) => {
-    width.value = Math.round(entries[0]?.contentRect.width || 360)
+    const rect = entries[0]?.contentRect
+    width.value = Math.round(rect?.width || 360)
+    height.value = Math.round(rect?.height || 640)
     if (!explicitMode) textMode.value = !props.preferOriginal && window.innerWidth <= 760
   })
   if (viewport.value) observer.observe(viewport.value)
@@ -545,7 +593,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: auto;
   background: var(--bg, #f5f5f5);
-  padding: 8px;
+  padding: 16px 12px;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
@@ -553,7 +601,8 @@ onBeforeUnmount(() => {
   display: block;
   margin: 0 auto;
   background: #fff;
-  box-shadow: 0 2px 9px #0000000d;
+  border-radius: 4px;
+  box-shadow: 0 2px 14px rgb(0 0 0 / 8%);
 }
 .book-reader__text {
   max-width: 760px;
@@ -615,6 +664,49 @@ onBeforeUnmount(() => {
   display: flex;
   flex: none;
   gap: 0;
+}
+.book-reader__zoom-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--bg, #f5f5f5);
+}
+.book-reader__zoom-tools button {
+  min-width: 34px;
+  min-height: 36px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+.book-reader__zoom-btn {
+  font-size: 17px !important;
+  font-weight: 500;
+}
+.book-reader__zoom-readout {
+  min-width: 48px !important;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary) !important;
+}
+.book-reader__fit-btn {
+  padding: 0 9px !important;
+  border-left: 1px solid var(--line-strong) !important;
+  border-radius: 0 8px 8px 0 !important;
+}
+.book-reader__fit-btn[aria-pressed='true'] {
+  background: var(--panel, #fff) !important;
+  color: var(--brand) !important;
+  box-shadow: 0 1px 4px #00000008;
+}
+@media (max-width: 760px) {
+  .book-reader__viewport {
+    padding: 8px;
+  }
+  .book-reader__zoom-readout,
+  .book-reader__fit-btn {
+    display: none !important;
+  }
 }
 .book-reader__font-size span {
   margin-left: 1px;
