@@ -80,10 +80,14 @@ const currentSection = computed(() => {
 })
 let sentinelObserver: IntersectionObserver | null = null
 
-function openAssistant(request?: { practiceSessionId?: number } | Event) {
+function openAssistant(request?: { practiceSessionId?: number; prompt?: string } | Event) {
   searchVisible.value = false
   if (request && 'practiceSessionId' in request && request.practiceSessionId) {
     void assistantDrawerRef.value?.openPracticeAnalysis(request.practiceSessionId)
+    return
+  }
+  if (request && 'prompt' in request && request.prompt) {
+    void assistantDrawerRef.value?.openWithPrompt(request.prompt)
     return
   }
   assistantVisible.value = true
@@ -260,7 +264,7 @@ onUnmounted(() => {
     padding: 16px 16px 28px;
   }
   .learning-shell--home .workspace-content {
-    padding: 0;
+    padding: 16px 16px 92px;
   }
   .workspace-content > :deep(.section-nav) {
     display: none;

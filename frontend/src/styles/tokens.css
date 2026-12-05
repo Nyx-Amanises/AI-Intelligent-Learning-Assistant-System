@@ -1,53 +1,57 @@
 /*
  * 设计变量：颜色、阴影、圆角、动效。页面和组件只引用这里的变量，不直接写色值。
- * 白天主题为默认值，护眼主题只覆盖需要变化的部分。
+ * 默认主题为珍珠白（light），护眼（eye-care）与黑夜（dark）覆盖需要变化的部分。
  */
 :root,
 [data-theme='light'] {
   color-scheme: light;
 
-  /* 背景与线条 */
-  --bg: #f5f5f5;
-  --bg-secondary: #eeeeee;
+  /* 背景与线条：清透珍珠白层次 */
+  --bg: #f6f7f6;
+  --bg-secondary: #eef1f0;
+  --bg-stage: #edf1ef;
   --panel: #ffffff;
-  --panel-hover: #fafafa;
-  --line: #f0f0f0;
-  --line-strong: #dedede;
+  --panel-hover: #f8faf9;
+  --line: #e3e8e6;
+  --line-strong: #cbd3d0;
+  --line-subtle: #eef1f0;
 
   /* 文字：正文、次要、辅助 */
-  --text: #292b2d;
-  --text-secondary: #66686a;
-  --muted: #737577;
+  --text: #18221f;
+  --text-secondary: #4d5b56;
+  --muted: #7a8782;
 
-  /* 与手机共用的橙色点缀；正文链接使用更深的橙色以保证对比度。 */
-  --mobile-accent: #ff7621;
-  --mobile-accent-hover: #ff8b3d;
-  --mobile-on-accent: #25262b;
-  --brand: #b94700;
-  --brand-hover: #9e3c00;
-  --brand-ink: #792e00;
-  --brand-soft: #ffe9da;
-  --brand-light: #fff3e9;
+  /* 主品牌色：深松烟绿（克制、高对比、与珍珠白浑然一体） */
+  --brand: #1b5e4b;
+  --brand-hover: #144a3b;
+  --brand-ink: #0f3b2e;
+  --brand-soft: #e4f0ec;
+  --brand-light: #f1f7f5;
+  --brand-bar-muted: #b6d2c8;
   --on-brand: #ffffff;
-  --cinnabar: #a64b38;
-  --topbar-bg: rgb(245 245 245 / 94%);
 
-  /* 状态色 */
-  --accent: #8f611c;
-  --accent-soft: #f6eedf;
-  --blue: #3f6683;
-  --blue-soft: #eaf0f5;
-  --green: #2f7a52;
-  --green-soft: #e6f2ea;
-  --red: #b0443a;
-  --red-soft: #f9ebe8;
+  --mobile-accent: #1b5e4b;
+  --mobile-accent-hover: #144a3b;
+  --mobile-on-accent: #ffffff;
+  --cinnabar: #c24938;
+  --topbar-bg: rgb(246 247 246 / 90%);
 
-  /* 阴影：同一色相、分层叠加，保持柔和 */
-  --shadow-sm: 0 1px 2px rgb(29 42 36 / 5%);
-  --shadow: 0 1px 2px rgb(29 42 36 / 4%), 0 4px 12px rgb(29 42 36 / 5%);
-  --shadow-md: 0 2px 4px rgb(29 42 36 / 4%), 0 10px 24px -6px rgb(29 42 36 / 10%);
-  --shadow-lg: 0 4px 8px rgb(29 42 36 / 4%), 0 20px 40px -12px rgb(29 42 36 / 16%);
-  --shadow-xl: 0 8px 16px rgb(29 42 36 / 5%), 0 32px 64px -16px rgb(29 42 36 / 24%);
+  /* 语义状态色 */
+  --accent: #94641b;
+  --accent-soft: #f7efe0;
+  --blue: #2d6377;
+  --blue-soft: #eaf2f5;
+  --green: #1b6b51;
+  --green-soft: #e4f2ec;
+  --red: #c24938;
+  --red-soft: #fcece9;
+
+  /* 阴影：柔和松烟底色分层 */
+  --shadow-sm: 0 1px 2px rgb(24 34 31 / 4%);
+  --shadow: 0 1px 2px rgb(24 34 31 / 3%), 0 6px 18px -12px rgb(24 34 31 / 11%);
+  --shadow-md: 0 2px 4px rgb(24 34 31 / 4%), 0 14px 32px -14px rgb(24 34 31 / 13%);
+  --shadow-lg: 0 4px 8px rgb(24 34 31 / 4%), 0 20px 40px -14px rgb(24 34 31 / 16%);
+  --shadow-xl: 0 8px 16px rgb(24 34 31 / 5%), 0 32px 64px -18px rgb(24 34 31 / 22%);
 
   /* 圆角 */
   --radius-xs: 6px;
@@ -65,40 +69,40 @@
 
   /* 字体 */
   --font-sans:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
-    sans-serif;
-  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
-  --font-mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+    'Noto Sans SC', 'Source Han Sans CN', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', Georgia, serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
 
   /* Element Plus：主色及其深浅 */
   --el-color-primary: var(--brand);
-  --el-color-primary-light-3: #ce7e4d;
-  --el-color-primary-light-5: #dca380;
-  --el-color-primary-light-7: #eac8b3;
+  --el-color-primary-light-3: #4e8776;
+  --el-color-primary-light-5: #7db0a0;
+  --el-color-primary-light-7: #b4d4c9;
   --el-color-primary-light-8: var(--brand-soft);
   --el-color-primary-light-9: var(--brand-light);
   --el-color-primary-dark-2: var(--brand-hover);
   --el-color-success: var(--green);
-  --el-color-success-light-3: #6da286;
-  --el-color-success-light-5: #97bda9;
-  --el-color-success-light-7: #c1d7cb;
-  --el-color-success-light-8: #d5e4dc;
+  --el-color-success-light-3: #529880;
+  --el-color-success-light-5: #84baa7;
+  --el-color-success-light-7: #b7d9cd;
+  --el-color-success-light-8: #d2e7df;
   --el-color-success-light-9: var(--green-soft);
-  --el-color-success-dark-2: #266242;
+  --el-color-success-dark-2: #14543f;
   --el-color-warning: var(--accent);
-  --el-color-warning-light-3: #b19060;
-  --el-color-warning-light-5: #c7b08e;
-  --el-color-warning-light-7: #ddd0bb;
-  --el-color-warning-light-8: #e9dfd2;
+  --el-color-warning-light-3: #b48f56;
+  --el-color-warning-light-5: #cbb086;
+  --el-color-warning-light-7: #e0cfb5;
+  --el-color-warning-light-8: #ece0ce;
   --el-color-warning-light-9: var(--accent-soft);
-  --el-color-warning-dark-2: #724e16;
+  --el-color-warning-dark-2: #754e13;
   --el-color-danger: var(--red);
-  --el-color-danger-light-3: #c87c75;
-  --el-color-danger-light-5: #d8a29d;
-  --el-color-danger-light-7: #e7c7c4;
-  --el-color-danger-light-8: #efdad8;
+  --el-color-danger-light-3: #d47a6d;
+  --el-color-danger-light-5: #e1a298;
+  --el-color-danger-light-7: #efc9c3;
+  --el-color-danger-light-8: #f5dcd8;
   --el-color-danger-light-9: var(--red-soft);
-  --el-color-danger-dark-2: #8d362e;
+  --el-color-danger-dark-2: #9c382a;
   --el-color-error: var(--red);
   --el-color-error-light-9: var(--red-soft);
   --el-color-info: var(--muted);
@@ -110,7 +114,7 @@
   --el-text-color-secondary: var(--muted);
   --el-text-color-placeholder: var(--muted);
   --el-border-color: var(--line-strong);
-  --el-border-color-hover: #c6c1ba;
+  --el-border-color-hover: #b2bdb9;
   --el-border-color-light: var(--line);
   --el-border-color-lighter: var(--line);
   --el-border-color-extra-light: var(--bg-secondary);
@@ -122,9 +126,9 @@
   --el-bg-color-overlay: var(--panel);
   --el-bg-color-page: var(--bg);
   --el-disabled-bg-color: var(--bg-secondary);
-  --el-disabled-text-color: #98969a;
+  --el-disabled-text-color: #9ba5a1;
   --el-disabled-border-color: var(--line);
-  --el-overlay-color-lighter: rgb(24 24 28 / 38%);
+  --el-overlay-color-lighter: rgb(18 26 23 / 36%);
   --el-border-radius-base: 10px;
   --el-border-radius-small: 6px;
   --el-component-size: 40px;
@@ -136,30 +140,100 @@
   --el-box-shadow-dark: var(--shadow-xl);
 }
 
-/* 护眼主题与手机一致，使用柔和的纸张底色。 */
+/* 护眼主题：柔和低眩光浅纸绿灰 */
 [data-theme='eye-care'] {
-  --bg: #eee8dc;
-  --bg-secondary: #e5ddce;
-  --panel: #f7f2e8;
-  --panel-hover: #f0eade;
-  --line: #dfd6c7;
-  --line-strong: #cfc4b2;
-  --text-secondary: #565149;
-  --muted: #696357;
-  --brand-soft: #efdbc6;
-  --brand-light: #f4e5d4;
-  --topbar-bg: rgb(238 232 220 / 94%);
-  --accent: #835a1b;
-  --accent-soft: #f1e8d6;
-  --green: #2a6e4a;
-  --red: #a83f36;
-  --blue-soft: #e3eaee;
-  --green-soft: #dfeadb;
-  --red-soft: #f3e3dd;
-  --shadow-sm: 0 1px 2px rgb(31 42 34 / 5%);
-  --shadow: 0 1px 2px rgb(31 42 34 / 4%), 0 4px 12px rgb(31 42 34 / 6%);
-  --shadow-md: 0 2px 4px rgb(31 42 34 / 4%), 0 10px 24px -6px rgb(31 42 34 / 11%);
-  --shadow-lg: 0 4px 8px rgb(31 42 34 / 4%), 0 20px 40px -12px rgb(31 42 34 / 17%);
-  --el-border-color-hover: #bfb3a0;
-  --el-disabled-text-color: #969084;
+  color-scheme: light;
+  --bg: #eceae0;
+  --bg-secondary: #e2dfd3;
+  --bg-stage: #e4e1d5;
+  --panel: #f6f4ec;
+  --panel-hover: #efece2;
+  --line: #dad6c8;
+  --line-strong: #c3beb0;
+  --line-subtle: #e6e3d7;
+  --text: #222b27;
+  --text-secondary: #505b55;
+  --muted: #737d77;
+  --brand: #1a5745;
+  --brand-hover: #134436;
+  --brand-ink: #0f362b;
+  --brand-soft: #dce8e2;
+  --brand-light: #e8f0ec;
+  --brand-bar-muted: #acc4b9;
+  --on-brand: #faf9f4;
+  --mobile-accent: #1a5745;
+  --mobile-accent-hover: #134436;
+  --mobile-on-accent: #faf9f4;
+  --topbar-bg: rgb(236 234 224 / 92%);
+  --accent: #885d1a;
+  --accent-soft: #f0e7d4;
+  --blue: #2e5d70;
+  --blue-soft: #e1eaee;
+  --green: #1e664d;
+  --green-soft: #dbe9e1;
+  --red: #b54434;
+  --red-soft: #f3dfda;
+  --el-border-color-hover: #b3ae9e;
+  --el-disabled-text-color: #939287;
+}
+
+/* 黑夜主题：深邃墨玉夜色，低眩光柔和珍珠文字 */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #101413;
+  --bg-secondary: #161c1a;
+  --bg-stage: #131917;
+  --stage-glow: radial-gradient(circle, rgb(60 163 126 / 16%) 0%, transparent 70%);
+  --panel: #181f1d;
+  --panel-hover: #1f2825;
+  --line: #25302c;
+  --line-strong: #35443f;
+  --line-subtle: #1f2825;
+  --text: #ebf1ee;
+  --text-secondary: #a4b2ac;
+  --muted: #74847e;
+  --brand: #3ca37e;
+  --brand-hover: #4bb690;
+  --brand-ink: #72cca9;
+  --brand-soft: rgb(60 163 126 / 16%);
+  --brand-light: rgb(60 163 126 / 10%);
+  --brand-bar-muted: #264b3f;
+  --on-brand: #0b1612;
+  --mobile-accent: #3ca37e;
+  --mobile-accent-hover: #4bb690;
+  --mobile-on-accent: #0b1612;
+  --cinnabar: #e27866;
+  --topbar-bg: rgb(16 20 19 / 90%);
+  --accent: #d9a756;
+  --accent-soft: rgb(217 167 86 / 14%);
+  --blue: #6fb2cc;
+  --blue-soft: rgb(111 178 204 / 15%);
+  --green: #43b088;
+  --green-soft: rgb(67 176 136 / 15%);
+  --red: #e27866;
+  --red-soft: rgb(226 120 102 / 16%);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 28%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 28%), 0 10px 26px -16px rgb(0 0 0 / 55%);
+  --shadow-md: 0 2px 6px rgb(0 0 0 / 35%), 0 16px 36px -14px rgb(0 0 0 / 62%);
+  --shadow-lg: 0 4px 10px rgb(0 0 0 / 40%), 0 24px 48px -14px rgb(0 0 0 / 68%);
+  --shadow-xl: 0 10px 20px rgb(0 0 0 / 48%), 0 32px 64px -16px rgb(0 0 0 / 74%);
+
+  --el-color-primary-light-3: #338a6b;
+  --el-color-primary-light-5: #296d55;
+  --el-color-primary-light-7: #1f4f3f;
+  --el-color-primary-light-8: rgb(60 163 126 / 16%);
+  --el-color-primary-light-9: rgb(60 163 126 / 10%);
+  --el-color-primary-dark-2: #4bb690;
+  --el-color-success-light-9: rgb(67 176 136 / 14%);
+  --el-color-warning-light-9: rgb(217 167 86 / 14%);
+  --el-color-danger-light-9: rgb(226 120 102 / 14%);
+  --el-color-error-light-9: rgb(226 120 102 / 14%);
+  --el-color-info-light-9: #1c2421;
+
+  --el-border-color-hover: #455851;
+  --el-disabled-bg-color: #151b19;
+  --el-disabled-text-color: #5d6c66;
+  --el-overlay-color-lighter: rgb(0 0 0 / 58%);
+  --el-mask-color: rgb(16 20 19 / 76%);
 }

@@ -1,10 +1,11 @@
 <template>
   <section class="recent-card surface" aria-labelledby="recent-card-title" :aria-busy="loading">
     <header class="recent-card__head">
-      <h2 id="recent-card-title">最近资料</h2>
-      <RouterLink to="/materials" class="text-link"
-        >全部 {{ total || '' }}<AppIcon name="arrow-right" :size="15"
-      /></RouterLink>
+      <div>
+        <h2 id="recent-card-title">最近资料</h2>
+        <p>已解析分块并纳入 RAG 知识检索</p>
+      </div>
+      <RouterLink to="/materials" class="text-link">全部 {{ total || '' }}</RouterLink>
     </header>
 
     <div v-if="loading && !materials.length" aria-hidden="true">
@@ -20,29 +21,29 @@
       <p>还没有资料，上传后会出现在这里。</p>
       <RouterLink :to="uploadRoute" class="text-link"><AppIcon name="plus" :size="15" />上传资料</RouterLink>
     </div>
-    <ul v-else class="recent-card__list">
-      <li v-for="item in materials" :key="item.id">
-        <RouterLink :to="materialRoute(item.id)" class="recent-card__row">
-          <MaterialTypeBadge :type="item.materialType" />
-          <span class="recent-card__text">
-            <strong :title="item.title">{{ item.title }}</strong>
-            <small>{{ rowMeta(item) }}</small>
-          </span>
-          <StatusPill
-            v-if="item.parseStatus !== 'SUCCESS'"
-            :tone="statusTone(item.parseStatus)"
-            :label="formatParseStatus(item.parseStatus)"
-          />
-          <AppIcon class="recent-card__go" name="chevron-right" :size="16" />
-        </RouterLink>
-      </li>
-      <li v-if="materials.length < 4">
-        <RouterLink :to="uploadRoute" class="recent-card__row recent-card__add">
-          <span class="recent-card__add-icon"><AppIcon name="plus" :size="18" /></span>
-          <span class="recent-card__text"><strong>添加资料</strong><small>PDF、Word、TXT 或一段文字</small></span>
-        </RouterLink>
-      </li>
-    </ul>
+    <template v-else>
+      <ul class="recent-card__list">
+        <li v-for="item in materials" :key="item.id">
+          <RouterLink :to="materialRoute(item.id)" class="recent-card__row">
+            <MaterialTypeBadge :type="item.materialType" />
+            <span class="recent-card__text">
+              <strong :title="item.title">{{ item.title }}</strong>
+              <small>{{ rowMeta(item) }}</small>
+            </span>
+            <StatusPill
+              v-if="item.parseStatus !== 'SUCCESS'"
+              :tone="statusTone(item.parseStatus)"
+              :label="formatParseStatus(item.parseStatus)"
+            />
+            <AppIcon class="recent-card__go" name="chevron-right" :size="15" />
+          </RouterLink>
+        </li>
+      </ul>
+      <RouterLink :to="uploadRoute" class="recent-card__add">
+        <AppIcon name="plus" :size="17" />
+        <span><strong>添加学习资料</strong><small>PDF、Word、TXT 或粘贴文字</small></span>
+      </RouterLink>
+    </template>
     <p v-if="error && materials.length" class="recent-card__stale" role="status">
       刷新失败，显示的是上次加载的内容。<button type="button" @click="emit('reload')">重试</button>
     </p>
@@ -68,18 +69,19 @@ const rowMeta = (item: MaterialPageItem) =>
     .filter(Boolean)
     .join(' · ')
 </script>
+
 <style scoped>
 .recent-card {
-  padding: 20px 8px 10px;
-  border-radius: 18px;
+  padding: 22px 24px 20px;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
 }
 .recent-card__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  min-height: 32px;
-  padding: 0 16px 6px;
+  margin-bottom: 12px;
 }
 .recent-card__head h2 {
   margin: 0;
@@ -87,30 +89,19 @@ const rowMeta = (item: MaterialPageItem) =>
   font-size: 16px;
   font-weight: 600;
 }
+.recent-card__head p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
 .recent-card__head .text-link {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 32px;
   font-size: 13px;
 }
-.recent-card__add-icon {
-  display: grid;
-  flex: 0 0 36px;
-  place-items: center;
-  height: 36px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 10px;
-  color: var(--muted);
-}
-a.recent-card__add strong {
-  color: var(--text-secondary);
-}
-a.recent-card__add:hover .recent-card__add-icon {
-  border-color: var(--brand);
-  color: var(--brand);
-}
 .recent-card__list {
-  margin: 0;
+  margin: 0 -8px;
   padding: 0;
   list-style: none;
 }
@@ -118,9 +109,9 @@ a.recent-card__add:hover .recent-card__add-icon {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 60px;
-  padding: 10px 12px 10px 16px;
-  border-radius: var(--radius);
+  min-height: 56px;
+  padding: 9px 8px;
+  border-radius: 10px;
   transition: background-color var(--duration-fast) ease;
 }
 a.recent-card__row:hover {
@@ -135,7 +126,7 @@ a.recent-card__row:hover {
 .recent-card__text strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -154,6 +145,39 @@ a.recent-card__row:hover strong {
 a.recent-card__row:hover .recent-card__go {
   transform: translateX(2px);
 }
+.recent-card__add {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 11px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  transition:
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+.recent-card__add span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.recent-card__add strong {
+  font-weight: 600;
+}
+.recent-card__add small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.recent-card__add:hover {
+  border-color: var(--brand);
+  background: var(--brand-light);
+  color: var(--brand);
+}
 .recent-card__skeleton-badge {
   flex: 0 0 36px;
   height: 36px;
@@ -167,7 +191,7 @@ a.recent-card__row:hover .recent-card__go {
   display: grid;
   justify-items: start;
   gap: 4px;
-  padding: 18px 16px 16px;
+  padding: 12px 0 4px;
   color: var(--text-secondary);
   font-size: 14px;
 }
@@ -175,7 +199,7 @@ a.recent-card__row:hover .recent-card__go {
   margin: 0;
 }
 .recent-card__stale {
-  margin: 4px 16px 6px;
+  margin: 8px 0 0;
   color: var(--muted);
   font-size: 12px;
 }
@@ -186,5 +210,10 @@ a.recent-card__row:hover .recent-card__go {
   color: var(--brand);
   font: inherit;
   cursor: pointer;
+}
+@media (max-width: 760px) {
+  .recent-card {
+    padding: 18px 16px;
+  }
 }
 </style>

@@ -577,7 +577,15 @@ const openPracticeAnalysis = async (practiceSessionId: number) => {
   }
 }
 
-defineExpose({ openPracticeAnalysis })
+const openWithPrompt = async (prompt?: string) => {
+  openPanel()
+  const trimmed = prompt?.trim()
+  if (!trimmed) return
+  await nextTick()
+  fillPrompt(trimmed)
+}
+
+defineExpose({ openPracticeAnalysis, openWithPrompt })
 </script>
 
 <style scoped>

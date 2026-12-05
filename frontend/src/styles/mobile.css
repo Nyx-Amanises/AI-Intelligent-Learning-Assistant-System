@@ -7,53 +7,8 @@
     overflow-x: clip;
   }
 
-  :root,
-  [data-theme='light'],
-  [data-theme='eye-care'] {
-    --mobile-accent: #ff7621;
-    --mobile-accent-hover: #ff8b3d;
-    --mobile-on-accent: #25262b;
-    --bg: #f5f5f5;
-    --bg-secondary: #eeeeee;
-    --panel: #ffffff;
-    --panel-hover: #fafafa;
-    --line: #f0f0f0;
-    --line-strong: #dedede;
-    --text: #292b2d;
-    --text-secondary: #66686a;
-    --muted: #888a8c;
-    --brand: #b94700;
-    --brand-hover: #9e3c00;
-    --brand-ink: #792e00;
-    --brand-soft: #ffe9da;
-    --brand-light: #fff3e9;
-    --topbar-bg: rgb(245 245 245 / 96%);
-    --shadow-sm: 0 1px 2px rgb(37 38 43 / 4%);
-    --shadow: 0 2px 12px rgb(37 38 43 / 4%);
-    --shadow-md: 0 8px 24px rgb(37 38 43 / 7%);
-    --shadow-lg: 0 12px 36px rgb(37 38 43 / 12%);
-    --shadow-xl: 0 20px 56px rgb(37 38 43 / 18%);
-    --el-color-primary-light-3: #ce7e4d;
-    --el-color-primary-light-5: #dca380;
-    --el-color-primary-light-7: #eac8b3;
-    --el-border-color-hover: #c6c1ba;
-    --el-disabled-text-color: #98969a;
-    --el-overlay-color-lighter: rgb(24 24 28 / 38%);
+  :root {
     --el-component-size: 48px;
-  }
-
-  [data-theme='eye-care'] {
-    --bg: #eee8dc;
-    --bg-secondary: #e5ddce;
-    --panel: #f7f2e8;
-    --panel-hover: #f0eade;
-    --line: #dfd6c7;
-    --line-strong: #cfc4b2;
-    --muted: #696357;
-    --text-secondary: #565149;
-    --brand-soft: #efdbc6;
-    --brand-light: #f4e5d4;
-    --topbar-bg: rgb(238 232 220 / 94%);
   }
 
   :root .el-button:not(.is-link, .is-text, .el-button--small) {
@@ -62,18 +17,18 @@
     font-size: 15px;
   }
   :root .el-button--primary:not(.is-plain, .is-text, .is-link) {
-    --el-button-text-color: var(--mobile-on-accent);
-    --el-button-bg-color: var(--mobile-accent);
-    --el-button-border-color: var(--mobile-accent);
-    --el-button-hover-text-color: var(--mobile-on-accent);
-    --el-button-hover-bg-color: var(--mobile-accent-hover);
-    --el-button-hover-border-color: var(--mobile-accent-hover);
-    --el-button-active-text-color: var(--mobile-on-accent);
-    --el-button-active-bg-color: var(--mobile-accent);
-    --el-button-active-border-color: var(--mobile-accent);
-    --el-button-disabled-text-color: #74675c;
-    --el-button-disabled-bg-color: #f4d7be;
-    --el-button-disabled-border-color: #f4d7be;
+    --el-button-text-color: var(--on-brand);
+    --el-button-bg-color: var(--brand);
+    --el-button-border-color: var(--brand);
+    --el-button-hover-text-color: var(--on-brand);
+    --el-button-hover-bg-color: var(--brand-hover);
+    --el-button-hover-border-color: var(--brand-hover);
+    --el-button-active-text-color: var(--on-brand);
+    --el-button-active-bg-color: var(--brand);
+    --el-button-active-border-color: var(--brand);
+    --el-button-disabled-text-color: color-mix(in srgb, var(--on-brand) 70%, transparent);
+    --el-button-disabled-bg-color: color-mix(in srgb, var(--brand) 48%, var(--panel));
+    --el-button-disabled-border-color: color-mix(in srgb, var(--brand) 48%, var(--panel));
     box-shadow: none;
   }
   :root .el-input__wrapper,

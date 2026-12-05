@@ -45,18 +45,18 @@
   font-size: 13px;
 }
 :root .el-button--primary:not(.is-plain, .is-text, .is-link) {
-  --el-button-text-color: var(--mobile-on-accent);
-  --el-button-bg-color: var(--mobile-accent);
-  --el-button-border-color: var(--mobile-accent);
-  --el-button-hover-text-color: var(--mobile-on-accent);
-  --el-button-hover-bg-color: var(--mobile-accent-hover);
-  --el-button-hover-border-color: var(--mobile-accent-hover);
-  --el-button-active-text-color: var(--mobile-on-accent);
-  --el-button-active-bg-color: var(--mobile-accent);
-  --el-button-active-border-color: var(--mobile-accent);
-  --el-button-disabled-text-color: #74675c;
-  --el-button-disabled-bg-color: #f4d7be;
-  --el-button-disabled-border-color: #f4d7be;
+  --el-button-text-color: var(--on-brand);
+  --el-button-bg-color: var(--brand);
+  --el-button-border-color: var(--brand);
+  --el-button-hover-text-color: var(--on-brand);
+  --el-button-hover-bg-color: var(--brand-hover);
+  --el-button-hover-border-color: var(--brand-hover);
+  --el-button-active-text-color: var(--on-brand);
+  --el-button-active-bg-color: var(--brand);
+  --el-button-active-border-color: var(--brand);
+  --el-button-disabled-text-color: color-mix(in srgb, var(--on-brand) 70%, transparent);
+  --el-button-disabled-bg-color: color-mix(in srgb, var(--brand) 48%, var(--panel));
+  --el-button-disabled-border-color: color-mix(in srgb, var(--brand) 48%, var(--panel));
   box-shadow: none;
 }
 :root .el-button--primary.is-disabled:not(.is-plain, .is-text, .is-link) {

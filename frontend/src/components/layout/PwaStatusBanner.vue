@@ -51,6 +51,7 @@
 import { computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import { APP_NAME } from '@/config/brand'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { usePwa } from '@/composables/usePwa'
 
@@ -102,13 +103,13 @@ const bannerText = computed(() => {
     return lastSyncMessage.value
   }
   if (bannerKind.value === 'update') {
-    return '知序已发现新版本，刷新页面即可切换到最新体验。'
+    return `${APP_NAME}已发现新版本，刷新页面即可切换到最新体验。`
   }
   if (bannerKind.value === 'install') {
-    return '将「知序」添加到手机桌面，全屏启动获得类原生 App 学习体验。'
+    return `将「${APP_NAME}」添加到桌面，全屏启动获得类原生 App 学习体验。`
   }
   if (bannerKind.value === 'ios-install') {
-    return '在 Safari 点击底部「分享」按钮，选择「添加到主屏幕」，即可像 App 一样打开知序。'
+    return `在 Safari 点击底部「分享」按钮，选择「添加到主屏幕」，即可像 App 一样打开${APP_NAME}。`
   }
   return ''
 })

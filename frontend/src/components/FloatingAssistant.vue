@@ -256,11 +256,11 @@ defineExpose({ buttonRef })
 .floating-assistant {
   --assistant-safe-top: env(safe-area-inset-top, 0px);
   --assistant-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --assistant-ink: #2b6150;
-  --assistant-surface: #faf8f1;
-  --assistant-tint: #e2efe7;
-  --assistant-border: #bfd4c7;
-  --assistant-highlight: rgb(255 255 255 / 75%);
+  --assistant-ink: var(--brand);
+  --assistant-surface: var(--panel);
+  --assistant-tint: var(--brand-soft);
+  --assistant-border: color-mix(in srgb, var(--brand) 28%, var(--line));
+  --assistant-highlight: color-mix(in srgb, var(--panel) 72%, transparent);
   position: fixed;
   top: 0;
   left: 0;

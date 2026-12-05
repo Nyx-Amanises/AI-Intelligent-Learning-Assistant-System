@@ -1,8 +1,11 @@
 <template>
   <section class="week-card surface" aria-labelledby="week-card-title">
     <header class="week-card__head">
-      <h2 id="week-card-title">近 7 天</h2>
-      <span v-if="rangeLabel">{{ rangeLabel }}</span>
+      <div>
+        <h2 id="week-card-title">近 7 天学习节奏</h2>
+        <p v-if="rangeLabel">{{ rangeLabel }}</p>
+      </div>
+      <RouterLink to="/analytics" class="text-link">学习统计</RouterLink>
     </header>
 
     <div v-if="loading" class="week-card__loading" aria-hidden="true">
@@ -15,11 +18,18 @@
     </div>
     <template v-else>
       <p class="week-card__total">
-        <strong>{{ totalCount }}</strong
-        ><span>次练习</span>
+        <strong>{{ totalCount }}</strong>
+        <span>次练习</span>
       </p>
       <div class="week-card__chart" role="img" :aria-label="chartLabel">
-        <div v-for="(day, index) in days" :key="day.date" class="week-card__day" :class="{ 'is-today': day.isToday }">
+        <div
+          v-for="(day, index) in days"
+          :key="day.date"
+          class="week-card__day"
+          :class="{ 'is-today': day.isToday }"
+          :title="`${day.dateLabel} · ${day.count} 次练习`"
+        >
+          <span class="week-card__tooltip">{{ day.dateLabel }} · {{ day.count }} 次</span>
           <span class="week-card__track">
             <span
               class="week-card__bar"
@@ -46,22 +56,19 @@
       </dl>
       <p v-if="!totalCount" class="week-card__hint">完成练习后，这里会显示学习趋势。</p>
     </template>
-    <RouterLink to="/analytics" class="text-link week-card__more"
-      >学习统计<AppIcon name="arrow-right" :size="15"
-    /></RouterLink>
   </section>
 </template>
+
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import AppIcon from '@/components/AppIcon.vue'
 
 interface DayPoint {
   startDate: string
   count: number
 }
 
-/** 首页“近 7 天”：每天的交卷次数柱状图，加上正确率、时长和作答题数。 */
+/** 首页“近 7 天学习节奏”：每天的交卷次数柱状图，加上正确率、时长和作答题数。 */
 const props = defineProps<{
   loading: boolean
   error: boolean
@@ -73,19 +80,24 @@ const props = defineProps<{
 const emit = defineEmits<{ reload: [] }>()
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
-// 接口返回的日期是北京时间的自然日，按 UTC 解析只取星期，避免浏览器时区导致错位。
 const weekdayOf = (date: string) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()] ?? ''
 const shortDate = (date: string) => `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`
 
 const days = computed(() =>
   props.points.map((point, index) => {
     const isToday = index === props.points.length - 1
-    return { date: point.startDate, count: point.count, isToday, label: isToday ? '今' : weekdayOf(point.startDate) }
+    return {
+      date: point.startDate,
+      dateLabel: shortDate(point.startDate),
+      count: point.count,
+      isToday,
+      label: isToday ? '今' : weekdayOf(point.startDate)
+    }
   })
 )
 const totalCount = computed(() => props.points.reduce((sum, point) => sum + point.count, 0))
 const peak = computed(() => Math.max(1, ...props.points.map((point) => point.count)))
-const barHeight = (count: number) => (count ? `${Math.max(12, Math.round((count / peak.value) * 100))}%` : '4px')
+const barHeight = (count: number) => (count ? `${Math.max(14, Math.round((count / peak.value) * 100))}%` : '4px')
 const rangeLabel = computed(() =>
   props.points.length ? `${shortDate(props.points[0].startDate)} – ${shortDate(props.points.at(-1)!.startDate)}` : ''
 )
@@ -100,16 +112,18 @@ const chartLabel = computed(
     days.value.map((day) => `${day.isToday ? '今天' : '星期' + day.label} ${day.count} 次`).join('，')
 )
 </script>
+
 <style scoped>
 .week-card {
   display: flex;
   flex-direction: column;
-  padding: 22px 24px 18px;
-  border-radius: 18px;
+  padding: 22px 24px 20px;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
 }
 .week-card__head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
@@ -119,22 +133,30 @@ const chartLabel = computed(
   font-size: 16px;
   font-weight: 600;
 }
-.week-card__head span {
+.week-card__head p {
+  margin: 3px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+}
+.week-card__head .text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: 13px;
 }
 .week-card__total {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin: 10px 0 0;
+  margin: 14px 0 0;
 }
 .week-card__total strong {
   color: var(--text);
-  font-size: 34px;
+  font-family: var(--font-serif);
+  font-size: 36px;
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 .week-card__total span {
@@ -145,30 +167,51 @@ const chartLabel = computed(
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 18px;
 }
 .week-card__day {
+  position: relative;
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+.week-card__tooltip {
+  position: absolute;
+  top: -22px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--panel);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) ease;
+}
+.week-card__day:hover .week-card__tooltip {
+  opacity: 1;
 }
 .week-card__track {
   display: flex;
   align-items: flex-end;
   justify-content: center;
   width: 100%;
-  height: 72px;
+  height: 82px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--line);
 }
 .week-card__bar {
   display: block;
-  width: min(22px, 100%);
-  border-radius: 6px 6px 3px 3px;
-  background: color-mix(in srgb, var(--brand) 32%, var(--panel));
+  width: min(20px, 100%);
+  border-radius: 5px 5px 2px 2px;
+  background: var(--brand-bar-muted, color-mix(in srgb, var(--brand) 32%, var(--panel)));
   transform-origin: bottom;
   animation: week-bar-grow 0.6s var(--ease-out) both;
   animation-delay: calc(0.12s + var(--bar, 0) * 45ms);
+  transition: background-color var(--duration-fast) ease;
 }
-.week-card__day.is-today .week-card__bar {
+.week-card__day:hover .week-card__bar:not(.is-empty),
+.week-card__day.is-today .week-card__bar:not(.is-empty) {
   background: var(--brand);
 }
 .week-card__bar.is-empty {
@@ -185,20 +228,20 @@ const chartLabel = computed(
 .week-card__stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 16px 0 0;
-  padding-top: 14px;
+  margin: 18px 0 0;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 .week-card__stats div + div {
   padding-left: 14px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--line-subtle, var(--line));
 }
 .week-card__stats dt {
   color: var(--muted);
   font-size: 12px;
 }
 .week-card__stats dd {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
   color: var(--text);
   font-size: 16px;
   font-weight: 600;
@@ -209,15 +252,6 @@ const chartLabel = computed(
   color: var(--muted);
   font-size: 13px;
   line-height: 1.7;
-}
-.week-card__more {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  min-height: 44px;
-  margin-top: auto;
-  padding-top: 10px;
-  font-size: 13px;
 }
 .week-card__loading {
   display: grid;
@@ -245,6 +279,11 @@ const chartLabel = computed(
 @keyframes week-bar-grow {
   from {
     transform: scaleY(0);
+  }
+}
+@media (max-width: 760px) {
+  .week-card {
+    padding: 18px 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -11,7 +11,7 @@
         </p>
       </div>
       <RouterLink to="/study-plan" class="text-link">
-        {{ overview?.activePlan ? '全部计划' : '生成计划' }} <AppIcon name="arrow-right" :size="15" />
+        {{ overview?.activePlan ? '全部计划' : '生成计划' }}
       </RouterLink>
     </header>
 
@@ -40,9 +40,16 @@
         </div>
       </div>
 
-      <div class="today-plan-card__bar">
-        <span>今日进度 {{ overview.todayCompletedTasks }} / {{ overview.todayTotalTasks }}</span>
-        <span>预计 {{ overview.todayEstimatedMinutes }} 分钟 · 连续打卡 {{ overview.streakDays }} 天</span>
+      <div class="today-plan-progress">
+        <div class="today-plan-card__bar">
+          <span>
+            今日进度 <strong>{{ overview.todayCompletedTasks }} / {{ overview.todayTotalTasks }}</strong>
+          </span>
+          <span>预计 {{ overview.todayEstimatedMinutes }} 分钟 · 连续打卡 {{ overview.streakDays }} 天</span>
+        </div>
+        <div class="today-plan-progress__track" aria-hidden="true">
+          <div class="today-plan-progress__fill" :style="{ width: `${progressPercent}%` }" />
+        </div>
       </div>
 
       <ul v-if="overview.todayTasks.length" class="today-plan-card__list">
@@ -64,7 +71,10 @@
           </button>
           <div class="today-plan-card__text">
             <strong>{{ task.title }}</strong>
-            <small>{{ formatTaskTypeLabel(task.taskType) }} · {{ task.estimatedMinutes }} 分钟</small>
+            <div class="today-plan-card__meta">
+              <span class="today-plan-card__chip">{{ formatTaskTypeLabel(task.taskType) }}</span>
+              <small>{{ task.estimatedMinutes }} 分钟</small>
+            </div>
           </div>
           <RouterLink v-if="task.targetRoute" :to="task.targetRoute" class="today-plan-card__go">
             {{ formatTaskActionLabel(task.taskType) }}
@@ -74,10 +84,8 @@
       <p v-else class="today-plan-card__hint">今天暂无排期任务，可在学习计划页查看本周安排。</p>
     </template>
     <div v-else class="today-plan-card__empty">
-      <p>设定考试日期和每日学习时长，AI 将自动拆解「读章节 → 复盘错题 → 刷专项小测」每日计划。</p>
-      <RouterLink to="/study-plan" class="text-link"
-        >去创建学习计划 <AppIcon name="arrow-right" :size="15"
-      /></RouterLink>
+      <p>设定考试日期和每日学习时长，系统将自动拆解「读章节 → 复盘错题 → 刷专项小测」每日计划。</p>
+      <RouterLink to="/study-plan" class="text-link">去创建学习计划</RouterLink>
     </div>
   </section>
 </template>
@@ -116,14 +124,21 @@ const recentCalendarDays = computed(() => {
   const start = Math.max(0, Math.min(days.length - 7, todayIndex - 3))
   return days.slice(start, start + 7)
 })
+
+const progressPercent = computed(() => {
+  const total = props.overview?.todayTotalTasks || 0
+  if (!total) return 0
+  return Math.min(100, Math.round(((props.overview?.todayCompletedTasks || 0) / total) * 100))
+})
 </script>
 
 <style scoped>
 .today-plan-card {
   display: flex;
   flex-direction: column;
-  padding: 20px 24px 16px;
-  border-radius: 18px;
+  padding: 22px 24px 20px;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
 }
 .today-plan-card__head {
   display: flex;
@@ -138,23 +153,24 @@ const recentCalendarDays = computed(() => {
   font-weight: 600;
 }
 .today-plan-card__sub {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 .today-plan-card__head .text-link {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  min-height: 36px;
+  min-height: 32px;
   font-size: 13px;
 }
 .today-plan-calendar {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
-  margin-top: 14px;
-  padding: 10px 8px;
+  margin-top: 16px;
+  padding: 10px;
+  border: 1px solid var(--line-subtle, var(--line));
   border-radius: 12px;
   background: var(--bg);
 }
@@ -163,8 +179,8 @@ const recentCalendarDays = computed(() => {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 6px 2px;
-  border-radius: 10px;
+  padding: 7px 2px;
+  border-radius: 9px;
 }
 .today-plan-calendar__day small {
   color: var(--muted);
@@ -177,58 +193,89 @@ const recentCalendarDays = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 .today-plan-calendar__day.is-today {
-  background: var(--brand-light);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--brand);
 }
 .today-plan-calendar__day.is-today small,
 .today-plan-calendar__day.is-today span {
   color: var(--brand);
 }
 .today-plan-calendar__day i {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--brand);
 }
 .today-plan-calendar__day em {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--line-strong);
+}
+.today-plan-progress {
+  margin-top: 16px;
 }
 .today-plan-card__bar {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 6px;
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 12px;
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
+.today-plan-card__bar strong {
+  color: var(--brand);
+  font-weight: 600;
+}
+.today-plan-progress__track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+}
+.today-plan-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.35s var(--ease-out);
+}
 .today-plan-card__list {
-  margin: 10px 0 0;
+  margin: 14px 0 0;
   padding: 0;
   list-style: none;
 }
 .today-plan-card__row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 4px;
-  border-top: 1px solid var(--line);
+  gap: 12px;
+  padding: 11px 6px;
+  border-top: 1px solid var(--line-subtle, var(--line));
+  border-radius: 10px;
+  transition: background-color var(--duration-fast) ease;
+}
+.today-plan-card__row:first-child {
+  border-top-color: var(--line);
+}
+.today-plan-card__row:hover {
+  background: var(--panel-hover);
 }
 .today-plan-check {
   display: grid;
-  flex: 0 0 22px;
+  flex: 0 0 21px;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 21px;
+  height: 21px;
   padding: 0;
-  border: 2px solid var(--line-strong);
+  border: 1.5px solid var(--line-strong);
   border-radius: 6px;
-  background: transparent;
+  background: var(--panel);
   color: var(--on-brand);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
 }
 .today-plan-card__row.is-done .today-plan-check {
   border-color: var(--brand);
@@ -239,12 +286,12 @@ const recentCalendarDays = computed(() => {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  gap: 2px;
+  gap: 3px;
 }
 .today-plan-card__text strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -253,19 +300,40 @@ const recentCalendarDays = computed(() => {
   color: var(--muted);
   text-decoration: line-through;
 }
+.today-plan-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.today-plan-card__chip {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
 .today-plan-card__text small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .today-plan-card__go {
   flex-shrink: 0;
-  padding: 4px 10px;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--blue-soft);
-  color: var(--blue);
+  background: var(--panel);
+  color: var(--brand);
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+.today-plan-card__go:hover {
+  border-color: var(--brand);
+  background: var(--brand-light);
 }
 .today-plan-card__empty,
 .today-plan-card__hint {
@@ -285,5 +353,10 @@ const recentCalendarDays = computed(() => {
 .today-plan-card__loading span {
   height: 44px;
   border-radius: 10px;
+}
+@media (max-width: 760px) {
+  .today-plan-card {
+    padding: 18px 16px;
+  }
 }
 </style>

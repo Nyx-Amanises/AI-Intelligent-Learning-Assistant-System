@@ -2,12 +2,51 @@
   <main class="login-page">
     <div class="login-shell" :class="{ 'login-shell--register': isRegister }">
       <section class="login-form-panel" aria-labelledby="login-form-title">
-        <div class="login-brand">
-          <BrandLogo class="login-brand__logo" />
-          <span class="login-brand__mobile">{{ APP_NAME }}</span>
+        <div class="login-brand-bar">
+          <span class="login-brand__name">{{ APP_NAME }}</span>
+          <div class="login-theme-switch" role="group" aria-label="切换界面主题">
+            <button
+              v-for="opt in themeOptions"
+              :key="opt.key"
+              type="button"
+              class="login-theme-btn"
+              :class="{ 'is-active': currentTheme === opt.key }"
+              :aria-label="opt.label + '主题'"
+              :aria-pressed="currentTheme === opt.key"
+              :title="opt.label"
+              @click="handleSelectTheme(opt.key)"
+            >
+              <AppIcon :name="opt.icon" :size="14" />
+            </button>
+          </div>
         </div>
 
         <div class="login-form-content">
+          <div v-if="mode !== 'reset'" class="auth-mode-tabs" role="tablist" aria-label="账号操作切换">
+            <button
+              type="button"
+              role="tab"
+              class="auth-mode-tab"
+              :class="{ 'is-active': mode === 'login' }"
+              :aria-selected="mode === 'login'"
+              :disabled="submitting"
+              @click="switchMode('login')"
+            >
+              登录
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="auth-mode-tab"
+              :class="{ 'is-active': mode === 'register' }"
+              :aria-selected="mode === 'register'"
+              :disabled="submitting"
+              @click="switchMode('register')"
+            >
+              创建账号
+            </button>
+          </div>
+
           <header class="login-form-heading">
             <h1 id="login-form-title">
               {{ mode === 'register' ? '创建账号' : mode === 'reset' ? '找回密码' : '欢迎回来' }}
@@ -15,10 +54,10 @@
             <p class="login-form-description">
               {{
                 mode === 'register'
-                  ? '创建账号，保存资料和练习记录。'
+                  ? '创建账号，同步保存你的学习资料、练习记录与复习计划。'
                   : mode === 'reset'
                     ? '通过账号绑定的邮箱验证码安全重置登录密码。'
-                    : '登录后，继续上次的学习。'
+                    : '登录后，继续你的资料检索、专项练习与每日复习。'
               }}
             </p>
           </header>
@@ -115,7 +154,7 @@
                   :aria-pressed="passwordVisible"
                   @click="passwordVisible = !passwordVisible"
                 >
-                  <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="19" />
+                  <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
                 </button>
               </div>
               <p class="auth-field-hint">8–20 位，至少包含字母和数字。</p>
@@ -147,7 +186,7 @@
                   :aria-pressed="confirmPasswordVisible"
                   @click="confirmPasswordVisible = !confirmPasswordVisible"
                 >
-                  <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="19" />
+                  <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
                 </button>
               </div>
               <p v-if="resetErrors.confirmPassword" class="auth-field-error">{{ resetErrors.confirmPassword }}</p>
@@ -156,7 +195,7 @@
             <button class="auth-submit" type="submit" :disabled="submitting">
               <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
               <span>{{ submitting ? '正在重置密码…' : '重置密码' }}</span>
-              <AppIcon v-if="!submitting" name="arrow-right" :size="18" />
+              <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
             </button>
           </form>
 
@@ -262,7 +301,7 @@
                   :aria-pressed="passwordVisible"
                   @click="passwordVisible = !passwordVisible"
                 >
-                  <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="19" />
+                  <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
                 </button>
               </div>
               <p v-if="isRegister" id="auth-password-hint" class="auth-field-hint">
@@ -297,7 +336,7 @@
                   :aria-pressed="confirmPasswordVisible"
                   @click="confirmPasswordVisible = !confirmPasswordVisible"
                 >
-                  <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="19" />
+                  <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
                 </button>
               </div>
               <p v-if="errors.confirmPassword" id="auth-confirmPassword-error" class="auth-field-error">
@@ -308,35 +347,31 @@
             <button class="auth-submit" type="submit" :disabled="submitting">
               <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
               <span>{{
-                submitting ? (isRegister ? '正在创建账号…' : '正在登录…') : isRegister ? '创建账号' : '登录'
+                submitting ? (isRegister ? '正在创建账号…' : '正在登录…') : isRegister ? '创建账号' : '进入学习工作台'
               }}</span>
-              <AppIcon v-if="!submitting" name="arrow-right" :size="18" />
+              <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
             </button>
           </form>
 
-          <div class="auth-switch">
-            <span>{{ mode === 'login' ? '还没有账号？' : '记起密码了？' }}</span>
-            <button type="button" :disabled="submitting" @click="switchMode(mode === 'login' ? 'register' : 'login')">
-              {{ mode === 'login' ? '创建账号' : '返回登录' }}
-              <AppIcon name="arrow-up-right" :size="13" />
-            </button>
+          <div v-if="mode === 'reset'" class="auth-switch">
+            <span>记起密码了？</span>
+            <button type="button" :disabled="submitting" @click="switchMode('login')">返回登录</button>
           </div>
         </div>
       </section>
 
       <aside class="login-visual" aria-labelledby="login-visual-title">
-        <img
-          v-if="showVisualPhoto"
-          class="login-visual__image"
-          :src="botanicalPhoto"
-          alt=""
-          width="1400"
-          height="1051"
-          fetchpriority="high"
-          decoding="async"
-          draggable="false"
-        />
+        <svg class="login-visual__watermark" viewBox="0 0 240 240" fill="none" aria-hidden="true">
+          <circle cx="120" cy="120" r="108" stroke="var(--brand)" stroke-width="1" />
+          <circle cx="120" cy="120" r="76" stroke="var(--brand)" stroke-width="1" stroke-dasharray="4 6" />
+          <circle cx="120" cy="120" r="44" stroke="var(--brand)" stroke-width="1" />
+        </svg>
+
         <figure class="login-visual__copy" aria-live="polite" aria-atomic="true">
+          <div class="login-visual__pill">
+            <span aria-hidden="true" />
+            <span>RAG 资料检索 · 自适应复习</span>
+          </div>
           <blockquote class="login-visual__quote">
             <p id="login-visual-title">{{ dailyQuote.text }}</p>
           </blockquote>
@@ -345,13 +380,47 @@
             <cite>《{{ dailyQuote.source }}》</cite>
           </figcaption>
         </figure>
+
+        <div class="login-visual__slips" aria-hidden="true">
+          <div class="visual-slip">
+            <div class="visual-slip__head">
+              <strong>记忆留存曲线</strong>
+              <span class="visual-slip__badge">SM-2 调度</span>
+            </div>
+            <svg viewBox="0 0 240 82" class="visual-slip__chart" fill="none">
+              <path d="M6 62 L234 62" stroke="var(--line-strong)" stroke-width="1" />
+              <path d="M12 14 Q52 54 118 60" stroke="var(--muted)" stroke-opacity="0.45" stroke-width="1.4" stroke-dasharray="3 3" />
+              <path d="M12 14 Q42 36 74 22 T154 17 T228 13" stroke="var(--brand)" stroke-width="2.2" stroke-linecap="round" />
+              <circle cx="74" cy="22" r="3.6" fill="var(--panel)" stroke="var(--red)" stroke-width="2" />
+              <circle cx="154" cy="17" r="3.6" fill="var(--panel)" stroke="var(--brand)" stroke-width="2" />
+              <circle cx="228" cy="13" r="3.6" fill="var(--brand)" />
+              <text x="8" y="76" fill="var(--muted)" font-size="9.5">第1天</text>
+              <text x="64" y="76" fill="var(--muted)" font-size="9.5">第3天</text>
+              <text x="142" y="76" fill="var(--muted)" font-size="9.5">第7天</text>
+              <text x="208" y="76" fill="var(--muted)" font-size="9.5">第14天</text>
+            </svg>
+            <p class="visual-slip__note">遗忘前主动提醒，巩固核心薄弱知识点</p>
+          </div>
+
+          <div class="visual-slip">
+            <div class="visual-slip__head">
+              <strong>核心学习闭环</strong>
+              <span class="visual-slip__meta">可核对引用</span>
+            </div>
+            <ul class="visual-slip__steps">
+              <li><i />导入资料与 RAG 溯源问答</li>
+              <li><i />智能出题与错题归因复盘</li>
+              <li><i />艾宾浩斯闪卡与计划打卡</li>
+            </ul>
+          </div>
+        </div>
       </aside>
     </div>
   </main>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -363,20 +432,10 @@ import {
 } from '@/api/modules/auth'
 import { useUserStore } from '@/stores/user'
 import { useDailyQuote } from '@/composables/useDailyQuote'
+import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { APP_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
-import BrandLogo from '@/components/BrandLogo.vue'
-import botanicalPhoto from '@/assets/auth/botanical-study.webp'
 import { getErrorMessage } from '@/utils/errorMessage'
-
-// 手机端右侧配图整体隐藏，这里不渲染 <img>，避免白白下载一张大图。
-const visualMediaQuery = typeof window !== 'undefined' ? window.matchMedia('(min-width: 761px)') : null
-const showVisualPhoto = ref(visualMediaQuery ? visualMediaQuery.matches : true)
-const syncVisualPhoto = () => {
-  showVisualPhoto.value = Boolean(visualMediaQuery?.matches)
-}
-onMounted(() => visualMediaQuery?.addEventListener('change', syncVisualPhoto))
-onBeforeUnmount(() => visualMediaQuery?.removeEventListener('change', syncVisualPhoto))
 
 type AuthMode = 'login' | 'register' | 'reset'
 type AuthField = 'username' | 'nickname' | 'email' | 'password' | 'confirmPassword'
@@ -386,6 +445,12 @@ const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const dailyQuote = useDailyQuote()
+const { currentTheme, themeOptions, setTheme } = useTheme()
+
+const handleSelectTheme = (theme: ThemeMode) => {
+  if (theme !== currentTheme.value) setTheme(theme)
+}
+
 const mode = ref<AuthMode>('login')
 const isRegister = computed(() => mode.value === 'register')
 const submitting = ref(false)
@@ -440,6 +505,7 @@ const passwordDescription = computed(
       .filter(Boolean)
       .join(' ') || undefined
 )
+
 const validateField = (field: AuthField) => {
   let message = ''
   const value = form[field].trim()
@@ -652,46 +718,29 @@ watch(
 </script>
 
 <style scoped>
-.login-brand__mobile {
-  display: none;
-}
-
-@media (max-width: 760px) {
-  .login-brand .login-brand__logo {
-    display: none;
-  }
-  .login-brand__mobile {
-    display: block;
-    color: var(--text);
-    font-size: 28px;
-    font-weight: 750;
-    letter-spacing: 0.03em;
-  }
-}
 .login-page {
-  --auth-ink: var(--text);
-  --auth-muted: var(--muted);
-  --auth-green: var(--brand);
-  --auth-line: var(--line);
   min-height: 100svh;
   display: grid;
   place-items: center;
-  padding: 40px 32px;
+  padding: 32px 24px;
   background: var(--bg);
-  color: var(--auth-ink);
+  color: var(--text);
   font-family: var(--font-sans);
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
 }
 
 .login-shell {
   display: grid;
-  grid-template-columns: 1.02fr 1fr;
-  width: min(1180px, 100%);
-  min-height: 704px;
-  padding: 12px;
+  grid-template-columns: 0.94fr 1.06fr;
+  width: min(1100px, 100%);
+  min-height: 660px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--panel);
   box-shadow: var(--shadow-md);
+  overflow: hidden;
   animation: auth-reveal var(--duration-slow) var(--ease-out) both;
 }
 
@@ -699,107 +748,197 @@ watch(
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 32px 52px 25px;
+  padding: 34px 52px 30px;
 }
 
-.login-brand {
+.login-brand-bar {
   display: flex;
   align-items: center;
-  width: min(352px, 100%);
-  margin-inline: auto;
+  justify-content: space-between;
+  gap: 12px;
 }
-.login-brand__logo {
-  width: 184px;
-  max-width: 100%;
+
+.login-brand__name {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
+
+.login-theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+}
+
+.login-theme-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.login-theme-btn:hover {
+  color: var(--text);
+}
+
+.login-theme-btn.is-active {
+  background: var(--panel);
+  color: var(--brand);
+  box-shadow: var(--shadow-sm);
+}
+
 .login-form-content {
   width: min(352px, 100%);
   margin: auto;
-  padding: 48px 0;
+  padding: 28px 0 12px;
 }
+
+.auth-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  margin-bottom: 24px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
+}
+
+.auth-mode-tab {
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.auth-mode-tab.is-active {
+  background: var(--panel);
+  color: var(--brand);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
 .login-form-heading {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
 }
-.login-form-description {
-  margin: 8px 0 0;
-  color: var(--auth-muted);
-  font-size: 14px;
-  line-height: 1.75;
-}
+
 .login-form-heading h1 {
   margin: 0;
-  font-size: 28px;
+  color: var(--text);
+  font-family: var(--font-serif);
+  font-size: 27px;
   font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: 0.01em;
+  line-height: 1.38;
+  letter-spacing: 0.015em;
+}
+
+.login-form-description {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.7;
 }
 
 .auth-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 23px;
+  gap: 17px;
   padding: 0;
 }
+
 .auth-name-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 12px;
 }
+
 .auth-name-row--register {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
 .auth-field {
   min-width: 0;
 }
+
 .auth-field label {
   display: block;
-  margin-bottom: 9px;
+  margin-bottom: 7px;
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
 }
+
 .auth-field label > span {
   margin-left: 5px;
-  color: var(--auth-muted);
-  font-size: 11px;
+  color: var(--muted);
+  font-size: 11.5px;
   font-weight: 400;
 }
+
 .auth-label-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 9px;
+  margin-bottom: 7px;
 }
+
 .auth-label-row label {
   margin-bottom: 0;
 }
+
 .auth-inline-link {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--auth-green);
+  color: var(--brand);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
 }
+
 .auth-inline-link:hover:not(:disabled) {
   text-decoration: underline;
 }
+
 .auth-code-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
 }
+
 .auth-code-btn {
-  min-width: 112px;
-  height: 50px;
+  min-width: 110px;
+  height: 46px;
   padding: 0 14px;
-  border: 1px solid var(--auth-green);
-  border-radius: var(--el-border-radius-base);
+  border: 1px solid var(--brand);
+  border-radius: 10px;
   background: var(--brand-light);
-  color: var(--auth-green);
+  color: var(--brand);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -809,22 +948,25 @@ watch(
     background-color 0.18s ease,
     opacity 0.18s ease;
 }
+
 .auth-code-btn:hover:not(:disabled) {
   background: var(--brand-soft);
 }
+
 .auth-code-btn:disabled {
   cursor: not-allowed;
   opacity: 0.65;
 }
+
 .auth-field input {
   width: 100%;
-  height: 50px;
-  padding: 0 15px;
+  height: 46px;
+  padding: 0 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--el-border-radius-base);
+  border-radius: 10px;
   outline: none;
   background: var(--panel);
-  color: var(--auth-ink);
+  color: var(--text);
   font: inherit;
   font-size: 14px;
   transition:
@@ -832,244 +974,370 @@ watch(
     box-shadow var(--duration-fast) ease,
     background-color var(--duration-fast) ease;
 }
+
 .auth-field input::placeholder {
-  color: var(--auth-muted);
+  color: var(--muted);
 }
+
 .auth-field input:hover {
-  border-color: color-mix(in srgb, var(--brand) 40%, var(--line));
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong));
 }
+
 .auth-field input:focus {
-  border-color: var(--auth-green);
+  border-color: var(--brand);
   background: var(--panel);
   box-shadow: 0 0 0 3px var(--brand-soft);
 }
+
 .auth-field input[aria-invalid='true'] {
   border-color: var(--red);
 }
+
 .auth-field input[aria-invalid='true']:focus {
   box-shadow: 0 0 0 3px var(--red-soft);
 }
+
 .auth-field input:disabled {
   cursor: wait;
   background: var(--bg-secondary);
   opacity: 0.75;
 }
+
 .auth-password {
   position: relative;
 }
+
 .auth-password input {
-  padding-right: 50px;
+  padding-right: 46px;
 }
+
 .auth-password__toggle {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 4px;
+  right: 4px;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: var(--auth-muted);
+  color: var(--muted);
   cursor: pointer;
   transition:
     color 0.18s ease,
     background-color 0.18s ease;
 }
-.auth-password__toggle svg {
-  width: 19px;
-  height: 19px;
-}
+
 .auth-password__toggle:hover {
-  color: var(--auth-green);
+  color: var(--brand);
   background: var(--brand-light);
 }
+
 .auth-field-error {
-  margin: 7px 0 0;
+  margin: 6px 0 0;
   color: var(--red);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.6;
 }
+
 .auth-field-hint {
-  margin: 8px 0 0;
-  color: var(--auth-muted);
+  margin: 6px 0 0;
+  color: var(--muted);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.6;
 }
+
 .auth-notice {
-  margin: 0 0 22px;
-  padding: 12px 14px;
-  border-radius: var(--el-border-radius-base);
+  margin: 0 0 18px;
+  padding: 11px 14px;
+  border-radius: 10px;
   font-size: 13px;
-  line-height: 1.75;
+  line-height: 1.7;
 }
+
 .auth-notice--error {
   color: var(--red);
   background: var(--red-soft);
 }
+
 .auth-notice--success {
   color: var(--green);
   background: var(--brand-light);
 }
+
 .auth-submit {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 50px;
-  margin-top: 5px;
-  padding: 12px 45px;
-  border: 1px solid var(--auth-green);
-  border-radius: var(--el-border-radius-base);
-  background: var(--auth-green);
+  gap: 8px;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 12px 42px;
+  border: 1px solid var(--brand);
+  border-radius: 11px;
+  background: var(--brand);
   color: var(--on-brand);
   font: inherit;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 14.5px;
+  font-weight: 600;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
   transition:
     background-color 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
+    border-color 0.18s ease;
 }
+
 .auth-submit > .app-icon {
   position: absolute;
-  right: 18px;
+  right: 16px;
   transition: transform 0.18s ease;
 }
+
 .auth-submit:hover:not(:disabled) {
   background: var(--brand-hover);
   border-color: var(--brand-hover);
-  box-shadow: var(--shadow);
 }
+
 .auth-submit:hover:not(:disabled) > .app-icon {
   transform: translateX(3px);
 }
+
 .auth-submit:disabled {
   cursor: wait;
   opacity: 0.72;
 }
+
 .auth-submit__spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgb(255 255 255 / 35%);
+  border: 2px solid color-mix(in srgb, var(--on-brand) 35%, transparent);
   border-top-color: currentColor;
   border-radius: 50%;
   animation: auth-spin 0.7s linear infinite;
 }
+
 .auth-switch {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 1px;
-  margin-top: 24px;
-  color: var(--auth-muted);
-  font-size: 12px;
-}
-.auth-switch button {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
-  min-height: 44px;
-  padding: 0 7px;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.auth-switch button {
+  padding: 4px 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--auth-green);
+  color: var(--brand);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
+
 .auth-switch button:hover {
   background: var(--brand-light);
 }
-.auth-switch button:disabled,
-.auth-password__toggle:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-.auth-switch button:focus-visible,
-.auth-password__toggle:focus-visible,
-.auth-submit:focus-visible {
-  outline: 3px solid var(--brand);
-  outline-offset: 3px;
+
+.login-shell--register .login-form-content {
+  padding-block: 20px 8px;
 }
 
+.login-shell--register .login-form-heading {
+  margin-bottom: 18px;
+}
+
+.login-shell--register .auth-form {
+  gap: 14px;
+}
+
+/* Right Pearl-Mist Showcase Stage */
 .login-visual {
   position: relative;
-  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   min-width: 0;
+  padding: 46px 46px 40px;
   overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--bg-secondary);
+  border-left: 1px solid var(--line);
+  background: var(--bg-stage, var(--bg-secondary));
 }
-.login-visual__image {
+
+.login-visual::before {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 52% center;
-  mix-blend-mode: multiply;
-  filter: saturate(0.82);
+  inset: 22px;
+  border: 1px solid color-mix(in srgb, var(--brand) 12%, transparent);
+  border-radius: 12px;
+  content: '';
+  pointer-events: none;
 }
+
 .login-visual::after {
   position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: linear-gradient(180deg, rgb(239 241 230 / 30%), transparent 42%, transparent 78%, rgb(236 239 226 / 24%));
+  top: -90px;
+  right: -110px;
+  width: 420px;
+  height: 420px;
+  background: var(--stage-glow, none);
   content: '';
+  pointer-events: none;
 }
-.login-visual__image {
-  z-index: -2;
+
+.login-visual__watermark {
+  position: absolute;
+  top: -54px;
+  right: -58px;
+  width: 248px;
+  height: 248px;
+  opacity: 0.14;
+  pointer-events: none;
 }
+
 .login-visual__copy {
   position: relative;
+  z-index: 1;
   margin: 0;
-  padding: 47px 42px;
+  padding-top: 6px;
 }
+
+.login-visual__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 22px;
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.login-visual__pill > span:first-child {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
 .login-visual__quote {
   margin: 0;
 }
+
 .login-visual__quote p {
+  max-width: 15em;
   margin: 0;
-  color: var(--brand-hover);
+  color: var(--text);
   font-family: var(--font-serif);
-  font-size: clamp(27px, 2.6vw, 36px);
+  font-size: clamp(26px, 2.3vw, 31px);
   font-weight: 400;
-  line-height: 1.7;
-  letter-spacing: 0.7px;
+  line-height: 1.65;
+  letter-spacing: 0.03em;
   text-wrap: balance;
-  overflow-wrap: anywhere;
 }
+
 .login-visual__attribution {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  margin-top: 20px;
+  margin-top: 14px;
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: 13px;
+  line-height: 1.7;
 }
+
 .login-visual__attribution cite {
   font-style: normal;
 }
-.login-shell--register .login-form-content {
-  padding-block: 30px;
+
+.login-visual__slips {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 14px;
+  margin-top: 32px;
 }
-.login-shell--register .login-form-heading {
-  margin-bottom: 25px;
+
+.visual-slip {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: var(--shadow);
 }
-.login-shell--register .auth-form {
-  gap: 18px;
+
+.visual-slip__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
 }
-.login-shell--register .auth-switch {
-  margin-top: 17px;
+
+.visual-slip__head strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.visual-slip__badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.visual-slip__meta {
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.visual-slip__chart {
+  display: block;
+  width: 100%;
+  height: 76px;
+}
+
+.visual-slip__note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.visual-slip__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.visual-slip__steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.visual-slip__steps i {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
 }
 
 @keyframes auth-reveal {
@@ -1082,6 +1350,7 @@ watch(
     transform: translateY(0);
   }
 }
+
 @keyframes auth-spin {
   to {
     transform: rotate(360deg);
@@ -1090,16 +1359,16 @@ watch(
 
 @media (max-width: 1040px) {
   .login-page {
-    padding: 28px;
+    padding: 24px;
   }
   .login-form-panel {
-    padding: 32px 30px 25px;
+    padding: 28px 32px;
   }
-  .login-visual__copy {
-    padding: 45px 32px;
+  .login-visual {
+    padding: 36px 30px;
   }
-  .login-visual__quote p {
-    font-size: 30px;
+  .login-visual__slips {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1113,113 +1382,31 @@ watch(
     width: min(480px, 100%);
     min-height: 100svh;
     margin-inline: auto;
-    padding: 0;
     border: 0;
     border-radius: 0;
-    background: transparent;
+    background: var(--bg);
     box-shadow: none;
   }
   .login-form-panel {
-    padding: calc(36px + env(safe-area-inset-top)) 28px calc(28px + env(safe-area-inset-bottom));
+    padding: calc(28px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom));
   }
   .login-visual {
     display: none;
   }
-  .login-brand,
   .login-form-content {
     width: 100%;
-  }
-  .login-brand__logo {
-    width: 152px;
-  }
-  .login-form-content {
-    padding-block: 52px 24px;
-  }
-  .login-form-heading,
-  .login-shell--register .login-form-heading {
-    margin-bottom: 34px;
-  }
-  .login-form-heading h1 {
-    font-size: 34px;
-    font-weight: 650;
-    line-height: 1.35;
-  }
-  .login-form-description {
-    margin-top: 12px;
-    font-size: 15px;
-  }
-  .auth-form,
-  .login-shell--register .auth-form {
-    gap: 24px;
+    padding-block: 36px 20px;
   }
   .auth-name-row--register {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-  }
-  .auth-field label {
-    font-size: 14px;
-    margin-bottom: 10px;
   }
   .auth-field input {
-    height: 52px;
-    border-color: transparent;
-    border-radius: 12px;
-    background: var(--panel);
+    height: 50px;
     font-size: 16px;
-  }
-  .auth-field input[aria-invalid='true'] {
-    border-color: var(--red);
-  }
-  .auth-password__toggle {
-    top: 4px;
-    right: 4px;
   }
   .auth-submit {
-    min-height: 52px;
-    margin-top: 8px;
-    border-color: transparent;
-    border-radius: 12px;
-    background: var(--mobile-accent, var(--brand));
-    color: var(--text);
-    font-size: 16px;
-    font-weight: 600;
-    box-shadow: none;
-  }
-  .auth-submit:hover:not(:disabled) {
-    border-color: transparent;
-    background: var(--mobile-accent, var(--brand));
-    filter: brightness(0.97);
-    box-shadow: none;
-  }
-  .auth-switch {
-    font-size: 14px;
-  }
-}
-
-@media (max-width: 480px) {
-  .login-form-panel {
-    padding-inline: 24px;
-  }
-}
-
-@media (max-width: 360px) {
-  .login-form-panel {
-    padding-inline: 20px;
-  }
-  .login-form-heading h1 {
-    font-size: 32px;
-  }
-}
-
-@media (max-height: 760px) and (min-width: 761px) {
-  .login-page {
-    padding-block: 24px;
-  }
-  .login-shell {
-    min-height: 650px;
-  }
-  .login-form-content {
-    padding-block: 30px;
+    min-height: 50px;
+    font-size: 15.5px;
   }
 }
 
@@ -1227,12 +1414,6 @@ watch(
   .login-shell,
   .auth-submit__spinner {
     animation: none;
-  }
-  .auth-field input,
-  .auth-submit,
-  .auth-submit > .app-icon,
-  .auth-password__toggle {
-    transition: none;
   }
 }
 </style>

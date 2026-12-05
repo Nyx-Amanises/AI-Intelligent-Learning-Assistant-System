@@ -38,22 +38,25 @@ const homeLinks = [
     z-index: 40;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    height: calc(76px + env(safe-area-inset-bottom));
-    padding: 6px 20px calc(10px + env(safe-area-inset-bottom));
-    border: 0;
-    background: transparent;
+    justify-content: space-around;
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding: 6px 16px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--topbar-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
   .bottom-nav__item {
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 48px;
-    color: #202827;
+    width: 48px;
+    height: 44px;
+    color: var(--text-secondary);
     -webkit-tap-highlight-color: transparent;
   }
   .bottom-nav__item:active {
-    opacity: 0.5;
+    color: var(--brand);
+    opacity: 0.7;
   }
 }
 </style>

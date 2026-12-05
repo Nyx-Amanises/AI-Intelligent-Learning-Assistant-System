@@ -2,8 +2,7 @@
   <header class="topbar" :class="{ 'is-scrolled': scrolled, 'topbar--home': isHome }">
     <div class="topbar__inner">
       <RouterLink to="/dashboard" class="topbar__brand" :aria-label="APP_NAME + '，返回首页'">
-        <span class="topbar__brand-mark"><MobileIcon name="mark" :size="23" /></span>
-        <span class="topbar__brand-text" aria-hidden="true">知序</span>
+        <span class="topbar__brand-text">{{ APP_NAME }}</span>
       </RouterLink>
 
       <nav ref="navRef" class="topbar__nav" aria-label="主要导航">
@@ -24,43 +23,43 @@
 
       <div class="topbar__actions">
         <button type="button" class="topbar__search" aria-label="搜索资料或页面（Ctrl K）" @click="emit('search')">
-          <AppIcon name="search" :size="18" />
+          <AppIcon name="search" :size="17" />
           <span>搜索</span>
           <kbd>Ctrl K</kbd>
         </button>
-        <el-dropdown class="topbar__theme" trigger="click" placement="bottom-end" @command="handleThemeCommand">
+        <div class="topbar__theme-switch" role="group" aria-label="切换界面主题">
           <button
+            v-for="opt in themeOptions"
+            :key="opt.key"
             type="button"
-            class="topbar__icon-button"
-            :aria-label="'界面主题：' + currentThemeOption.label"
-            :title="'界面主题：' + currentThemeOption.label"
+            class="topbar__theme-btn"
+            :class="{ 'is-active': currentTheme === opt.key }"
+            :aria-label="opt.label + '主题'"
+            :aria-pressed="currentTheme === opt.key"
+            :title="opt.label + '：' + opt.hint"
+            @click="handleThemeCommand(opt.key)"
           >
-            <AppIcon :name="currentThemeOption.icon" :size="18" />
+            <AppIcon :name="opt.icon" :size="15" />
           </button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-for="opt in themeOptions" :key="opt.key" :command="opt.key">
-                <span class="theme-option">
-                  <span class="theme-option__swatch" :style="{ backgroundColor: opt.color }" />
-                  <span class="theme-option__text"
-                    ><strong>{{ opt.label }}</strong
-                    ><small>{{ opt.hint }}</small></span
-                  >
-                  <AppIcon v-if="currentTheme === opt.key" name="check" :size="16" class="theme-option__check" />
-                </span>
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        </div>
         <WorkspaceAccountMenu />
       </div>
     </div>
     <div class="mobile-topbar" :class="{ 'mobile-topbar--home': isHome }">
-      <span v-if="isHome" aria-hidden="true" />
+      <button
+        v-if="isHome"
+        type="button"
+        class="mobile-topbar__button"
+        :aria-label="'切换主题，当前：' + currentThemeOption.label"
+        :title="'切换主题（当前：' + currentThemeOption.label + '）'"
+        @click="handleCycleTheme"
+      >
+        <AppIcon :name="currentThemeOption.icon" :size="20" />
+      </button>
       <RouterLink v-else :to="mobileBack.path" class="mobile-topbar__button" :aria-label="mobileBack.label">
         <MobileIcon :name="mobileBack.path === '/dashboard' ? 'down' : 'back'" :size="24" />
       </RouterLink>
-      <span v-if="isHome" aria-hidden="true" />
+      <span v-if="isHome" class="mobile-topbar__title">{{ APP_NAME }}</span>
       <template v-else>
         <nav v-if="showLearningTabs" class="mobile-topbar__tabs" aria-label="学习与偏好">
           <RouterLink
@@ -159,10 +158,16 @@ const desktopLabels: Record<string, { label: string; icon: string }> = {
 const desktopLinks = primaryLinks.map((item) => ({ ...item, ...desktopLabels[item.key] }))
 const activeKey = computed(() => activeNavigationKey(route.path))
 const { indicatorStyle } = useSlidingIndicator(navRef, '.topbar__nav-item.is-active', activeKey)
-const { currentTheme, themeOptions, currentThemeOption, setTheme } = useTheme()
+const { currentTheme, themeOptions, currentThemeOption, setTheme, cycleTheme } = useTheme()
 
-const handleThemeCommand = (command: string) => {
-  setTheme(command as ThemeMode)
+const handleThemeCommand = (command: ThemeMode) => {
+  if (command === currentTheme.value) return
+  setTheme(command)
+  ElMessage.success(`已切换到${currentThemeOption.value.label}主题`)
+}
+
+const handleCycleTheme = () => {
+  cycleTheme()
   ElMessage.success(`已切换到${currentThemeOption.value.label}主题`)
 }
 </script>
@@ -197,24 +202,15 @@ const handleThemeCommand = (command: string) => {
 .topbar__brand {
   display: flex;
   align-items: center;
-  gap: 9px;
   flex: 0 0 auto;
   border-radius: var(--radius-xs);
 }
-.topbar__brand-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
 .topbar__brand-text {
   color: var(--text);
-  font-size: 21px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 .topbar__nav {
   position: relative;
@@ -306,53 +302,42 @@ const handleThemeCommand = (command: string) => {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
 }
-.topbar__icon-button {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: 0;
-  border-radius: 13px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background-color var(--duration-fast) ease;
-}
-.topbar__icon-button:hover {
-  color: var(--text);
+.topbar__theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
   background: var(--bg-secondary);
 }
-.theme-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 220px;
-  padding: 2px 0;
-}
-.theme-option__swatch {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-.theme-option__text {
+.topbar__theme-btn {
   display: grid;
-  flex: 1;
-  line-height: 1.45;
-}
-.theme-option__text strong {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
-}
-.theme-option__text small {
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
-.theme-option__check {
+.topbar__theme-btn:hover {
+  color: var(--text);
+}
+.topbar__theme-btn.is-active {
+  background: var(--panel);
   color: var(--brand);
+  box-shadow: var(--shadow-sm);
+}
+.topbar__theme-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .mobile-topbar {
   display: none;
@@ -453,13 +438,14 @@ const handleThemeCommand = (command: string) => {
     box-shadow: 0 1px 3px rgb(0 0 0 / 4%);
   }
   .topbar.topbar--home {
-    background: transparent;
-    color: #222;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    border-bottom: 1px solid var(--line);
+    background: var(--topbar-bg);
+    color: var(--text);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
   .mobile-topbar--home {
-    padding: 0 16px;
+    padding: 0 12px;
   }
 }
 </style>
