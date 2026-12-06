@@ -115,6 +115,7 @@ declare module 'vue' {
     ResourceCover: typeof import('./components/resources/ResourceCover.vue')['default']
     ResourceSourceDrawer: typeof import('./components/resources/ResourceSourceDrawer.vue')['default']
     ReviewCardCreateDialog: typeof import('./components/review/ReviewCardCreateDialog.vue')['default']
+    RichIcon: typeof import('./components/RichIcon.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SourceSegmentList: typeof import('./components/SourceSegmentList.vue')['default']

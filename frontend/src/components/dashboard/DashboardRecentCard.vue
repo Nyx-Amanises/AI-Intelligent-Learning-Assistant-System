@@ -1,11 +1,14 @@
 <template>
   <section class="recent-card surface" aria-labelledby="recent-card-title" :aria-busy="loading">
     <header class="recent-card__head">
-      <div>
-        <h2 id="recent-card-title">最近资料</h2>
-        <p>已解析分块并纳入 RAG 知识检索</p>
+      <div class="recent-card__title-wrap">
+        <span class="card-icon"><RichIcon name="fc-document" :size="22" /></span>
+        <div>
+          <h2 id="recent-card-title">最近资料</h2>
+          <p>已解析分块并纳入 RAG 知识检索</p>
+        </div>
       </div>
-      <RouterLink to="/materials" class="text-link">全部 {{ total || '' }}</RouterLink>
+      <RouterLink to="/materials" class="text-link">全部 {{ total || '' }}<AppIcon name="arrow-right" :size="14" /></RouterLink>
     </header>
 
     <div v-if="loading && !materials.length" aria-hidden="true">
@@ -19,7 +22,7 @@
     </div>
     <div v-else-if="!materials.length" class="recent-card__empty">
       <p>还没有资料，上传后会出现在这里。</p>
-      <RouterLink :to="uploadRoute" class="text-link"><AppIcon name="plus" :size="15" />上传资料</RouterLink>
+      <RouterLink :to="uploadRoute" class="text-link"><RichIcon name="upload" :size="16" />上传资料</RouterLink>
     </div>
     <template v-else>
       <ul class="recent-card__list">
@@ -40,7 +43,7 @@
         </li>
       </ul>
       <RouterLink :to="uploadRoute" class="recent-card__add">
-        <AppIcon name="plus" :size="17" />
+        <RichIcon name="upload" :size="18" class="recent-card__add-icon" />
         <span><strong>添加学习资料</strong><small>PDF、Word、TXT 或粘贴文字</small></span>
       </RouterLink>
     </template>
@@ -54,6 +57,7 @@
 import { RouterLink } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import type { MaterialPageItem } from '@/api/modules/material'
 import { formatRelativeDay } from '@/utils/format'
@@ -83,6 +87,22 @@ const rowMeta = (item: MaterialPageItem) =>
   gap: 12px;
   margin-bottom: 12px;
 }
+.recent-card__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+.card-icon {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
+}
 .recent-card__head h2 {
   margin: 0;
   color: var(--text);
@@ -90,7 +110,7 @@ const rowMeta = (item: MaterialPageItem) =>
   font-weight: 600;
 }
 .recent-card__head p {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -112,7 +132,6 @@ const rowMeta = (item: MaterialPageItem) =>
   min-height: 56px;
   padding: 9px 8px;
   border-radius: 10px;
-  transition: background-color var(--duration-fast) ease;
 }
 a.recent-card__row:hover {
   background: var(--panel-hover);
@@ -150,15 +169,15 @@ a.recent-card__row:hover .recent-card__go {
   align-items: center;
   gap: 10px;
   margin-top: 10px;
-  padding: 10px 12px;
+  padding: 11px 13px;
   border: 1px dashed var(--line-strong);
-  border-radius: 11px;
+  border-radius: 12px;
+  background: var(--bg);
   color: var(--text-secondary);
   font-size: 13px;
-  transition:
-    border-color var(--duration-fast) ease,
-    color var(--duration-fast) ease,
-    background-color var(--duration-fast) ease;
+}
+.recent-card__add-icon {
+  color: var(--brand);
 }
 .recent-card__add span {
   display: flex;

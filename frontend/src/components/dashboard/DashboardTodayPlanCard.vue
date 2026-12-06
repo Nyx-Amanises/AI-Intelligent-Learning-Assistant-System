@@ -1,17 +1,21 @@
 <template>
   <section class="today-plan-card surface" aria-labelledby="today-plan-title" :aria-busy="loading">
     <header class="today-plan-card__head">
-      <div>
-        <h2 id="today-plan-title">今日学习计划 · 日历打卡</h2>
-        <p class="today-plan-card__sub">
-          <template v-if="overview?.activePlan">
-            {{ overview.activePlan.title }} · 距目标日 {{ overview.activePlan.daysRemaining }} 天
-          </template>
-          <template v-else>根据考试日期与薄弱知识点，自动拆解每日学习任务</template>
-        </p>
+      <div class="today-plan-card__title-wrap">
+        <span class="card-icon"><RichIcon name="fc-calendar" :size="22" /></span>
+        <div>
+          <h2 id="today-plan-title">今日学习计划 · 日历打卡</h2>
+          <p class="today-plan-card__sub">
+            <template v-if="overview?.activePlan">
+              {{ overview.activePlan.title }} · 距目标日 {{ overview.activePlan.daysRemaining }} 天
+            </template>
+            <template v-else>根据考试日期与薄弱知识点，自动拆解每日学习任务</template>
+          </p>
+        </div>
       </div>
       <RouterLink to="/study-plan" class="text-link">
         {{ overview?.activePlan ? '全部计划' : '生成计划' }}
+        <AppIcon name="arrow-right" :size="14" />
       </RouterLink>
     </header>
 
@@ -45,7 +49,10 @@
           <span>
             今日进度 <strong>{{ overview.todayCompletedTasks }} / {{ overview.todayTotalTasks }}</strong>
           </span>
-          <span>预计 {{ overview.todayEstimatedMinutes }} 分钟 · 连续打卡 {{ overview.streakDays }} 天</span>
+          <span class="today-plan-card__bar-meta">
+            <span class="meta-inline"><RichIcon name="clock" :size="14" />预计 {{ overview.todayEstimatedMinutes }} 分钟</span>
+            <span class="meta-inline meta-inline--brand"><RichIcon name="fire" :size="14" />连续打卡 {{ overview.streakDays }} 天</span>
+          </span>
         </div>
         <div class="today-plan-progress__track" aria-hidden="true">
           <div class="today-plan-progress__fill" :style="{ width: `${progressPercent}%` }" />
@@ -85,7 +92,7 @@
     </template>
     <div v-else class="today-plan-card__empty">
       <p>设定考试日期和每日学习时长，系统将自动拆解「读章节 → 复盘错题 → 刷专项小测」每日计划。</p>
-      <RouterLink to="/study-plan" class="text-link">去创建学习计划</RouterLink>
+      <RouterLink to="/study-plan" class="text-link">去创建学习计划<AppIcon name="arrow-right" :size="14" /></RouterLink>
     </div>
   </section>
 </template>
@@ -95,6 +102,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { StudyPlanTaskItem, StudyPlanTodayOverview } from '@/api/modules/studyPlan'
 import AppIcon from '@/components/AppIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import {
   formatTaskActionLabel,
   formatTaskTypeLabel,
@@ -146,6 +154,22 @@ const progressPercent = computed(() => {
   justify-content: space-between;
   gap: 12px;
 }
+.today-plan-card__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+.card-icon {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
+}
 .today-plan-card__head h2 {
   margin: 0;
   color: var(--text);
@@ -153,7 +177,7 @@ const progressPercent = computed(() => {
   font-weight: 600;
 }
 .today-plan-card__sub {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -218,8 +242,9 @@ const progressPercent = computed(() => {
 .today-plan-card__bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 6px 12px;
   margin-bottom: 8px;
   color: var(--text-secondary);
   font-size: 12.5px;
@@ -228,6 +253,22 @@ const progressPercent = computed(() => {
 .today-plan-card__bar strong {
   color: var(--brand);
   font-weight: 600;
+}
+.today-plan-card__bar-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.meta-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.meta-inline--brand {
+  color: var(--brand);
+  font-weight: 500;
 }
 .today-plan-progress__track {
   height: 6px;
@@ -253,7 +294,6 @@ const progressPercent = computed(() => {
   padding: 11px 6px;
   border-top: 1px solid var(--line-subtle, var(--line));
   border-radius: 10px;
-  transition: background-color var(--duration-fast) ease;
 }
 .today-plan-card__row:first-child {
   border-top-color: var(--line);
@@ -273,9 +313,6 @@ const progressPercent = computed(() => {
   background: var(--panel);
   color: var(--on-brand);
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease;
 }
 .today-plan-card__row.is-done .today-plan-check {
   border-color: var(--brand);
@@ -319,17 +356,15 @@ const progressPercent = computed(() => {
 }
 .today-plan-card__go {
   flex-shrink: 0;
-  padding: 5px 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--panel) 0%, var(--panel-hover) 100%);
   color: var(--brand);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
-  transition:
-    background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease;
+  box-shadow: var(--shadow-sm);
 }
 .today-plan-card__go:hover {
   border-color: var(--brand);

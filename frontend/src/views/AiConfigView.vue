@@ -77,6 +77,39 @@
                 <el-switch id="auto-embedding-switch" v-model="form.autoEmbedding" aria-label="自动生成向量" />
               </div>
             </div>
+
+            <footer class="config-section__footer">
+              <span class="config-section__status" :class="{ 'is-dirty': generalDirty }">
+                <AppIcon v-if="!generalDirty" name="check" :size="14" />
+                {{
+                  savingScope === 'GENERAL'
+                    ? '正在保存基础设置…'
+                    : generalDirty
+                      ? '使用方式或资料处理有未保存更改'
+                      : sectionFeedback.GENERAL || '基础设置已保存'
+                }}
+              </span>
+              <div class="config-section__actions">
+                <el-button
+                  size="small"
+                  native-type="button"
+                  :disabled="!generalDirty || busy"
+                  @click="resetSection('GENERAL')"
+                >
+                  撤销
+                </el-button>
+                <el-button
+                  size="small"
+                  type="primary"
+                  native-type="button"
+                  :loading="savingScope === 'GENERAL'"
+                  :disabled="!generalDirty || busy"
+                  @click="saveSection('GENERAL')"
+                >
+                  保存基础设置
+                </el-button>
+              </div>
+            </footer>
           </section>
 
           <section class="page-card config-section" aria-labelledby="chat-model-title">
@@ -84,7 +117,7 @@
               <span class="config-section__icon"><AppIcon name="assistant" :size="22" /></span>
               <div>
                 <h2 id="chat-model-title">对话模型</h2>
-                <p>用于 AI 总结、出题和学习助手。</p>
+                <p>用于 AI 总结、出题和学习助手，可独立保存不影响向量模型。</p>
               </div>
             </div>
 
@@ -183,6 +216,39 @@
                   <button type="button" class="config-text-button" @click="restoreChatEndpoint">恢复默认接口</button>
                 </div>
               </details>
+
+              <footer class="config-section__footer">
+                <span class="config-section__status" :class="{ 'is-dirty': chatDirty }">
+                  <AppIcon v-if="!chatDirty" name="check" :size="14" />
+                  {{
+                    savingScope === 'CHAT'
+                      ? '正在保存对话模型…'
+                      : chatDirty
+                        ? '对话模型有未保存更改'
+                        : sectionFeedback.CHAT || '对话模型已保存'
+                  }}
+                </span>
+                <div class="config-section__actions">
+                  <el-button
+                    size="small"
+                    native-type="button"
+                    :disabled="!chatDirty || busy"
+                    @click="resetSection('CHAT')"
+                  >
+                    撤销
+                  </el-button>
+                  <el-button
+                    size="small"
+                    type="primary"
+                    native-type="button"
+                    :loading="savingScope === 'CHAT'"
+                    :disabled="!chatDirty || busy"
+                    @click="saveSection('CHAT')"
+                  >
+                    保存对话模型
+                  </el-button>
+                </div>
+              </footer>
             </div>
           </section>
 
@@ -196,7 +262,11 @@
             <summary class="config-vector__summary">
               <span class="config-section__icon"><AppIcon name="search" :size="22" /></span>
               <span class="config-vector__intro">
-                <span class="config-vector__title">向量模型<span class="config-optional">资料检索时使用</span></span>
+                <span class="config-vector__title">
+                  向量模型
+                  <span class="config-optional">资料检索时使用 · 可单独保存</span>
+                  <span v-if="vectorDirty" class="config-dirty-badge">未保存</span>
+                </span>
                 <span class="config-vector__description">让 AI 按含义找到资料中的相关段落。</span>
               </span>
               <span class="config-vector__toggle"
@@ -244,7 +314,12 @@
                       spellcheck="false"
                     />
                   </el-form-item>
-                  <el-form-item class="config-fields__wide" label="向量 API Key" for="embedding-api-key">
+                  <el-form-item
+                    class="config-fields__wide"
+                    label="向量 API Key"
+                    for="embedding-api-key"
+                    :error="errors.embeddingApiKey"
+                  >
                     <el-input
                       id="embedding-api-key"
                       v-model="form.embeddingApiKey"
@@ -304,6 +379,39 @@
                   </div>
                 </details>
                 <p class="config-vector__rebuild-note">更换向量模型后，需要在资料库重新生成向量。</p>
+
+                <footer class="config-section__footer">
+                  <span class="config-section__status" :class="{ 'is-dirty': vectorDirty }">
+                    <AppIcon v-if="!vectorDirty" name="check" :size="14" />
+                    {{
+                      savingScope === 'EMBEDDING'
+                        ? '正在保存向量模型…'
+                        : vectorDirty
+                          ? '向量模型有未保存更改'
+                          : sectionFeedback.EMBEDDING || '向量模型已保存'
+                    }}
+                  </span>
+                  <div class="config-section__actions">
+                    <el-button
+                      size="small"
+                      native-type="button"
+                      :disabled="!vectorDirty || busy"
+                      @click="resetSection('EMBEDDING')"
+                    >
+                      撤销
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="primary"
+                      native-type="button"
+                      :loading="savingScope === 'EMBEDDING'"
+                      :disabled="!vectorDirty || busy"
+                      @click="saveSection('EMBEDDING')"
+                    >
+                      保存向量模型
+                    </el-button>
+                  </div>
+                </footer>
               </div>
             </div>
           </details>
@@ -313,13 +421,18 @@
         <footer class="config-save-bar">
           <p role="status" aria-live="polite">
             <AppIcon v-if="!dirty && !saving" name="check" :size="16" />
-            {{ saving ? '正在保存…' : dirty ? '有未保存的更改' : savedFeedback || '配置已保存' }}
+            {{ saving ? '正在保存…' : dirty ? '有未保存的更改（可分块单独保存或一次保存全部）' : savedFeedback || '全部配置已保存' }}
           </p>
           <div>
-            <el-button native-type="button" :disabled="!dirty || busy" @click="resetChanges">撤销修改</el-button>
-            <el-button type="primary" native-type="submit" :loading="saving" :disabled="!dirty || busy"
-              >保存共享配置</el-button
+            <el-button native-type="button" :disabled="!dirty || busy" @click="resetChanges">撤销全部</el-button>
+            <el-button
+              type="primary"
+              native-type="submit"
+              :loading="savingScope === 'ALL'"
+              :disabled="!dirty || busy"
             >
+              保存全部配置
+            </el-button>
           </div>
         </footer>
       </el-form>
@@ -340,25 +453,64 @@ import {
   getGlobalAiConfigApi,
   updateGlobalAiConfigApi,
   type AiConfigPayload,
-  type AiConfigResponse
+  type AiConfigResponse,
+  type AiConfigUpdateScope
 } from '@/api/modules/ai'
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 type UsageMode = 'live' | 'demo' | 'off'
-type ConfigForm = Required<AiConfigPayload>
+type ConfigForm = {
+  enabled: boolean
+  mockMode: boolean
+  autoSummary: boolean
+  autoEmbedding: boolean
+  chatProviderType: string
+  baseUrl: string
+  chatPath: string
+  defaultModel: string
+  apiKey: string
+  embeddingProviderType: string
+  embeddingBaseUrl: string
+  embeddingPath: string
+  defaultEmbeddingModel: string
+  embeddingApiKey: string
+}
 type ErrorField =
-  'baseUrl' | 'chatPath' | 'defaultModel' | 'apiKey' | 'embeddingBaseUrl' | 'embeddingPath' | 'defaultEmbeddingModel'
+  | 'baseUrl'
+  | 'chatPath'
+  | 'defaultModel'
+  | 'apiKey'
+  | 'embeddingBaseUrl'
+  | 'embeddingPath'
+  | 'defaultEmbeddingModel'
+  | 'embeddingApiKey'
 type ProviderPreset = { baseUrl: string; path: string; model: string; placeholder: string }
+
+const GENERAL_KEYS = ['enabled', 'mockMode', 'autoSummary', 'autoEmbedding'] as const
+const CHAT_KEYS = ['chatProviderType', 'baseUrl', 'chatPath', 'defaultModel', 'apiKey'] as const
+const EMBEDDING_KEYS = [
+  'embeddingProviderType',
+  'embeddingBaseUrl',
+  'embeddingPath',
+  'defaultEmbeddingModel',
+  'embeddingApiKey'
+] as const
 
 const route = useRoute()
 const loading = ref(false)
 const loaded = ref(false)
-const saving = ref(false)
+const savingScope = ref<AiConfigUpdateScope | null>(null)
+const saving = computed(() => savingScope.value !== null)
 const busy = computed(() => loading.value || saving.value)
 const loadError = ref('')
 const saveError = ref('')
 const savedFeedback = ref('')
+const sectionFeedback = reactive<Record<'GENERAL' | 'CHAT' | 'EMBEDDING', string>>({
+  GENERAL: '',
+  CHAT: '',
+  EMBEDDING: ''
+})
 const userStore = useUserStore()
 /** 接口路径等高级设置对管理员展示。 */
 const showAdvancedSettings = computed(() => userStore.isAdmin)
@@ -474,25 +626,36 @@ function normalize(values: ConfigForm): ConfigForm {
     Object.entries(values).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])
   ) as ConfigForm
 }
-const dirty = computed(
-  () => Boolean(savedForm.value) && JSON.stringify(normalize(form)) !== JSON.stringify(normalize(savedForm.value!))
-)
-const vectorDirty = computed(
-  () =>
-    Boolean(savedForm.value) &&
-    (
-      [
-        'embeddingProviderType',
-        'embeddingBaseUrl',
-        'embeddingPath',
-        'defaultEmbeddingModel',
-        'embeddingApiKey'
-      ] as const
-    ).some((key) => form[key].trim() !== savedForm.value![key].trim())
-)
+function isKeysDirty<K extends keyof ConfigForm>(keys: readonly K[]) {
+  if (!savedForm.value) return false
+  return keys.some((key) => {
+    const cur = form[key]
+    const prev = savedForm.value![key]
+    return (typeof cur === 'string' ? cur.trim() : cur) !== (typeof prev === 'string' ? prev.trim() : prev)
+  })
+}
+const generalDirty = computed(() => isKeysDirty(GENERAL_KEYS))
+const chatDirty = computed(() => isKeysDirty(CHAT_KEYS))
+const vectorDirty = computed(() => isKeysDirty(EMBEDDING_KEYS))
+const dirty = computed(() => generalDirty.value || chatDirty.value || vectorDirty.value)
 
-function clearErrors() {
-  for (const field of Object.keys(errors) as ErrorField[]) delete errors[field]
+function clearErrors(scope: AiConfigUpdateScope = 'ALL') {
+  const fields: ErrorField[] =
+    scope === 'CHAT'
+      ? ['baseUrl', 'chatPath', 'defaultModel', 'apiKey']
+      : scope === 'EMBEDDING'
+        ? ['embeddingBaseUrl', 'embeddingPath', 'defaultEmbeddingModel', 'embeddingApiKey']
+        : [
+            'baseUrl',
+            'chatPath',
+            'defaultModel',
+            'apiKey',
+            'embeddingBaseUrl',
+            'embeddingPath',
+            'defaultEmbeddingModel',
+            'embeddingApiKey'
+          ]
+  for (const field of fields) delete errors[field]
   saveError.value = ''
 }
 function restoreChatEndpoint() {
@@ -502,7 +665,7 @@ function restoreChatEndpoint() {
 function applyChatPreset() {
   restoreChatEndpoint()
   form.defaultModel = activeChatPreset.value.model
-  clearErrors()
+  clearErrors('CHAT')
 }
 function restoreEmbeddingEndpoint() {
   form.embeddingBaseUrl = activeEmbeddingPreset.value.baseUrl
@@ -511,11 +674,11 @@ function restoreEmbeddingEndpoint() {
 function applyEmbeddingPreset() {
   restoreEmbeddingEndpoint()
   form.defaultEmbeddingModel = activeEmbeddingPreset.value.model
-  clearErrors()
+  clearErrors('EMBEDDING')
 }
 
-function applyLoadedConfig(data: AiConfigResponse) {
-  Object.assign(form, {
+function mapResponseToForm(data: AiConfigResponse): ConfigForm {
+  return {
     enabled: Boolean(data.enabled),
     mockMode: Boolean(data.mockMode),
     autoSummary: data.autoSummary !== false,
@@ -530,14 +693,27 @@ function applyLoadedConfig(data: AiConfigResponse) {
     embeddingPath: data.embeddingPath || '',
     defaultEmbeddingModel: data.defaultEmbeddingModel || '',
     embeddingApiKey: ''
-  })
-  savedForm.value = { ...form }
+  }
+}
+
+function applyLoadedConfig(data: AiConfigResponse, scope: AiConfigUpdateScope = 'ALL') {
+  const incoming = mapResponseToForm(data)
+  if (scope === 'ALL' || !savedForm.value) {
+    Object.assign(form, incoming)
+    savedForm.value = { ...incoming }
+  } else {
+    const keys = scope === 'GENERAL' ? GENERAL_KEYS : scope === 'CHAT' ? CHAT_KEYS : EMBEDDING_KEYS
+    for (const key of keys) {
+      ;(form as Record<string, unknown>)[key] = incoming[key]
+      ;(savedForm.value as Record<string, unknown>)[key] = incoming[key]
+    }
+  }
   configInfo.apiKeyConfigured = Boolean(data.apiKeyConfigured)
   configInfo.embeddingApiKeyConfigured = Boolean(data.embeddingApiKeyConfigured)
   globalConfigured.value = Boolean(data.globalConfigured)
   configSource.value = data.configSource || 'ENV'
   loaded.value = true
-  clearErrors()
+  clearErrors(scope)
 }
 
 async function focusVectorSection() {
@@ -590,14 +766,39 @@ async function reloadConfig() {
 function resetChanges() {
   if (!savedForm.value || busy.value) return
   Object.assign(form, savedForm.value)
-  clearErrors()
+  clearErrors('ALL')
   savedFeedback.value = ''
+  sectionFeedback.GENERAL = ''
+  sectionFeedback.CHAT = ''
+  sectionFeedback.EMBEDDING = ''
 }
 
-function validateConfig() {
-  clearErrors()
-  if (usageMode.value !== 'live') return true
+function resetSection(scope: 'GENERAL' | 'CHAT' | 'EMBEDDING') {
+  if (!savedForm.value || busy.value) return
+  const keys = scope === 'GENERAL' ? GENERAL_KEYS : scope === 'CHAT' ? CHAT_KEYS : EMBEDDING_KEYS
+  for (const key of keys) {
+    ;(form as Record<string, unknown>)[key] = savedForm.value[key]
+  }
+  clearErrors(scope)
+  sectionFeedback[scope] = ''
+}
+
+function sameOrigin(left: string, right: string) {
+  try {
+    return new URL(left).origin === new URL(right).origin
+  } catch {
+    return false
+  }
+}
+
+function validateConfig(scope: AiConfigUpdateScope) {
+  clearErrors(scope)
   const values = normalize(form)
+  const effectiveLive =
+    scope === 'GENERAL' || scope === 'ALL'
+      ? usageMode.value === 'live'
+      : Boolean(savedForm.value?.enabled) && !Boolean(savedForm.value?.mockMode)
+
   const checkUrl = (value: string, field: ErrorField) => {
     try {
       if (!['http:', 'https:'].includes(new URL(value).protocol)) throw new Error()
@@ -605,48 +806,129 @@ function validateConfig() {
       errors[field] = '请填写以 http:// 或 https:// 开头的服务地址。'
     }
   }
-  checkUrl(values.baseUrl, 'baseUrl')
-  if (!values.chatPath.startsWith('/')) errors.chatPath = '接口路径应以 / 开头。'
-  if (!values.defaultModel) errors.defaultModel = '请填写服务商提供的模型名称。'
-  if (!values.apiKey && !configInfo.apiKeyConfigured) errors.apiKey = '请填写 API Key，或选择演示体验。'
-  if (vectorDirty.value) {
+
+  if (scope === 'CHAT' || (scope === 'ALL' && effectiveLive)) {
+    checkUrl(values.baseUrl, 'baseUrl')
+    if (!values.chatPath.startsWith('/')) errors.chatPath = '接口路径应以 / 开头。'
+    if (effectiveLive) {
+      if (!values.defaultModel) errors.defaultModel = '请填写服务商提供的模型名称。'
+      const hostChanged = savedForm.value ? !sameOrigin(values.baseUrl, savedForm.value.baseUrl) : false
+      if (!values.apiKey && (!configInfo.apiKeyConfigured || hostChanged)) {
+        errors.apiKey = hostChanged ? '服务地址已变更，请重新填写对应的 API Key。' : '请填写 API Key，或选择演示体验。'
+      }
+    }
+  }
+
+  if (scope === 'EMBEDDING' || (scope === 'ALL' && effectiveLive && vectorDirty.value)) {
     checkUrl(values.embeddingBaseUrl, 'embeddingBaseUrl')
     if (!values.embeddingPath.startsWith('/')) errors.embeddingPath = '接口路径应以 / 开头。'
-    if (!values.defaultEmbeddingModel) errors.defaultEmbeddingModel = '请填写向量模型名称或接入点 ID。'
+    if (effectiveLive) {
+      if (!values.defaultEmbeddingModel) errors.defaultEmbeddingModel = '请填写向量模型名称或接入点 ID。'
+      const hostChanged = savedForm.value
+        ? !sameOrigin(values.embeddingBaseUrl, savedForm.value.embeddingBaseUrl)
+        : false
+      const canReuseChatKey = sameOrigin(values.embeddingBaseUrl, values.baseUrl) && (Boolean(values.apiKey) || configInfo.apiKeyConfigured)
+      if (!values.embeddingApiKey && (!configInfo.embeddingApiKeyConfigured || hostChanged) && !canReuseChatKey) {
+        errors.embeddingApiKey = hostChanged
+          ? '向量服务地址已变更，请重新填写对应的向量 API Key。'
+          : '请填写向量 API Key。'
+      }
+    }
   }
+
   if (errors.chatPath || (errors.baseUrl && form.chatProviderType !== 'OPENAI_COMPATIBLE'))
     chatAdvancedOpen.value = true
-  if (errors.embeddingPath || errors.embeddingBaseUrl || errors.defaultEmbeddingModel) vectorExpanded.value = true
+  if (errors.embeddingPath || errors.embeddingBaseUrl || errors.defaultEmbeddingModel || errors.embeddingApiKey)
+    vectorExpanded.value = true
   if (errors.embeddingPath || (errors.embeddingBaseUrl && form.embeddingProviderType !== 'OPENAI_COMPATIBLE'))
     embeddingAdvancedOpen.value = true
   return Object.keys(errors).length === 0
 }
 
-async function saveConfig() {
-  if (busy.value || !loaded.value || !dirty.value) return
-  if (!validateConfig()) {
+function buildPayload(scope: AiConfigUpdateScope): AiConfigPayload {
+  const values = normalize(form)
+  if (scope === 'GENERAL') {
+    return {
+      updateScope: 'GENERAL',
+      enabled: values.enabled,
+      mockMode: values.mockMode,
+      autoSummary: values.autoSummary,
+      autoEmbedding: values.autoEmbedding
+    }
+  }
+  if (scope === 'CHAT') {
+    return {
+      updateScope: 'CHAT',
+      chatProviderType: values.chatProviderType,
+      baseUrl: values.baseUrl,
+      chatPath: values.chatPath,
+      defaultModel: values.defaultModel,
+      apiKey: values.apiKey || undefined
+    }
+  }
+  if (scope === 'EMBEDDING') {
+    return {
+      updateScope: 'EMBEDDING',
+      embeddingProviderType: values.embeddingProviderType,
+      embeddingBaseUrl: values.embeddingBaseUrl,
+      embeddingPath: values.embeddingPath,
+      defaultEmbeddingModel: values.defaultEmbeddingModel,
+      embeddingApiKey: values.embeddingApiKey || undefined
+    }
+  }
+  return {
+    updateScope: 'ALL',
+    ...values,
+    apiKey: values.apiKey || undefined,
+    embeddingApiKey: values.embeddingApiKey || undefined
+  }
+}
+
+async function saveSection(scope: AiConfigUpdateScope) {
+  const isScopeDirty =
+    scope === 'GENERAL'
+      ? generalDirty.value
+      : scope === 'CHAT'
+        ? chatDirty.value
+        : scope === 'EMBEDDING'
+          ? vectorDirty.value
+          : dirty.value
+  if (busy.value || !loaded.value || !isScopeDirty) return
+  if (!validateConfig(scope)) {
     await nextTick()
     document.querySelector<HTMLElement>('.ai-settings .is-error input')?.focus()
     return
   }
-  saving.value = true
+  savingScope.value = scope
   try {
-    const values = normalize(form)
-    const payload: AiConfigPayload = {
-      ...values,
-      apiKey: values.apiKey || undefined,
-      embeddingApiKey: values.embeddingApiKey || undefined
-    }
-    const response = await updateGlobalAiConfigApi(payload)
+    const response = await updateGlobalAiConfigApi(buildPayload(scope))
     if (!response.data.data) throw new Error('未能确认保存结果，请重新加载后检查。')
-    applyLoadedConfig(response.data.data)
-    savedFeedback.value = '共享配置已保存'
-    ElMessage.success(savedFeedback.value)
+    applyLoadedConfig(response.data.data, scope)
+    const msgMap: Record<AiConfigUpdateScope, string> = {
+      GENERAL: '基础设置已保存',
+      CHAT: '对话模型配置已单独保存',
+      EMBEDDING: '向量模型配置已单独保存',
+      ALL: '全部共享配置已保存'
+    }
+    const msg = msgMap[scope]
+    if (scope === 'ALL') {
+      savedFeedback.value = msg
+      sectionFeedback.GENERAL = '基础设置已保存'
+      sectionFeedback.CHAT = '对话模型已保存'
+      sectionFeedback.EMBEDDING = '向量模型已保存'
+    } else {
+      sectionFeedback[scope] = msg
+    }
+    ElMessage.success(msg)
   } catch (error) {
     saveError.value = getErrorMessage(error, '保存失败，请重试。')
   } finally {
-    saving.value = false
+    savingScope.value = null
   }
+}
+
+async function saveConfig() {
+  await saveSection('ALL')
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -1014,6 +1296,43 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
+.config-section__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.config-section__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.config-section__status.is-dirty {
+  color: var(--brand);
+  font-weight: 500;
+}
+.config-section__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.config-section__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+.config-dirty-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+}
 .config-save-bar {
   position: sticky;
   bottom: 18px;

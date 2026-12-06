@@ -44,6 +44,10 @@ public class AiConfigServiceImpl implements AiConfigService {
     private static final String CHAT_PROVIDER_DEEPSEEK = "DEEPSEEK";
     private static final String CHAT_PROVIDER_DOUBAO_ARK = "DOUBAO_ARK";
     private static final String EMBEDDING_PROVIDER_OPENAI_COMPATIBLE = "OPENAI_COMPATIBLE";
+    private static final String UPDATE_SCOPE_ALL = "ALL";
+    private static final String UPDATE_SCOPE_GENERAL = "GENERAL";
+    private static final String UPDATE_SCOPE_CHAT = "CHAT";
+    private static final String UPDATE_SCOPE_EMBEDDING = "EMBEDDING";
     private static final Logger log = LoggerFactory.getLogger(AiConfigServiceImpl.class);
 
     private final AiProperties aiProperties;
@@ -96,23 +100,25 @@ public class AiConfigServiceImpl implements AiConfigService {
     @Override
     public AiConfigVO getGlobalConfig(Long userId) {
         requireAdmin(userId);
-        return buildConfigVO(userId, resolveSharedConfig());
+        return buildConfigVO(userId, resolveAdminGlobalConfig());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiConfigVO updateGlobalConfig(Long userId, AiConfigUpdateRequest request) {
         requireAdmin(userId);
+        String updateScope = normalizeUpdateScope(request.getUpdateScope());
         AiConfig existing = findConfig(SCOPE_GLOBAL, GLOBAL_USER_ID);
         ConfigDraft legacyFallback = resolveLegacyFallback();
         ConfigDraft target = buildTargetConfig(
                 request,
                 existing == null ? null : fromEntity(existing),
                 legacyFallback,
-                true
+                true,
+                updateScope
         );
-        validateEndpoints(target);
-        validateConfig(target);
+        validateEndpoints(target, updateScope);
+        validateConfig(target, updateScope);
         upsertConfig(existing, SCOPE_GLOBAL, GLOBAL_USER_ID, target);
         return getGlobalConfig(userId);
     }
@@ -130,6 +136,19 @@ public class AiConfigServiceImpl implements AiConfigService {
     private EffectiveConfig resolveEffectiveConfig(Long userId) {
         // AI 配置统一由管理员维护，所有用户均使用管理员配置的全局共享配置。
         return resolveSharedConfig();
+    }
+
+    private EffectiveConfig resolveAdminGlobalConfig() {
+        ConfigDraft fallback = resolveLegacyFallback();
+        String source = hasAnyValue(loadLegacyConfig()) ? "LEGACY" : "ENV";
+
+        AiConfig globalConfig = findConfig(SCOPE_GLOBAL, GLOBAL_USER_ID);
+        if (globalConfig != null) {
+            ConfigDraft globalDraft = mergeDraft(fromEntity(globalConfig), fallback, true);
+            globalDraft.sharedScope = true;
+            return new EffectiveConfig(globalDraft, SCOPE_GLOBAL);
+        }
+        return new EffectiveConfig(fallback, source);
     }
 
     private EffectiveConfig resolveSharedConfig() {
@@ -153,47 +172,99 @@ public class AiConfigServiceImpl implements AiConfigService {
         return fallback;
     }
 
+    private String normalizeUpdateScope(String rawScope) {
+        String normalized = normalizeText(rawScope, true);
+        if (!hasText(normalized)) {
+            return UPDATE_SCOPE_ALL;
+        }
+        return switch (normalized) {
+            case UPDATE_SCOPE_ALL, UPDATE_SCOPE_GENERAL, UPDATE_SCOPE_CHAT, UPDATE_SCOPE_EMBEDDING -> normalized;
+            default -> throw new BusinessException("不支持的配置保存范围: " + rawScope);
+        };
+    }
+
     /**
      * 根据请求组装要保存的配置。
      *
      * @param sharedScope 是否为共享配置（管理员维护）。共享配置允许回落到环境变量中的 Key；
      *                    但沿用旧 Key 时要求服务主机不变，否则管理员只改 Base URL 就能把共享 Key 发到自己的服务器上。
+     * @param updateScope 本次保存的作用范围（ALL / GENERAL / CHAT / EMBEDDING），未包含的分段保持原有已保存值不变。
      */
     private ConfigDraft buildTargetConfig(
             AiConfigUpdateRequest request,
             ConfigDraft existing,
             ConfigDraft fallback,
-            boolean sharedScope
+            boolean sharedScope,
+            String updateScope
     ) {
+        boolean includeGeneral = UPDATE_SCOPE_ALL.equals(updateScope) || UPDATE_SCOPE_GENERAL.equals(updateScope);
+        boolean includeChat = UPDATE_SCOPE_ALL.equals(updateScope) || UPDATE_SCOPE_CHAT.equals(updateScope);
+        boolean includeEmbedding = UPDATE_SCOPE_ALL.equals(updateScope) || UPDATE_SCOPE_EMBEDDING.equals(updateScope);
+
         ConfigDraft target = new ConfigDraft();
         target.sharedScope = sharedScope;
-        target.enabled = request.getEnabled() == null ? firstNonNull(bool(existing, "enabled"), fallback.enabled) : request.getEnabled();
-        target.mockMode = request.getMockMode() == null ? firstNonNull(bool(existing, "mockMode"), fallback.mockMode) : request.getMockMode();
-        target.autoSummary = request.getAutoSummary() == null ? firstNonNull(bool(existing, "autoSummary"), fallback.autoSummary, Boolean.TRUE) : request.getAutoSummary();
-        target.autoEmbedding = request.getAutoEmbedding() == null ? firstNonNull(bool(existing, "autoEmbedding"), fallback.autoEmbedding, Boolean.TRUE) : request.getAutoEmbedding();
-        target.chatProviderType = pickText(request.getChatProviderType(), text(existing, "chatProviderType"), fallback.chatProviderType);
-        target.baseUrl = pickText(request.getBaseUrl(), text(existing, "baseUrl"), fallback.baseUrl);
-        target.chatPath = pickText(request.getChatPath(), text(existing, "chatPath"), fallback.chatPath);
-        target.defaultModel = pickText(request.getDefaultModel(), text(existing, "defaultModel"), fallback.defaultModel);
+        target.enabled = (!includeGeneral || request.getEnabled() == null)
+                ? firstNonNull(bool(existing, "enabled"), fallback.enabled)
+                : request.getEnabled();
+        target.mockMode = (!includeGeneral || request.getMockMode() == null)
+                ? firstNonNull(bool(existing, "mockMode"), fallback.mockMode)
+                : request.getMockMode();
+        target.autoSummary = (!includeGeneral || request.getAutoSummary() == null)
+                ? firstNonNull(bool(existing, "autoSummary"), fallback.autoSummary, Boolean.TRUE)
+                : request.getAutoSummary();
+        target.autoEmbedding = (!includeGeneral || request.getAutoEmbedding() == null)
+                ? firstNonNull(bool(existing, "autoEmbedding"), fallback.autoEmbedding, Boolean.TRUE)
+                : request.getAutoEmbedding();
+
+        target.chatProviderType = pickText(
+                includeChat ? request.getChatProviderType() : null,
+                text(existing, "chatProviderType"),
+                fallback.chatProviderType
+        );
+        target.baseUrl = pickText(
+                includeChat ? request.getBaseUrl() : null,
+                text(existing, "baseUrl"),
+                fallback.baseUrl
+        );
+        target.chatPath = pickText(
+                includeChat ? request.getChatPath() : null,
+                text(existing, "chatPath"),
+                fallback.chatPath
+        );
+        target.defaultModel = pickText(
+                includeChat ? request.getDefaultModel() : null,
+                text(existing, "defaultModel"),
+                fallback.defaultModel
+        );
+
         target.embeddingProviderType = pickText(
-                request.getEmbeddingProviderType(),
+                includeEmbedding ? request.getEmbeddingProviderType() : null,
                 text(existing, "embeddingProviderType"),
                 fallback.embeddingProviderType
         );
-        target.embeddingBaseUrl = pickText(request.getEmbeddingBaseUrl(), text(existing, "embeddingBaseUrl"), fallback.embeddingBaseUrl);
-        target.embeddingPath = pickText(request.getEmbeddingPath(), text(existing, "embeddingPath"), fallback.embeddingPath);
+        target.embeddingBaseUrl = pickText(
+                includeEmbedding ? request.getEmbeddingBaseUrl() : null,
+                text(existing, "embeddingBaseUrl"),
+                fallback.embeddingBaseUrl
+        );
+        target.embeddingPath = pickText(
+                includeEmbedding ? request.getEmbeddingPath() : null,
+                text(existing, "embeddingPath"),
+                fallback.embeddingPath
+        );
         target.defaultEmbeddingModel = pickText(
-                request.getDefaultEmbeddingModel(),
+                includeEmbedding ? request.getDefaultEmbeddingModel() : null,
                 text(existing, "defaultEmbeddingModel"),
                 fallback.defaultEmbeddingModel
         );
+
         boolean realCalls = Boolean.TRUE.equals(target.enabled) && !Boolean.TRUE.equals(target.mockMode);
         ResolvedAiConfig targetEndpoints = toResolvedConfig(target);
         // 旧 Key 实际生效时对应的地址：已保存的字段优先，没填的字段落到同一份兜底配置上。
         ResolvedAiConfig existingEndpoints = toResolvedConfig(mergeDraft(existing, fallback, sharedScope));
         ResolvedAiConfig fallbackEndpoints = toResolvedConfig(fallback);
         target.apiKey = resolveSecret(
-                request.getApiKey(),
+                includeChat ? request.getApiKey() : null,
                 List.of(
                         new SecretSource(text(existing, "apiKey"), existingEndpoints.baseUrl()),
                         new SecretSource(sharedScope ? fallback.apiKey : null, fallbackEndpoints.baseUrl())
@@ -201,10 +272,10 @@ public class AiConfigServiceImpl implements AiConfigService {
                 targetEndpoints.baseUrl(),
                 sharedScope,
                 "聊天",
-                realCalls
+                realCalls && (includeChat || includeGeneral)
         );
         target.embeddingApiKey = resolveSecret(
-                request.getEmbeddingApiKey(),
+                includeEmbedding ? request.getEmbeddingApiKey() : null,
                 List.of(
                         new SecretSource(text(existing, "embeddingApiKey"), existingEndpoints.embeddingBaseUrl()),
                         new SecretSource(sharedScope ? fallback.embeddingApiKey : null, fallbackEndpoints.embeddingBaseUrl())
@@ -212,7 +283,7 @@ public class AiConfigServiceImpl implements AiConfigService {
                 targetEndpoints.embeddingBaseUrl(),
                 sharedScope,
                 "向量",
-                realCalls
+                realCalls && includeEmbedding
         );
         return target;
     }
@@ -265,18 +336,25 @@ public class AiConfigServiceImpl implements AiConfigService {
     /**
      * 校验要保存的聊天 / 向量服务地址（Base URL + 接口路径），拒绝非 http(s)、内网、本机等地址。
      *
-     * <p>Mock 或关闭状态下也校验：地址保存后随时可能被切换为真实调用。</p>
+     * <p>Mock 或关闭状态下也校验：地址保存后随时可能被切换为真实调用。按 updateScope 仅校验本次修改的分段，
+     * 避免单独保存对话模型或向量模型时被另一侧未配置项阻塞。</p>
      */
-    private void validateEndpoints(ConfigDraft draft) {
+    private void validateEndpoints(ConfigDraft draft, String updateScope) {
         ResolvedAiConfig config = toResolvedConfig(draft);
-        outboundUrlGuard.validateConfiguredUrl(
-                OutboundUrlGuard.joinUrl(config.baseUrl(), config.chatPath(), "聊天服务地址").toString(), "聊天服务地址");
-        outboundUrlGuard.validateConfiguredUrl(
-                OutboundUrlGuard.joinUrl(config.embeddingBaseUrl(), config.embeddingPath(), "向量服务地址").toString(),
-                "向量服务地址");
+        boolean validateChat = !UPDATE_SCOPE_EMBEDDING.equals(updateScope);
+        boolean validateEmbedding = !UPDATE_SCOPE_CHAT.equals(updateScope);
+        if (validateChat) {
+            outboundUrlGuard.validateConfiguredUrl(
+                    OutboundUrlGuard.joinUrl(config.baseUrl(), config.chatPath(), "聊天服务地址").toString(), "聊天服务地址");
+        }
+        if (validateEmbedding) {
+            outboundUrlGuard.validateConfiguredUrl(
+                    OutboundUrlGuard.joinUrl(config.embeddingBaseUrl(), config.embeddingPath(), "向量服务地址").toString(),
+                    "向量服务地址");
+        }
     }
 
-    private void validateConfig(ConfigDraft draft) {
+    private void validateConfig(ConfigDraft draft, String updateScope) {
         ResolvedAiConfig config = toResolvedConfig(draft);
         if (!Boolean.TRUE.equals(config.enabled())) {
             return;
@@ -284,23 +362,38 @@ public class AiConfigServiceImpl implements AiConfigService {
         if (Boolean.TRUE.equals(config.mockMode())) {
             return;
         }
-        if (!isSupportedChatProvider(config.chatProviderType())) {
-            throw new BusinessException("不支持的聊天模型 Provider: " + config.chatProviderType());
+        boolean validateChat = !UPDATE_SCOPE_EMBEDDING.equals(updateScope);
+        boolean validateEmbedding = UPDATE_SCOPE_ALL.equals(updateScope) || UPDATE_SCOPE_EMBEDDING.equals(updateScope);
+        if (validateChat) {
+            if (!isSupportedChatProvider(config.chatProviderType())) {
+                throw new BusinessException("不支持的聊天模型 Provider: " + config.chatProviderType());
+            }
+            if (!hasText(config.baseUrl())) {
+                throw new BusinessException("请填写 AI Base URL");
+            }
+            if (!hasText(config.chatPath())) {
+                throw new BusinessException("请填写 AI Chat Path");
+            }
+            if (!hasText(config.defaultModel())) {
+                throw new BusinessException("请填写默认模型");
+            }
+            if (!hasText(config.apiKey())) {
+                throw new BusinessException("请填写当前配置作用域自己的 AI API Key。普通用户不填写个人 Key 时，只有接口地址、路径和模型与共享配置一致，才会复用管理员共享 Key。");
+            }
         }
-        if (!hasText(config.baseUrl())) {
-            throw new BusinessException("请填写 AI Base URL");
-        }
-        if (!hasText(config.chatPath())) {
-            throw new BusinessException("请填写 AI Chat Path");
-        }
-        if (!hasText(config.defaultModel())) {
-            throw new BusinessException("请填写默认模型");
-        }
-        if (!hasText(config.apiKey())) {
-            throw new BusinessException("请填写当前配置作用域自己的 AI API Key。普通用户不填写个人 Key 时，只有接口地址、路径和模型与共享配置一致，才会复用管理员共享 Key。");
-        }
-        if (!hasText(config.embeddingApiKey())) {
-            throw new BusinessException("请填写向量 API Key：向量服务与聊天服务不在同一主机，或与共享配置不一致时，不会复用其他 Key。");
+        if (validateEmbedding) {
+            if (!hasText(config.embeddingBaseUrl())) {
+                throw new BusinessException("请填写向量服务地址");
+            }
+            if (!hasText(config.embeddingPath())) {
+                throw new BusinessException("请填写向量接口路径");
+            }
+            if (!hasText(config.defaultEmbeddingModel())) {
+                throw new BusinessException("请填写向量模型名称");
+            }
+            if (!hasText(config.embeddingApiKey())) {
+                throw new BusinessException("请填写向量 API Key：向量服务与聊天服务不在同一主机，或与共享配置不一致时，不会复用其他 Key。");
+            }
         }
     }
 

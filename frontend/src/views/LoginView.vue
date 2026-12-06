@@ -16,7 +16,7 @@
               :title="opt.label"
               @click="handleSelectTheme(opt.key)"
             >
-              <AppIcon :name="opt.icon" :size="14" />
+              <RichIcon :name="themeRichIcon(opt.key)" :size="15" />
             </button>
           </div>
         </div>
@@ -32,7 +32,8 @@
               :disabled="submitting"
               @click="switchMode('login')"
             >
-              登录
+              <RichIcon name="user" :size="16" />
+              <span>登录</span>
             </button>
             <button
               type="button"
@@ -43,7 +44,8 @@
               :disabled="submitting"
               @click="switchMode('register')"
             >
-              创建账号
+              <RichIcon name="rocket" :size="16" />
+              <span>创建账号</span>
             </button>
           </div>
 
@@ -63,9 +65,13 @@
           </header>
 
           <p v-if="registrationNotice" class="auth-notice auth-notice--success" role="status">
-            {{ registrationNotice }}
+            <RichIcon name="check" :size="17" />
+            <span>{{ registrationNotice }}</span>
           </p>
-          <p v-if="submitError" class="auth-notice auth-notice--error" role="alert">{{ submitError }}</p>
+          <p v-if="submitError" class="auth-notice auth-notice--error" role="alert">
+            <RichIcon name="danger" :size="17" />
+            <span>{{ submitError }}</span>
+          </p>
 
           <form
             v-if="mode === 'reset'"
@@ -76,23 +82,26 @@
           >
             <div class="auth-field">
               <label for="reset-account">用户名或绑定邮箱</label>
-              <input
-                id="reset-account"
-                ref="resetAccountInput"
-                v-model="resetForm.account"
-                name="account"
-                type="text"
-                autocomplete="username"
-                autocapitalize="none"
-                spellcheck="false"
-                maxlength="100"
-                required
-                :disabled="submitting"
-                placeholder="输入用户名或已绑定的邮箱"
-                :aria-invalid="Boolean(resetErrors.account)"
-                :aria-describedby="resetErrors.account ? 'reset-account-error' : undefined"
-                @blur="validateResetField('account')"
-              />
+              <div class="auth-input-wrap">
+                <RichIcon name="mail" :size="17" class="auth-input-icon" />
+                <input
+                  id="reset-account"
+                  ref="resetAccountInput"
+                  v-model="resetForm.account"
+                  name="account"
+                  type="text"
+                  autocomplete="username"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  maxlength="100"
+                  required
+                  :disabled="submitting"
+                  placeholder="输入用户名或已绑定的邮箱"
+                  :aria-invalid="Boolean(resetErrors.account)"
+                  :aria-describedby="resetErrors.account ? 'reset-account-error' : undefined"
+                  @blur="validateResetField('account')"
+                />
+              </div>
               <p v-if="resetErrors.account" id="reset-account-error" class="auth-field-error">
                 {{ resetErrors.account }}
               </p>
@@ -101,21 +110,24 @@
             <div class="auth-field">
               <label for="reset-code">邮箱验证码</label>
               <div class="auth-code-row">
-                <input
-                  id="reset-code"
-                  v-model="resetForm.code"
-                  name="code"
-                  type="text"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  maxlength="6"
-                  required
-                  :disabled="submitting"
-                  placeholder="6 位数字验证码"
-                  :aria-invalid="Boolean(resetErrors.code)"
-                  :aria-describedby="resetErrors.code ? 'reset-code-error' : undefined"
-                  @blur="validateResetField('code')"
-                />
+                <div class="auth-input-wrap">
+                  <RichIcon name="shield" :size="17" class="auth-input-icon" />
+                  <input
+                    id="reset-code"
+                    v-model="resetForm.code"
+                    name="code"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="6"
+                    required
+                    :disabled="submitting"
+                    placeholder="6 位数字验证码"
+                    :aria-invalid="Boolean(resetErrors.code)"
+                    :aria-describedby="resetErrors.code ? 'reset-code-error' : undefined"
+                    @blur="validateResetField('code')"
+                  />
+                </div>
                 <button
                   type="button"
                   class="auth-code-btn"
@@ -131,7 +143,8 @@
 
             <div class="auth-field">
               <label for="reset-newPassword">新密码</label>
-              <div class="auth-password">
+              <div class="auth-password auth-input-wrap">
+                <RichIcon name="lock" :size="17" class="auth-input-icon" />
                 <input
                   id="reset-newPassword"
                   v-model="resetForm.newPassword"
@@ -163,7 +176,8 @@
 
             <div class="auth-field">
               <label for="reset-confirmPassword">确认新密码</label>
-              <div class="auth-password">
+              <div class="auth-password auth-input-wrap">
+                <RichIcon name="lock" :size="17" class="auth-input-icon" />
                 <input
                   id="reset-confirmPassword"
                   v-model="resetForm.confirmPassword"
@@ -203,63 +217,72 @@
             <div class="auth-name-row" :class="{ 'auth-name-row--register': isRegister }">
               <div class="auth-field">
                 <label for="auth-username">用户名</label>
-                <input
-                  id="auth-username"
-                  ref="usernameInput"
-                  v-model="form.username"
-                  name="username"
-                  type="text"
-                  autocomplete="username"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  required
-                  :disabled="submitting"
-                  :maxlength="isRegister ? 20 : undefined"
-                  :placeholder="isRegister ? '4–20 位用户名' : '输入用户名'"
-                  :aria-invalid="Boolean(errors.username)"
-                  :aria-describedby="errors.username ? 'auth-username-error' : undefined"
-                  @blur="validateField('username')"
-                />
+                <div class="auth-input-wrap">
+                  <RichIcon name="user" :size="17" class="auth-input-icon" />
+                  <input
+                    id="auth-username"
+                    ref="usernameInput"
+                    v-model="form.username"
+                    name="username"
+                    type="text"
+                    autocomplete="username"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    required
+                    :disabled="submitting"
+                    :maxlength="isRegister ? 20 : undefined"
+                    :placeholder="isRegister ? '4–20 位用户名' : '输入用户名'"
+                    :aria-invalid="Boolean(errors.username)"
+                    :aria-describedby="errors.username ? 'auth-username-error' : undefined"
+                    @blur="validateField('username')"
+                  />
+                </div>
                 <p v-if="errors.username" id="auth-username-error" class="auth-field-error">{{ errors.username }}</p>
               </div>
 
               <div v-if="isRegister" class="auth-field">
                 <label for="auth-nickname">昵称</label>
-                <input
-                  id="auth-nickname"
-                  v-model="form.nickname"
-                  name="nickname"
-                  type="text"
-                  autocomplete="nickname"
-                  maxlength="20"
-                  required
-                  :disabled="submitting"
-                  placeholder="输入昵称"
-                  :aria-invalid="Boolean(errors.nickname)"
-                  :aria-describedby="errors.nickname ? 'auth-nickname-error' : undefined"
-                  @blur="validateField('nickname')"
-                />
+                <div class="auth-input-wrap">
+                  <RichIcon name="stars" :size="17" class="auth-input-icon" />
+                  <input
+                    id="auth-nickname"
+                    v-model="form.nickname"
+                    name="nickname"
+                    type="text"
+                    autocomplete="nickname"
+                    maxlength="20"
+                    required
+                    :disabled="submitting"
+                    placeholder="输入昵称"
+                    :aria-invalid="Boolean(errors.nickname)"
+                    :aria-describedby="errors.nickname ? 'auth-nickname-error' : undefined"
+                    @blur="validateField('nickname')"
+                  />
+                </div>
                 <p v-if="errors.nickname" id="auth-nickname-error" class="auth-field-error">{{ errors.nickname }}</p>
               </div>
             </div>
 
             <div v-if="isRegister" class="auth-field">
               <label for="auth-email">邮箱<span>选填，用于找回密码</span></label>
-              <input
-                id="auth-email"
-                v-model="form.email"
-                name="email"
-                type="email"
-                autocomplete="email"
-                inputmode="email"
-                maxlength="100"
-                spellcheck="false"
-                :disabled="submitting"
-                placeholder="name@example.com"
-                :aria-invalid="Boolean(errors.email)"
-                :aria-describedby="errors.email ? 'auth-email-error' : undefined"
-                @blur="validateField('email')"
-              />
+              <div class="auth-input-wrap">
+                <RichIcon name="mail" :size="17" class="auth-input-icon" />
+                <input
+                  id="auth-email"
+                  v-model="form.email"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  inputmode="email"
+                  maxlength="100"
+                  spellcheck="false"
+                  :disabled="submitting"
+                  placeholder="name@example.com"
+                  :aria-invalid="Boolean(errors.email)"
+                  :aria-describedby="errors.email ? 'auth-email-error' : undefined"
+                  @blur="validateField('email')"
+                />
+              </div>
               <p v-if="errors.email" id="auth-email-error" class="auth-field-error">{{ errors.email }}</p>
             </div>
 
@@ -276,7 +299,8 @@
                   忘记密码？
                 </button>
               </div>
-              <div class="auth-password">
+              <div class="auth-password auth-input-wrap">
+                <RichIcon name="lock" :size="17" class="auth-input-icon" />
                 <input
                   id="auth-password"
                   ref="passwordInput"
@@ -312,7 +336,8 @@
 
             <div v-if="isRegister" class="auth-field">
               <label for="auth-confirmPassword">确认密码</label>
-              <div class="auth-password">
+              <div class="auth-password auth-input-wrap">
+                <RichIcon name="lock" :size="17" class="auth-input-icon" />
                 <input
                   id="auth-confirmPassword"
                   v-model="form.confirmPassword"
@@ -361,15 +386,9 @@
       </section>
 
       <aside class="login-visual" aria-labelledby="login-visual-title">
-        <svg class="login-visual__watermark" viewBox="0 0 240 240" fill="none" aria-hidden="true">
-          <circle cx="120" cy="120" r="108" stroke="var(--brand)" stroke-width="1" />
-          <circle cx="120" cy="120" r="76" stroke="var(--brand)" stroke-width="1" stroke-dasharray="4 6" />
-          <circle cx="120" cy="120" r="44" stroke="var(--brand)" stroke-width="1" />
-        </svg>
-
         <figure class="login-visual__copy" aria-live="polite" aria-atomic="true">
           <div class="login-visual__pill">
-            <span aria-hidden="true" />
+            <RichIcon name="fc-bot" :size="18" />
             <span>RAG 资料检索 · 自适应复习</span>
           </div>
           <blockquote class="login-visual__quote">
@@ -381,37 +400,37 @@
           </figcaption>
         </figure>
 
-        <div class="login-visual__slips" aria-hidden="true">
-          <div class="visual-slip">
-            <div class="visual-slip__head">
-              <strong>记忆留存曲线</strong>
-              <span class="visual-slip__badge">SM-2 调度</span>
+        <div class="login-visual__cards" aria-hidden="true">
+          <div class="visual-card">
+            <span class="visual-card__icon"><RichIcon name="fc-library" :size="24" /></span>
+            <div class="visual-card__body">
+              <strong>资料问答与溯源引用</strong>
+              <p>导入 PDF、Word 与笔记，按语义召回原文段落并附可核对出处。</p>
             </div>
-            <svg viewBox="0 0 240 82" class="visual-slip__chart" fill="none">
-              <path d="M6 62 L234 62" stroke="var(--line-strong)" stroke-width="1" />
-              <path d="M12 14 Q52 54 118 60" stroke="var(--muted)" stroke-opacity="0.45" stroke-width="1.4" stroke-dasharray="3 3" />
-              <path d="M12 14 Q42 36 74 22 T154 17 T228 13" stroke="var(--brand)" stroke-width="2.2" stroke-linecap="round" />
-              <circle cx="74" cy="22" r="3.6" fill="var(--panel)" stroke="var(--red)" stroke-width="2" />
-              <circle cx="154" cy="17" r="3.6" fill="var(--panel)" stroke="var(--brand)" stroke-width="2" />
-              <circle cx="228" cy="13" r="3.6" fill="var(--brand)" />
-              <text x="8" y="76" fill="var(--muted)" font-size="9.5">第1天</text>
-              <text x="64" y="76" fill="var(--muted)" font-size="9.5">第3天</text>
-              <text x="142" y="76" fill="var(--muted)" font-size="9.5">第7天</text>
-              <text x="208" y="76" fill="var(--muted)" font-size="9.5">第14天</text>
-            </svg>
-            <p class="visual-slip__note">遗忘前主动提醒，巩固核心薄弱知识点</p>
           </div>
 
-          <div class="visual-slip">
-            <div class="visual-slip__head">
-              <strong>核心学习闭环</strong>
-              <span class="visual-slip__meta">可核对引用</span>
+          <div class="visual-card">
+            <span class="visual-card__icon"><RichIcon name="fc-calendar" :size="24" /></span>
+            <div class="visual-card__body">
+              <strong>学习计划与日历打卡</strong>
+              <p>按备考倒计时与薄弱项自动拆解每日阅读、错题与小测任务。</p>
             </div>
-            <ul class="visual-slip__steps">
-              <li><i />导入资料与 RAG 溯源问答</li>
-              <li><i />智能出题与错题归因复盘</li>
-              <li><i />艾宾浩斯闪卡与计划打卡</li>
-            </ul>
+          </div>
+
+          <div class="visual-card">
+            <span class="visual-card__icon"><RichIcon name="fc-bookmark" :size="24" /></span>
+            <div class="visual-card__body">
+              <strong>SM-2 遗忘曲线闪卡</strong>
+              <p>自动评估知识点留存率，在即将遗忘前提醒巩固，减少重复刷题。</p>
+            </div>
+          </div>
+
+          <div class="visual-card">
+            <span class="visual-card__icon"><RichIcon name="fc-trending" :size="24" /></span>
+            <div class="visual-card__body">
+              <strong>掌握度诊断与趋势统计</strong>
+              <p>汇总近 7 天练习节奏与错题频次，清晰定位需要优先突破的考点。</p>
+            </div>
           </div>
         </div>
       </aside>
@@ -435,6 +454,7 @@ import { useDailyQuote } from '@/composables/useDailyQuote'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { APP_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 type AuthMode = 'login' | 'register' | 'reset'
@@ -450,6 +470,8 @@ const { currentTheme, themeOptions, setTheme } = useTheme()
 const handleSelectTheme = (theme: ThemeMode) => {
   if (theme !== currentTheme.value) setTheme(theme)
 }
+
+const themeRichIcon = (theme: ThemeMode) => (theme === 'dark' ? 'moon' : theme === 'eye-care' ? 'leaf' : 'sun')
 
 const mode = ref<AuthMode>('login')
 const isRegister = computed(() => mode.value === 'register')
@@ -726,16 +748,13 @@ watch(
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  transition:
-    background-color 0.25s ease,
-    color 0.25s ease;
 }
 
 .login-shell {
   display: grid;
-  grid-template-columns: 0.94fr 1.06fr;
-  width: min(1100px, 100%);
-  min-height: 660px;
+  grid-template-columns: 0.92fr 1.08fr;
+  width: min(1120px, 100%);
+  min-height: 668px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--panel);
@@ -786,9 +805,6 @@ watch(
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
 }
 
 .login-theme-btn:hover {
@@ -802,7 +818,7 @@ watch(
 }
 
 .login-form-content {
-  width: min(352px, 100%);
+  width: min(356px, 100%);
   margin: auto;
   padding: 28px 0 12px;
 }
@@ -818,6 +834,10 @@ watch(
 }
 
 .auth-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 36px;
   padding: 0;
   border: 0;
@@ -828,10 +848,6 @@ watch(
   font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease;
 }
 
 .auth-mode-tab.is-active {
@@ -932,21 +948,19 @@ watch(
 }
 
 .auth-code-btn {
-  min-width: 110px;
+  min-width: 112px;
   height: 46px;
   padding: 0 14px;
-  border: 1px solid var(--brand);
+  border: 1px solid color-mix(in srgb, var(--brand) 36%, var(--line));
   border-radius: 10px;
   background: var(--brand-light);
   color: var(--brand);
   font: inherit;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition:
-    background-color 0.18s ease,
-    opacity 0.18s ease;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 40%);
 }
 
 .auth-code-btn:hover:not(:disabled) {
@@ -958,10 +972,24 @@ watch(
   opacity: 0.65;
 }
 
+.auth-input-wrap {
+  position: relative;
+}
+
+.auth-input-icon {
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  color: var(--brand);
+  opacity: 0.78;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
 .auth-field input {
   width: 100%;
   height: 46px;
-  padding: 0 14px;
+  padding: 0 14px 0 38px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   outline: none;
@@ -969,10 +997,6 @@ watch(
   color: var(--text);
   font: inherit;
   font-size: 14px;
-  transition:
-    border-color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease,
-    background-color var(--duration-fast) ease;
 }
 
 .auth-field input::placeholder {
@@ -1003,10 +1027,6 @@ watch(
   opacity: 0.75;
 }
 
-.auth-password {
-  position: relative;
-}
-
 .auth-password input {
   padding-right: 46px;
 }
@@ -1025,9 +1045,6 @@ watch(
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition:
-    color 0.18s ease,
-    background-color 0.18s ease;
 }
 
 .auth-password__toggle:hover {
@@ -1050,11 +1067,18 @@ watch(
 }
 
 .auth-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin: 0 0 18px;
   padding: 11px 14px;
   border-radius: 10px;
   font-size: 13px;
   line-height: 1.7;
+}
+
+.auth-notice .rich-icon {
+  margin-top: 2px;
 }
 
 .auth-notice--error {
@@ -1067,6 +1091,7 @@ watch(
   background: var(--brand-light);
 }
 
+/* 雕塑质感主按钮 */
 .auth-submit {
   position: relative;
   display: flex;
@@ -1076,17 +1101,21 @@ watch(
   min-height: 48px;
   margin-top: 6px;
   padding: 12px 42px;
-  border: 1px solid var(--brand);
-  border-radius: 11px;
-  background: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--brand-hover) 65%, var(--brand));
+  border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 90%, #ffffff 10%) 0%, var(--brand) 100%);
   color: var(--on-brand);
   font: inherit;
   font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    0 6px 16px -6px color-mix(in srgb, var(--brand) 52%, transparent);
   transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease;
+    transform var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    filter var(--duration-fast) ease;
 }
 
 .auth-submit > .app-icon {
@@ -1096,8 +1125,15 @@ watch(
 }
 
 .auth-submit:hover:not(:disabled) {
-  background: var(--brand-hover);
-  border-color: var(--brand-hover);
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 26%),
+    0 10px 22px -8px color-mix(in srgb, var(--brand) 58%, transparent);
+}
+
+.auth-submit:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 .auth-submit:hover:not(:disabled) > .app-icon {
@@ -1155,14 +1191,14 @@ watch(
   gap: 14px;
 }
 
-/* Right Pearl-Mist Showcase Stage */
+/* 右侧纯色珠白/暗玉功能舞台 + 彩色图标卡片（无图片） */
 .login-visual {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   min-width: 0;
-  padding: 46px 46px 40px;
+  padding: 44px 44px 38px;
   overflow: hidden;
   border-left: 1px solid var(--line);
   background: var(--bg-stage, var(--bg-secondary));
@@ -1170,9 +1206,9 @@ watch(
 
 .login-visual::before {
   position: absolute;
-  inset: 22px;
+  inset: 20px;
   border: 1px solid color-mix(in srgb, var(--brand) 12%, transparent);
-  border-radius: 12px;
+  border-radius: 14px;
   content: '';
   pointer-events: none;
 }
@@ -1188,42 +1224,25 @@ watch(
   pointer-events: none;
 }
 
-.login-visual__watermark {
-  position: absolute;
-  top: -54px;
-  right: -58px;
-  width: 248px;
-  height: 248px;
-  opacity: 0.14;
-  pointer-events: none;
-}
-
 .login-visual__copy {
   position: relative;
   z-index: 1;
   margin: 0;
-  padding-top: 6px;
 }
 
 .login-visual__pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 22px;
-  padding: 4px 11px;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 5px 13px 5px 9px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  color: var(--brand);
-  font-size: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: 12.5px;
   font-weight: 600;
-}
-
-.login-visual__pill > span:first-child {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand);
 }
 
 .login-visual__quote {
@@ -1235,7 +1254,7 @@ watch(
   margin: 0;
   color: var(--text);
   font-family: var(--font-serif);
-  font-size: clamp(26px, 2.3vw, 31px);
+  font-size: clamp(25px, 2.2vw, 30px);
   font-weight: 400;
   line-height: 1.65;
   letter-spacing: 0.03em;
@@ -1246,7 +1265,7 @@ watch(
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  margin-top: 14px;
+  margin-top: 12px;
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.7;
@@ -1256,88 +1275,49 @@ watch(
   font-style: normal;
 }
 
-.login-visual__slips {
+.login-visual__cards {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  gap: 14px;
-  margin-top: 32px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 28px;
 }
 
-.visual-slip {
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--panel) 94%, transparent);
-  box-shadow: var(--shadow);
-}
-
-.visual-slip__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.visual-slip__head strong {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.visual-slip__badge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.visual-slip__meta {
-  color: var(--brand);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.visual-slip__chart {
-  display: block;
-  width: 100%;
-  height: 76px;
-}
-
-.visual-slip__note {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
-.visual-slip__steps {
+.visual-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: 10px;
+  padding: 16px 17px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
 }
 
-.visual-slip__steps li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-secondary);
-  font-size: 12.5px;
+.visual-card__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
 }
 
-.visual-slip__steps i {
-  flex: 0 0 6px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand);
+.visual-card__body strong {
+  display: block;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.visual-card__body p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 @keyframes auth-reveal {
@@ -1365,9 +1345,9 @@ watch(
     padding: 28px 32px;
   }
   .login-visual {
-    padding: 36px 30px;
+    padding: 32px 28px;
   }
-  .login-visual__slips {
+  .login-visual__cards {
     grid-template-columns: 1fr;
   }
 }

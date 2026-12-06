@@ -1,11 +1,14 @@
 <template>
   <section class="week-card surface" aria-labelledby="week-card-title">
     <header class="week-card__head">
-      <div>
-        <h2 id="week-card-title">近 7 天学习节奏</h2>
-        <p v-if="rangeLabel">{{ rangeLabel }}</p>
+      <div class="week-card__title-wrap">
+        <span class="card-icon"><RichIcon name="fc-trending" :size="22" /></span>
+        <div>
+          <h2 id="week-card-title">近 7 天学习节奏</h2>
+          <p v-if="rangeLabel">{{ rangeLabel }}</p>
+        </div>
       </div>
-      <RouterLink to="/analytics" class="text-link">学习统计</RouterLink>
+      <RouterLink to="/analytics" class="text-link">学习统计<AppIcon name="arrow-right" :size="14" /></RouterLink>
     </header>
 
     <div v-if="loading" class="week-card__loading" aria-hidden="true">
@@ -42,15 +45,15 @@
       </div>
       <dl class="week-card__stats">
         <div>
-          <dt>正确率</dt>
+          <dt><RichIcon name="medal" :size="13" />正确率</dt>
           <dd>{{ accuracyText }}</dd>
         </div>
         <div>
-          <dt>练习时长</dt>
+          <dt><RichIcon name="clock" :size="13" />练习时长</dt>
           <dd>{{ durationText }}</dd>
         </div>
         <div>
-          <dt>作答</dt>
+          <dt><RichIcon name="clipboard" :size="13" />作答</dt>
           <dd>{{ attempts }} 题</dd>
         </div>
       </dl>
@@ -62,6 +65,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import AppIcon from '@/components/AppIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 
 interface DayPoint {
   startDate: string
@@ -127,6 +132,22 @@ const chartLabel = computed(
   justify-content: space-between;
   gap: 12px;
 }
+.week-card__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+.card-icon {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
+}
 .week-card__head h2 {
   margin: 0;
   color: var(--text);
@@ -134,7 +155,7 @@ const chartLabel = computed(
   font-weight: 600;
 }
 .week-card__head p {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
@@ -208,7 +229,6 @@ const chartLabel = computed(
   transform-origin: bottom;
   animation: week-bar-grow 0.6s var(--ease-out) both;
   animation-delay: calc(0.12s + var(--bar, 0) * 45ms);
-  transition: background-color var(--duration-fast) ease;
 }
 .week-card__day:hover .week-card__bar:not(.is-empty),
 .week-card__day.is-today .week-card__bar:not(.is-empty) {
@@ -237,6 +257,9 @@ const chartLabel = computed(
   border-left: 1px solid var(--line-subtle, var(--line));
 }
 .week-card__stats dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--muted);
   font-size: 12px;
 }

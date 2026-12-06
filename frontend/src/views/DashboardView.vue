@@ -1,10 +1,10 @@
 <template>
   <div class="home">
-    <!-- 顶部书案导览：时段问候、动态摘要、主行动与内嵌 AI 提问 -->
+    <!-- 顶部书案导览：纯色清爽版面 + 雕塑质感按钮 + 彩色图标 -->
     <section class="desk-header" aria-labelledby="desk-greeting-title">
       <div class="desk-header__intro">
         <div class="desk-date">
-          <span class="desk-date__dot" aria-hidden="true" />
+          <RichIcon name="calendar" :size="15" />
           <span>{{ todayLabel }}</span>
         </div>
         <h1 id="desk-greeting-title" class="desk-greeting">{{ greetingText }}</h1>
@@ -26,10 +26,12 @@
       <div class="desk-controls">
         <div class="desk-actions">
           <button type="button" class="btn-primary" :disabled="continueLoading" @click="startLearning">
+            <RichIcon name="play" :size="18" />
             <span>{{ primaryActionTitle }}</span>
             <span v-if="primaryActionMeta" class="btn-primary__meta">{{ primaryActionMeta }}</span>
           </button>
           <RouterLink :to="{ path: '/review', query: { from: 'home' } }" class="btn-quiet">
+            <RichIcon name="layers" :size="17" class="btn-quiet__icon" />
             <span>今日复习</span>
             <span class="badge-count" :class="{ 'is-warn': dueReviewCount > 0 }">
               {{ reviewState.loaded && !reviewState.error ? dueReviewCount : wrongState.loaded ? wrongCount : '—' }}
@@ -38,17 +40,34 @@
         </div>
 
         <form class="ask-bar" @submit.prevent="submitInlineAsk">
-          <AppIcon name="spark" :size="16" class="ask-bar__icon" />
+          <RichIcon name="fc-bot" :size="20" class="ask-bar__icon" />
           <input
             v-model="inlineQuestion"
             type="text"
             :placeholder="`向${ASSISTANT_NAME}提问，如：对比两个核心概念的异同`"
             :aria-label="`向${ASSISTANT_NAME}提问`"
           />
-          <button type="submit" class="ask-bar__btn">问 {{ ASSISTANT_NAME }}</button>
+          <button type="submit" class="ask-bar__btn">
+            <RichIcon name="send" :size="15" />
+            <span>问 {{ ASSISTANT_NAME }}</span>
+          </button>
         </form>
       </div>
     </section>
+
+    <!-- 高频图标快捷入口（Microsoft Fluent Color 图标） -->
+    <nav class="quick-strip" aria-label="高频学习入口">
+      <RouterLink v-for="entry in quickEntries" :key="entry.path" :to="entry.to" class="quick-pill surface">
+        <span class="quick-pill__icon">
+          <RichIcon :name="entry.icon" :size="24" />
+        </span>
+        <span class="quick-pill__text">
+          <strong>{{ entry.label }}</strong>
+          <small>{{ entry.hint }}</small>
+        </span>
+        <AppIcon name="chevron-right" :size="15" class="quick-pill__arrow" />
+      </RouterLink>
+    </nav>
 
     <!-- 非对称双栏学习工作台 -->
     <div class="desk-grid">
@@ -94,13 +113,21 @@
           :total="materialTotal"
           @reload="loadMaterials"
         />
-        <section v-if="weakPoints.length" class="weak-mini surface reveal" style="--i: 3" aria-labelledby="weak-mini-title">
+        <section
+          v-if="weakPoints.length"
+          class="weak-mini surface reveal"
+          style="--i: 3"
+          aria-labelledby="weak-mini-title"
+        >
           <header class="weak-mini__head">
-            <div>
-              <h2 id="weak-mini-title">近期薄弱知识点</h2>
-              <p>根据练习作答掌握度自动排序</p>
+            <div class="weak-mini__title-wrap">
+              <span class="card-icon-badge"><RichIcon name="fc-lightbulb" :size="22" /></span>
+              <div>
+                <h2 id="weak-mini-title">近期薄弱知识点</h2>
+                <p>根据练习作答掌握度自动排序</p>
+              </div>
             </div>
-            <RouterLink to="/mastery" class="text-link">去强化</RouterLink>
+            <RouterLink to="/mastery" class="text-link">去强化<AppIcon name="arrow-right" :size="14" /></RouterLink>
           </header>
           <ul class="weak-mini__list">
             <li
@@ -139,7 +166,9 @@ import {
   type StudyPlanTodayOverview
 } from '@/api/modules/studyPlan'
 import { getWrongQuestionPageApi } from '@/api/modules/wrongQuestion'
+import type { RichIconName } from '@/assets/icons/iconifyIcons'
 import AppIcon from '@/components/AppIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import type { ContinuePractice } from '@/components/dashboard/DashboardContinueCard.vue'
 import DashboardRecentCard from '@/components/dashboard/DashboardRecentCard.vue'
 import DashboardTodayPlanCard from '@/components/dashboard/DashboardTodayPlanCard.vue'
@@ -172,6 +201,39 @@ const greetingText = computed(() => {
   const name = userStore.profile?.nickname || userStore.profile?.username
   return name ? `${greetingPrefix.value}，${name}` : `${greetingPrefix.value}，继续今天的节奏`
 })
+
+const quickEntries = computed<
+  { path: string; to: { path: string; query?: Record<string, string> }; label: string; hint: string; icon: RichIconName }[]
+>(() => [
+  {
+    path: '/resources',
+    to: { path: '/resources', query: { from: 'home' } },
+    label: '找资料',
+    hint: '发现课程教材与讲义',
+    icon: 'fc-library'
+  },
+  {
+    path: '/notes',
+    to: { path: '/notes' },
+    label: '我的笔记',
+    hint: '记录摘录与解题思路',
+    icon: 'fc-notebook'
+  },
+  {
+    path: '/wrong-questions',
+    to: { path: '/wrong-questions', query: { from: 'home' } },
+    label: '错题本',
+    hint: wrongState.loaded && !wrongState.error ? `待复盘 ${wrongCount.value} 道错题` : '针对薄弱点反复巩固',
+    icon: 'fc-error'
+  },
+  {
+    path: '/study-plan',
+    to: { path: '/study-plan' },
+    label: '学习计划',
+    hint: planOverview.value?.activePlan ? `已坚持 ${planOverview.value.streakDays} 天` : 'AI 拆解每日备考节奏',
+    icon: 'fc-calendar'
+  }
+])
 
 /** 每块数据单独加载、单独失败，一个接口出错不影响其他卡片。 */
 const useSection = () => reactive({ loading: true, loaded: false, error: false })
@@ -282,7 +344,6 @@ const handleTogglePlanTask = async (task: StudyPlanTaskItem) => {
   }
 }
 
-// 未交卷的练习只保存在本机草稿里（练习记录接口只返回已提交的练习）。
 const draft = ref<ContinuePractice | null>(null)
 const draftState = useSection()
 const loadDraft = () =>
@@ -387,9 +448,9 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: end;
-  gap: 24px 28px;
-  padding-bottom: 24px;
-  margin-bottom: 24px;
+  gap: 22px 28px;
+  padding-bottom: 22px;
+  margin-bottom: 20px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -406,24 +467,22 @@ onUnmounted(() => {
 .desk-date {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.desk-date__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand);
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 500;
 }
 
 .desk-greeting {
   margin: 0;
   color: var(--text);
   font-family: var(--font-serif);
-  font-size: clamp(24px, 2.5vw, 30px);
+  font-size: clamp(24px, 2.4vw, 30px);
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: 0.015em;
@@ -461,33 +520,40 @@ onUnmounted(() => {
   gap: 10px;
 }
 
+/* 雕塑质感主按钮 */
 .btn-primary {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: 44px;
-  padding: 0 18px;
-  border: 1px solid var(--brand);
+  padding: 0 18px 0 15px;
+  border: 1px solid color-mix(in srgb, var(--brand-hover) 65%, var(--brand));
   border-radius: 12px;
-  background: var(--brand);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 88%, #ffffff 12%) 0%, var(--brand) 100%);
   color: var(--on-brand);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    0 6px 16px -6px color-mix(in srgb, var(--brand) 52%, transparent);
   transition:
-    background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease,
-    transform var(--duration-fast) ease;
+    transform var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    filter var(--duration-fast) ease;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--brand-hover);
-  border-color: var(--brand-hover);
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 26%),
+    0 10px 20px -8px color-mix(in srgb, var(--brand) 58%, transparent);
 }
 
 .btn-primary:active:not(:disabled) {
-  transform: scale(0.99);
+  transform: translateY(0);
 }
 
 .btn-primary:disabled {
@@ -504,27 +570,35 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
+/* 雕塑质感次按钮 */
 .btn-quiet {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 44px;
-  padding: 0 16px;
+  padding: 0 16px 0 14px;
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  background: var(--panel);
+  background: linear-gradient(180deg, var(--panel) 0%, var(--panel-hover) 100%);
   color: var(--text);
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 45%),
+    var(--shadow-sm);
   transition:
     border-color var(--duration-fast) ease,
-    background-color var(--duration-fast) ease;
+    transform var(--duration-fast) ease;
+}
+
+.btn-quiet__icon {
+  color: var(--brand);
 }
 
 .btn-quiet:hover {
   border-color: var(--brand);
-  background: var(--brand-light);
+  transform: translateY(-1px);
 }
 
 .badge-count {
@@ -550,14 +624,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 44px;
-  padding: 4px 5px 4px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  height: 46px;
+  padding: 5px 5px 5px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
   background: var(--panel);
-  transition:
-    border-color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease;
+  box-shadow: var(--shadow-sm);
 }
 
 .ask-bar:focus-within {
@@ -567,7 +639,6 @@ onUnmounted(() => {
 
 .ask-bar__icon {
   flex-shrink: 0;
-  color: var(--brand);
 }
 
 .ask-bar input {
@@ -586,10 +657,13 @@ onUnmounted(() => {
 }
 
 .ask-bar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, transparent);
+  border-radius: 9px;
   background: var(--brand-light);
   color: var(--brand);
   font: inherit;
@@ -597,14 +671,78 @@ onUnmounted(() => {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
 }
 
 .ask-bar__btn:hover {
+  border-color: var(--brand);
   background: var(--brand);
   color: var(--on-brand);
+}
+
+/* 高频彩色图标快捷入口 */
+.quick-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.quick-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.quick-pill:hover {
+  border-color: color-mix(in srgb, var(--brand) 36%, var(--line));
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
+}
+
+.quick-pill__icon {
+  display: grid;
+  flex: 0 0 40px;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
+}
+
+.quick-pill__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.quick-pill__text strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.quick-pill__text small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-pill__arrow {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 
 /* 非对称双栏 */
@@ -637,6 +775,24 @@ onUnmounted(() => {
   margin-bottom: 14px;
 }
 
+.weak-mini__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.card-icon-badge {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
+}
+
 .weak-mini__head h2 {
   margin: 0;
   color: var(--text);
@@ -645,7 +801,7 @@ onUnmounted(() => {
 }
 
 .weak-mini__head p {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -711,6 +867,9 @@ onUnmounted(() => {
   .desk-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .quick-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 760px) {
@@ -718,6 +877,16 @@ onUnmounted(() => {
     gap: 16px;
     padding-bottom: 18px;
     margin-bottom: 16px;
+  }
+  .quick-strip {
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .quick-pill {
+    padding: 11px 12px;
+  }
+  .quick-pill__arrow {
+    display: none;
   }
   .desk-grid,
   .desk-col {

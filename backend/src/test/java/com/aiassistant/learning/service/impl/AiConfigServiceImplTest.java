@@ -482,6 +482,74 @@ class AiConfigServiceImplTest {
         assertFalse(result.getEmbeddingApiKeyConfigured());
     }
 
+    @Test
+    void adminCanSaveChatModelIndependentlyWithoutEmbeddingKey() {
+        actAsAdmin();
+        global.setEmbeddingBaseUrl("https://other-embedding.example.test");
+        global.setEmbeddingApiKey(null);
+
+        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
+        request.setUpdateScope("CHAT");
+        request.setChatProviderType("DEEPSEEK");
+        request.setBaseUrl("https://api.deepseek.com");
+        request.setChatPath("/chat/completions");
+        request.setDefaultModel("deepseek-chat");
+        request.setApiKey("sk-deepseek-only-key");
+        request.setDefaultEmbeddingModel("ignored-when-scope-is-chat");
+
+        AiConfigVO result = service.updateGlobalConfig(USER_ID, request);
+
+        assertEquals("DEEPSEEK", result.getChatProviderType());
+        assertEquals("deepseek-chat", result.getDefaultModel());
+        assertEquals("test-embedding-model", result.getDefaultEmbeddingModel());
+        assertEquals("sk-deepseek-only-key", service.getResolvedConfig(USER_ID).apiKey());
+        assertNull(service.getResolvedConfig(USER_ID).embeddingApiKey());
+    }
+
+    @Test
+    void adminCanSaveEmbeddingModelIndependentlyWithoutChatKey() {
+        actAsAdmin();
+        global.setApiKey(null);
+        global.setBaseUrl("https://unconfigured-chat.example.test");
+
+        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
+        request.setUpdateScope("EMBEDDING");
+        request.setEmbeddingProviderType("ARK_MULTIMODAL_TEXT");
+        request.setEmbeddingBaseUrl("https://ark.cn-beijing.volces.com");
+        request.setEmbeddingPath("/api/v3/embeddings/multimodal");
+        request.setDefaultEmbeddingModel("doubao-embedding-vision");
+        request.setEmbeddingApiKey("ark-embedding-only-key");
+        request.setDefaultModel("ignored-when-scope-is-embedding");
+
+        AiConfigVO result = service.updateGlobalConfig(USER_ID, request);
+
+        assertEquals("ARK_MULTIMODAL_TEXT", result.getEmbeddingProviderType());
+        assertEquals("doubao-embedding-vision", result.getDefaultEmbeddingModel());
+        assertEquals("test-chat-model", result.getDefaultModel());
+        assertEquals("ark-embedding-only-key", cipher.decrypt(global.getEmbeddingApiKey()));
+    }
+
+    @Test
+    void adminCanSaveGeneralSettingsWithoutModifyingModelFields() {
+        actAsAdmin();
+        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
+        request.setUpdateScope("GENERAL");
+        request.setEnabled(true);
+        request.setMockMode(true);
+        request.setAutoSummary(false);
+        request.setAutoEmbedding(false);
+        request.setDefaultModel("should-not-overwrite");
+        request.setDefaultEmbeddingModel("should-not-overwrite");
+
+        AiConfigVO result = service.updateGlobalConfig(USER_ID, request);
+
+        assertTrue(result.getMockMode());
+        assertFalse(result.getAutoSummary());
+        assertFalse(result.getAutoEmbedding());
+        assertEquals("test-chat-model", result.getDefaultModel());
+        assertEquals("test-embedding-model", result.getDefaultEmbeddingModel());
+    }
+
     private AiConfig config(String scope, long userId) {
         AiConfig config = new AiConfig();
         config.setId(1L);

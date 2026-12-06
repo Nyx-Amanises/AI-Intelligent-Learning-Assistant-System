@@ -1,11 +1,14 @@
 <template>
   <section class="today-review-card surface" aria-labelledby="today-review-title" :aria-busy="loading">
     <header class="today-review-card__head">
-      <div>
-        <h2 id="today-review-title">今日待复习清单</h2>
-        <p class="today-review-card__sub">按艾宾浩斯遗忘曲线调度错题、薄弱知识点与记忆闪卡</p>
+      <div class="today-review-card__title-wrap">
+        <span class="card-icon"><RichIcon name="fc-bookmark" :size="22" /></span>
+        <div>
+          <h2 id="today-review-title">今日待复习清单</h2>
+          <p class="today-review-card__sub">按艾宾浩斯遗忘曲线调度错题、薄弱知识点与记忆闪卡</p>
+        </div>
       </div>
-      <RouterLink to="/review" class="text-link">去刷卡</RouterLink>
+      <RouterLink to="/review" class="text-link">去刷卡<AppIcon name="arrow-right" :size="14" /></RouterLink>
     </header>
 
     <div v-if="loading && !overview" class="today-review-card__loading" aria-hidden="true">
@@ -20,15 +23,15 @@
       <div class="today-review-card__stats">
         <div>
           <strong :class="{ 'is-warn': overview.dueCount > 0 }">{{ overview.dueCount }}</strong>
-          <span>今日待复习</span>
+          <span><RichIcon name="clock" :size="13" />今日待复习</span>
         </div>
         <div>
           <strong>{{ overview.reviewedTodayCount }}</strong>
-          <span>今日已完成</span>
+          <span><RichIcon name="check" :size="13" />今日已完成</span>
         </div>
         <div>
           <strong>{{ overview.streakDays }} 天</strong>
-          <span>连续打卡</span>
+          <span><RichIcon name="fire" :size="13" />连续打卡</span>
         </div>
       </div>
 
@@ -54,7 +57,7 @@
       </ul>
       <div v-else class="today-review-card__done">
         <p>今日待复习已清零，去学习总结或个人笔记一键转闪卡，提前巩固核心考点。</p>
-        <RouterLink to="/review" class="text-link">进入间隔复习</RouterLink>
+        <RouterLink to="/review" class="text-link">进入间隔复习<AppIcon name="arrow-right" :size="14" /></RouterLink>
       </div>
     </template>
   </section>
@@ -64,6 +67,7 @@
 import { RouterLink } from 'vue-router'
 import type { ReviewSourceType, ReviewTodayOverview } from '@/api/modules/review'
 import AppIcon from '@/components/AppIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import { formatReviewSourceType } from '@/components/review/reviewHelpers'
 
 defineProps<{
@@ -95,6 +99,22 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   justify-content: space-between;
   gap: 12px;
 }
+.today-review-card__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+.card-icon {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line-subtle, var(--line));
+  border-radius: 11px;
+  background: var(--bg);
+}
 .today-review-card__head h2 {
   margin: 0;
   color: var(--text);
@@ -102,7 +122,7 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   font-weight: 600;
 }
 .today-review-card__sub {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -125,7 +145,7 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
 .today-review-card__stats div {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   padding: 0 16px;
 }
 .today-review-card__stats div + div {
@@ -143,6 +163,9 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   color: var(--red);
 }
 .today-review-card__stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -163,7 +186,6 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   border-radius: 10px;
   color: inherit;
   text-decoration: none;
-  transition: background-color 0.16s ease;
 }
 .today-review-card__row:hover {
   background: var(--panel-hover);

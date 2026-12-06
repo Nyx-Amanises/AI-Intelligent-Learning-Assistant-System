@@ -20,16 +20,19 @@ export interface QuestionGeneratePayload {
   knowledgePoints?: string[]
 }
 
+export type AiConfigUpdateScope = 'ALL' | 'GENERAL' | 'CHAT' | 'EMBEDDING'
+
 export interface AiConfigPayload {
-  enabled: boolean
-  mockMode: boolean
+  updateScope?: AiConfigUpdateScope
+  enabled?: boolean
+  mockMode?: boolean
   autoSummary?: boolean
   autoEmbedding?: boolean
   chatProviderType?: string
-  baseUrl: string
-  chatPath: string
+  baseUrl?: string
+  chatPath?: string
   apiKey?: string
-  defaultModel: string
+  defaultModel?: string
   embeddingProviderType?: string
   embeddingBaseUrl?: string
   embeddingPath?: string

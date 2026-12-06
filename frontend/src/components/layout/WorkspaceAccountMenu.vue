@@ -203,7 +203,13 @@ const handleAvatarChange = async (event: Event) => {
 }
 @media (max-width: 760px) {
   .account-menu__trigger {
-    padding-right: 3px;
+    height: 40px;
+    padding: 2px;
+  }
+  .account-menu__avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
   }
   .account-menu__chevron {
     display: none;

@@ -16,8 +16,8 @@ export const DEFAULT_THEME: ThemeMode = 'light'
 export const THEME_OPTIONS: ThemeOption[] = [
   {
     key: 'light',
-    label: '珍珠白',
-    hint: '清透珍珠白底色，适合日常专注学习',
+    label: '白天',
+    hint: '清透白底黑字，适合日常专注学习',
     icon: 'sun',
     color: '#f6f7f6'
   },

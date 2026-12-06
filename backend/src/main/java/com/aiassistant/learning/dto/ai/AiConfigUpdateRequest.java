@@ -11,6 +11,11 @@ import lombok.Data;
 public class AiConfigUpdateRequest {
 
     /**
+     * 更新范围：ALL（默认，全部配置）/ GENERAL（仅使用方式与自动化开关）/ CHAT（仅对话模型）/ EMBEDDING（仅向量模型）。
+     */
+    private String updateScope;
+
+    /**
      * 是否启用真实 AI 能力。
      */
     private Boolean enabled;

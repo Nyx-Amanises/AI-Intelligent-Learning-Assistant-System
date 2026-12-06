@@ -39,23 +39,14 @@
             :title="opt.label + '：' + opt.hint"
             @click="handleThemeCommand(opt.key)"
           >
-            <AppIcon :name="opt.icon" :size="15" />
+            <RichIcon :name="themeRichIcon(opt.key)" :size="16" />
           </button>
         </div>
         <WorkspaceAccountMenu />
       </div>
     </div>
     <div class="mobile-topbar" :class="{ 'mobile-topbar--home': isHome }">
-      <button
-        v-if="isHome"
-        type="button"
-        class="mobile-topbar__button"
-        :aria-label="'切换主题，当前：' + currentThemeOption.label"
-        :title="'切换主题（当前：' + currentThemeOption.label + '）'"
-        @click="handleCycleTheme"
-      >
-        <AppIcon :name="currentThemeOption.icon" :size="20" />
-      </button>
+      <WorkspaceAccountMenu v-if="isHome" class="mobile-topbar__account" />
       <RouterLink v-else :to="mobileBack.path" class="mobile-topbar__button" :aria-label="mobileBack.label">
         <MobileIcon :name="mobileBack.path === '/dashboard' ? 'down' : 'back'" :size="24" />
       </RouterLink>
@@ -77,9 +68,21 @@
         </nav>
         <span v-else class="mobile-topbar__title">{{ mobileTitle }}</span>
       </template>
-      <button type="button" class="mobile-topbar__button" aria-label="搜索资料或页面" @click="emit('search')">
-        <MobileIcon name="search" :size="23" />
-      </button>
+      <div class="mobile-topbar__right">
+        <button
+          v-if="isHome"
+          type="button"
+          class="mobile-topbar__button"
+          :aria-label="'切换主题，当前：' + currentThemeOption.label"
+          :title="'切换主题（当前：' + currentThemeOption.label + '）'"
+          @click="handleCycleTheme"
+        >
+          <RichIcon :name="themeRichIcon(currentTheme)" :size="20" />
+        </button>
+        <button type="button" class="mobile-topbar__button" aria-label="搜索资料或页面" @click="emit('search')">
+          <MobileIcon name="search" :size="22" />
+        </button>
+      </div>
     </div>
   </header>
 </template>
@@ -90,6 +93,7 @@ import { ElMessage } from 'element-plus'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import WorkspaceAccountMenu from '@/components/layout/WorkspaceAccountMenu.vue'
 import { APP_NAME } from '@/config/brand'
 import { activeNavigationKey, findNavigationItem, primaryLinks } from '@/config/navigation'
@@ -170,6 +174,8 @@ const handleCycleTheme = () => {
   cycleTheme()
   ElMessage.success(`已切换到${currentThemeOption.value.label}主题`)
 }
+
+const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 'eye-care' ? 'leaf' : 'sun')
 </script>
 
 <style scoped>
@@ -384,16 +390,26 @@ const handleCycleTheme = () => {
   }
   .mobile-topbar {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
+    gap: 8px;
     height: 56px;
     padding: 0 12px;
+  }
+  .mobile-topbar__account {
+    justify-self: start;
+  }
+  .mobile-topbar__right {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: 2px;
   }
   .mobile-topbar__button {
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -407,8 +423,8 @@ const handleCycleTheme = () => {
   }
   .mobile-topbar__title {
     overflow: hidden;
-    font-size: 18px;
-    font-weight: 600;
+    font-size: 16px;
+    font-weight: 650;
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
