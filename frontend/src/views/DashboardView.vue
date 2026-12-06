@@ -26,12 +26,12 @@
       <div class="desk-controls">
         <div class="desk-actions">
           <button type="button" class="btn-primary" :disabled="continueLoading" @click="startLearning">
-            <RichIcon name="play" :size="18" />
+            <RichIcon name="play" :size="18" tone="inherit" />
             <span>{{ primaryActionTitle }}</span>
             <span v-if="primaryActionMeta" class="btn-primary__meta">{{ primaryActionMeta }}</span>
           </button>
           <RouterLink :to="{ path: '/review', query: { from: 'home' } }" class="btn-quiet">
-            <RichIcon name="layers" :size="17" class="btn-quiet__icon" />
+            <RichIcon name="layers" :size="17" />
             <span>今日复习</span>
             <span class="badge-count" :class="{ 'is-warn': dueReviewCount > 0 }">
               {{ reviewState.loaded && !reviewState.error ? dueReviewCount : wrongState.loaded ? wrongCount : '—' }}
@@ -40,7 +40,7 @@
         </div>
 
         <form class="ask-bar" @submit.prevent="submitInlineAsk">
-          <RichIcon name="fc-bot" :size="20" class="ask-bar__icon" />
+          <RichIcon name="spark" :size="19" class="ask-bar__icon" />
           <input
             v-model="inlineQuestion"
             type="text"
@@ -48,18 +48,18 @@
             :aria-label="`向${ASSISTANT_NAME}提问`"
           />
           <button type="submit" class="ask-bar__btn">
-            <RichIcon name="send" :size="15" />
+            <RichIcon name="send" :size="15" tone="inherit" />
             <span>问 {{ ASSISTANT_NAME }}</span>
           </button>
         </form>
       </div>
     </section>
 
-    <!-- 高频图标快捷入口（Microsoft Fluent Color 图标） -->
+    <!-- 高频图标快捷入口（iconfont.cn 统一双色线性） -->
     <nav class="quick-strip" aria-label="高频学习入口">
       <RouterLink v-for="entry in quickEntries" :key="entry.path" :to="entry.to" class="quick-pill surface">
         <span class="quick-pill__icon">
-          <RichIcon :name="entry.icon" :size="24" />
+          <RichIcon :name="entry.icon" :size="22" :tone="entry.tone" />
         </span>
         <span class="quick-pill__text">
           <strong>{{ entry.label }}</strong>
@@ -121,7 +121,7 @@
         >
           <header class="weak-mini__head">
             <div class="weak-mini__title-wrap">
-              <span class="card-icon-badge"><RichIcon name="fc-lightbulb" :size="22" /></span>
+              <span class="card-icon-badge"><RichIcon name="target" :size="21" tone="warn" /></span>
               <div>
                 <h2 id="weak-mini-title">近期薄弱知识点</h2>
                 <p>根据练习作答掌握度自动排序</p>
@@ -203,35 +203,46 @@ const greetingText = computed(() => {
 })
 
 const quickEntries = computed<
-  { path: string; to: { path: string; query?: Record<string, string> }; label: string; hint: string; icon: RichIconName }[]
+  {
+    path: string
+    to: { path: string; query?: Record<string, string> }
+    label: string
+    hint: string
+    icon: RichIconName
+    tone: 'default' | 'warn'
+  }[]
 >(() => [
   {
     path: '/resources',
     to: { path: '/resources', query: { from: 'home' } },
     label: '找资料',
     hint: '发现课程教材与讲义',
-    icon: 'fc-library'
+    icon: 'library',
+    tone: 'default'
   },
   {
     path: '/notes',
     to: { path: '/notes' },
     label: '我的笔记',
     hint: '记录摘录与解题思路',
-    icon: 'fc-notebook'
+    icon: 'notebook',
+    tone: 'default'
   },
   {
     path: '/wrong-questions',
     to: { path: '/wrong-questions', query: { from: 'home' } },
     label: '错题本',
     hint: wrongState.loaded && !wrongState.error ? `待复盘 ${wrongCount.value} 道错题` : '针对薄弱点反复巩固',
-    icon: 'fc-error'
+    icon: 'wrong',
+    tone: 'warn'
   },
   {
     path: '/study-plan',
     to: { path: '/study-plan' },
     label: '学习计划',
     hint: planOverview.value?.activePlan ? `已坚持 ${planOverview.value.streakDays} 天` : 'AI 拆解每日备考节奏',
-    icon: 'fc-calendar'
+    icon: 'calendar',
+    tone: 'default'
   }
 ])
 

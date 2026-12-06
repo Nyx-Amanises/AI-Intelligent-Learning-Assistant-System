@@ -2,7 +2,7 @@
   <section class="week-card surface" aria-labelledby="week-card-title">
     <header class="week-card__head">
       <div class="week-card__title-wrap">
-        <span class="card-icon"><RichIcon name="fc-trending" :size="22" /></span>
+        <span class="card-icon"><RichIcon name="trending" :size="21" /></span>
         <div>
           <h2 id="week-card-title">近 7 天学习节奏</h2>
           <p v-if="rangeLabel">{{ rangeLabel }}</p>
@@ -45,15 +45,15 @@
       </div>
       <dl class="week-card__stats">
         <div>
-          <dt><RichIcon name="medal" :size="13" />正确率</dt>
+          <dt><RichIcon name="medal" :size="13" tone="muted" />正确率</dt>
           <dd>{{ accuracyText }}</dd>
         </div>
         <div>
-          <dt><RichIcon name="clock" :size="13" />练习时长</dt>
+          <dt><RichIcon name="clock" :size="13" tone="muted" />练习时长</dt>
           <dd>{{ durationText }}</dd>
         </div>
         <div>
-          <dt><RichIcon name="clipboard" :size="13" />作答</dt>
+          <dt><RichIcon name="clipboard" :size="13" tone="muted" />作答</dt>
           <dd>{{ attempts }} 题</dd>
         </div>
       </dl>

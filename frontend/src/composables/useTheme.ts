@@ -17,21 +17,21 @@ export const THEME_OPTIONS: ThemeOption[] = [
   {
     key: 'light',
     label: '白天',
-    hint: '清透白底黑字，适合日常专注学习',
+    hint: '白天',
     icon: 'sun',
-    color: '#f6f7f6'
+    color: '#ffffff'
   },
   {
     key: 'eye-care',
     label: '护眼',
-    hint: '柔和低眩光浅纸色，适合长时间阅读',
+    hint: '护眼',
     icon: 'leaf',
     color: '#eceae0'
   },
   {
     key: 'dark',
     label: '黑夜',
-    hint: '深邃墨玉夜色，夜间刷题不刺眼',
+    hint: '黑夜',
     icon: 'moon',
     color: '#181f1d'
   }
@@ -57,7 +57,7 @@ const applyThemeToDom = (theme: ThemeMode, instant = false) => {
   }
   const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (themeMeta) {
-    themeMeta.content = theme === 'dark' ? '#101413' : theme === 'eye-care' ? '#eceae0' : '#f6f7f6'
+    themeMeta.content = theme === 'dark' ? '#101413' : theme === 'eye-care' ? '#eceae0' : '#ffffff'
   }
 }
 

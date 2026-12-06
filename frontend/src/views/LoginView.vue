@@ -11,12 +11,12 @@
               type="button"
               class="login-theme-btn"
               :class="{ 'is-active': currentTheme === opt.key }"
-              :aria-label="opt.label + '主题'"
+              :aria-label="opt.label"
               :aria-pressed="currentTheme === opt.key"
               :title="opt.label"
               @click="handleSelectTheme(opt.key)"
             >
-              <RichIcon :name="themeRichIcon(opt.key)" :size="15" />
+              <RichIcon :name="themeRichIcon(opt.key)" :size="15" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
             </button>
           </div>
         </div>
@@ -44,7 +44,7 @@
               :disabled="submitting"
               @click="switchMode('register')"
             >
-              <RichIcon name="rocket" :size="16" />
+              <RichIcon name="register" :size="16" :tone="mode === 'register' ? 'default' : 'muted'" />
               <span>创建账号</span>
             </button>
           </div>
@@ -65,11 +65,11 @@
           </header>
 
           <p v-if="registrationNotice" class="auth-notice auth-notice--success" role="status">
-            <RichIcon name="check" :size="17" />
+            <RichIcon name="shield" :size="17" />
             <span>{{ registrationNotice }}</span>
           </p>
           <p v-if="submitError" class="auth-notice auth-notice--error" role="alert">
-            <RichIcon name="danger" :size="17" />
+            <RichIcon name="wrong" :size="17" tone="warn" />
             <span>{{ submitError }}</span>
           </p>
 
@@ -243,7 +243,7 @@
               <div v-if="isRegister" class="auth-field">
                 <label for="auth-nickname">昵称</label>
                 <div class="auth-input-wrap">
-                  <RichIcon name="stars" :size="17" class="auth-input-icon" />
+                  <RichIcon name="notebook" :size="17" class="auth-input-icon" />
                   <input
                     id="auth-nickname"
                     v-model="form.nickname"
@@ -388,7 +388,7 @@
       <aside class="login-visual" aria-labelledby="login-visual-title">
         <figure class="login-visual__copy" aria-live="polite" aria-atomic="true">
           <div class="login-visual__pill">
-            <RichIcon name="fc-bot" :size="18" />
+            <RichIcon name="bot" :size="18" />
             <span>RAG 资料检索 · 自适应复习</span>
           </div>
           <blockquote class="login-visual__quote">
@@ -402,7 +402,7 @@
 
         <div class="login-visual__cards" aria-hidden="true">
           <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="fc-library" :size="24" /></span>
+            <span class="visual-card__icon"><RichIcon name="library" :size="24" /></span>
             <div class="visual-card__body">
               <strong>资料问答与溯源引用</strong>
               <p>导入 PDF、Word 与笔记，按语义召回原文段落并附可核对出处。</p>
@@ -410,7 +410,7 @@
           </div>
 
           <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="fc-calendar" :size="24" /></span>
+            <span class="visual-card__icon"><RichIcon name="calendar" :size="24" /></span>
             <div class="visual-card__body">
               <strong>学习计划与日历打卡</strong>
               <p>按备考倒计时与薄弱项自动拆解每日阅读、错题与小测任务。</p>
@@ -418,7 +418,7 @@
           </div>
 
           <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="fc-bookmark" :size="24" /></span>
+            <span class="visual-card__icon"><RichIcon name="layers" :size="24" /></span>
             <div class="visual-card__body">
               <strong>SM-2 遗忘曲线闪卡</strong>
               <p>自动评估知识点留存率，在即将遗忘前提醒巩固，减少重复刷题。</p>
@@ -426,7 +426,7 @@
           </div>
 
           <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="fc-trending" :size="24" /></span>
+            <span class="visual-card__icon"><RichIcon name="trending" :size="24" /></span>
             <div class="visual-card__body">
               <strong>掌握度诊断与趋势统计</strong>
               <p>汇总近 7 天练习节奏与错题频次，清晰定位需要优先突破的考点。</p>

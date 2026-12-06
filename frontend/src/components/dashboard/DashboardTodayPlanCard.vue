@@ -2,7 +2,7 @@
   <section class="today-plan-card surface" aria-labelledby="today-plan-title" :aria-busy="loading">
     <header class="today-plan-card__head">
       <div class="today-plan-card__title-wrap">
-        <span class="card-icon"><RichIcon name="fc-calendar" :size="22" /></span>
+        <span class="card-icon"><RichIcon name="calendar" :size="21" /></span>
         <div>
           <h2 id="today-plan-title">今日学习计划 · 日历打卡</h2>
           <p class="today-plan-card__sub">
@@ -50,8 +50,8 @@
             今日进度 <strong>{{ overview.todayCompletedTasks }} / {{ overview.todayTotalTasks }}</strong>
           </span>
           <span class="today-plan-card__bar-meta">
-            <span class="meta-inline"><RichIcon name="clock" :size="14" />预计 {{ overview.todayEstimatedMinutes }} 分钟</span>
-            <span class="meta-inline meta-inline--brand"><RichIcon name="fire" :size="14" />连续打卡 {{ overview.streakDays }} 天</span>
+            <span class="meta-inline"><RichIcon name="clock" :size="14" tone="muted" />预计 {{ overview.todayEstimatedMinutes }} 分钟</span>
+            <span class="meta-inline meta-inline--brand"><RichIcon name="streak" :size="14" />连续打卡 {{ overview.streakDays }} 天</span>
           </span>
         </div>
         <div class="today-plan-progress__track" aria-hidden="true">

@@ -2,7 +2,7 @@
   <section class="recent-card surface" aria-labelledby="recent-card-title" :aria-busy="loading">
     <header class="recent-card__head">
       <div class="recent-card__title-wrap">
-        <span class="card-icon"><RichIcon name="fc-document" :size="22" /></span>
+        <span class="card-icon"><RichIcon name="document" :size="21" /></span>
         <div>
           <h2 id="recent-card-title">最近资料</h2>
           <p>已解析分块并纳入 RAG 知识检索</p>

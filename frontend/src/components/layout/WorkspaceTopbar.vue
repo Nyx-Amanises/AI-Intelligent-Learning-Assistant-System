@@ -34,12 +34,12 @@
             type="button"
             class="topbar__theme-btn"
             :class="{ 'is-active': currentTheme === opt.key }"
-            :aria-label="opt.label + '主题'"
+            :aria-label="opt.label"
             :aria-pressed="currentTheme === opt.key"
-            :title="opt.label + '：' + opt.hint"
+            :title="opt.label"
             @click="handleThemeCommand(opt.key)"
           >
-            <RichIcon :name="themeRichIcon(opt.key)" :size="16" />
+            <RichIcon :name="themeRichIcon(opt.key)" :size="16" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
           </button>
         </div>
         <WorkspaceAccountMenu />
@@ -73,8 +73,8 @@
           v-if="isHome"
           type="button"
           class="mobile-topbar__button"
-          :aria-label="'切换主题，当前：' + currentThemeOption.label"
-          :title="'切换主题（当前：' + currentThemeOption.label + '）'"
+          :aria-label="currentThemeOption.label"
+          :title="currentThemeOption.label"
           @click="handleCycleTheme"
         >
           <RichIcon :name="themeRichIcon(currentTheme)" :size="20" />

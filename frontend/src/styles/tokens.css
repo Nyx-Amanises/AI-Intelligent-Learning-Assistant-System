@@ -6,22 +6,22 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  /* 背景与线条：清透珍珠白层次 */
-  --bg: #f6f7f6;
-  --bg-secondary: #eef1f0;
-  --bg-stage: #edf1ef;
+  /* 背景与线条：纯净白天层次（零偏黄） */
+  --bg: #fafafa;
+  --bg-secondary: #f2f4f5;
+  --bg-stage: #f5f7f8;
   --panel: #ffffff;
-  --panel-hover: #f8faf9;
-  --line: #e3e8e6;
-  --line-strong: #cbd3d0;
-  --line-subtle: #eef1f0;
+  --panel-hover: #f8f9fa;
+  --line: #e9edf0;
+  --line-strong: #d5dce0;
+  --line-subtle: #f1f4f6;
 
   /* 文字：正文、次要、辅助 */
   --text: #18221f;
   --text-secondary: #4d5b56;
   --muted: #7a8782;
 
-  /* 主品牌色：深松烟绿（克制、高对比、与珍珠白浑然一体） */
+  /* 主品牌色：深松烟绿 */
   --brand: #1b5e4b;
   --brand-hover: #144a3b;
   --brand-ink: #0f3b2e;
@@ -34,7 +34,7 @@
   --mobile-accent-hover: #144a3b;
   --mobile-on-accent: #ffffff;
   --cinnabar: #c24938;
-  --topbar-bg: rgb(246 247 246 / 90%);
+  --topbar-bg: rgb(255 255 255 / 92%);
 
   /* 语义状态色 */
   --accent: #94641b;

@@ -2,7 +2,7 @@
   <section class="today-review-card surface" aria-labelledby="today-review-title" :aria-busy="loading">
     <header class="today-review-card__head">
       <div class="today-review-card__title-wrap">
-        <span class="card-icon"><RichIcon name="fc-bookmark" :size="22" /></span>
+        <span class="card-icon"><RichIcon name="layers" :size="21" /></span>
         <div>
           <h2 id="today-review-title">今日待复习清单</h2>
           <p class="today-review-card__sub">按艾宾浩斯遗忘曲线调度错题、薄弱知识点与记忆闪卡</p>
@@ -23,15 +23,15 @@
       <div class="today-review-card__stats">
         <div>
           <strong :class="{ 'is-warn': overview.dueCount > 0 }">{{ overview.dueCount }}</strong>
-          <span><RichIcon name="clock" :size="13" />今日待复习</span>
+          <span><RichIcon name="clock" :size="13" tone="muted" />今日待复习</span>
         </div>
         <div>
           <strong>{{ overview.reviewedTodayCount }}</strong>
-          <span><RichIcon name="check" :size="13" />今日已完成</span>
+          <span><RichIcon name="shield" :size="13" tone="muted" />今日已完成</span>
         </div>
         <div>
           <strong>{{ overview.streakDays }} 天</strong>
-          <span><RichIcon name="fire" :size="13" />连续打卡</span>
+          <span><RichIcon name="streak" :size="13" tone="muted" />连续打卡</span>
         </div>
       </div>
 

@@ -2,6 +2,7 @@
   <!-- eslint-disable vue/no-v-html -->
   <svg
     class="rich-icon"
+    :class="`rich-icon--${tone}`"
     :width="sizeValue"
     :height="sizeValue"
     :viewBox="icon.viewBox"
@@ -21,9 +22,11 @@ const props = withDefaults(
   defineProps<{
     name: RichIconName
     size?: number | string
+    tone?: 'default' | 'inherit' | 'warn' | 'muted'
   }>(),
   {
-    size: 20
+    size: 20,
+    tone: 'default'
   }
 )
 
@@ -35,5 +38,21 @@ const icon = computed(() => RICH_ICONS[props.name])
 .rich-icon {
   display: block;
   flex: 0 0 auto;
+}
+.rich-icon--default {
+  --rich-ink: var(--text);
+  --rich-accent: var(--brand);
+}
+.rich-icon--inherit {
+  --rich-ink: currentColor;
+  --rich-accent: currentColor;
+}
+.rich-icon--warn {
+  --rich-ink: var(--text);
+  --rich-accent: var(--red);
+}
+.rich-icon--muted {
+  --rich-ink: var(--muted);
+  --rich-accent: var(--brand);
 }
 </style>
