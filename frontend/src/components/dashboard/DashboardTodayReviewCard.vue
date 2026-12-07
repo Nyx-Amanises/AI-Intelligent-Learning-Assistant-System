@@ -2,7 +2,7 @@
   <section class="today-review-card surface" aria-labelledby="today-review-title" :aria-busy="loading">
     <header class="today-review-card__head">
       <div class="today-review-card__title-wrap">
-        <span class="card-icon"><RichIcon name="layers" :size="21" /></span>
+        <span class="card-icon"><RichIcon name="layers" :size="20" tone="inherit" /></span>
         <div>
           <h2 id="today-review-title">今日待复习清单</h2>
           <p class="today-review-card__sub">按艾宾浩斯遗忘曲线调度错题、薄弱知识点与记忆闪卡</p>
@@ -21,17 +21,17 @@
     </div>
     <template v-else-if="overview">
       <div class="today-review-card__stats">
-        <div>
+        <div class="review-stat review-stat--coral">
           <strong :class="{ 'is-warn': overview.dueCount > 0 }">{{ overview.dueCount }}</strong>
-          <span><RichIcon name="clock" :size="13" tone="muted" />今日待复习</span>
+          <span><RichIcon name="clock" :size="13" tone="inherit" />今日待复习</span>
         </div>
-        <div>
+        <div class="review-stat review-stat--mint">
           <strong>{{ overview.reviewedTodayCount }}</strong>
-          <span><RichIcon name="shield" :size="13" tone="muted" />今日已完成</span>
+          <span><RichIcon name="shield" :size="13" tone="inherit" />今日已完成</span>
         </div>
-        <div>
+        <div class="review-stat review-stat--amber">
           <strong>{{ overview.streakDays }} 天</strong>
-          <span><RichIcon name="streak" :size="13" tone="muted" />连续打卡</span>
+          <span><RichIcon name="streak" :size="13" tone="inherit" />连续打卡</span>
         </div>
       </div>
 
@@ -111,9 +111,9 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid var(--line-subtle, var(--line));
   border-radius: 11px;
-  background: var(--bg);
+  background: color-mix(in srgb, #4075d6 12%, var(--panel));
+  color: #4075d6;
 }
 .today-review-card__head h2 {
   margin: 0;
@@ -131,25 +131,32 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   align-items: center;
   flex-shrink: 0;
   min-height: 32px;
+  color: #4075d6;
   font-size: 13px;
 }
 .today-review-card__stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   margin-top: 16px;
-  padding: 12px 0;
-  border: 1px solid var(--line-subtle, var(--line));
-  border-radius: 12px;
-  background: var(--bg);
 }
-.today-review-card__stats div {
+.review-stat {
+  --stat-accent: #4075d6;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 0 16px;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--stat-accent) 7.5%, var(--panel));
 }
-.today-review-card__stats div + div {
-  border-left: 1px solid var(--line);
+.review-stat--coral {
+  --stat-accent: #cf5a45;
+}
+.review-stat--mint {
+  --stat-accent: #228f7a;
+}
+.review-stat--amber {
+  --stat-accent: #b88016;
 }
 .today-review-card__stats strong {
   color: var(--text);
@@ -160,14 +167,15 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   font-variant-numeric: tabular-nums;
 }
 .today-review-card__stats strong.is-warn {
-  color: var(--red);
+  color: #cf5a45;
 }
 .today-review-card__stats span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--muted);
+  color: var(--stat-accent);
   font-size: 12px;
+  font-weight: 500;
 }
 .today-review-card__list {
   margin: 12px 0 0;
@@ -249,10 +257,10 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--brand);
+  background: linear-gradient(90deg, #228f7a, #238697);
 }
 .retention-bar.is-low i {
-  background: var(--red);
+  background: #cf5a45;
 }
 .today-review-card__go {
   color: var(--muted);

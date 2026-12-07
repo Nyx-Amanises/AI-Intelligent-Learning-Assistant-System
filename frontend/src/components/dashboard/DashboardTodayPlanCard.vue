@@ -2,7 +2,7 @@
   <section class="today-plan-card surface" aria-labelledby="today-plan-title" :aria-busy="loading">
     <header class="today-plan-card__head">
       <div class="today-plan-card__title-wrap">
-        <span class="card-icon"><RichIcon name="calendar" :size="21" /></span>
+        <span class="card-icon"><RichIcon name="calendar" :size="20" tone="inherit" /></span>
         <div>
           <h2 id="today-plan-title">今日学习计划 · 日历打卡</h2>
           <p class="today-plan-card__sub">
@@ -166,9 +166,9 @@ const progressPercent = computed(() => {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid var(--line-subtle, var(--line));
   border-radius: 11px;
-  background: var(--bg);
+  background: color-mix(in srgb, #238697 12%, var(--panel));
+  color: #238697;
 }
 .today-plan-card__head h2 {
   margin: 0;
@@ -186,6 +186,7 @@ const progressPercent = computed(() => {
   align-items: center;
   flex-shrink: 0;
   min-height: 32px;
+  color: #238697;
   font-size: 13px;
 }
 .today-plan-calendar {
@@ -194,9 +195,9 @@ const progressPercent = computed(() => {
   gap: 6px;
   margin-top: 16px;
   padding: 10px;
-  border: 1px solid var(--line-subtle, var(--line));
+  border: 1px solid color-mix(in srgb, #238697 16%, var(--line));
   border-radius: 12px;
-  background: var(--bg);
+  background: color-mix(in srgb, #238697 6%, var(--panel));
 }
 .today-plan-calendar__day {
   display: flex;
@@ -218,17 +219,17 @@ const progressPercent = computed(() => {
 }
 .today-plan-calendar__day.is-today {
   background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--brand);
+  box-shadow: inset 0 0 0 1px #238697;
 }
 .today-plan-calendar__day.is-today small,
 .today-plan-calendar__day.is-today span {
-  color: var(--brand);
+  color: #238697;
 }
 .today-plan-calendar__day i {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--brand);
+  background: #238697;
 }
 .today-plan-calendar__day em {
   width: 5px;
@@ -373,12 +374,26 @@ const progressPercent = computed(() => {
 .today-plan-card__empty,
 .today-plan-card__hint {
   margin-top: 14px;
-  color: var(--muted);
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, #238697 6.5%, var(--panel));
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.7;
 }
 .today-plan-card__empty p {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
+}
+.today-plan-card__empty .text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: #238697;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 .today-plan-card__loading {
   display: grid;

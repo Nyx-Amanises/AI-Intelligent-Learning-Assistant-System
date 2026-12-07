@@ -1,23 +1,23 @@
 <template>
   <div class="home">
-    <!-- 顶部书案导览：纯色清爽版面 + 雕塑质感按钮 + 彩色图标 -->
-    <section class="desk-header" aria-labelledby="desk-greeting-title">
+    <!-- 顶部书案导览：柔和明快的彩色层次 + 清爽操作 -->
+    <section class="desk-header surface" aria-labelledby="desk-greeting-title">
       <div class="desk-header__intro">
         <div class="desk-date">
-          <RichIcon name="calendar" :size="15" />
+          <RichIcon name="calendar" :size="15" tone="inherit" />
           <span>{{ todayLabel }}</span>
         </div>
         <h1 id="desk-greeting-title" class="desk-greeting">{{ greetingText }}</h1>
         <p class="desk-summary">
           <template v-if="planOverview?.activePlan">
             距「{{ planOverview.activePlan.title }}」目标日还有
-            <strong>{{ planOverview.activePlan.daysRemaining }} 天</strong>，今日余
-            <strong>{{ remainingPlanTasks }}</strong> 项学习计划与
-            <span :class="{ 'num-warn': dueReviewCount > 0 }">{{ dueReviewCount }}</span> 项待复习。
+            <strong class="num-amber">{{ planOverview.activePlan.daysRemaining }} 天</strong>，今日余
+            <strong class="num-teal">{{ remainingPlanTasks }}</strong> 项学习计划与
+            <span :class="dueReviewCount > 0 ? 'num-warn' : 'num-mint'">{{ dueReviewCount }}</span> 项待复习。
           </template>
           <template v-else-if="dueReviewCount > 0 || materialTotal > 0">
-            资料库当前共有 <strong>{{ materialTotal }}</strong> 份资料，今日有
-            <span :class="{ 'num-warn': dueReviewCount > 0 }">{{ dueReviewCount }}</span> 项待复习内容等待巩固。
+            资料库当前共有 <strong class="num-mint">{{ materialTotal }}</strong> 份资料，今日有
+            <span :class="dueReviewCount > 0 ? 'num-warn' : 'num-mint'">{{ dueReviewCount }}</span> 项待复习内容等待巩固。
           </template>
           <template v-else>导入学习资料，即可开始 RAG 溯源问答、智能出题与艾宾浩斯复习。</template>
         </p>
@@ -31,7 +31,7 @@
             <span v-if="primaryActionMeta" class="btn-primary__meta">{{ primaryActionMeta }}</span>
           </button>
           <RouterLink :to="{ path: '/review', query: { from: 'home' } }" class="btn-quiet">
-            <RichIcon name="layers" :size="17" />
+            <RichIcon name="layers" :size="17" tone="inherit" class="btn-quiet__icon" />
             <span>今日复习</span>
             <span class="badge-count" :class="{ 'is-warn': dueReviewCount > 0 }">
               {{ reviewState.loaded && !reviewState.error ? dueReviewCount : wrongState.loaded ? wrongCount : '—' }}
@@ -55,17 +55,25 @@
       </div>
     </section>
 
-    <!-- 高频图标快捷入口（iconfont.cn 统一双色线性） -->
+    <!-- 多彩柔和快捷入口（呼应「我的内容」色系） -->
     <nav class="quick-strip" aria-label="高频学习入口">
-      <RouterLink v-for="entry in quickEntries" :key="entry.path" :to="entry.to" class="quick-pill surface">
+      <RouterLink
+        v-for="entry in quickEntries"
+        :key="entry.path"
+        :to="entry.to"
+        class="quick-pill surface"
+        :class="`quick-pill--${entry.palette}`"
+      >
         <span class="quick-pill__icon">
-          <RichIcon :name="entry.icon" :size="22" :tone="entry.tone" />
+          <RichIcon :name="entry.icon" :size="21" tone="inherit" />
         </span>
         <span class="quick-pill__text">
           <strong>{{ entry.label }}</strong>
           <small>{{ entry.hint }}</small>
         </span>
-        <AppIcon name="chevron-right" :size="15" class="quick-pill__arrow" />
+        <span class="quick-pill__arrow" aria-hidden="true">
+          <AppIcon name="chevron-right" :size="14" />
+        </span>
       </RouterLink>
     </nav>
 
@@ -121,7 +129,7 @@
         >
           <header class="weak-mini__head">
             <div class="weak-mini__title-wrap">
-              <span class="card-icon-badge"><RichIcon name="target" :size="21" tone="warn" /></span>
+              <span class="card-icon-badge card-icon-badge--coral"><RichIcon name="target" :size="20" tone="inherit" /></span>
               <div>
                 <h2 id="weak-mini-title">近期薄弱知识点</h2>
                 <p>根据练习作答掌握度自动排序</p>
@@ -210,7 +218,7 @@ const quickEntries = computed<
     label: string
     hint: string
     icon: RichIconName
-    tone: 'default' | 'warn'
+    palette: 'blue' | 'mint' | 'amber' | 'teal'
   }[]
 >(() => [
   {
@@ -219,7 +227,7 @@ const quickEntries = computed<
     label: '找资料',
     hint: '发现课程教材与讲义',
     icon: 'library',
-    tone: 'default'
+    palette: 'blue'
   },
   {
     path: '/notes',
@@ -227,7 +235,7 @@ const quickEntries = computed<
     label: '我的笔记',
     hint: '记录摘录与解题思路',
     icon: 'notebook',
-    tone: 'default'
+    palette: 'mint'
   },
   {
     path: '/wrong-questions',
@@ -235,7 +243,7 @@ const quickEntries = computed<
     label: '错题本',
     hint: wrongState.loaded && !wrongState.error ? `待复盘 ${wrongCount.value} 道错题` : '针对薄弱点反复巩固',
     icon: 'wrong',
-    tone: 'warn'
+    palette: 'amber'
   },
   {
     path: '/study-plan',
@@ -243,7 +251,7 @@ const quickEntries = computed<
     label: '学习计划',
     hint: planOverview.value?.activePlan ? `已坚持 ${planOverview.value.streakDays} 天` : 'AI 拆解每日备考节奏',
     icon: 'calendar',
-    tone: 'default'
+    palette: 'teal'
   }
 ])
 
@@ -454,40 +462,35 @@ onUnmounted(() => {
   margin: 0 auto;
 }
 
-/* 顶部书案导览 */
+/* 顶部书案导览：清爽明亮柔彩卡片 */
 .desk-header {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  align-items: end;
-  gap: 22px 28px;
-  padding-bottom: 22px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-}
-
-.desk-header::after {
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: 80px;
-  height: 2px;
-  background: var(--brand);
-  content: '';
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 20px 28px;
+  padding: 24px 26px;
+  margin-bottom: 18px;
+  border-radius: 18px;
+  background:
+    radial-gradient(460px 200px at 0% 0%, color-mix(in srgb, #ad691d 9%, transparent), transparent 72%),
+    radial-gradient(500px 220px at 100% 0%, color-mix(in srgb, #238697 10%, transparent), transparent 74%),
+    var(--panel);
+  box-shadow: var(--shadow);
+  overflow: hidden;
 }
 
 .desk-date {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
-  padding: 3px 10px 3px 8px;
-  border: 1px solid var(--line);
+  margin-bottom: 10px;
+  padding: 4px 11px 4px 9px;
   border-radius: 999px;
-  background: var(--panel);
-  color: var(--brand);
+  background: color-mix(in srgb, #4075d6 11%, var(--panel));
+  color: #4075d6;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .desk-greeting {
@@ -508,14 +511,28 @@ onUnmounted(() => {
 }
 
 .desk-summary strong {
-  color: var(--brand);
-  font-weight: 600;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
+.desk-summary .num-mint {
+  color: #208b78;
+  font-weight: 650;
+}
+
+.desk-summary .num-teal {
+  color: #238697;
+  font-weight: 650;
+}
+
+.desk-summary .num-amber {
+  color: #ad691d;
+  font-weight: 650;
+}
+
 .desk-summary .num-warn {
-  color: var(--red);
-  font-weight: 600;
+  color: #cf5a45;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
@@ -532,17 +549,17 @@ onUnmounted(() => {
   gap: 10px;
 }
 
-/* 清爽轻盈主按钮 */
+/* 清爽轻盈主按钮（薄荷青强调） */
 .btn-primary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 44px;
-  padding: 0 18px 0 15px;
-  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+  padding: 0 16px 0 14px;
+  border: 1px solid color-mix(in srgb, #208b78 30%, var(--line));
   border-radius: 12px;
-  background: var(--panel);
-  color: var(--brand);
+  background: color-mix(in srgb, #208b78 8%, var(--panel));
+  color: #1c7c6b;
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -556,8 +573,8 @@ onUnmounted(() => {
 }
 
 .btn-primary:hover:not(:disabled) {
-  border-color: var(--brand);
-  background: var(--brand-light);
+  border-color: color-mix(in srgb, #208b78 55%, var(--line));
+  background: color-mix(in srgb, #208b78 13%, var(--panel));
   transform: translateY(-1px);
   box-shadow: var(--shadow);
 }
@@ -574,41 +591,41 @@ onUnmounted(() => {
 .btn-primary__meta {
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--brand-light);
-  color: var(--brand);
+  background: color-mix(in srgb, #208b78 14%, var(--panel));
+  color: #1c7c6b;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-/* 雕塑质感次按钮 */
+/* 清爽次按钮（青靛微光） */
 .btn-quiet {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 44px;
-  padding: 0 16px 0 14px;
-  border: 1px solid var(--line-strong);
+  padding: 0 15px 0 13px;
+  border: 1px solid color-mix(in srgb, #238697 26%, var(--line));
   border-radius: 12px;
-  background: linear-gradient(180deg, var(--panel) 0%, var(--panel-hover) 100%);
+  background: color-mix(in srgb, #238697 6%, var(--panel));
   color: var(--text);
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 45%),
-    var(--shadow-sm);
+  box-shadow: var(--shadow-sm);
   transition:
     border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
     transform var(--duration-fast) ease;
 }
 
 .btn-quiet__icon {
-  color: var(--brand);
+  color: #238697;
 }
 
 .btn-quiet:hover {
-  border-color: var(--brand);
+  border-color: color-mix(in srgb, #238697 52%, var(--line));
+  background: color-mix(in srgb, #238697 11%, var(--panel));
   transform: translateY(-1px);
 }
 
@@ -627,8 +644,8 @@ onUnmounted(() => {
 }
 
 .badge-count.is-warn {
-  background: var(--red-soft);
-  color: var(--red);
+  background: color-mix(in srgb, #cf5a45 14%, var(--panel));
+  color: #cf5a45;
 }
 
 .ask-bar {
@@ -637,15 +654,15 @@ onUnmounted(() => {
   gap: 10px;
   height: 46px;
   padding: 5px 5px 5px 13px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid color-mix(in srgb, #4075d6 22%, var(--line-strong));
   border-radius: 13px;
   background: var(--panel);
   box-shadow: var(--shadow-sm);
 }
 
 .ask-bar:focus-within {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 3px var(--brand-soft);
+  border-color: #4075d6;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #4075d6 14%, transparent);
 }
 
 .ask-bar__icon {
@@ -673,24 +690,27 @@ onUnmounted(() => {
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border: 1px solid color-mix(in srgb, var(--brand) 24%, transparent);
+  border: 1px solid color-mix(in srgb, #4075d6 24%, transparent);
   border-radius: 9px;
-  background: var(--brand-light);
-  color: var(--brand);
+  background: color-mix(in srgb, #4075d6 10%, var(--panel));
+  color: #3669c9;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
 }
 
 .ask-bar__btn:hover {
-  border-color: var(--brand);
-  background: var(--brand-soft);
-  color: var(--brand-hover);
+  border-color: color-mix(in srgb, #4075d6 48%, transparent);
+  background: color-mix(in srgb, #4075d6 16%, var(--panel));
+  color: #2b59b5;
 }
 
-/* 高频彩色图标快捷入口 */
+/* 多彩柔和快捷入口（呼应「我的内容」页粉彩磁贴） */
 .quick-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -699,22 +719,51 @@ onUnmounted(() => {
 }
 
 .quick-pill {
+  --tile-accent: #4075d6;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 13px 14px;
-  border-radius: 15px;
+  padding: 14px 15px;
+  border-radius: 16px;
+  border-color: color-mix(in srgb, var(--tile-accent) 18%, var(--line));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tile-accent) 7%, var(--panel)) 0%,
+    var(--panel) 78%
+  );
   box-shadow: var(--shadow-sm);
   transition:
     border-color var(--duration-fast) ease,
+    background var(--duration-fast) ease,
     box-shadow var(--duration-fast) ease,
     transform var(--duration-fast) ease;
 }
 
+.quick-pill--blue {
+  --tile-accent: #4075d6;
+}
+
+.quick-pill--mint {
+  --tile-accent: #228f7a;
+}
+
+.quick-pill--amber {
+  --tile-accent: #b88016;
+}
+
+.quick-pill--teal {
+  --tile-accent: #238697;
+}
+
 .quick-pill:hover {
-  border-color: color-mix(in srgb, var(--brand) 36%, var(--line));
+  border-color: color-mix(in srgb, var(--tile-accent) 44%, var(--line));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tile-accent) 12%, var(--panel)) 0%,
+    var(--panel) 84%
+  );
   box-shadow: var(--shadow);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .quick-pill__icon {
@@ -723,9 +772,9 @@ onUnmounted(() => {
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--line-subtle, var(--line));
   border-radius: 11px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--tile-accent) 13%, var(--panel));
+  color: var(--tile-accent);
 }
 
 .quick-pill__text {
@@ -733,7 +782,7 @@ onUnmounted(() => {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
 }
 
 .quick-pill__text strong {
@@ -752,8 +801,19 @@ onUnmounted(() => {
 }
 
 .quick-pill__arrow {
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
-  color: var(--muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tile-accent) 11%, var(--panel));
+  color: var(--tile-accent);
+  transition: transform var(--duration-fast) ease;
+}
+
+.quick-pill:hover .quick-pill__arrow {
+  transform: translateX(2px);
 }
 
 /* 非对称双栏 */
@@ -799,9 +859,9 @@ onUnmounted(() => {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid var(--line-subtle, var(--line));
   border-radius: 11px;
-  background: var(--bg);
+  background: color-mix(in srgb, #cf5a45 12%, var(--panel));
+  color: #cf5a45;
 }
 
 .weak-mini__head h2 {
@@ -886,7 +946,7 @@ onUnmounted(() => {
 @media (max-width: 760px) {
   .desk-header {
     gap: 16px;
-    padding-bottom: 18px;
+    padding: 18px 16px;
     margin-bottom: 16px;
   }
   .quick-strip {

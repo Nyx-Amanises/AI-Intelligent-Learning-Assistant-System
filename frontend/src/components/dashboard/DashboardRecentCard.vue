@@ -2,7 +2,7 @@
   <section class="recent-card surface" aria-labelledby="recent-card-title" :aria-busy="loading">
     <header class="recent-card__head">
       <div class="recent-card__title-wrap">
-        <span class="card-icon"><RichIcon name="document" :size="21" /></span>
+        <span class="card-icon"><RichIcon name="document" :size="20" tone="inherit" /></span>
         <div>
           <h2 id="recent-card-title">最近资料</h2>
           <p>已解析分块并纳入 RAG 知识检索</p>
@@ -43,7 +43,7 @@
         </li>
       </ul>
       <RouterLink :to="uploadRoute" class="recent-card__add">
-        <RichIcon name="upload" :size="18" class="recent-card__add-icon" />
+        <RichIcon name="upload" :size="18" tone="inherit" class="recent-card__add-icon" />
         <span><strong>添加学习资料</strong><small>PDF、Word、TXT 或粘贴文字</small></span>
       </RouterLink>
     </template>
@@ -99,9 +99,9 @@ const rowMeta = (item: MaterialPageItem) =>
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid var(--line-subtle, var(--line));
   border-radius: 11px;
-  background: var(--bg);
+  background: color-mix(in srgb, #228f7a 12%, var(--panel));
+  color: #228f7a;
 }
 .recent-card__head h2 {
   margin: 0;
@@ -170,14 +170,18 @@ a.recent-card__row:hover .recent-card__go {
   gap: 10px;
   margin-top: 10px;
   padding: 11px 13px;
-  border: 1px dashed var(--line-strong);
+  border: 1px dashed color-mix(in srgb, #ad691d 32%, var(--line-strong));
   border-radius: 12px;
-  background: var(--bg);
+  background: color-mix(in srgb, #ad691d 6.5%, var(--panel));
   color: var(--text-secondary);
   font-size: 13px;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 .recent-card__add-icon {
-  color: var(--brand);
+  color: #ad691d;
 }
 .recent-card__add span {
   display: flex;
@@ -186,6 +190,7 @@ a.recent-card__row:hover .recent-card__go {
   gap: 6px;
 }
 .recent-card__add strong {
+  color: var(--text);
   font-weight: 600;
 }
 .recent-card__add small {
@@ -193,9 +198,12 @@ a.recent-card__row:hover .recent-card__go {
   font-size: 12px;
 }
 .recent-card__add:hover {
-  border-color: var(--brand);
-  background: var(--brand-light);
-  color: var(--brand);
+  border-color: #ad691d;
+  background: color-mix(in srgb, #ad691d 12%, var(--panel));
+  color: #ad691d;
+}
+.recent-card__add:hover strong {
+  color: #ad691d;
 }
 .recent-card__skeleton-badge {
   flex: 0 0 36px;

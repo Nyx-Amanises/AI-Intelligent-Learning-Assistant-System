@@ -2,7 +2,7 @@
   <section class="week-card surface" aria-labelledby="week-card-title">
     <header class="week-card__head">
       <div class="week-card__title-wrap">
-        <span class="card-icon"><RichIcon name="trending" :size="21" /></span>
+        <span class="card-icon"><RichIcon name="trending" :size="20" tone="inherit" /></span>
         <div>
           <h2 id="week-card-title">近 7 天学习节奏</h2>
           <p v-if="rangeLabel">{{ rangeLabel }}</p>
@@ -44,16 +44,16 @@
         </div>
       </div>
       <dl class="week-card__stats">
-        <div>
-          <dt><RichIcon name="medal" :size="13" tone="muted" />正确率</dt>
+        <div class="week-stat week-stat--mint">
+          <dt><RichIcon name="medal" :size="13" tone="inherit" />正确率</dt>
           <dd>{{ accuracyText }}</dd>
         </div>
-        <div>
-          <dt><RichIcon name="clock" :size="13" tone="muted" />练习时长</dt>
+        <div class="week-stat week-stat--blue">
+          <dt><RichIcon name="clock" :size="13" tone="inherit" />练习时长</dt>
           <dd>{{ durationText }}</dd>
         </div>
-        <div>
-          <dt><RichIcon name="clipboard" :size="13" tone="muted" />作答</dt>
+        <div class="week-stat week-stat--amber">
+          <dt><RichIcon name="clipboard" :size="13" tone="inherit" />作答</dt>
           <dd>{{ attempts }} 题</dd>
         </div>
       </dl>
@@ -144,9 +144,9 @@ const chartLabel = computed(
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid var(--line-subtle, var(--line));
   border-radius: 11px;
-  background: var(--bg);
+  background: color-mix(in srgb, #ad691d 12%, var(--panel));
+  color: #ad691d;
 }
 .week-card__head h2 {
   margin: 0;
@@ -164,6 +164,7 @@ const chartLabel = computed(
   display: inline-flex;
   align-items: center;
   min-height: 32px;
+  color: #ad691d;
   font-size: 13px;
 }
 .week-card__total {
@@ -225,48 +226,60 @@ const chartLabel = computed(
   display: block;
   width: min(20px, 100%);
   border-radius: 5px 5px 2px 2px;
-  background: var(--brand-bar-muted, color-mix(in srgb, var(--brand) 32%, var(--panel)));
+  background: color-mix(in srgb, #ad691d 36%, var(--panel));
   transform-origin: bottom;
   animation: week-bar-grow 0.6s var(--ease-out) both;
   animation-delay: calc(0.12s + var(--bar, 0) * 45ms);
 }
 .week-card__day:hover .week-card__bar:not(.is-empty),
 .week-card__day.is-today .week-card__bar:not(.is-empty) {
-  background: var(--brand);
+  background: linear-gradient(180deg, #d9913b 0%, #ad691d 100%);
 }
 .week-card__bar.is-empty {
-  background: var(--line);
+  background: color-mix(in srgb, #ad691d 14%, var(--line));
 }
 .week-card__day small {
   color: var(--muted);
   font-size: 12px;
 }
 .week-card__day.is-today small {
-  color: var(--brand);
+  color: #ad691d;
   font-weight: 600;
 }
 .week-card__stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 18px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
 }
-.week-card__stats div + div {
-  padding-left: 14px;
-  border-left: 1px solid var(--line-subtle, var(--line));
+.week-stat {
+  --stat-accent: #ad691d;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--stat-accent) 7%, var(--panel));
+}
+.week-stat--mint {
+  --stat-accent: #228f7a;
+}
+.week-stat--blue {
+  --stat-accent: #4075d6;
+}
+.week-stat--amber {
+  --stat-accent: #ad691d;
 }
 .week-card__stats dt {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--stat-accent);
+  font-size: 11.5px;
+  font-weight: 500;
 }
 .week-card__stats dd {
-  margin: 3px 0 0;
+  margin: 4px 0 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
