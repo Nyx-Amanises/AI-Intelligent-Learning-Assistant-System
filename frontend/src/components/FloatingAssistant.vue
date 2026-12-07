@@ -256,11 +256,11 @@ defineExpose({ buttonRef })
 .floating-assistant {
   --assistant-safe-top: env(safe-area-inset-top, 0px);
   --assistant-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --assistant-ink: var(--brand);
+  --assistant-ink: #1296db;
   --assistant-surface: var(--panel);
-  --assistant-tint: var(--brand-soft);
-  --assistant-border: color-mix(in srgb, var(--brand) 28%, var(--line));
-  --assistant-highlight: color-mix(in srgb, var(--panel) 72%, transparent);
+  --assistant-tint: color-mix(in srgb, #1296db 9%, var(--panel));
+  --assistant-border: color-mix(in srgb, #1296db 26%, var(--line));
+  --assistant-highlight: color-mix(in srgb, var(--panel) 78%, transparent);
   position: fixed;
   top: 0;
   left: 0;
@@ -328,11 +328,11 @@ defineExpose({ buttonRef })
 }
 :global([data-theme='dark'] .floating-assistant),
 :global(.dark .floating-assistant) {
-  --assistant-ink: #c0e4d3;
-  --assistant-surface: #243b32;
-  --assistant-tint: #29483c;
-  --assistant-border: #4d7763;
-  --assistant-highlight: rgb(192 228 211 / 12%);
+  --assistant-ink: #66c2f0;
+  --assistant-surface: #18232c;
+  --assistant-tint: #1d2d3a;
+  --assistant-border: #31536b;
+  --assistant-highlight: rgb(102 194 240 / 12%);
 }
 @media (prefers-reduced-motion: reduce) {
   .floating-assistant {

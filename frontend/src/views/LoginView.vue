@@ -405,7 +405,7 @@
       <aside class="login-visual" aria-labelledby="login-visual-title">
         <figure class="login-visual__copy" aria-live="polite" aria-atomic="true">
           <div class="login-visual__pill">
-            <RichIcon name="bot" :size="18" />
+            <AssistantMark :size="18" />
             <span>RAG 资料检索 · 自适应复习</span>
           </div>
           <blockquote class="login-visual__quote">
@@ -471,6 +471,7 @@ import { useDailyQuote } from '@/composables/useDailyQuote'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { APP_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
+import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
 

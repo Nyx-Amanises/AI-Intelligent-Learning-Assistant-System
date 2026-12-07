@@ -1,38 +1,36 @@
 <template>
-  <svg
+  <img
     class="assistant-mark"
-    :width="size"
-    :height="size"
-    viewBox="0 0 32 32"
-    fill="none"
+    :src="aiAssistantIcon"
+    :style="{ width: widthValue, height: heightValue }"
+    alt=""
     aria-hidden="true"
-    focusable="false"
-  >
-    <path
-      d="M5 12c4-1 7.7-.1 11 2.5 3.3-2 7-2.6 11-1.7v13c-4-.9-7.7-.2-11 1.7-3.3-2.4-7-3.2-11-2.2Z"
-      fill="currentColor"
-      fill-opacity=".1"
-    />
-    <path
-      d="M13 12.6A14.8 14.8 0 0 0 5 12v13.3c4-1 7.7-.2 11 2.2 3.3-1.9 7-2.6 11-1.7v-13l-2.5-.3M16 16v11.5"
-      stroke="currentColor"
-      stroke-width="1.9"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    />
-    <path d="m22 2.8 1.4 3.8L27.2 8l-3.8 1.4-1.4 3.8-1.4-3.8L16.8 8l3.8-1.4Z" fill="currentColor" />
-  </svg>
+    decoding="async"
+  />
 </template>
 
 <script setup lang="ts">
-withDefaults(defineProps<{ size?: number | string }>(), { size: 28 })
+import { computed } from 'vue'
+import aiAssistantIcon from '@/assets/icons/ai-assistant.svg'
+
+const props = withDefaults(defineProps<{ size?: number | string }>(), { size: 28 })
+
+const numericSize = computed(() => {
+  const n = typeof props.size === 'number' ? props.size : Number.parseFloat(String(props.size))
+  return Number.isFinite(n) && n > 0 ? n : 28
+})
+
+/** 保持原 SVG 1218:1024 纵横比，视觉视觉居中不裁切。 */
+const heightValue = computed(() => `${numericSize.value}px`)
+const widthValue = computed(() => `${Math.round(numericSize.value * (1218 / 1024) * 10) / 10}px`)
 </script>
 
 <style scoped>
 .assistant-mark {
   display: block;
   flex-shrink: 0;
-  overflow: visible;
+  object-fit: contain;
   pointer-events: none;
+  user-select: none;
 }
 </style>

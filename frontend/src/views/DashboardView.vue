@@ -40,7 +40,7 @@
         </div>
 
         <form class="ask-bar" @submit.prevent="submitInlineAsk">
-          <RichIcon name="spark" :size="19" class="ask-bar__icon" />
+          <AssistantMark :size="20" class="ask-bar__icon" />
           <input
             v-model="inlineQuestion"
             type="text"
@@ -168,6 +168,7 @@ import {
 import { getWrongQuestionPageApi } from '@/api/modules/wrongQuestion'
 import type { RichIconName } from '@/assets/icons/iconifyIcons'
 import AppIcon from '@/components/AppIcon.vue'
+import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import type { ContinuePractice } from '@/components/dashboard/DashboardContinueCard.vue'
 import DashboardRecentCard from '@/components/dashboard/DashboardRecentCard.vue'
