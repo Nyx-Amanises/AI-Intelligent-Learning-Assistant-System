@@ -257,7 +257,7 @@ const sourceTagClass = (sourceType: ReviewSourceType) => {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #228f7a, #238697);
+  background: #228f7a;
 }
 .retention-bar.is-low i {
   background: #cf5a45;

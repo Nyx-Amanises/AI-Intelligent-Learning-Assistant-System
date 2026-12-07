@@ -196,7 +196,7 @@ const materialChecks = computed(() =>
   padding: 28px 28px 28px 32px;
   border: 1px solid color-mix(in srgb, var(--brand) 16%, var(--line));
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, var(--brand-light) 0%, var(--panel) 72%);
+  background: var(--brand-light);
 }
 /* 没有右侧栏时（加载失败），主内容占满整行。 */
 .continue-card__main:last-child {

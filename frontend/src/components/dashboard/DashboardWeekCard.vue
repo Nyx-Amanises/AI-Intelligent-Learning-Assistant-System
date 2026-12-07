@@ -233,7 +233,7 @@ const chartLabel = computed(
 }
 .week-card__day:hover .week-card__bar:not(.is-empty),
 .week-card__day.is-today .week-card__bar:not(.is-empty) {
-  background: linear-gradient(180deg, #d9913b 0%, #ad691d 100%);
+  background: #ad691d;
 }
 .week-card__bar.is-empty {
   background: color-mix(in srgb, #ad691d 14%, var(--line));

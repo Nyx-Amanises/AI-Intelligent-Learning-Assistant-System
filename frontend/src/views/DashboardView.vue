@@ -462,7 +462,7 @@ onUnmounted(() => {
   margin: 0 auto;
 }
 
-/* 顶部书案导览：清爽明亮柔彩卡片 */
+/* 顶部书案导览：纯净清爽卡片（无渐变） */
 .desk-header {
   position: relative;
   display: grid;
@@ -472,10 +472,7 @@ onUnmounted(() => {
   padding: 24px 26px;
   margin-bottom: 18px;
   border-radius: 18px;
-  background:
-    radial-gradient(460px 200px at 0% 0%, color-mix(in srgb, #ad691d 9%, transparent), transparent 72%),
-    radial-gradient(500px 220px at 100% 0%, color-mix(in srgb, #238697 10%, transparent), transparent 74%),
-    var(--panel);
+  background: var(--panel);
   box-shadow: var(--shadow);
   overflow: hidden;
 }
@@ -726,15 +723,11 @@ onUnmounted(() => {
   padding: 14px 15px;
   border-radius: 16px;
   border-color: color-mix(in srgb, var(--tile-accent) 18%, var(--line));
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--tile-accent) 7%, var(--panel)) 0%,
-    var(--panel) 78%
-  );
+  background: color-mix(in srgb, var(--tile-accent) 6.5%, var(--panel));
   box-shadow: var(--shadow-sm);
   transition:
     border-color var(--duration-fast) ease,
-    background var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
     box-shadow var(--duration-fast) ease,
     transform var(--duration-fast) ease;
 }
@@ -757,11 +750,7 @@ onUnmounted(() => {
 
 .quick-pill:hover {
   border-color: color-mix(in srgb, var(--tile-accent) 44%, var(--line));
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--tile-accent) 12%, var(--panel)) 0%,
-    var(--panel) 84%
-  );
+  background: color-mix(in srgb, var(--tile-accent) 11%, var(--panel));
   box-shadow: var(--shadow);
   transform: translateY(-2px);
 }

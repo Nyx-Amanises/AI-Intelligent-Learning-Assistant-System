@@ -360,8 +360,8 @@ const progressPercent = computed(() => {
   padding: 5px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
-  background: linear-gradient(180deg, var(--panel) 0%, var(--panel-hover) 100%);
-  color: var(--brand);
+  background: var(--panel);
+  color: #238697;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
