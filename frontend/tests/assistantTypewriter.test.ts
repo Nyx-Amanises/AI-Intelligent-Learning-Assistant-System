@@ -17,6 +17,20 @@ describe('assistantTypewriter', () => {
     expect(queue.pendingLength).toBe(0)
   })
 
+  it('never deadlocks when frameIntervalMs exceeds requestAnimationFrame cadence', async () => {
+    const chunks: string[] = []
+    const queue = createTypewriterQueue({
+      frameIntervalMs: 25,
+      onEmit: (chunk) => chunks.push(chunk)
+    })
+
+    queue.push('你好！我是你的智能学习助手，可以帮你解答课程问题。')
+    await queue.drain()
+
+    expect(chunks.join('')).toBe('你好！我是你的智能学习助手，可以帮你解答课程问题。')
+    expect(queue.pendingLength).toBe(0)
+  })
+
   it('stops emitting immediately when cancelled', () => {
     const chunks: string[] = []
     const queue = createTypewriterQueue({

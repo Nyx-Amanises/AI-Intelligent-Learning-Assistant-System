@@ -3,7 +3,7 @@ import type { AssistantMessage } from '@/api/modules/assistant'
 export interface TypewriterQueueOptions {
   /** 每帧吐出一段平滑字符时回调。 */
   onEmit: (chunk: string) => void
-  /** 每批最短间隔（毫秒），默认约 20ms，呈现类似 DeepSeek/ChatGPT 的自然逐字感。 */
+  /** 每批最短间隔（毫秒），默认 18ms，呈现类似 DeepSeek/ChatGPT 的自然逐字感。 */
   frameIntervalMs?: number
 }
 
@@ -32,7 +32,7 @@ const computeStepSize = (backlog: number): number => {
  * - 队列短时逐字输出（1 字/帧），队列积压大时自适应加速追赶，避免长文滞后
  */
 export const createTypewriterQueue = (options: TypewriterQueueOptions): TypewriterQueue => {
-  const interval = options.frameIntervalMs ?? 20
+  const interval = Math.max(0, options.frameIntervalMs ?? 18)
   let buffer: string[] = []
   let timerId: number | null = null
   let rafId: number | null = null
@@ -57,41 +57,43 @@ export const createTypewriterQueue = (options: TypewriterQueueOptions): Typewrit
     }
   }
 
+  const runTick = () => {
+    timerId = null
+    rafId = null
+    if (!buffer.length) {
+      resolveDrains()
+      return
+    }
+    const now = Date.now()
+    const elapsed = lastEmitAt > 0 ? now - lastEmitAt : interval
+    if (interval > 0 && elapsed < interval) {
+      const waitMs = Math.max(4, interval - elapsed)
+      timerId = window.setTimeout(runTick, waitMs)
+      return
+    }
+    const step = computeStepSize(buffer.length)
+    const chunk = buffer.splice(0, step).join('')
+    lastEmitAt = Date.now()
+    if (chunk) {
+      options.onEmit(chunk)
+    }
+    if (buffer.length) {
+      scheduleNext()
+    } else {
+      resolveDrains()
+    }
+  }
+
   const scheduleNext = () => {
     if (timerId !== null || rafId !== null) return
     if (!buffer.length) {
       resolveDrains()
       return
     }
-    const tick = () => {
-      timerId = null
-      rafId = null
-      if (!buffer.length) {
-        resolveDrains()
-        return
-      }
-      const now = Date.now()
-      if (interval > 0 && lastEmitAt > 0 && now - lastEmitAt < interval) {
-        timerId = window.setTimeout(scheduleNext, Math.max(4, interval - (now - lastEmitAt)))
-        return
-      }
-      const step = computeStepSize(buffer.length)
-      const chunk = buffer.splice(0, step).join('')
-      lastEmitAt = Date.now()
-      if (chunk) {
-        options.onEmit(chunk)
-      }
-      if (buffer.length) {
-        scheduleNext()
-      } else {
-        resolveDrains()
-      }
-    }
-
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      rafId = window.requestAnimationFrame(tick)
+      rafId = window.requestAnimationFrame(runTick)
     } else {
-      timerId = window.setTimeout(tick, Math.max(8, interval))
+      timerId = window.setTimeout(runTick, Math.max(4, interval))
     }
   }
 
