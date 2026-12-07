@@ -105,4 +105,30 @@ class OutboundUrlGuardTest {
         assertEquals("https://ark.example.com/api/v3/embeddings",
                 OutboundUrlGuard.joinUrl("https://ark.example.com/api/v3", "embeddings", "x").toString());
     }
+
+    @Test
+    void joinDeduplicatesCommonProviderVersionPrefixesAndFullEndpoints() {
+        assertEquals("https://api.openai.com/v1/chat/completions",
+                OutboundUrlGuard.joinUrl("https://api.openai.com/v1", "/v1/chat/completions", "x").toString());
+        assertEquals("https://api.openai.com/v1/chat/completions",
+                OutboundUrlGuard.joinUrl("https://api.openai.com/v1/", "/v1/chat/completions", "x").toString());
+        assertEquals("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+                OutboundUrlGuard.joinUrl("https://dashscope.aliyuncs.com/compatible-mode/v1", "/v1/chat/completions", "x").toString());
+        assertEquals("https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+                OutboundUrlGuard.joinUrl("https://ark.cn-beijing.volces.com/api/v3", "/v1/chat/completions", "x").toString());
+        assertEquals("https://ark.cn-beijing.volces.com/api/v3/responses",
+                OutboundUrlGuard.joinUrl("https://ark.cn-beijing.volces.com/api/v3", "/api/v3/responses", "x").toString());
+        assertEquals("https://open.bigmodel.cn/api/paas/v4/chat/completions",
+                OutboundUrlGuard.joinUrl("https://open.bigmodel.cn/api/paas/v4", "/v1/chat/completions", "x").toString());
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                OutboundUrlGuard.joinUrl("https://generativelanguage.googleapis.com/v1beta/openai", "/v1/chat/completions", "x").toString());
+        assertEquals("https://api.siliconflow.cn/v1/chat/completions",
+                OutboundUrlGuard.joinUrl("https://api.siliconflow.cn/v1/chat/completions", "/v1/chat/completions", "x").toString());
+        assertEquals("https://api.deepseek.com/chat/completions",
+                OutboundUrlGuard.joinUrl("https://api.deepseek.com/chat/completions", "/v1/chat/completions", "x").toString());
+        assertEquals("https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings",
+                OutboundUrlGuard.joinUrl("https://dashscope.aliyuncs.com/compatible-mode/v1", "/v1/embeddings", "x").toString());
+        assertEquals("https://proxy.example.com/custom/v1/chat/completions",
+                OutboundUrlGuard.joinUrl("https://proxy.example.com/custom", "/v1/chat/completions", "x").toString());
+    }
 }

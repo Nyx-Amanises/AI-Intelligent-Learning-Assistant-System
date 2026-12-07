@@ -202,6 +202,24 @@ class AiChatConversationHttpTest {
         assertEquals("调用 AI 接口失败: HTTP 502", exception.getMessage());
     }
 
+    @Test
+    void deduplicatesVersionPrefixInBaseUrlAndReportsHelpfulDiagnosticOn404() throws Exception {
+        when(configs.getResolvedConfig()).thenReturn(new ResolvedAiConfig(
+                true, false, true, true, "OPENAI_COMPATIBLE", baseUrl() + "/v1", "/v1/chat/completions",
+                "OPENAI_COMPATIBLE", baseUrl() + "/v1", "/v1/embeddings", "test-key", "test-key", "test-model", "test-embedding-model"));
+        AiChatServiceImpl service = new AiChatServiceImpl(configs, mapper, guard);
+        response.set(new StubResponse(404, "text/plain", "404 page not found"));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> invoke(service, SYSTEM, HISTORY, true));
+
+        CapturedRequest captured = takeRequest();
+        assertEquals("/v1/chat/completions", captured.path());
+        assertTrue(exception.getMessage().contains("HTTP 404"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("/v1/chat/completions"), exception.getMessage());
+        assertFalse(exception.getMessage().contains("page not found"), exception.getMessage());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void propagatesStreamAbortAndStopsDeliveringFurtherDeltas(boolean responses) throws Exception {

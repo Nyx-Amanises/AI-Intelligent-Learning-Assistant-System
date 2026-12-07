@@ -64,12 +64,13 @@ public class AiChatServiceImpl implements AiChatService {
     @Override
     public String chat(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature) {
         AiConfigService.ResolvedAiConfig config = validateConfig();
-        Map<String, Object> requestBody = buildChatRequestBody(config, systemPrompt, messages, modelName, temperature, false);
-        HttpRequest request = buildHttpRequest(config, requestBody);
+        URI target = resolveTargetUri(config);
+        Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, false);
+        HttpRequest request = buildHttpRequest(target, config, requestBody);
 
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            ensureSuccessStatus(response.statusCode(), response.body());
+            ensureSuccessStatus(response.statusCode(), response.body(), target);
             JsonNode root = objectMapper.readTree(response.body());
             String content = extractChatContent(root);
             if (!StringUtils.hasText(content)) {
@@ -119,17 +120,23 @@ public class AiChatServiceImpl implements AiChatService {
             Consumer<String> onDelta
     ) {
         AiConfigService.ResolvedAiConfig config = validateConfig();
-        Map<String, Object> requestBody = buildChatRequestBody(config, systemPrompt, messages, modelName, temperature, true);
-        HttpRequest request = buildHttpRequest(config, requestBody);
+        URI target = resolveTargetUri(config);
+        Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, true);
+        HttpRequest request = buildHttpRequest(target, config, requestBody);
 
         try {
             HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 String responseBody = readStreamBody(response.body());
-                log.warn("AI 流式接口返回错误 HTTP {}: {}", response.statusCode(), AiProviderErrorMessages.forLog(responseBody));
+                log.warn(
+                        "AI 流式接口返回错误 HTTP {} (target={}): {}",
+                        response.statusCode(),
+                        AiProviderErrorMessages.formatSafeTarget(target),
+                        AiProviderErrorMessages.forLog(responseBody)
+                );
                 throw new BusinessException(
                         500,
-                        "调用 AI 接口失败: " + AiProviderErrorMessages.describe(response.statusCode(), responseBody)
+                        "调用 AI 接口失败: " + AiProviderErrorMessages.describe(response.statusCode(), responseBody, target)
                 );
             }
 
@@ -191,11 +198,15 @@ public class AiChatServiceImpl implements AiChatService {
         return config;
     }
 
+    private URI resolveTargetUri(AiConfigService.ResolvedAiConfig config) {
+        return OutboundUrlGuard.joinUrl(config.baseUrl(), config.chatPath(), "AI 接口地址");
+    }
+
     /**
      * 按接口类型构建请求体。
      */
     private Map<String, Object> buildChatRequestBody(
-            AiConfigService.ResolvedAiConfig config,
+            URI target,
             String systemPrompt,
             List<ChatMessage> messages,
             String modelName,
@@ -209,7 +220,7 @@ public class AiChatServiceImpl implements AiChatService {
             throw new BusinessException("AI 会话消息不能为空");
         }
         List<ChatMessage> conversation = List.copyOf(messages);
-        if (isResponsesApi(config)) {
+        if (isResponsesApi(target)) {
             return buildResponsesRequestBody(systemPrompt, conversation, modelName, temperature, stream);
         }
         Map<String, Object> requestBody = new LinkedHashMap<>();
@@ -254,12 +265,12 @@ public class AiChatServiceImpl implements AiChatService {
     }
 
     /**
-     * 判断当前配置是否使用 Responses API。
+     * 判断当前目标地址是否使用 Responses API。
      */
-    private boolean isResponsesApi(AiConfigService.ResolvedAiConfig config) {
-        return config != null
-                && StringUtils.hasText(config.chatPath())
-                && config.chatPath().trim().toLowerCase().contains("/responses");
+    private boolean isResponsesApi(URI target) {
+        return target != null
+                && StringUtils.hasText(target.getPath())
+                && target.getPath().trim().toLowerCase().contains("/responses");
     }
 
     /**
@@ -267,9 +278,12 @@ public class AiChatServiceImpl implements AiChatService {
      *
      * <p>先按最终 URL 校验目标地址，再放上 API Key：地址可能来自用户配置，不能把请求和密钥发到内网或本机。</p>
      */
-    private HttpRequest buildHttpRequest(AiConfigService.ResolvedAiConfig config, Map<String, Object> requestBody) {
+    private HttpRequest buildHttpRequest(
+            URI target,
+            AiConfigService.ResolvedAiConfig config,
+            Map<String, Object> requestBody
+    ) {
         try {
-            URI target = OutboundUrlGuard.joinUrl(config.baseUrl(), config.chatPath(), "AI 接口地址");
             outboundUrlGuard.checkRequestTarget(target, "AI 接口地址");
             return HttpRequest.newBuilder(target)
                     .timeout(Duration.ofMinutes(3))
@@ -287,12 +301,17 @@ public class AiChatServiceImpl implements AiChatService {
     /**
      * 检查 HTTP 状态码是否成功。失败时只把服务商的错误说明返回前端，原始响应写日志。
      */
-    private void ensureSuccessStatus(int statusCode, String responseBody) {
+    private void ensureSuccessStatus(int statusCode, String responseBody, URI target) {
         if (statusCode >= 200 && statusCode < 300) {
             return;
         }
-        log.warn("AI 接口返回错误 HTTP {}: {}", statusCode, AiProviderErrorMessages.forLog(responseBody));
-        throw new BusinessException(500, "调用 AI 接口失败: " + AiProviderErrorMessages.describe(statusCode, responseBody));
+        log.warn(
+                "AI 接口返回错误 HTTP {} (target={}): {}",
+                statusCode,
+                AiProviderErrorMessages.formatSafeTarget(target),
+                AiProviderErrorMessages.forLog(responseBody)
+        );
+        throw new BusinessException(500, "调用 AI 接口失败: " + AiProviderErrorMessages.describe(statusCode, responseBody, target));
     }
 
     /**

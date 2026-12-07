@@ -134,10 +134,15 @@ public class AiTextEmbeddingServiceImpl implements TextEmbeddingService {
         } catch (RestClientResponseException exception) {
             String responseBody = exception.getResponseBodyAsString();
             int statusCode = exception.getStatusCode().value();
-            log.warn("Embedding 接口返回错误 HTTP {}: {}", statusCode, AiProviderErrorMessages.forLog(responseBody));
+            log.warn(
+                    "Embedding 接口返回错误 HTTP {} (target={}): {}",
+                    statusCode,
+                    AiProviderErrorMessages.formatSafeTarget(endpoint),
+                    AiProviderErrorMessages.forLog(responseBody)
+            );
             throw new BusinessException(
                     500,
-                    "调用 Embedding 接口失败: " + AiProviderErrorMessages.describe(statusCode, responseBody)
+                    "调用 Embedding 接口失败: " + AiProviderErrorMessages.describe(statusCode, responseBody, endpoint)
             );
         } catch (ResourceAccessException exception) {
             throw new BusinessException(

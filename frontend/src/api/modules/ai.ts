@@ -183,6 +183,16 @@ export const updateAiConfigApi = (data: AiConfigPayload) => http.put('/ai/config
 
 export const clearAiConfigApi = () => http.delete('/ai/config')
 
+export interface ChatConnectionTestResult {
+  endpoint: string
+  model: string
+  latencyMs: number
+  replyPreview?: string
+}
+
 export const getGlobalAiConfigApi = () => http.get('/ai/config/global')
 
 export const updateGlobalAiConfigApi = (data: AiConfigPayload) => http.put('/ai/config/global', data)
+
+export const testGlobalChatConnectionApi = () =>
+  http.post<{ code: number; message: string; data: ChatConnectionTestResult }>('/ai/config/test-chat')

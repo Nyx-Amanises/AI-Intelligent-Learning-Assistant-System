@@ -1,17 +1,24 @@
 package com.aiassistant.learning.controller;
 
+import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.OutboundUrlGuard;
 import com.aiassistant.learning.common.security.RateLimit;
 import com.aiassistant.learning.common.security.RequireAdmin;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.ai.AiConfigUpdateRequest;
 import com.aiassistant.learning.dto.ai.QuestionGenerateRequest;
 import com.aiassistant.learning.dto.ai.SummaryGenerateRequest;
+import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiQuestionService;
 import com.aiassistant.learning.service.AiSummaryService;
 import com.aiassistant.learning.service.security.SecurityAuditService;
+import java.net.URI;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.util.StringUtils;
 import com.aiassistant.learning.vo.ai.AiConfigVO;
 import com.aiassistant.learning.vo.ai.SummaryHistoryVO;
 import com.aiassistant.learning.vo.ai.SummaryResultVO;
@@ -41,6 +48,7 @@ public class AiController {
     private final AiSummaryService aiSummaryService;
     private final AiConfigService aiConfigService;
     private final SecurityAuditService securityAuditService;
+    private final AiChatService aiChatService;
 
     /**
      * 兼容历史测试的三参构造方法。
@@ -50,7 +58,16 @@ public class AiController {
             AiSummaryService aiSummaryService,
             AiConfigService aiConfigService
     ) {
-        this(aiQuestionService, aiSummaryService, aiConfigService, null);
+        this(aiQuestionService, aiSummaryService, aiConfigService, null, null);
+    }
+
+    public AiController(
+            AiQuestionService aiQuestionService,
+            AiSummaryService aiSummaryService,
+            AiConfigService aiConfigService,
+            SecurityAuditService securityAuditService
+    ) {
+        this(aiQuestionService, aiSummaryService, aiConfigService, securityAuditService, null);
     }
 
     @Autowired
@@ -58,12 +75,14 @@ public class AiController {
             AiQuestionService aiQuestionService,
             AiSummaryService aiSummaryService,
             AiConfigService aiConfigService,
-            SecurityAuditService securityAuditService
+            SecurityAuditService securityAuditService,
+            AiChatService aiChatService
     ) {
         this.aiQuestionService = aiQuestionService;
         this.aiSummaryService = aiSummaryService;
         this.aiConfigService = aiConfigService;
         this.securityAuditService = securityAuditService;
+        this.aiChatService = aiChatService;
     }
 
     /**
@@ -126,6 +145,48 @@ public class AiController {
             );
         }
         return ApiResponse.success("共享 AI 配置已更新", updated);
+    }
+
+    /**
+     * 管理员使用当前已保存的共享对话配置执行一次轻量连通性测试，便于快速定位 404/401/模型名问题。
+     */
+    @RequireAdmin
+    @RateLimit(key = "ai:config-test", maxRequests = 10, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "测试过于频繁，请稍后再试")
+    @PostMapping("/config/test-chat")
+    public ApiResponse<Map<String, Object>> testGlobalChatConnection() {
+        if (aiChatService == null) {
+            throw new BusinessException(500, "对话测试服务不可用");
+        }
+        Long userId = UserContext.getCurrentUserId();
+        AiConfigService.ResolvedAiConfig config = aiConfigService.getResolvedConfig(userId);
+        if (!Boolean.TRUE.equals(config.enabled())) {
+            throw new BusinessException("AI 功能当前已关闭，请先在基础设置中切换为「真实模型」并保存");
+        }
+        if (Boolean.TRUE.equals(config.mockMode())) {
+            throw new BusinessException("当前处于演示模式，请先切换为「真实模型」并保存后再测试连接");
+        }
+        if (!StringUtils.hasText(config.defaultModel())) {
+            throw new BusinessException("尚未配置对话模型名称");
+        }
+        URI target = OutboundUrlGuard.joinUrl(config.baseUrl(), config.chatPath(), "对话服务地址");
+        long startedAt = System.currentTimeMillis();
+        String reply = aiChatService.chat(
+                "你是一个连通性测试助手，请仅回复 OK。",
+                "ping",
+                config.defaultModel(),
+                0.0
+        );
+        long latencyMs = Math.max(1L, System.currentTimeMillis() - startedAt);
+        String preview = reply == null ? "" : reply.trim();
+        if (preview.length() > 80) {
+            preview = preview.substring(0, 80) + "…";
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("endpoint", target.toString());
+        result.put("model", config.defaultModel());
+        result.put("latencyMs", latencyMs);
+        result.put("replyPreview", preview);
+        return ApiResponse.success("对话模型连接成功", result);
     }
 
     /**

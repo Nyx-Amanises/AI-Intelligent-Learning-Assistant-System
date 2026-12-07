@@ -153,10 +153,12 @@
                   <el-input
                     id="chat-base-url"
                     v-model="form.baseUrl"
-                    placeholder="例如：https://api.openai.com"
+                    placeholder="例如：https://api.openai.com 或 https://xxx/v1"
                     spellcheck="false"
                   />
-                  <p class="config-field-help">使用中转或自建服务时，填写服务商提供的地址。</p>
+                  <p class="config-field-help">
+                    支持填写根地址、带 /v1（或 /api/v3 等版本前缀）的 Base URL，或完整接口地址，系统会自动去重拼接。
+                  </p>
                 </el-form-item>
                 <el-form-item
                   class="config-fields__wide"
@@ -217,6 +219,21 @@
                 </div>
               </details>
 
+              <p v-if="chatEndpointPreview" class="config-endpoint-preview">
+                <span>实际请求地址</span>
+                <code>{{ chatEndpointPreview }}</code>
+              </p>
+
+              <p
+                v-if="chatTestFeedback"
+                class="config-test-feedback"
+                :class="`config-test-feedback--${chatTestFeedback.type}`"
+                :role="chatTestFeedback.type === 'error' ? 'alert' : 'status'"
+              >
+                <AppIcon :name="chatTestFeedback.type === 'success' ? 'check' : 'alert'" :size="15" />
+                <span>{{ chatTestFeedback.message }}</span>
+              </p>
+
               <footer class="config-section__footer">
                 <span class="config-section__status" :class="{ 'is-dirty': chatDirty }">
                   <AppIcon v-if="!chatDirty" name="check" :size="14" />
@@ -229,6 +246,22 @@
                   }}
                 </span>
                 <div class="config-section__actions">
+                  <el-button
+                    size="small"
+                    native-type="button"
+                    :loading="testingChat"
+                    :disabled="busy || testingChat || chatDirty || generalDirty || !savedRealMode"
+                    :title="
+                      chatDirty || generalDirty
+                        ? '请先保存修改后再测试连接'
+                        : !savedRealMode
+                          ? '请先切换为「真实模型」并保存'
+                          : '向已保存的对话模型发送一次连通性探测'
+                    "
+                    @click="testChatConnection"
+                  >
+                    {{ testingChat ? '测试中…' : '测试连接' }}
+                  </el-button>
                   <el-button
                     size="small"
                     native-type="button"
@@ -378,6 +411,10 @@
                     </button>
                   </div>
                 </details>
+                <p v-if="embeddingEndpointPreview" class="config-endpoint-preview">
+                  <span>实际请求地址</span>
+                  <code>{{ embeddingEndpointPreview }}</code>
+                </p>
                 <p class="config-vector__rebuild-note">更换向量模型后，需要在资料库重新生成向量。</p>
 
                 <footer class="config-section__footer">
@@ -451,12 +488,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
 import {
   getGlobalAiConfigApi,
+  testGlobalChatConnectionApi,
   updateGlobalAiConfigApi,
   type AiConfigPayload,
   type AiConfigResponse,
   type AiConfigUpdateScope
 } from '@/api/modules/ai'
 import { useUserStore } from '@/stores/user'
+import { joinAiEndpointUrl } from '@/utils/aiEndpoint'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 type UsageMode = 'live' | 'demo' | 'off'
@@ -502,6 +541,8 @@ const loading = ref(false)
 const loaded = ref(false)
 const savingScope = ref<AiConfigUpdateScope | null>(null)
 const saving = computed(() => savingScope.value !== null)
+const testingChat = ref(false)
+const chatTestFeedback = ref<{ type: 'success' | 'error'; message: string } | null>(null)
 const busy = computed(() => loading.value || saving.value)
 const loadError = ref('')
 const saveError = ref('')
@@ -618,6 +659,16 @@ const activeChatPreset = computed(() => chatPresets[form.chatProviderType] || ch
 const activeEmbeddingPreset = computed(
   () => embeddingPresets[form.embeddingProviderType] || embeddingPresets.OPENAI_COMPATIBLE
 )
+const savedRealMode = computed(() => Boolean(savedForm.value?.enabled) && !Boolean(savedForm.value?.mockMode))
+const chatEndpointPreview = computed(() =>
+  joinAiEndpointUrl(form.baseUrl || activeChatPreset.value.baseUrl, form.chatPath || activeChatPreset.value.path)
+)
+const embeddingEndpointPreview = computed(() =>
+  joinAiEndpointUrl(
+    form.embeddingBaseUrl || activeEmbeddingPreset.value.baseUrl,
+    form.embeddingPath || activeEmbeddingPreset.value.path
+  )
+)
 const chatModelPlaceholder = computed(() => activeChatPreset.value.placeholder)
 const embeddingModelPlaceholder = computed(() => activeEmbeddingPreset.value.placeholder)
 
@@ -657,6 +708,9 @@ function clearErrors(scope: AiConfigUpdateScope = 'ALL') {
           ]
   for (const field of fields) delete errors[field]
   saveError.value = ''
+  if (scope === 'CHAT' || scope === 'ALL') {
+    chatTestFeedback.value = null
+  }
 }
 function restoreChatEndpoint() {
   form.baseUrl = activeChatPreset.value.baseUrl
@@ -929,6 +983,26 @@ async function saveSection(scope: AiConfigUpdateScope) {
 
 async function saveConfig() {
   await saveSection('ALL')
+}
+
+async function testChatConnection() {
+  if (busy.value || testingChat.value || chatDirty.value || generalDirty.value || !savedRealMode.value) return
+  testingChat.value = true
+  chatTestFeedback.value = null
+  try {
+    const response = await testGlobalChatConnectionApi()
+    const result = response.data?.data
+    const summary = result
+      ? `连接成功（${result.latencyMs} ms）· ${result.model} · ${result.endpoint}`
+      : '对话模型连接成功'
+    chatTestFeedback.value = { type: 'success', message: summary }
+    ElMessage.success('对话模型连接测试通过')
+  } catch (error) {
+    const message = getErrorMessage(error, '测试连接失败，请检查模型配置。')
+    chatTestFeedback.value = { type: 'error', message }
+  } finally {
+    testingChat.value = false
+  }
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -1296,6 +1370,51 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
+.config-endpoint-preview {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 14px 0 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.config-endpoint-preview span {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.config-endpoint-preview code {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+.config-test-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.config-test-feedback .app-icon {
+  margin-top: 3px;
+}
+.config-test-feedback--success {
+  background: var(--brand-light);
+  color: var(--brand);
+}
+.config-test-feedback--error {
+  background: var(--red-soft);
+  color: var(--red);
+}
 .config-section__footer {
   display: flex;
   align-items: center;
