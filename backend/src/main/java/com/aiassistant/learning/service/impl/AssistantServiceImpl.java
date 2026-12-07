@@ -333,6 +333,12 @@ public class AssistantServiceImpl implements AssistantService {
         return userMessage;
     }
 
+    /** 开启深度思考且非原生推理模型时的轻量引导提示词。 */
+    private static final String DEEP_THINKING_GUIDANCE = """
+            【思考过程要求】
+            如果你本身不具备独立的 reasoning_content 思考字段，请先用 <think>...</think> 包裹简洁清晰的推理思考过程（3~6 条要点，说明审题思路、关键知识点拆解与组织策略），紧接 </think> 后输出正式、清晰、有条理的学习回答；不要在正式回答中重复思考标签。
+            """;
+
     /**
      * 在线程池中执行流式助手回复。
      */
@@ -346,23 +352,54 @@ public class AssistantServiceImpl implements AssistantService {
     ) {
         UserContext.setCurrentUserId(userId);
         StringBuilder assistantReplyBuilder = new StringBuilder();
+        StringBuilder reasoningBuilder = new StringBuilder();
+        boolean deepThinkingEnabled = !Boolean.FALSE.equals(request.getDeepThinking());
+        long[] thinkingStartMs = new long[] {0L};
+        long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
         try {
             sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
             sendStreamEvent(emitter, buildTraceEventPayload(preparedResult));
 
             if (preparedResult.useModel()) {
+                String systemPrompt = deepThinkingEnabled
+                        ? appendDeepThinkingGuidance(preparedResult.systemPrompt())
+                        : preparedResult.systemPrompt();
                 aiChatService.streamChat(
-                        preparedResult.systemPrompt(),
+                        systemPrompt,
                         preparedResult.messages(),
                         preparedResult.modelName(),
                         0.3,
-                        delta -> appendAssistantDelta(emitter, assistantReplyBuilder, delta)
+                        delta -> {
+                            if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
+                                thinkingEndMs[0] = System.currentTimeMillis();
+                            }
+                            appendAssistantDelta(emitter, assistantReplyBuilder, delta);
+                        },
+                        deepThinkingEnabled
+                                ? reasoningDelta -> {
+                                    if (thinkingStartMs[0] == 0L) {
+                                        thinkingStartMs[0] = System.currentTimeMillis();
+                                    }
+                                    appendReasoningDelta(emitter, reasoningBuilder, reasoningDelta);
+                                }
+                                : null
                 );
             } else {
+                if (deepThinkingEnabled) {
+                    String fallbackThought = buildFallbackThinkingSummary(preparedResult, request.getContentText());
+                    if (StringUtils.hasText(fallbackThought)) {
+                        thinkingStartMs[0] = System.currentTimeMillis();
+                        emitReasoningChunks(emitter, reasoningBuilder, fallbackThought);
+                        thinkingEndMs[0] = System.currentTimeMillis();
+                    }
+                }
                 emitFallbackReply(emitter, assistantReplyBuilder, preparedResult.fallbackReply());
             }
 
+            if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
+                thinkingEndMs[0] = System.currentTimeMillis();
+            }
             String assistantReply = assistantReplyBuilder.toString().trim();
             if (!StringUtils.hasText(assistantReply)) {
                 assistantReply = preparedResult.fallbackReply();
@@ -371,6 +408,12 @@ public class AssistantServiceImpl implements AssistantService {
                 throw new BusinessException("AI 返回内容为空");
             }
 
+            String mergedReasoningJson = mergeThinkingIntoReasoningJson(
+                    preparedResult.reasoningJson(),
+                    reasoningBuilder.toString().trim(),
+                    thinkingStartMs[0] > 0L ? Math.max(100L, thinkingEndMs[0] - thinkingStartMs[0]) : null
+            );
+
             AssistantChatReplyVO replyVO = persistStreamReply(
                     userId,
                     session,
@@ -378,7 +421,8 @@ public class AssistantServiceImpl implements AssistantService {
                     request,
                     preparedResult,
                     assistantReply,
-                    "TEXT"
+                    "TEXT",
+                    mergedReasoningJson
             );
             replyPersisted = true;
             sendStreamEvent(emitter, Map.of("type", "done", "reply", replyVO));
@@ -477,11 +521,89 @@ public class AssistantServiceImpl implements AssistantService {
      * 追加一段模型增量文本并推送给前端。
      */
     private void appendAssistantDelta(SseEmitter emitter, StringBuilder assistantReplyBuilder, String delta) {
-        if (!StringUtils.hasText(delta)) {
+        if (delta == null || delta.isEmpty()) {
             return;
         }
         assistantReplyBuilder.append(delta);
         sendStreamEvent(emitter, Map.of("type", "delta", "delta", delta));
+    }
+
+    /**
+     * 追加一段模型思考过程增量并推送给前端。
+     */
+    private void appendReasoningDelta(SseEmitter emitter, StringBuilder reasoningBuilder, String delta) {
+        if (delta == null || delta.isEmpty()) {
+            return;
+        }
+        reasoningBuilder.append(delta);
+        sendStreamEvent(emitter, Map.of("type", "reasoning_delta", "delta", delta));
+    }
+
+    private String appendDeepThinkingGuidance(String systemPrompt) {
+        if (!StringUtils.hasText(systemPrompt)) {
+            return DEEP_THINKING_GUIDANCE.trim();
+        }
+        return systemPrompt.trim() + "\n\n" + DEEP_THINKING_GUIDANCE.trim();
+    }
+
+    private String buildFallbackThinkingSummary(
+            AssistantAgentOrchestrator.AssistantPreparedResult preparedResult,
+            String userQuestion
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("1. 理解问题意图：").append(abbreviate(userQuestion, 60)).append('\n');
+        List<AssistantTool.ToolExecutionResult> tools = preparedResult.toolExecutions();
+        if (tools != null && !tools.isEmpty()) {
+            sb.append("2. 已调用学习工具核对数据（");
+            for (int i = 0; i < tools.size(); i++) {
+                if (i > 0) sb.append("、");
+                sb.append(tools.get(i).toolName());
+            }
+            sb.append("）并整理关键依据。\n");
+            sb.append("3. 结合检索结果组织结构化答复。");
+        } else {
+            sb.append("2. 梳理当前学习上下文与核心要点，组织清晰回答。");
+        }
+        return sb.toString();
+    }
+
+    private void emitReasoningChunks(SseEmitter emitter, StringBuilder reasoningBuilder, String text) {
+        if (!StringUtils.hasText(text)) {
+            return;
+        }
+        int start = 0;
+        while (start < text.length()) {
+            int end = Math.min(text.length(), start + 12);
+            String chunk = text.substring(start, end);
+            appendReasoningDelta(emitter, reasoningBuilder, chunk);
+            start = end;
+        }
+    }
+
+    private String mergeThinkingIntoReasoningJson(String baseReasoningJson, String thinkingText, Long durationMs) {
+        if (!StringUtils.hasText(thinkingText)) {
+            return baseReasoningJson;
+        }
+        Map<String, Object> merged = new LinkedHashMap<>();
+        if (StringUtils.hasText(baseReasoningJson)) {
+            try {
+                JsonNode existing = objectMapper.readTree(baseReasoningJson);
+                if (existing != null && existing.isObject()) {
+                    existing.fields().forEachRemaining(entry -> merged.put(entry.getKey(), entry.getValue()));
+                }
+            } catch (Exception ignored) {
+                merged.put("raw", baseReasoningJson);
+            }
+        }
+        merged.put("thinkingText", thinkingText);
+        if (durationMs != null && durationMs > 0L) {
+            merged.put("thinkingDurationMs", durationMs);
+        }
+        try {
+            return objectMapper.writeValueAsString(merged);
+        } catch (Exception ignored) {
+            return baseReasoningJson;
+        }
     }
 
     /**
@@ -493,7 +615,7 @@ public class AssistantServiceImpl implements AssistantService {
         }
         int start = 0;
         while (start < fallbackReply.length()) {
-            int end = Math.min(fallbackReply.length(), start + 24);
+            int end = Math.min(fallbackReply.length(), start + 16);
             String delta = fallbackReply.substring(start, end);
             assistantReplyBuilder.append(delta);
             sendStreamEvent(emitter, Map.of("type", "delta", "delta", delta));
@@ -513,6 +635,21 @@ public class AssistantServiceImpl implements AssistantService {
             String assistantReply,
             String messageType
     ) {
+        return persistStreamReply(
+                userId, session, userMessage, request, preparedResult, assistantReply, messageType, preparedResult.reasoningJson()
+        );
+    }
+
+    private AssistantChatReplyVO persistStreamReply(
+            Long userId,
+            AssistantSession session,
+            AssistantMessage userMessage,
+            AssistantMessageSendRequest request,
+            AssistantAgentOrchestrator.AssistantPreparedResult preparedResult,
+            String assistantReply,
+            String messageType,
+            String reasoningJson
+    ) {
         AssistantMessage assistantMessage = new AssistantMessage();
         assistantMessage.setSessionId(session.getId());
         assistantMessage.setUserId(userId);
@@ -520,7 +657,7 @@ public class AssistantServiceImpl implements AssistantService {
         assistantMessage.setRole("ASSISTANT");
         assistantMessage.setMessageType(messageType);
         assistantMessage.setContentText(assistantReply);
-        assistantMessage.setReasoningJson(preparedResult.reasoningJson());
+        assistantMessage.setReasoningJson(reasoningJson);
         assistantMessage.setToolPlanJson(preparedResult.toolPlanJson());
         assistantMessage.setModelName(preparedResult.modelName());
         assistantMessage.setTokenInput(estimateTokens(request.getContentText()));

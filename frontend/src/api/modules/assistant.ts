@@ -18,6 +18,7 @@ export interface AssistantMessageSendPayload {
   materialId?: number
   questionSetId?: number
   practiceSessionId?: number
+  deepThinking?: boolean
 }
 
 export interface AssistantMessage {
@@ -32,6 +33,10 @@ export interface AssistantMessage {
   tokenInput?: number
   tokenOutput?: number
   createdAt?: string
+  /** 仅前端流式阶段使用：实时思考过程文本、耗时与状态。 */
+  thinkingText?: string
+  thinkingDurationMs?: number
+  isThinking?: boolean
   /** 仅前端使用：被用户停止或等待超时的本地回复状态。 */
   localStatus?: 'stopped' | 'timeout'
 }
@@ -184,6 +189,10 @@ export type AssistantStreamEvent =
   | ({
       type: 'trace'
     } & AssistantStreamTracePayload)
+  | {
+      type: 'reasoning_delta'
+      delta: string
+    }
   | {
       type: 'delta'
       delta: string

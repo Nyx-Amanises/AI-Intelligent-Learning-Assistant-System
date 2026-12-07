@@ -239,6 +239,56 @@ class AiChatConversationHttpTest {
         assertConversation(takeRequest().body(), responses, SYSTEM, HISTORY);
     }
 
+    @Test
+    void streamsReasoningContentSeparatelyFromFinalAnswerInChatCompletions() {
+        AiChatServiceImpl service = service(false);
+        response.set(new StubResponse(200, "text/event-stream; charset=utf-8",
+                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"先分析题干\"}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"再核对选项\"}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"最终结论是 A\"}}]}\n\n"
+                        + "data: [DONE]\n\n"));
+
+        StringBuilder reasoning = new StringBuilder();
+        StringBuilder answer = new StringBuilder();
+        service.streamChat(SYSTEM, HISTORY, "test-model", 0.3, answer::append, reasoning::append);
+
+        assertEquals("先分析题干再核对选项", reasoning.toString());
+        assertEquals("最终结论是 A", answer.toString());
+    }
+
+    @Test
+    void streamsReasoningSummaryEventsInResponsesApi() {
+        AiChatServiceImpl service = service(true);
+        response.set(new StubResponse(200, "text/event-stream; charset=utf-8",
+                "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"步骤一：提取考点\"}\n\n"
+                        + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"核心结论如下\"}\n\n"
+                        + "data: [DONE]\n\n"));
+
+        StringBuilder reasoning = new StringBuilder();
+        StringBuilder answer = new StringBuilder();
+        service.streamChat(SYSTEM, HISTORY, "test-model", 0.3, answer::append, reasoning::append);
+
+        assertEquals("步骤一：提取考点", reasoning.toString());
+        assertEquals("核心结论如下", answer.toString());
+    }
+
+    @Test
+    void splitsChunkedThinkTagsIntoReasoningAndAnswerStreams() {
+        AiChatServiceImpl service = service(false);
+        response.set(new StubResponse(200, "text/event-stream; charset=utf-8",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"<thi\"}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"nk>拆解问题要点</th\"}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"ink>\\n\\n正式回答在这里\"}}]}\n\n"
+                        + "data: [DONE]\n\n"));
+
+        StringBuilder reasoning = new StringBuilder();
+        StringBuilder answer = new StringBuilder();
+        service.streamChat(SYSTEM, HISTORY, "test-model", 0.3, answer::append, reasoning::append);
+
+        assertEquals("拆解问题要点", reasoning.toString());
+        assertEquals("正式回答在这里", answer.toString());
+    }
+
     private AiChatServiceImpl service(boolean responses) {
         when(configs.getResolvedConfig()).thenReturn(new ResolvedAiConfig(
                 true, false, true, true, "OPENAI_COMPATIBLE", baseUrl(), path(responses),

@@ -1,0 +1,164 @@
+import type { AssistantMessage } from '@/api/modules/assistant'
+
+export interface TypewriterQueueOptions {
+  /** 每帧吐出一段平滑字符时回调。 */
+  onEmit: (chunk: string) => void
+  /** 每批最短间隔（毫秒），默认约 20ms，呈现类似 DeepSeek/ChatGPT 的自然逐字感。 */
+  frameIntervalMs?: number
+}
+
+export interface TypewriterQueue {
+  push: (text: string) => void
+  /** 等待缓冲区内所有字符平滑吐完。 */
+  drain: () => Promise<void>
+  /** 立即一次性吐出所有残余字符。 */
+  flushImmediate: () => void
+  /** 立即清空缓冲区并停止定时器（用于停止生成或切换会话）。 */
+  cancel: () => void
+  readonly pendingLength: number
+}
+
+const computeStepSize = (backlog: number): number => {
+  if (backlog <= 18) return 1
+  if (backlog <= 55) return 2
+  if (backlog <= 120) return 4
+  if (backlog <= 260) return 8
+  return Math.max(10, Math.ceil(backlog / 24))
+}
+
+/**
+ * 字符级平滑打字机缓冲队列：
+ * - 按 Unicode 码点切分（不破坏 emoji / 代理对）
+ * - 队列短时逐字输出（1 字/帧），队列积压大时自适应加速追赶，避免长文滞后
+ */
+export const createTypewriterQueue = (options: TypewriterQueueOptions): TypewriterQueue => {
+  const interval = options.frameIntervalMs ?? 20
+  let buffer: string[] = []
+  let timerId: number | null = null
+  let rafId: number | null = null
+  let lastEmitAt = 0
+  let drainResolvers: Array<() => void> = []
+
+  const resolveDrains = () => {
+    if (!drainResolvers.length) return
+    const list = drainResolvers
+    drainResolvers = []
+    list.forEach((resolve) => resolve())
+  }
+
+  const clearScheduled = () => {
+    if (timerId !== null) {
+      window.clearTimeout(timerId)
+      timerId = null
+    }
+    if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(rafId)
+      rafId = null
+    }
+  }
+
+  const scheduleNext = () => {
+    if (timerId !== null || rafId !== null) return
+    if (!buffer.length) {
+      resolveDrains()
+      return
+    }
+    const tick = () => {
+      timerId = null
+      rafId = null
+      if (!buffer.length) {
+        resolveDrains()
+        return
+      }
+      const now = Date.now()
+      if (interval > 0 && lastEmitAt > 0 && now - lastEmitAt < interval) {
+        timerId = window.setTimeout(scheduleNext, Math.max(4, interval - (now - lastEmitAt)))
+        return
+      }
+      const step = computeStepSize(buffer.length)
+      const chunk = buffer.splice(0, step).join('')
+      lastEmitAt = Date.now()
+      if (chunk) {
+        options.onEmit(chunk)
+      }
+      if (buffer.length) {
+        scheduleNext()
+      } else {
+        resolveDrains()
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      rafId = window.requestAnimationFrame(tick)
+    } else {
+      timerId = window.setTimeout(tick, Math.max(8, interval))
+    }
+  }
+
+  return {
+    push(text: string) {
+      if (!text) return
+      buffer.push(...Array.from(text))
+      scheduleNext()
+    },
+    drain() {
+      if (!buffer.length) return Promise.resolve()
+      return new Promise<void>((resolve) => {
+        drainResolvers.push(resolve)
+        scheduleNext()
+      })
+    },
+    flushImmediate() {
+      clearScheduled()
+      if (buffer.length) {
+        const rest = buffer.join('')
+        buffer = []
+        options.onEmit(rest)
+      }
+      resolveDrains()
+    },
+    cancel() {
+      clearScheduled()
+      buffer = []
+      resolveDrains()
+    },
+    get pendingLength() {
+      return buffer.length
+    }
+  }
+}
+
+export interface ParsedThinkingInfo {
+  text: string
+  durationMs?: number
+}
+
+/**
+ * 统一解析助手消息中的思考过程（优先读取实时流字段，其次解析持久化 reasoningJson）。
+ */
+export const extractMessageThinking = (message: AssistantMessage): ParsedThinkingInfo | null => {
+  if (message.thinkingText && message.thinkingText.trim()) {
+    return {
+      text: message.thinkingText,
+      durationMs: message.thinkingDurationMs
+    }
+  }
+  if (!message.reasoningJson) {
+    return null
+  }
+  try {
+    const parsed = JSON.parse(message.reasoningJson) as {
+      thinkingText?: unknown
+      thinkingDurationMs?: unknown
+    }
+    if (typeof parsed?.thinkingText === 'string' && parsed.thinkingText.trim()) {
+      return {
+        text: parsed.thinkingText.trim(),
+        durationMs: typeof parsed.thinkingDurationMs === 'number' ? parsed.thinkingDurationMs : undefined
+      }
+    }
+  } catch {
+    // 非 JSON 或无思考字段时忽略
+  }
+  return null
+}

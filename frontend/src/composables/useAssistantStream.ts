@@ -12,6 +12,7 @@ import {
 } from '@/api/modules/assistant'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { buildLocalDateTime, isUserMessage, toTimeValue } from '@/utils/assistantFormat'
+import { createTypewriterQueue, type TypewriterQueue } from '@/utils/assistantTypewriter'
 import { mergeUniqueById } from '@/composables/useAssistantSessions'
 import { ASSISTANT_NAME } from '@/config/brand'
 
@@ -48,6 +49,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
   const draftMessage = ref('')
   const draftCount = computed(() => draftMessage.value.length)
+  const deepThinking = ref(true)
   const sendingMessage = ref(false)
   const pendingTurn = ref<PendingTurnState | null>(null)
   const toolCallMap = ref<Record<number, AssistantToolCall[]>>({})
@@ -55,6 +57,20 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   /** 供读屏软件播报的整轮结果（避免逐字播报流式内容）。 */
   const liveAnnouncement = ref('')
   let streamAbortController: AbortController | null = null
+  let activeThinkingQueue: TypewriterQueue | null = null
+  let activeContentQueue: TypewriterQueue | null = null
+  let thinkingStartedAt = 0
+  let thinkingElapsedTimer: number | undefined
+
+  const stopTypewriterQueues = () => {
+    window.clearInterval(thinkingElapsedTimer)
+    thinkingElapsedTimer = undefined
+    activeThinkingQueue?.cancel()
+    activeContentQueue?.cancel()
+    activeThinkingQueue = null
+    activeContentQueue = null
+    thinkingStartedAt = 0
+  }
 
   /** 正在流式生成的助手消息 id；没有生成中的回复时为 null。 */
   const streamingMessageId = computed(() =>
@@ -119,6 +135,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   }
 
   const stopStreaming = () => {
+    stopTypewriterQueues()
     streamAbortController?.abort()
   }
 
@@ -276,9 +293,55 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     }
     updateMessage(currentPendingTurn.assistantMessageId, (message) => ({
       ...message,
+      isThinking: false,
       contentText: `${message.contentText || ''}${delta}`
     }))
     void nextTick(() => options.requestScroll())
+  }
+
+  const appendThinkingDelta = (delta: string) => {
+    const currentPendingTurn = pendingTurn.value
+    if (!currentPendingTurn || !delta) {
+      return
+    }
+    const elapsed = thinkingStartedAt > 0 ? Math.max(100, Date.now() - thinkingStartedAt) : undefined
+    updateMessage(currentPendingTurn.assistantMessageId, (message) => ({
+      ...message,
+      isThinking: true,
+      thinkingDurationMs: elapsed ?? message.thinkingDurationMs,
+      thinkingText: `${message.thinkingText || ''}${delta}`
+    }))
+    void nextTick(() => options.requestScroll())
+  }
+
+  const startThinkingClockIfNeeded = () => {
+    if (thinkingStartedAt > 0) return
+    thinkingStartedAt = Date.now()
+    window.clearInterval(thinkingElapsedTimer)
+    thinkingElapsedTimer = window.setInterval(() => {
+      const currentPendingTurn = pendingTurn.value
+      if (!currentPendingTurn || !thinkingStartedAt) return
+      const elapsed = Date.now() - thinkingStartedAt
+      updateMessage(currentPendingTurn.assistantMessageId, (message) =>
+        message.isThinking ? { ...message, thinkingDurationMs: elapsed } : message
+      )
+    }, 300)
+  }
+
+  const finishThinkingClock = () => {
+    if (!thinkingStartedAt) return
+    const elapsed = Math.max(100, Date.now() - thinkingStartedAt)
+    window.clearInterval(thinkingElapsedTimer)
+    thinkingElapsedTimer = undefined
+    thinkingStartedAt = 0
+    const currentPendingTurn = pendingTurn.value
+    if (currentPendingTurn) {
+      updateMessage(currentPendingTurn.assistantMessageId, (message) => ({
+        ...message,
+        isThinking: false,
+        thinkingDurationMs: elapsed
+      }))
+    }
   }
 
   const renderAssistantError = (message: string) => {
@@ -399,10 +462,21 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
       let streamErrorMessage = ''
       let finalReply: AssistantChatReply | null = null
+      let contentArrived = false
+
+      stopTypewriterQueues()
+      activeThinkingQueue = createTypewriterQueue({
+        frameIntervalMs: 18,
+        onEmit: (chunk) => appendThinkingDelta(chunk)
+      })
+      activeContentQueue = createTypewriterQueue({
+        frameIntervalMs: 20,
+        onEmit: (chunk) => appendAssistantDelta(chunk)
+      })
 
       await streamAssistantMessageApi({
         sessionId: detail.id,
-        data: { contentText },
+        data: { contentText, deepThinking: deepThinking.value },
         signal: controller.signal,
         onEvent: (event) => {
           switch (event.type) {
@@ -412,13 +486,23 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
             case 'trace':
               applyStreamTraceEvent(event)
               break
+            case 'reasoning_delta':
+              startThinkingClockIfNeeded()
+              activeThinkingQueue?.push(event.delta)
+              break
             case 'delta':
-              appendAssistantDelta(event.delta)
+              if (!contentArrived) {
+                contentArrived = true
+                activeThinkingQueue?.flushImmediate()
+                finishThinkingClock()
+              }
+              activeContentQueue?.push(event.delta)
               break
             case 'done':
               finalReply = event.reply
               break
             case 'error':
+              stopTypewriterQueues()
               streamErrorMessage = event.message || '助手流式生成失败'
               renderAssistantError(streamErrorMessage)
               break
@@ -433,6 +517,20 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       }
       if (!finalReply) {
         throw new Error('助手没有返回完整结果')
+      }
+
+      // 等打字机队列把最后残余文字平滑输出完再落定正式消息，避免结尾突然跳出整段。
+      if (activeThinkingQueue) {
+        await activeThinkingQueue.drain()
+      }
+      finishThinkingClock()
+      if (activeContentQueue) {
+        await activeContentQueue.drain()
+      }
+      stopTypewriterQueues()
+
+      if (controller.signal.aborted) {
+        return
       }
 
       const completedPendingTurn = pendingTurn.value
@@ -452,6 +550,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         await options.loadSessionDetail(sessionDetail.value.id)
       }
     } catch (error) {
+      stopTypewriterQueues()
       const errorName = error instanceof Error ? error.name : ''
       if (errorName === 'AbortError' || errorName === 'TimeoutError') {
         finishInterruptedTurn(errorName === 'TimeoutError' ? 'timeout' : 'stopped')
@@ -493,6 +592,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   }
 
   onBeforeUnmount(() => {
+    stopTypewriterQueues()
     streamAbortController?.abort()
     pendingTurn.value = null
   })
@@ -500,6 +600,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   return {
     draftMessage,
     draftCount,
+    deepThinking,
     sendingMessage,
     pendingTurn,
     liveAnnouncement,

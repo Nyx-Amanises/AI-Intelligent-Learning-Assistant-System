@@ -34,4 +34,7 @@ public class AssistantMessageSendRequest {
 
     /** 关联的练习会话 ID。 */
     private Long practiceSessionId;
+
+    /** 是否开启深度思考展示（默认为 true）。 */
+    private Boolean deepThinking;
 }

@@ -6,22 +6,45 @@
       'assistant-turn--assistant': !isUser
     }"
   >
-    <div class="assistant-turn__meta">
-      <span
-        class="assistant-turn__avatar"
-        :class="{
-          'assistant-turn__avatar--user': isUser,
-          'assistant-turn__avatar--assistant': !isUser
-        }"
-      >
-        <AppIcon v-if="isUser" name="user" :size="16" />
-        <AssistantMark v-else :size="21" />
+    <div v-if="!isUser" class="assistant-turn__meta">
+      <span class="assistant-turn__avatar assistant-turn__avatar--assistant">
+        <AssistantMark :size="20" />
       </span>
-      <span class="assistant-turn__name">{{ isUser ? '你' : ASSISTANT_NAME }}</span>
+      <span class="assistant-turn__name">{{ ASSISTANT_NAME }}</span>
       <span class="assistant-turn__time">{{ formatDateTime(message.createdAt) }}</span>
     </div>
 
-    <div v-if="streaming && !message.contentText" class="assistant-thinking">
+    <!-- DeepSeek 风格可折叠深度思考过程 -->
+    <div v-if="!isUser && thinkingInfo" class="assistant-reasoning" :class="{ 'is-thinking': isActivelyThinking }">
+      <button
+        type="button"
+        class="assistant-reasoning__toggle"
+        :aria-expanded="reasoningExpanded"
+        @click="toggleReasoning"
+      >
+        <span class="assistant-reasoning__icon" :class="{ 'is-spinning': isActivelyThinking }" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="12" cy="12" r="3" />
+            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(35 12 12)" />
+            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-35 12 12)" />
+          </svg>
+        </span>
+        <span class="assistant-reasoning__label">{{ reasoningLabel }}</span>
+        <AppIcon
+          name="chevron-down"
+          :size="14"
+          class="assistant-reasoning__chevron"
+          :class="{ 'is-open': reasoningExpanded }"
+        />
+      </button>
+      <div v-show="reasoningExpanded" class="assistant-reasoning__body">
+        <p class="assistant-reasoning__text" :class="{ 'is-streaming': isActivelyThinking }">
+          {{ thinkingInfo.text }}
+        </p>
+      </div>
+    </div>
+
+    <div v-if="streaming && !message.contentText && !thinkingInfo" class="assistant-thinking">
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
@@ -29,11 +52,11 @@
     </div>
 
     <div
-      v-else
+      v-if="isUser || message.contentText"
       class="assistant-turn__content"
       :class="{
         'assistant-turn__content--assistant': !isUser,
-        'assistant-turn__content--streaming': streaming
+        'assistant-turn__content--streaming': streaming && Boolean(message.contentText)
       }"
     >
       <LearningNoteContent v-if="!isUser" :text="message.contentText" />
@@ -44,15 +67,20 @@
       助手长时间没有响应，已停止等待。可以重新发送试试。
     </p>
 
-    <div v-if="!isUser && !streaming && hasNoteableContent" class="assistant-turn__actions">
+    <div v-if="!isUser && !streaming && hasCopyableContent" class="assistant-turn__actions">
+      <button type="button" class="assistant-turn__action-btn" @click="copyReply">
+        <AppIcon :name="copied ? 'check' : 'book-open'" :size="14" />
+        <span>{{ copied ? '已复制' : '复制' }}</span>
+      </button>
       <button
+        v-if="hasNoteableContent"
         type="button"
         class="assistant-turn__action-btn"
         :disabled="savingNote || savedNoteId !== null"
         @click="saveExplanationToNote"
       >
-        <AppIcon :name="savedNoteId ? 'check' : 'book-open'" :size="14" />
-        <span>{{ savingNote ? '正在写入笔记…' : savedNoteId ? '已写入个人笔记' : '一键写入个人笔记' }}</span>
+        <AppIcon :name="savedNoteId ? 'check' : 'edit'" :size="14" />
+        <span>{{ savingNote ? '正在写入笔记…' : savedNoteId ? '已写入个人笔记' : '写入个人笔记' }}</span>
       </button>
       <RouterLink
         v-if="savedNoteId"
@@ -86,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { AssistantMessage, AssistantRelevantMemory, AssistantToolCall } from '@/api/modules/assistant'
 import { createNoteApi } from '@/api/modules/note'
@@ -97,6 +125,7 @@ import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
+import { extractMessageThinking } from '@/utils/assistantTypewriter'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { safeRandomUuid } from '@/utils/uuid'
 
@@ -111,9 +140,69 @@ const props = defineProps<{
 const emit = defineEmits<{ openPractice: [] }>()
 
 const isUser = computed(() => isUserMessage(props.message.role))
+const hasCopyableContent = computed(() => Boolean((props.message.contentText || '').trim()))
 const hasNoteableContent = computed(() => (props.message.contentText || '').trim().length >= 12)
 const savingNote = ref(false)
 const savedNoteId = ref<number | null>(null)
+const copied = ref(false)
+
+const thinkingInfo = computed(() => (isUser.value ? null : extractMessageThinking(props.message)))
+const isActivelyThinking = computed(
+  () => props.streaming && Boolean(props.message.isThinking || (thinkingInfo.value && !props.message.contentText))
+)
+
+/** 流式思考时自动展开，历史消息默认收起以保持阅读流畅，用户手动点击后尊重用户选择。 */
+const userToggledReasoning = ref(false)
+const reasoningExpanded = ref(false)
+
+watch(
+  () => [props.streaming, isActivelyThinking.value, Boolean(thinkingInfo.value)] as const,
+  ([streamingNow, activelyThinking, hasThinking]) => {
+    if (userToggledReasoning.value) return
+    if (activelyThinking) {
+      reasoningExpanded.value = true
+    } else if (!streamingNow && hasThinking) {
+      // 仅对历史上加载的已完成消息默认折叠；本轮刚刚流式生成结束仍保持展开方便查看。
+      if (props.message.id > 0 && !props.message.thinkingText) {
+        reasoningExpanded.value = false
+      }
+    }
+  },
+  { immediate: true }
+)
+
+const toggleReasoning = () => {
+  userToggledReasoning.value = true
+  reasoningExpanded.value = !reasoningExpanded.value
+}
+
+const formatThinkingSeconds = (ms?: number) => {
+  if (!ms || ms <= 0) return ''
+  const seconds = ms / 1000
+  return seconds < 10 ? `${seconds.toFixed(1)} 秒` : `${Math.round(seconds)} 秒`
+}
+
+const reasoningLabel = computed(() => {
+  const durationText = formatThinkingSeconds(thinkingInfo.value?.durationMs)
+  if (isActivelyThinking.value) {
+    return durationText ? `正在深度思考…（${durationText}）` : '正在深度思考…'
+  }
+  return durationText ? `已深度思考（用时 ${durationText}）` : '已深度思考'
+})
+
+const copyReply = async () => {
+  const text = (props.message.contentText || '').trim()
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = true
+    window.setTimeout(() => {
+      copied.value = false
+    }, 1800)
+  } catch {
+    ElMessage.warning('浏览器不支持自动复制，请手动选中复制')
+  }
+}
 
 const buildNoteDocumentJson = (text: string) => {
   const blocks = text
@@ -179,13 +268,13 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  width: min(920px, 100%);
+  width: min(780px, 100%);
   margin: 0 auto 28px;
 }
 
 .assistant-turn--user {
   align-items: flex-end;
-  margin-bottom: 20px;
+  margin-bottom: 22px;
 }
 
 .assistant-turn__meta {
@@ -198,33 +287,110 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   font-weight: 400;
 }
 
-.assistant-turn--user .assistant-turn__meta {
-  justify-content: flex-end;
-}
-
 .assistant-turn__avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
 }
 
 .assistant-turn__avatar--assistant {
-  border-radius: 10px;
-  background: var(--brand-soft);
-  color: var(--brand);
+  border-radius: 9px;
+  background: color-mix(in srgb, #1296db 10%, var(--panel));
 }
 
-.assistant-turn__avatar--user {
+.assistant-turn__name {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* DeepSeek 风格可折叠深度思考面板 */
+.assistant-reasoning {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.assistant-reasoning__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   background: var(--bg-secondary);
   color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.assistant-reasoning__toggle:hover {
+  border-color: color-mix(in srgb, #4d6bfe 36%, var(--line));
+  background: color-mix(in srgb, #4d6bfe 7%, var(--panel));
+  color: var(--text);
+}
+
+.assistant-reasoning.is-thinking .assistant-reasoning__toggle {
+  border-color: color-mix(in srgb, #4d6bfe 32%, var(--line));
+  background: color-mix(in srgb, #4d6bfe 8%, var(--panel));
+  color: #3b63e8;
+}
+
+.assistant-reasoning__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #4d6bfe;
+}
+
+.assistant-reasoning__icon.is-spinning {
+  animation: assistant-think-pulse 1.6s ease-in-out infinite;
+}
+
+.assistant-reasoning__chevron {
+  color: var(--muted);
+  transition: transform 0.2s ease;
+}
+
+.assistant-reasoning__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.assistant-reasoning__body {
+  margin: 10px 0 6px 6px;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid color-mix(in srgb, #4d6bfe 28%, var(--line-strong));
+}
+
+.assistant-reasoning__text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.assistant-reasoning__text.is-streaming::after {
+  content: '▍';
+  display: inline-block;
+  margin-left: 2px;
+  color: #4d6bfe;
+  animation: assistant-cursor 0.85s steps(1) infinite;
 }
 
 .assistant-turn__content {
   width: 100%;
-  margin-top: 8px;
+  margin-top: 10px;
   color: var(--text);
   font-size: 15px;
   line-height: 1.85;
@@ -249,22 +415,24 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   margin-top: 18px;
 }
 
-/* 流式生成时把闪烁光标贴在最后一个块的末尾，而不是另起一行。 */
+/* 流式打字机时把闪烁光标贴在最后一个块的末尾 */
 .assistant-turn__content--streaming :deep(.learning-note > :last-child)::after {
   content: '▍';
   display: inline-block;
   margin-left: 2px;
-  color: var(--brand);
-  animation: assistant-cursor 0.9s steps(1) infinite;
+  color: #4d6bfe;
+  animation: assistant-cursor 0.85s steps(1) infinite;
 }
 
 .assistant-turn--user .assistant-turn__content {
   width: auto;
-  max-width: min(640px, 72%);
-  padding: 14px 18px;
-  border: 1px solid var(--line);
-  border-radius: 16px 16px 5px 16px;
-  background: var(--brand-light);
+  max-width: min(600px, 78%);
+  margin-top: 0;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 18px 18px 6px 18px;
+  background: color-mix(in srgb, #4d6bfe 9%, var(--bg-secondary));
+  color: var(--text);
   text-align: left;
 }
 
@@ -282,16 +450,16 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-top: 10px;
 }
 
 .assistant-turn__action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 12px;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--panel);
@@ -305,9 +473,9 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 }
 
 .assistant-turn__action-btn:hover:not(:disabled) {
-  border-color: var(--brand);
-  background: var(--brand-light);
-  color: var(--brand);
+  border-color: color-mix(in srgb, #4d6bfe 40%, var(--line));
+  background: color-mix(in srgb, #4d6bfe 7%, var(--panel));
+  color: #3b63e8;
 }
 
 .assistant-turn__action-btn:disabled {
@@ -316,7 +484,7 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 }
 
 .assistant-turn__action-link {
-  color: var(--brand);
+  color: #3b63e8;
   font-size: 12px;
   text-decoration: none;
 }
@@ -330,24 +498,28 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  margin-top: 8px;
+  margin-top: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
   color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .assistant-thinking__dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--brand);
+  background: #4d6bfe;
   animation: assistant-bounce 1.1s ease-in-out infinite;
 }
 
 .assistant-thinking__dot:nth-child(2) {
-  animation-delay: 0.12s;
+  animation-delay: 0.14s;
 }
 
 .assistant-thinking__dot:nth-child(3) {
-  animation-delay: 0.24s;
+  animation-delay: 0.28s;
 }
 
 .assistant-turn__trace {
@@ -432,6 +604,18 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   }
 }
 
+@keyframes assistant-think-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+}
+
 @keyframes assistant-cursor {
   0%,
   49% {
@@ -445,25 +629,25 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 
 @media (max-width: 760px) {
   .assistant-turn {
-    margin-bottom: 28px;
+    margin-bottom: 24px;
   }
 
   .assistant-turn__content {
-    font-size: 16px;
+    font-size: 15.5px;
     line-height: 1.85;
   }
 
   .assistant-turn--user .assistant-turn__content {
-    max-width: 94%;
-    padding: 14px 16px;
-    border: 0;
+    max-width: 90%;
+    padding: 12px 15px;
     border-radius: 16px 16px 4px 16px;
-    background: var(--bg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .assistant-thinking__dot,
+  .assistant-reasoning__icon.is-spinning,
+  .assistant-reasoning__text.is-streaming::after,
   .assistant-turn__content--streaming :deep(.learning-note > :last-child)::after {
     animation: none;
   }

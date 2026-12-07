@@ -119,6 +119,18 @@ public class AiChatServiceImpl implements AiChatService {
             Double temperature,
             Consumer<String> onDelta
     ) {
+        streamChat(systemPrompt, messages, modelName, temperature, onDelta, null);
+    }
+
+    @Override
+    public void streamChat(
+            String systemPrompt,
+            List<ChatMessage> messages,
+            String modelName,
+            Double temperature,
+            Consumer<String> onDelta,
+            Consumer<String> onReasoningDelta
+    ) {
         AiConfigService.ResolvedAiConfig config = validateConfig();
         URI target = resolveTargetUri(config);
         Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, true);
@@ -140,13 +152,14 @@ public class AiChatServiceImpl implements AiChatService {
                 );
             }
 
+            ThinkTagStreamSplitter splitter = onReasoningDelta == null ? null : new ThinkTagStreamSplitter(onDelta, onReasoningDelta);
             try (InputStream inputStream = response.body();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
                 List<String> dataLines = new ArrayList<>();
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.isEmpty()) {
-                        consumeEventPayload(dataLines, onDelta);
+                        consumeEventPayload(dataLines, onDelta, onReasoningDelta, splitter);
                         dataLines.clear();
                         continue;
                     }
@@ -157,7 +170,10 @@ public class AiChatServiceImpl implements AiChatService {
                         dataLines.add(line.substring(5).trim());
                     }
                 }
-                consumeEventPayload(dataLines, onDelta);
+                consumeEventPayload(dataLines, onDelta, onReasoningDelta, splitter);
+                if (splitter != null) {
+                    splitter.finish();
+                }
             }
         } catch (AiStreamAbortedException exception) {
             throw exception;
@@ -315,9 +331,14 @@ public class AiChatServiceImpl implements AiChatService {
     }
 
     /**
-     * 消费 SSE 的 data 行，并提取其中的增量文本。
+     * 消费 SSE 的 data 行，并分别提取思考增量与正文增量。
      */
-    private void consumeEventPayload(List<String> dataLines, Consumer<String> onDelta) {
+    private void consumeEventPayload(
+            List<String> dataLines,
+            Consumer<String> onDelta,
+            Consumer<String> onReasoningDelta,
+            ThinkTagStreamSplitter splitter
+    ) {
         if (dataLines == null || dataLines.isEmpty()) {
             return;
         }
@@ -327,9 +348,19 @@ public class AiChatServiceImpl implements AiChatService {
         }
         try {
             JsonNode root = objectMapper.readTree(payload);
+            if (onReasoningDelta != null) {
+                String reasoningDelta = extractReasoningDelta(root);
+                if (reasoningDelta != null && !reasoningDelta.isEmpty()) {
+                    onReasoningDelta.accept(reasoningDelta);
+                }
+            }
             String deltaText = extractDeltaContent(root);
-            if (StringUtils.hasText(deltaText)) {
-                onDelta.accept(deltaText);
+            if (deltaText != null && !deltaText.isEmpty()) {
+                if (splitter != null) {
+                    splitter.accept(deltaText);
+                } else {
+                    onDelta.accept(deltaText);
+                }
             }
         } catch (AiStreamAbortedException exception) {
             // 前端已断开连接，停止继续消费模型输出。
@@ -337,6 +368,37 @@ public class AiChatServiceImpl implements AiChatService {
         } catch (Exception ignored) {
             // 某些中转站会插入非标准事件，这里忽略无法解析的分片，避免中断整条流。
         }
+    }
+
+    /**
+     * 从流式响应片段中提取原生思考增量（兼容 OpenAI/DeepSeek reasoning_content 与 Responses API reasoning 事件）。
+     */
+    private String extractReasoningDelta(JsonNode root) {
+        if (root == null) {
+            return null;
+        }
+        String eventType = root.path("type").asText("");
+        if ("response.reasoning_summary_text.delta".equals(eventType)
+                || "response.reasoning_text.delta".equals(eventType)
+                || "response.reasoning.delta".equals(eventType)) {
+            String delta = root.path("delta").asText("");
+            return delta.isEmpty() ? null : delta;
+        }
+        JsonNode choices = root.path("choices");
+        if (!choices.isArray() || choices.isEmpty()) {
+            return null;
+        }
+        JsonNode deltaNode = choices.get(0).path("delta");
+        if (deltaNode.isMissingNode() || deltaNode.isNull()) {
+            return null;
+        }
+        for (String field : List.of("reasoning_content", "reasoning", "thought")) {
+            String extracted = extractContentNode(deltaNode.path(field));
+            if (extracted != null && !extracted.isEmpty()) {
+                return extracted;
+            }
+        }
+        return null;
     }
 
     /**
@@ -533,5 +595,104 @@ public class AiChatServiceImpl implements AiChatService {
         }
         String normalized = message.trim();
         return normalized.length() > maxLength ? normalized.substring(0, maxLength) : normalized;
+    }
+
+    /**
+     * 流式拆分内联 {@code <think>...</think>} 思考块：支持标签被跨 chunk 截断的场景。
+     */
+    static final class ThinkTagStreamSplitter {
+        private static final String OPEN_TAG = "<think>";
+        private static final String CLOSE_TAG = "</think>";
+
+        private final Consumer<String> onContent;
+        private final Consumer<String> onReasoning;
+        private final StringBuilder pending = new StringBuilder();
+        private boolean inThink = false;
+        private boolean trimNextContentLeadingNewlines = false;
+
+        ThinkTagStreamSplitter(Consumer<String> onContent, Consumer<String> onReasoning) {
+            this.onContent = onContent;
+            this.onReasoning = onReasoning;
+        }
+
+        void accept(String chunk) {
+            if (chunk == null || chunk.isEmpty()) {
+                return;
+            }
+            pending.append(chunk);
+            drain(false);
+        }
+
+        void finish() {
+            drain(true);
+        }
+
+        private void drain(boolean eof) {
+            while (pending.length() > 0) {
+                String targetTag = inThink ? CLOSE_TAG : OPEN_TAG;
+                String current = pending.toString();
+                int idx = current.toLowerCase(java.util.Locale.ROOT).indexOf(targetTag);
+                if (idx >= 0) {
+                    if (idx > 0) {
+                        emit(current.substring(0, idx), inThink);
+                    }
+                    pending.delete(0, idx + targetTag.length());
+                    if (inThink) {
+                        inThink = false;
+                        trimNextContentLeadingNewlines = true;
+                    } else {
+                        inThink = true;
+                    }
+                    continue;
+                }
+                if (eof) {
+                    emit(current, inThink);
+                    pending.setLength(0);
+                    return;
+                }
+                int holdLength = trailingPrefixLength(current, targetTag);
+                int emitLength = current.length() - holdLength;
+                if (emitLength <= 0) {
+                    return;
+                }
+                emit(current.substring(0, emitLength), inThink);
+                pending.delete(0, emitLength);
+            }
+        }
+
+        private void emit(String text, boolean reasoning) {
+            if (text.isEmpty()) {
+                return;
+            }
+            if (reasoning) {
+                onReasoning.accept(text);
+                return;
+            }
+            String output = text;
+            if (trimNextContentLeadingNewlines) {
+                int i = 0;
+                while (i < output.length() && (output.charAt(i) == '\n' || output.charAt(i) == '\r')) {
+                    i++;
+                }
+                output = output.substring(i);
+                if (!output.isEmpty()) {
+                    trimNextContentLeadingNewlines = false;
+                }
+            }
+            if (!output.isEmpty()) {
+                onContent.accept(output);
+            }
+        }
+
+        private static int trailingPrefixLength(String text, String tag) {
+            String lower = text.toLowerCase(java.util.Locale.ROOT);
+            int max = Math.min(tag.length() - 1, lower.length());
+            for (int len = max; len >= 1; len--) {
+                if (lower.endsWith(tag.substring(0, len))) {
+                    return len;
+                }
+            }
+            return 0;
+        }
     }
 }

@@ -47,4 +47,21 @@ public interface AiChatService {
 
     /** 按给定顺序传递会话消息并消费增量回复，系统指令独立于历史内容。 */
     void streamChat(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature, Consumer<String> onDelta);
+
+    /**
+     * 按给定顺序传递会话消息，同时分别消费思考过程增量（onReasoningDelta）与正文增量（onDelta）。
+     *
+     * <p>兼容 DeepSeek-R1/Reasoner、火山方舟思考模型、QwQ 等原生 reasoning_content/Responses reasoning 事件，
+     * 也兼容内联 {@code <think>...</think>} 标签。</p>
+     */
+    default void streamChat(
+            String systemPrompt,
+            List<ChatMessage> messages,
+            String modelName,
+            Double temperature,
+            Consumer<String> onDelta,
+            Consumer<String> onReasoningDelta
+    ) {
+        streamChat(systemPrompt, messages, modelName, temperature, onDelta);
+    }
 }
