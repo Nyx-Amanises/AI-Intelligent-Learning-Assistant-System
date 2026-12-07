@@ -22,9 +22,9 @@
       </nav>
 
       <div class="topbar__actions">
-        <button type="button" class="topbar__search" aria-label="搜索资料或页面（Ctrl K）" @click="emit('search')">
+        <button type="button" class="topbar__search" aria-label="搜索资料（Ctrl K）" @click="emit('search')">
           <AppIcon name="search" :size="17" />
-          <span>搜索</span>
+          <span>搜索资料</span>
           <kbd>Ctrl K</kbd>
         </button>
         <div class="topbar__theme-switch" role="group" aria-label="切换界面主题">
@@ -79,7 +79,7 @@
         >
           <RichIcon :name="themeRichIcon(currentTheme)" :size="20" />
         </button>
-        <button type="button" class="mobile-topbar__button" aria-label="搜索资料或页面" @click="emit('search')">
+        <button type="button" class="mobile-topbar__button" aria-label="搜索资料" @click="emit('search')">
           <MobileIcon name="search" :size="22" />
         </button>
       </div>
@@ -272,7 +272,7 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 166px;
+  width: 184px;
   height: 38px;
   padding: 0 8px 0 12px;
   border: 1px solid transparent;

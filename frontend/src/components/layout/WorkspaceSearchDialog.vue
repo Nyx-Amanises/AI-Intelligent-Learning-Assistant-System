@@ -9,9 +9,10 @@
     @update:model-value="emit('update:modelValue', $event)"
     @open="prepare"
     @opened="inputRef?.focus()"
+    @close="cleanupPending"
   >
     <template #header="{ titleId }">
-      <h2 :id="titleId" class="visually-hidden">搜索资料或页面</h2>
+      <h2 :id="titleId" class="visually-hidden">搜索资料</h2>
     </template>
     <form class="search-palette__field" role="search" @submit.prevent="runActive">
       <AppIcon name="search" :size="20" />
@@ -22,8 +23,8 @@
         enterkeyhint="search"
         autocomplete="off"
         spellcheck="false"
-        placeholder="搜索资料，或输入页面名称"
-        aria-label="搜索资料或页面"
+        placeholder="搜索我的资料或学习资源…"
+        aria-label="搜索资料"
         aria-controls="search-palette-results"
         :aria-activedescendant="results[activeIndex] ? 'search-result-' + activeIndex : undefined"
         @keydown.down.prevent="move(1)"
@@ -31,8 +32,17 @@
       />
       <button type="button" class="search-palette__cancel" @click="emit('update:modelValue', false)">取消</button>
     </form>
-    <p class="search-palette__group">{{ keyword.trim() ? '搜索结果' : '常用页面' }}</p>
-    <ul id="search-palette-results" class="search-palette__results" role="listbox" aria-label="搜索结果">
+    <div class="search-palette__group-row">
+      <p class="search-palette__group">{{ keyword.trim() ? '资料搜索结果' : '常用资料' }}</p>
+      <span v-if="loading" class="search-palette__status">正在检索…</span>
+    </div>
+    <ul
+      v-if="results.length"
+      id="search-palette-results"
+      class="search-palette__results"
+      role="listbox"
+      aria-label="资料搜索结果"
+    >
       <li
         v-for="(item, index) in results"
         :id="'search-result-' + index"
@@ -44,7 +54,10 @@
         @mousemove="activeIndex = index"
         @click="run(item)"
       >
-        <span class="search-palette__icon"><AppIcon :name="item.icon" :size="18" /></span>
+        <span v-if="item.kind === 'search'" class="search-palette__icon">
+          <AppIcon name="search" :size="18" />
+        </span>
+        <MaterialTypeBadge v-else :type="item.fileType" :filename="item.filename" :size="34" />
         <span class="search-palette__text">
           <strong>{{ item.label }}</strong>
           <small>{{ item.hint }}</small>
@@ -52,6 +65,11 @@
         <AppIcon class="search-palette__go" name="arrow-right" :size="16" />
       </li>
     </ul>
+    <div v-else-if="loading" class="search-palette__empty" role="status">正在加载常用资料…</div>
+    <div v-else class="search-palette__empty">
+      <span>暂无可展示的资料，</span>
+      <button type="button" class="search-palette__empty-link" @click="openResources">去学习资源库看看</button>
+    </div>
     <p class="search-palette__help">
       <span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>Enter</kbd>打开</span>
     </p>
@@ -59,81 +77,170 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
+import { getResourcePageApi, type ResourceVO } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
-import { allNavigationItems, findSection, type NavigationItem } from '@/config/navigation'
-import { useUserStore } from '@/stores/user'
+import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
+import { formatRelativeDay } from '@/utils/format'
+import { formatMaterialType } from '@/utils/labels'
 
 interface SearchResult {
   id: string
+  kind: 'material' | 'resource' | 'search'
   label: string
   hint: string
-  icon: string
+  fileType?: string | null
+  filename?: string | null
   to: { path: string; query?: Record<string, string> }
 }
 
-/** Ctrl K 打开的搜索面板：回车搜索资料库，也可以按名称直接跳到某个页面。 */
+/** Ctrl K 打开的资料搜索面板：仅搜索资料，默认展示常用资料列表。 */
 defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const router = useRouter()
 const route = useRoute()
-const userStore = useUserStore()
 const inputRef = ref<HTMLInputElement | null>(null)
 const keyword = ref('')
 const activeIndex = ref(0)
+const loading = ref(false)
+const defaultItems = ref<SearchResult[]>([])
+const matchedItems = ref<SearchResult[]>([])
 
-const QUICK_PATHS = ['/resources', '/materials', '/quiz', '/wrong-questions', '/analytics']
+let requestSeq = 0
+let debounceTimer: number | undefined
 
-const pageResult = (item: NavigationItem): SearchResult => ({
-  id: item.path,
-  label: item.label,
-  hint: findSection(item.path)?.label ?? '页面',
-  icon: item.icon,
-  to: { path: item.path, query: item.query }
+const inferResourceFileType = (item: ResourceVO): string => {
+  const url = (item.documentUrl || item.downloadUrl || item.sourceUrl || '').toLowerCase()
+  if (/\.pdf(\?|$)/.test(url)) return 'PDF'
+  if (/\.docx?(\?|$)/.test(url)) return 'WORD'
+  if (/\.pptx?(\?|$)/.test(url)) return 'PPTX'
+  if (/\.(txt|md|markdown)(\?|$)/.test(url)) return 'TXT'
+  if (/\.png(\?|$)/.test(url)) return 'PNG'
+  if (/\.jpe?g(\?|$)/.test(url)) return 'JPEG'
+  if (item.documentUrl) return 'PDF'
+  return item.sourceUrl ? 'HTML' : 'PDF'
+}
+
+const mapMaterialItem = (item: MaterialPageItem): SearchResult => ({
+  id: `material-${item.id}`,
+  kind: 'material',
+  label: item.title,
+  hint: [
+    '我的资料',
+    formatMaterialType(item.materialType, '文档'),
+    item.createdAt ? `${formatRelativeDay(item.createdAt)}添加` : ''
+  ]
+    .filter(Boolean)
+    .join(' · '),
+  fileType: item.materialType,
+  filename: item.title,
+  to: { path: '/materials', query: { view: 'library', materialId: String(item.id) } }
 })
 
-const pages = computed(() => allNavigationItems.filter((item) => !item.adminOnly || userStore.isAdmin))
+const mapResourceItem = (item: ResourceVO): SearchResult => ({
+  id: `resource-${item.id}`,
+  kind: 'resource',
+  label: item.title,
+  hint: ['学习资源库', item.subject, item.author || item.publisher || item.sourceName].filter(Boolean).join(' · '),
+  fileType: inferResourceFileType(item),
+  filename: item.documentUrl || item.title,
+  to: { path: '/resources', query: { resourceId: String(item.id) } }
+})
+
+const fetchMaterialsAndResources = async (queryText: string) => {
+  const seq = ++requestSeq
+  loading.value = true
+  const trimmed = queryText.trim()
+  try {
+    const [materialRes, resourceRes] = await Promise.allSettled([
+      getMaterialPageApi({ current: 1, size: trimmed ? 4 : 5, keyword: trimmed || undefined }),
+      getResourcePageApi({ current: 1, size: trimmed ? 4 : 6, keyword: trimmed || undefined })
+    ])
+    if (seq !== requestSeq) return
+
+    const myMaterials: MaterialPageItem[] =
+      materialRes.status === 'fulfilled' && Array.isArray(materialRes.value.data?.data?.records)
+        ? materialRes.value.data.data.records
+        : []
+    const openResources: ResourceVO[] =
+      resourceRes.status === 'fulfilled' && Array.isArray(resourceRes.value.data?.data?.records)
+        ? resourceRes.value.data.data.records
+        : []
+
+    const materialResults = myMaterials.map(mapMaterialItem)
+    const seenTitles = new Set(myMaterials.map((item) => item.title.trim().toLowerCase()))
+    const resourceResults = openResources
+      .filter((item) => !seenTitles.has(item.title.trim().toLowerCase()))
+      .map(mapResourceItem)
+
+    if (!trimmed) {
+      const pickedMine = materialResults.slice(0, 4)
+      const remaining = Math.max(0, 6 - pickedMine.length)
+      defaultItems.value = [...pickedMine, ...resourceResults.slice(0, remaining)]
+    } else {
+      matchedItems.value = [...materialResults.slice(0, 4), ...resourceResults.slice(0, 4)].slice(0, 6)
+    }
+  } finally {
+    if (seq === requestSeq) {
+      loading.value = false
+    }
+  }
+}
 
 const results = computed<SearchResult[]>(() => {
   const text = keyword.value.trim()
   if (!text) {
-    return QUICK_PATHS.map((path) => pages.value.find((item) => item.path === path))
-      .filter((item): item is NavigationItem => Boolean(item))
-      .map(pageResult)
+    return defaultItems.value
   }
-  const lower = text.toLowerCase()
-  const matchedPages = pages.value
-    .filter((item) => `${item.label} ${item.keywords || ''}`.toLowerCase().includes(lower))
-    .slice(0, 5)
-    .map(pageResult)
   return [
-    {
-      id: 'resources-search',
-      label: `找“${text}”的学习资料`,
-      hint: '搜索完整教材、课程和复习资料',
-      icon: 'search',
-      to: { path: '/resources', query: { keyword: text } }
-    },
+    ...matchedItems.value,
     {
       id: 'materials-search',
+      kind: 'search',
       label: `在我的资料中搜索“${text}”`,
-      hint: '查找自己上传或加入的资料',
-      icon: 'search',
-      to: { path: '/materials', query: { keyword: text } }
+      hint: '前往资料库查看全部匹配资料',
+      to: { path: '/materials', query: { view: 'library', keyword: text } }
     },
-    ...matchedPages
+    {
+      id: 'resources-search',
+      kind: 'search',
+      label: `在学习资源库查找“${text}”`,
+      hint: '搜索教材、课程讲义与复习资料',
+      to: { path: '/resources', query: { keyword: text } }
+    }
   ]
 })
 
-watch(keyword, () => {
+watch(keyword, (nextValue) => {
   activeIndex.value = 0
+  window.clearTimeout(debounceTimer)
+  const trimmed = nextValue.trim()
+  if (!trimmed) {
+    matchedItems.value = []
+    if (!defaultItems.value.length) {
+      void fetchMaterialsAndResources('')
+    }
+    return
+  }
+  debounceTimer = window.setTimeout(() => {
+    void fetchMaterialsAndResources(trimmed)
+  }, 200)
 })
+
+const cleanupPending = () => {
+  window.clearTimeout(debounceTimer)
+  requestSeq++
+  loading.value = false
+}
 
 const prepare = () => {
   keyword.value = ''
+  matchedItems.value = []
   activeIndex.value = 0
+  void fetchMaterialsAndResources('')
 }
 
 const move = (step: number) => {
@@ -155,6 +262,13 @@ const runActive = () => {
   const item = results.value[activeIndex.value]
   if (item) run(item)
 }
+
+const openResources = () => {
+  emit('update:modelValue', false)
+  void router.push('/resources')
+}
+
+onBeforeUnmount(cleanupPending)
 </script>
 <style scoped>
 :global(:root .el-dialog.search-palette) {
@@ -214,24 +328,37 @@ const runActive = () => {
   font-size: 12px;
   line-height: 18px;
 }
-.search-palette__group {
+.search-palette__group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 12px 18px 4px;
+}
+.search-palette__group {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
 }
+.search-palette__status {
+  color: var(--muted);
+  font-size: 12px;
+}
 .search-palette__results {
   display: grid;
   gap: 2px;
+  max-height: min(420px, 56vh);
   margin: 0;
   padding: 4px 8px 8px;
+  overflow-y: auto;
   list-style: none;
 }
 .search-palette__item {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
+  min-height: 54px;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -252,7 +379,7 @@ const runActive = () => {
   display: grid;
   flex: 1;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
 }
 .search-palette__text strong {
   overflow: hidden;
@@ -263,11 +390,14 @@ const runActive = () => {
   white-space: nowrap;
 }
 .search-palette__text small {
-  overflow-wrap: anywhere;
+  overflow: hidden;
   color: var(--muted);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .search-palette__go {
+  flex-shrink: 0;
   color: var(--muted);
   opacity: 0;
   transform: translateX(-4px);
@@ -278,6 +408,24 @@ const runActive = () => {
 .search-palette__item.is-active .search-palette__go {
   opacity: 1;
   transform: none;
+}
+.search-palette__empty {
+  padding: 28px 18px 30px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.search-palette__empty-link {
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.search-palette__empty-link:hover {
+  text-decoration: underline;
 }
 .search-palette__help {
   display: flex;
@@ -314,11 +462,12 @@ const runActive = () => {
     gap: 8px;
     padding: 0 12px;
   }
-  .search-palette__group {
+  .search-palette__group-row {
     flex-shrink: 0;
   }
   .search-palette__results {
     min-height: 0;
+    max-height: none;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
