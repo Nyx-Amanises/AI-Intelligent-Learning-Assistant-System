@@ -28,7 +28,7 @@
       <ul class="recent-card__list">
         <li v-for="item in materials" :key="item.id">
           <RouterLink :to="materialRoute(item.id)" class="recent-card__row">
-            <MaterialTypeBadge :type="item.materialType" />
+            <MaterialTypeBadge :type="item.materialType" :filename="item.title" :size="38" />
             <span class="recent-card__text">
               <strong :title="item.title">{{ item.title }}</strong>
               <small>{{ rowMeta(item) }}</small>

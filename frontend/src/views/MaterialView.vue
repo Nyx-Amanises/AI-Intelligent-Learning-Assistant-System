@@ -125,7 +125,10 @@
               {{ row.parseErrorMessage || '没有记录失败原因，重新解析一次可以看到详情。' }}
             </p>
             <p class="record-row__meta">
-              <span class="visually-hidden">{{ formatMaterialType(row.materialType) }}</span>
+              <span class="material-row__type">
+                <MaterialTypeBadge :type="row.materialType" :filename="row.title" :size="18" />
+                {{ formatMaterialType(row.materialType) }}
+              </span>
               <time :datetime="row.createdAt" :title="formatDateTime(row.createdAt)"
                 >{{ formatRelativeDay(row.createdAt) }}添加</time
               >
@@ -258,6 +261,7 @@ import MobileFilterToggle from '@/components/MobileFilterToggle.vue'
 import MobileContentHub from '@/components/mobile/MobileContentHub.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
+import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
 import MaterialCover from '@/components/resources/MaterialCover.vue'
 import MaterialCoverEditor from '@/components/resources/MaterialCoverEditor.vue'
 import StatusPill from '@/components/StatusPill.vue'
@@ -652,6 +656,13 @@ void loadMaterials()
 </script>
 
 <style scoped>
+.material-row__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
 .material-row__error {
   margin: 4px 0 0;
   color: var(--red);

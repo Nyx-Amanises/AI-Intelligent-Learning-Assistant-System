@@ -25,6 +25,14 @@
           uploading ? '正在上传并解析…' : isMobileViewport ? '选择学习资料' : '把文件拖到这里，或点击选择'
         }}</strong>
         <span>支持 PDF、PPTX 课件、Word（.docx）、Markdown（.md）、TXT 与拍照图片（PNG/JPG/WebP）</span>
+        <div class="material-library-upload__formats" aria-hidden="true">
+          <MaterialTypeBadge type="PDF" :size="26" />
+          <MaterialTypeBadge type="WORD" :size="26" />
+          <MaterialTypeBadge type="PPTX" :size="26" />
+          <MaterialTypeBadge type="TXT" :size="26" />
+          <MaterialTypeBadge type="PNG" :size="26" />
+          <MaterialTypeBadge type="JPEG" :size="26" />
+        </div>
         <span v-if="uploading" class="material-upload-spinner" role="status" aria-label="上传中"></span>
       </el-upload>
       <p class="material-library-upload__note">
@@ -47,6 +55,7 @@ import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { UploadRequestOptions } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
 import { uploadMaterialApi } from '@/api/modules/material'
 import { getErrorMessage } from '@/utils/errorMessage'
 
@@ -148,6 +157,13 @@ const closeDialog = (done?: () => void) => {
   margin-top: 6px;
   color: var(--muted);
   font-size: 13px;
+}
+.material-library-upload__formats {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
 }
 .material-library-upload__note {
   margin: 12px 2px 0;

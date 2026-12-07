@@ -104,7 +104,8 @@
               <div>
                 <h2 :title="detail.title">{{ detail.title }}</h2>
                 <p class="material-library-detail__brief">
-                  {{ formatMaterialType(detail.materialType) }}
+                  <MaterialTypeBadge :type="detail.materialType" :filename="detail.title" :size="18" />
+                  <span>{{ formatMaterialType(detail.materialType) }}</span>
                 </p>
               </div>
             </div>
@@ -253,6 +254,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
+import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
 import MaterialCover from '@/components/resources/MaterialCover.vue'
 import PdfBookReader from '@/components/resources/PdfBookReader.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
@@ -656,6 +658,9 @@ const closeDetail = (done?: () => void) => {
   min-width: 0;
 }
 .material-library-detail__brief {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin: 6px 0 0;
   color: var(--muted);
   font-size: 12px;
