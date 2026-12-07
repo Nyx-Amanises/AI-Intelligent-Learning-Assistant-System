@@ -22,7 +22,14 @@
         </div>
 
         <div class="login-form-content">
-          <div v-if="mode !== 'reset'" class="auth-mode-tabs" role="tablist" aria-label="账号操作切换">
+          <div
+            v-if="mode !== 'reset'"
+            class="auth-mode-tabs"
+            :class="{ 'is-register': mode === 'register' }"
+            role="tablist"
+            aria-label="账号操作切换"
+          >
+            <span class="auth-mode-tabs__thumb" aria-hidden="true" />
             <button
               type="button"
               role="tab"
@@ -32,7 +39,7 @@
               :disabled="submitting"
               @click="switchMode('login')"
             >
-              <RichIcon name="user" :size="16" />
+              <RichIcon name="user" :size="16" :tone="mode === 'login' ? 'default' : 'muted'" />
               <span>登录</span>
             </button>
             <button
@@ -49,339 +56,349 @@
             </button>
           </div>
 
-          <header class="login-form-heading">
-            <h1 id="login-form-title">
-              {{ mode === 'register' ? '创建账号' : mode === 'reset' ? '找回密码' : '欢迎回来' }}
-            </h1>
-            <p class="login-form-description">
-              {{
-                mode === 'register'
-                  ? '创建账号，同步保存你的学习资料、练习记录与复习计划。'
-                  : mode === 'reset'
-                    ? '通过账号绑定的邮箱验证码安全重置登录密码。'
-                    : '登录后，继续你的资料检索、专项练习与每日复习。'
-              }}
-            </p>
-          </header>
+          <Transition :name="`auth-panel-${transitionDirection}`" mode="out-in">
+            <div :key="mode" class="auth-mode-stage">
+              <header class="login-form-heading">
+                <h1 id="login-form-title">
+                  {{ mode === 'register' ? '创建账号' : mode === 'reset' ? '找回密码' : '欢迎回来' }}
+                </h1>
+                <p class="login-form-description">
+                  {{
+                    mode === 'register'
+                      ? '创建账号，同步保存你的学习资料、练习记录与复习计划。'
+                      : mode === 'reset'
+                        ? '通过账号绑定的邮箱验证码安全重置登录密码。'
+                        : '登录后，继续你的资料检索、专项练习与每日复习。'
+                  }}
+                </p>
+              </header>
 
-          <p v-if="registrationNotice" class="auth-notice auth-notice--success" role="status">
-            <RichIcon name="shield" :size="17" />
-            <span>{{ registrationNotice }}</span>
-          </p>
-          <p v-if="submitError" class="auth-notice auth-notice--error" role="alert">
-            <RichIcon name="wrong" :size="17" tone="warn" />
-            <span>{{ submitError }}</span>
-          </p>
-
-          <form
-            v-if="mode === 'reset'"
-            class="auth-form"
-            novalidate
-            :aria-busy="submitting"
-            @submit.prevent="submitReset"
-          >
-            <div class="auth-field">
-              <label for="reset-account">用户名或绑定邮箱</label>
-              <div class="auth-input-wrap">
-                <RichIcon name="mail" :size="17" class="auth-input-icon" />
-                <input
-                  id="reset-account"
-                  ref="resetAccountInput"
-                  v-model="resetForm.account"
-                  name="account"
-                  type="text"
-                  autocomplete="username"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  maxlength="100"
-                  required
-                  :disabled="submitting"
-                  placeholder="输入用户名或已绑定的邮箱"
-                  :aria-invalid="Boolean(resetErrors.account)"
-                  :aria-describedby="resetErrors.account ? 'reset-account-error' : undefined"
-                  @blur="validateResetField('account')"
-                />
-              </div>
-              <p v-if="resetErrors.account" id="reset-account-error" class="auth-field-error">
-                {{ resetErrors.account }}
+              <p v-if="registrationNotice" class="auth-notice auth-notice--success" role="status">
+                <RichIcon name="shield" :size="17" />
+                <span>{{ registrationNotice }}</span>
               </p>
-            </div>
-
-            <div class="auth-field">
-              <label for="reset-code">邮箱验证码</label>
-              <div class="auth-code-row">
-                <div class="auth-input-wrap">
-                  <RichIcon name="shield" :size="17" class="auth-input-icon" />
-                  <input
-                    id="reset-code"
-                    v-model="resetForm.code"
-                    name="code"
-                    type="text"
-                    inputmode="numeric"
-                    autocomplete="one-time-code"
-                    maxlength="6"
-                    required
-                    :disabled="submitting"
-                    placeholder="6 位数字验证码"
-                    :aria-invalid="Boolean(resetErrors.code)"
-                    :aria-describedby="resetErrors.code ? 'reset-code-error' : undefined"
-                    @blur="validateResetField('code')"
-                  />
-                </div>
-                <button
-                  type="button"
-                  class="auth-code-btn"
-                  :disabled="sendingResetCode || resetCooldown > 0 || submitting"
-                  @click="sendResetCode"
-                >
-                  {{ sendingResetCode ? '发送中…' : resetCooldown > 0 ? `${resetCooldown}s 后重发` : '获取验证码' }}
-                </button>
-              </div>
-              <p v-if="resetCodeSentTip" class="auth-field-hint">{{ resetCodeSentTip }}</p>
-              <p v-if="resetErrors.code" id="reset-code-error" class="auth-field-error">{{ resetErrors.code }}</p>
-            </div>
-
-            <div class="auth-field">
-              <label for="reset-newPassword">新密码</label>
-              <div class="auth-password auth-input-wrap">
-                <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                <input
-                  id="reset-newPassword"
-                  v-model="resetForm.newPassword"
-                  name="newPassword"
-                  :type="passwordVisible ? 'text' : 'password'"
-                  autocomplete="new-password"
-                  minlength="8"
-                  maxlength="20"
-                  required
-                  :disabled="submitting"
-                  placeholder="设置新密码"
-                  :aria-invalid="Boolean(resetErrors.newPassword)"
-                  @blur="validateResetField('newPassword')"
-                />
-                <button
-                  type="button"
-                  class="auth-password__toggle"
-                  :disabled="submitting"
-                  :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
-                  :aria-pressed="passwordVisible"
-                  @click="passwordVisible = !passwordVisible"
-                >
-                  <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
-                </button>
-              </div>
-              <p class="auth-field-hint">8–20 位，至少包含字母和数字。</p>
-              <p v-if="resetErrors.newPassword" class="auth-field-error">{{ resetErrors.newPassword }}</p>
-            </div>
-
-            <div class="auth-field">
-              <label for="reset-confirmPassword">确认新密码</label>
-              <div class="auth-password auth-input-wrap">
-                <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                <input
-                  id="reset-confirmPassword"
-                  v-model="resetForm.confirmPassword"
-                  name="confirmPassword"
-                  :type="confirmPasswordVisible ? 'text' : 'password'"
-                  autocomplete="new-password"
-                  minlength="8"
-                  maxlength="20"
-                  required
-                  :disabled="submitting"
-                  placeholder="再次输入新密码"
-                  :aria-invalid="Boolean(resetErrors.confirmPassword)"
-                  @blur="validateResetField('confirmPassword')"
-                />
-                <button
-                  type="button"
-                  class="auth-password__toggle"
-                  :disabled="submitting"
-                  :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'"
-                  :aria-pressed="confirmPasswordVisible"
-                  @click="confirmPasswordVisible = !confirmPasswordVisible"
-                >
-                  <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
-                </button>
-              </div>
-              <p v-if="resetErrors.confirmPassword" class="auth-field-error">{{ resetErrors.confirmPassword }}</p>
-            </div>
-
-            <button class="auth-submit" type="submit" :disabled="submitting">
-              <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
-              <span>{{ submitting ? '正在重置密码…' : '重置密码' }}</span>
-              <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
-            </button>
-          </form>
-
-          <form v-else class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
-            <div class="auth-name-row" :class="{ 'auth-name-row--register': isRegister }">
-              <div class="auth-field">
-                <label for="auth-username">用户名</label>
-                <div class="auth-input-wrap">
-                  <RichIcon name="user" :size="17" class="auth-input-icon" />
-                  <input
-                    id="auth-username"
-                    ref="usernameInput"
-                    v-model="form.username"
-                    name="username"
-                    type="text"
-                    autocomplete="username"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    required
-                    :disabled="submitting"
-                    :maxlength="isRegister ? 20 : undefined"
-                    :placeholder="isRegister ? '4–20 位用户名' : '输入用户名'"
-                    :aria-invalid="Boolean(errors.username)"
-                    :aria-describedby="errors.username ? 'auth-username-error' : undefined"
-                    @blur="validateField('username')"
-                  />
-                </div>
-                <p v-if="errors.username" id="auth-username-error" class="auth-field-error">{{ errors.username }}</p>
-              </div>
-
-              <div v-if="isRegister" class="auth-field">
-                <label for="auth-nickname">昵称</label>
-                <div class="auth-input-wrap">
-                  <RichIcon name="notebook" :size="17" class="auth-input-icon" />
-                  <input
-                    id="auth-nickname"
-                    v-model="form.nickname"
-                    name="nickname"
-                    type="text"
-                    autocomplete="nickname"
-                    maxlength="20"
-                    required
-                    :disabled="submitting"
-                    placeholder="输入昵称"
-                    :aria-invalid="Boolean(errors.nickname)"
-                    :aria-describedby="errors.nickname ? 'auth-nickname-error' : undefined"
-                    @blur="validateField('nickname')"
-                  />
-                </div>
-                <p v-if="errors.nickname" id="auth-nickname-error" class="auth-field-error">{{ errors.nickname }}</p>
-              </div>
-            </div>
-
-            <div v-if="isRegister" class="auth-field">
-              <label for="auth-email">邮箱<span>选填，用于找回密码</span></label>
-              <div class="auth-input-wrap">
-                <RichIcon name="mail" :size="17" class="auth-input-icon" />
-                <input
-                  id="auth-email"
-                  v-model="form.email"
-                  name="email"
-                  type="email"
-                  autocomplete="email"
-                  inputmode="email"
-                  maxlength="100"
-                  spellcheck="false"
-                  :disabled="submitting"
-                  placeholder="name@example.com"
-                  :aria-invalid="Boolean(errors.email)"
-                  :aria-describedby="errors.email ? 'auth-email-error' : undefined"
-                  @blur="validateField('email')"
-                />
-              </div>
-              <p v-if="errors.email" id="auth-email-error" class="auth-field-error">{{ errors.email }}</p>
-            </div>
-
-            <div class="auth-field">
-              <div class="auth-label-row">
-                <label for="auth-password">密码</label>
-                <button
-                  v-if="!isRegister"
-                  type="button"
-                  class="auth-inline-link"
-                  :disabled="submitting"
-                  @click="switchMode('reset')"
-                >
-                  忘记密码？
-                </button>
-              </div>
-              <div class="auth-password auth-input-wrap">
-                <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                <input
-                  id="auth-password"
-                  ref="passwordInput"
-                  v-model="form.password"
-                  name="password"
-                  :type="passwordVisible ? 'text' : 'password'"
-                  :autocomplete="isRegister ? 'new-password' : 'current-password'"
-                  :minlength="isRegister ? 8 : undefined"
-                  :maxlength="isRegister ? 20 : undefined"
-                  :disabled="submitting"
-                  :placeholder="isRegister ? '设置密码' : '输入密码'"
-                  :aria-invalid="Boolean(errors.password)"
-                  :aria-describedby="passwordDescription"
-                  required
-                  @blur="validateField('password')"
-                />
-                <button
-                  type="button"
-                  class="auth-password__toggle"
-                  :disabled="submitting"
-                  :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
-                  :aria-pressed="passwordVisible"
-                  @click="passwordVisible = !passwordVisible"
-                >
-                  <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
-                </button>
-              </div>
-              <p v-if="isRegister" id="auth-password-hint" class="auth-field-hint">
-                8–20 位，至少包含字母和数字，可使用符号。
+              <p v-if="submitError" class="auth-notice auth-notice--error" role="alert">
+                <RichIcon name="wrong" :size="17" tone="warn" />
+                <span>{{ submitError }}</span>
               </p>
-              <p v-if="errors.password" id="auth-password-error" class="auth-field-error">{{ errors.password }}</p>
-            </div>
 
-            <div v-if="isRegister" class="auth-field">
-              <label for="auth-confirmPassword">确认密码</label>
-              <div class="auth-password auth-input-wrap">
-                <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                <input
-                  id="auth-confirmPassword"
-                  v-model="form.confirmPassword"
-                  name="confirmPassword"
-                  :type="confirmPasswordVisible ? 'text' : 'password'"
-                  autocomplete="new-password"
-                  minlength="8"
-                  maxlength="20"
-                  :disabled="submitting"
-                  placeholder="再次输入密码"
-                  :aria-invalid="Boolean(errors.confirmPassword)"
-                  :aria-describedby="errors.confirmPassword ? 'auth-confirmPassword-error' : undefined"
-                  required
-                  @blur="validateField('confirmPassword')"
-                />
-                <button
-                  type="button"
-                  class="auth-password__toggle"
-                  :disabled="submitting"
-                  :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'"
-                  :aria-pressed="confirmPasswordVisible"
-                  @click="confirmPasswordVisible = !confirmPasswordVisible"
-                >
-                  <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
+              <form
+                v-if="mode === 'reset'"
+                class="auth-form"
+                novalidate
+                :aria-busy="submitting"
+                @submit.prevent="submitReset"
+              >
+                <div class="auth-field">
+                  <label for="reset-account">用户名或绑定邮箱</label>
+                  <div class="auth-input-wrap">
+                    <RichIcon name="mail" :size="17" class="auth-input-icon" />
+                    <input
+                      id="reset-account"
+                      ref="resetAccountInput"
+                      v-model="resetForm.account"
+                      name="account"
+                      type="text"
+                      autocomplete="username"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      maxlength="100"
+                      required
+                      :disabled="submitting"
+                      placeholder="输入用户名或已绑定的邮箱"
+                      :aria-invalid="Boolean(resetErrors.account)"
+                      :aria-describedby="resetErrors.account ? 'reset-account-error' : undefined"
+                      @blur="validateResetField('account')"
+                    />
+                  </div>
+                  <p v-if="resetErrors.account" id="reset-account-error" class="auth-field-error">
+                    {{ resetErrors.account }}
+                  </p>
+                </div>
+
+                <div class="auth-field">
+                  <label for="reset-code">邮箱验证码</label>
+                  <div class="auth-code-row">
+                    <div class="auth-input-wrap">
+                      <RichIcon name="shield" :size="17" class="auth-input-icon" />
+                      <input
+                        id="reset-code"
+                        v-model="resetForm.code"
+                        name="code"
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        maxlength="6"
+                        required
+                        :disabled="submitting"
+                        placeholder="6 位数字验证码"
+                        :aria-invalid="Boolean(resetErrors.code)"
+                        :aria-describedby="resetErrors.code ? 'reset-code-error' : undefined"
+                        @blur="validateResetField('code')"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      class="auth-code-btn"
+                      :disabled="sendingResetCode || resetCooldown > 0 || submitting"
+                      @click="sendResetCode"
+                    >
+                      {{ sendingResetCode ? '发送中…' : resetCooldown > 0 ? `${resetCooldown}s 后重发` : '获取验证码' }}
+                    </button>
+                  </div>
+                  <p v-if="resetCodeSentTip" class="auth-field-hint">{{ resetCodeSentTip }}</p>
+                  <p v-if="resetErrors.code" id="reset-code-error" class="auth-field-error">{{ resetErrors.code }}</p>
+                </div>
+
+                <div class="auth-field">
+                  <label for="reset-newPassword">新密码<span>8–20 位，至少包含字母和数字</span></label>
+                  <div class="auth-password auth-input-wrap">
+                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
+                    <input
+                      id="reset-newPassword"
+                      v-model="resetForm.newPassword"
+                      name="newPassword"
+                      :type="passwordVisible ? 'text' : 'password'"
+                      autocomplete="new-password"
+                      minlength="8"
+                      maxlength="20"
+                      required
+                      :disabled="submitting"
+                      placeholder="设置新密码"
+                      :aria-invalid="Boolean(resetErrors.newPassword)"
+                      @blur="validateResetField('newPassword')"
+                    />
+                    <button
+                      type="button"
+                      class="auth-password__toggle"
+                      :disabled="submitting"
+                      :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+                      :aria-pressed="passwordVisible"
+                      @click="passwordVisible = !passwordVisible"
+                    >
+                      <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
+                    </button>
+                  </div>
+                  <p v-if="resetErrors.newPassword" class="auth-field-error">{{ resetErrors.newPassword }}</p>
+                </div>
+
+                <div class="auth-field">
+                  <label for="reset-confirmPassword">确认新密码</label>
+                  <div class="auth-password auth-input-wrap">
+                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
+                    <input
+                      id="reset-confirmPassword"
+                      v-model="resetForm.confirmPassword"
+                      name="confirmPassword"
+                      :type="confirmPasswordVisible ? 'text' : 'password'"
+                      autocomplete="new-password"
+                      minlength="8"
+                      maxlength="20"
+                      required
+                      :disabled="submitting"
+                      placeholder="再次输入新密码"
+                      :aria-invalid="Boolean(resetErrors.confirmPassword)"
+                      @blur="validateResetField('confirmPassword')"
+                    />
+                    <button
+                      type="button"
+                      class="auth-password__toggle"
+                      :disabled="submitting"
+                      :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'"
+                      :aria-pressed="confirmPasswordVisible"
+                      @click="confirmPasswordVisible = !confirmPasswordVisible"
+                    >
+                      <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
+                    </button>
+                  </div>
+                  <p v-if="resetErrors.confirmPassword" class="auth-field-error">{{ resetErrors.confirmPassword }}</p>
+                </div>
+
+                <button class="auth-submit" type="submit" :disabled="submitting">
+                  <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
+                  <span>{{ submitting ? '正在重置密码…' : '重置密码' }}</span>
+                  <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
                 </button>
+              </form>
+
+              <form v-else class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
+                <div class="auth-name-row" :class="{ 'auth-name-row--register': isRegister }">
+                  <div class="auth-field">
+                    <label for="auth-username">用户名</label>
+                    <div class="auth-input-wrap">
+                      <RichIcon name="user" :size="17" class="auth-input-icon" />
+                      <input
+                        id="auth-username"
+                        ref="usernameInput"
+                        v-model="form.username"
+                        name="username"
+                        type="text"
+                        autocomplete="username"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        required
+                        :disabled="submitting"
+                        :maxlength="isRegister ? 20 : undefined"
+                        :placeholder="isRegister ? '4–20 位用户名' : '输入用户名'"
+                        :aria-invalid="Boolean(errors.username)"
+                        :aria-describedby="errors.username ? 'auth-username-error' : undefined"
+                        @blur="validateField('username')"
+                      />
+                    </div>
+                    <p v-if="errors.username" id="auth-username-error" class="auth-field-error">{{ errors.username }}</p>
+                  </div>
+
+                  <div v-if="isRegister" class="auth-field">
+                    <label for="auth-nickname">昵称</label>
+                    <div class="auth-input-wrap">
+                      <RichIcon name="notebook" :size="17" class="auth-input-icon" />
+                      <input
+                        id="auth-nickname"
+                        v-model="form.nickname"
+                        name="nickname"
+                        type="text"
+                        autocomplete="nickname"
+                        maxlength="20"
+                        required
+                        :disabled="submitting"
+                        placeholder="输入昵称"
+                        :aria-invalid="Boolean(errors.nickname)"
+                        :aria-describedby="errors.nickname ? 'auth-nickname-error' : undefined"
+                        @blur="validateField('nickname')"
+                      />
+                    </div>
+                    <p v-if="errors.nickname" id="auth-nickname-error" class="auth-field-error">{{ errors.nickname }}</p>
+                  </div>
+                </div>
+
+                <div v-if="isRegister" class="auth-field">
+                  <label for="auth-email">邮箱<span>选填，用于找回密码</span></label>
+                  <div class="auth-input-wrap">
+                    <RichIcon name="mail" :size="17" class="auth-input-icon" />
+                    <input
+                      id="auth-email"
+                      v-model="form.email"
+                      name="email"
+                      type="email"
+                      autocomplete="email"
+                      inputmode="email"
+                      maxlength="100"
+                      spellcheck="false"
+                      :disabled="submitting"
+                      placeholder="name@example.com"
+                      :aria-invalid="Boolean(errors.email)"
+                      :aria-describedby="errors.email ? 'auth-email-error' : undefined"
+                      @blur="validateField('email')"
+                    />
+                  </div>
+                  <p v-if="errors.email" id="auth-email-error" class="auth-field-error">{{ errors.email }}</p>
+                </div>
+
+                <div class="auth-field">
+                  <div class="auth-label-row">
+                    <label for="auth-password">
+                      密码<span v-if="isRegister" id="auth-password-hint">8–20 位，含字母与数字</span>
+                    </label>
+                    <button
+                      v-if="!isRegister"
+                      type="button"
+                      class="auth-inline-link"
+                      :disabled="submitting"
+                      @click="switchMode('reset')"
+                    >
+                      忘记密码？
+                    </button>
+                  </div>
+                  <div class="auth-password auth-input-wrap">
+                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
+                    <input
+                      id="auth-password"
+                      ref="passwordInput"
+                      v-model="form.password"
+                      name="password"
+                      :type="passwordVisible ? 'text' : 'password'"
+                      :autocomplete="isRegister ? 'new-password' : 'current-password'"
+                      :minlength="isRegister ? 8 : undefined"
+                      :maxlength="isRegister ? 20 : undefined"
+                      :disabled="submitting"
+                      :placeholder="isRegister ? '设置密码' : '输入密码'"
+                      :aria-invalid="Boolean(errors.password)"
+                      :aria-describedby="passwordDescription"
+                      required
+                      @blur="validateField('password')"
+                    />
+                    <button
+                      type="button"
+                      class="auth-password__toggle"
+                      :disabled="submitting"
+                      :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+                      :aria-pressed="passwordVisible"
+                      @click="passwordVisible = !passwordVisible"
+                    >
+                      <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
+                    </button>
+                  </div>
+                  <p v-if="errors.password" id="auth-password-error" class="auth-field-error">{{ errors.password }}</p>
+                </div>
+
+                <div v-if="isRegister" class="auth-field">
+                  <label for="auth-confirmPassword">确认密码</label>
+                  <div class="auth-password auth-input-wrap">
+                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
+                    <input
+                      id="auth-confirmPassword"
+                      v-model="form.confirmPassword"
+                      name="confirmPassword"
+                      :type="confirmPasswordVisible ? 'text' : 'password'"
+                      autocomplete="new-password"
+                      minlength="8"
+                      maxlength="20"
+                      :disabled="submitting"
+                      placeholder="再次输入密码"
+                      :aria-invalid="Boolean(errors.confirmPassword)"
+                      :aria-describedby="errors.confirmPassword ? 'auth-confirmPassword-error' : undefined"
+                      required
+                      @blur="validateField('confirmPassword')"
+                    />
+                    <button
+                      type="button"
+                      class="auth-password__toggle"
+                      :disabled="submitting"
+                      :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'"
+                      :aria-pressed="confirmPasswordVisible"
+                      @click="confirmPasswordVisible = !confirmPasswordVisible"
+                    >
+                      <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
+                    </button>
+                  </div>
+                  <p v-if="errors.confirmPassword" id="auth-confirmPassword-error" class="auth-field-error">
+                    {{ errors.confirmPassword }}
+                  </p>
+                </div>
+
+                <button class="auth-submit" type="submit" :disabled="submitting">
+                  <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
+                  <span>{{
+                    submitting ? (isRegister ? '正在创建账号…' : '正在登录…') : isRegister ? '创建账号' : '进入学习工作台'
+                  }}</span>
+                  <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
+                </button>
+              </form>
+
+              <div v-if="mode === 'reset'" class="auth-switch">
+                <span>记起密码了？</span>
+                <button type="button" :disabled="submitting" @click="switchMode('login')">返回登录</button>
               </div>
-              <p v-if="errors.confirmPassword" id="auth-confirmPassword-error" class="auth-field-error">
-                {{ errors.confirmPassword }}
-              </p>
+              <div v-else-if="mode === 'login'" class="auth-switch">
+                <span>还没有账号？</span>
+                <button type="button" :disabled="submitting" @click="switchMode('register')">立即创建</button>
+              </div>
+              <div v-else class="auth-switch">
+                <span>已有账号？</span>
+                <button type="button" :disabled="submitting" @click="switchMode('login')">直接登录</button>
+              </div>
             </div>
-
-            <button class="auth-submit" type="submit" :disabled="submitting">
-              <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
-              <span>{{
-                submitting ? (isRegister ? '正在创建账号…' : '正在登录…') : isRegister ? '创建账号' : '进入学习工作台'
-              }}</span>
-              <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
-            </button>
-          </form>
-
-          <div v-if="mode === 'reset'" class="auth-switch">
-            <span>记起密码了？</span>
-            <button type="button" :disabled="submitting" @click="switchMode('login')">返回登录</button>
-          </div>
+          </Transition>
         </div>
       </section>
 
@@ -474,6 +491,7 @@ const handleSelectTheme = (theme: ThemeMode) => {
 const themeRichIcon = (theme: ThemeMode) => (theme === 'dark' ? 'moon' : theme === 'eye-care' ? 'leaf' : 'sun')
 
 const mode = ref<AuthMode>('login')
+const transitionDirection = ref<'forward' | 'backward'>('forward')
 const isRegister = computed(() => mode.value === 'register')
 const submitting = ref(false)
 const sendingResetCode = ref(false)
@@ -575,7 +593,8 @@ const validateResetField = (field: ResetField) => {
 }
 
 const switchMode = async (nextMode: AuthMode) => {
-  if (submitting.value) return
+  if (submitting.value || mode.value === nextMode) return
+  transitionDirection.value = nextMode === 'login' ? 'backward' : 'forward'
   mode.value = nextMode
   passwordVisible.value = false
   confirmPasswordVisible.value = false
@@ -639,6 +658,7 @@ const submitReset = async () => {
     resetForm.newPassword = ''
     resetForm.confirmPassword = ''
     resetCodeSentTip.value = ''
+    transitionDirection.value = 'backward'
     mode.value = 'login'
     if (!accountUsed.includes('@')) form.username = accountUsed
     form.password = ''
@@ -678,6 +698,7 @@ const submit = async () => {
         nickname: form.nickname.trim(),
         email: form.email.trim() || undefined
       })
+      transitionDirection.value = 'backward'
       mode.value = 'login'
       passwordVisible.value = false
       confirmPasswordVisible.value = false
@@ -754,7 +775,8 @@ watch(
   display: grid;
   grid-template-columns: 0.92fr 1.08fr;
   width: min(1120px, 100%);
-  min-height: 668px;
+  height: min(696px, calc(100svh - 48px));
+  min-height: 620px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--panel);
@@ -767,11 +789,15 @@ watch(
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 34px 52px 30px;
+  min-height: 0;
+  padding: 28px 48px 24px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .login-brand-bar {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -818,22 +844,43 @@ watch(
 }
 
 .login-form-content {
-  width: min(356px, 100%);
-  margin: auto;
-  padding: 28px 0 12px;
+  width: min(360px, 100%);
+  margin: 0 auto;
+  padding: 26px 0 8px;
 }
 
 .auth-mode-tabs {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 3px;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
   border: 1px solid var(--line-subtle, var(--line));
   border-radius: 11px;
   background: var(--bg);
 }
 
+.auth-mode-tabs__thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  transition: transform 0.28s var(--ease-out);
+  will-change: transform;
+}
+
+.auth-mode-tabs.is-register .auth-mode-tabs__thumb {
+  transform: translateX(100%);
+}
+
 .auth-mode-tab {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -848,40 +895,81 @@ watch(
   font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.auth-mode-tab:hover:not(.is-active):not(:disabled) {
+  color: var(--text);
 }
 
 .auth-mode-tab.is-active {
-  background: var(--panel);
   color: var(--brand);
   font-weight: 600;
-  box-shadow: var(--shadow-sm);
+}
+
+.auth-mode-stage {
+  will-change: transform, opacity;
+}
+
+.auth-panel-forward-enter-active,
+.auth-panel-backward-enter-active {
+  transition:
+    opacity 0.22s var(--ease-out),
+    transform 0.24s var(--ease-out);
+}
+
+.auth-panel-forward-leave-active,
+.auth-panel-backward-leave-active {
+  transition:
+    opacity 0.14s ease-in,
+    transform 0.14s ease-in;
+}
+
+.auth-panel-forward-enter-from {
+  opacity: 0;
+  transform: translateX(14px);
+}
+
+.auth-panel-forward-leave-to {
+  opacity: 0;
+  transform: translateX(-14px);
+}
+
+.auth-panel-backward-enter-from {
+  opacity: 0;
+  transform: translateX(-14px);
+}
+
+.auth-panel-backward-leave-to {
+  opacity: 0;
+  transform: translateX(14px);
 }
 
 .login-form-heading {
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 
 .login-form-heading h1 {
   margin: 0;
   color: var(--text);
   font-family: var(--font-serif);
-  font-size: 27px;
+  font-size: 26px;
   font-weight: 600;
-  line-height: 1.38;
+  line-height: 1.35;
   letter-spacing: 0.015em;
 }
 
 .login-form-description {
-  margin: 6px 0 0;
+  margin: 5px 0 0;
   color: var(--muted);
   font-size: 13.5px;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
 .auth-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 17px;
+  gap: 13px;
   padding: 0;
 }
 
@@ -949,7 +1037,7 @@ watch(
 
 .auth-code-btn {
   min-width: 112px;
-  height: 46px;
+  height: 42px;
   padding: 0 14px;
   border: 1px solid color-mix(in srgb, var(--brand) 36%, var(--line));
   border-radius: 10px;
@@ -988,7 +1076,7 @@ watch(
 
 .auth-field input {
   width: 100%;
-  height: 46px;
+  height: 42px;
   padding: 0 14px 0 38px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -1033,8 +1121,8 @@ watch(
 
 .auth-password__toggle {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 2px;
+  right: 3px;
   display: grid;
   place-items: center;
   width: 38px;
@@ -1159,7 +1247,7 @@ watch(
   align-items: center;
   justify-content: center;
   gap: 4px;
-  margin-top: 18px;
+  margin-top: 16px;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -1177,18 +1265,6 @@ watch(
 
 .auth-switch button:hover {
   background: var(--brand-light);
-}
-
-.login-shell--register .login-form-content {
-  padding-block: 20px 8px;
-}
-
-.login-shell--register .login-form-heading {
-  margin-bottom: 18px;
-}
-
-.login-shell--register .auth-form {
-  gap: 14px;
 }
 
 /* 右侧纯色珠白/暗玉功能舞台 + 彩色图标卡片（无图片） */
@@ -1360,6 +1436,7 @@ watch(
   .login-shell {
     grid-template-columns: minmax(0, 1fr);
     width: min(480px, 100%);
+    height: auto;
     min-height: 100svh;
     margin-inline: auto;
     border: 0;
@@ -1369,6 +1446,7 @@ watch(
   }
   .login-form-panel {
     padding: calc(28px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom));
+    overflow-y: visible;
   }
   .login-visual {
     display: none;
@@ -1384,6 +1462,13 @@ watch(
     height: 50px;
     font-size: 16px;
   }
+  .auth-password__toggle {
+    top: 6px;
+    right: 4px;
+  }
+  .auth-code-btn {
+    height: 50px;
+  }
   .auth-submit {
     min-height: 50px;
     font-size: 15.5px;
@@ -1394,6 +1479,13 @@ watch(
   .login-shell,
   .auth-submit__spinner {
     animation: none;
+  }
+  .auth-mode-tabs__thumb,
+  .auth-panel-forward-enter-active,
+  .auth-panel-backward-enter-active,
+  .auth-panel-forward-leave-active,
+  .auth-panel-backward-leave-active {
+    transition: none;
   }
 }
 </style>
