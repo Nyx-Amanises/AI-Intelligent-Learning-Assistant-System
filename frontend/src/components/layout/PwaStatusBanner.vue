@@ -23,23 +23,6 @@
       >
         刷新启用
       </button>
-      <button
-        v-else-if="bannerKind === 'install'"
-        type="button"
-        class="pwa-banner__btn pwa-banner__btn--primary"
-        @click="handleInstall"
-      >
-        安装到桌面
-      </button>
-      <button
-        v-if="bannerKind === 'install' || bannerKind === 'ios-install'"
-        type="button"
-        class="pwa-banner__btn"
-        aria-label="暂不安装"
-        @click="dismissInstallPrompt"
-      >
-        稍后
-      </button>
       <button v-else-if="bannerKind === 'synced'" type="button" class="pwa-banner__btn" @click="clearSyncMessage">
         知道了
       </button>
@@ -57,29 +40,23 @@ import { usePwa } from '@/composables/usePwa'
 
 const {
   isOnline,
-  canInstallNative,
-  showIosInstallHint,
   updateReady,
   pendingDraftCount,
   syncingDrafts,
   lastSyncMessage,
-  promptInstall,
-  dismissInstallPrompt,
   applyAppUpdate,
   syncPendingNoteDrafts,
   clearSyncMessage
 } = usePwa()
 const noteWorkspace = useNoteWorkspace()
 
-type BannerKind = 'offline' | 'draft-sync' | 'synced' | 'update' | 'install' | 'ios-install' | null
+type BannerKind = 'offline' | 'draft-sync' | 'synced' | 'update' | null
 
 const bannerKind = computed<BannerKind>(() => {
   if (!isOnline.value) return 'offline'
   if (pendingDraftCount.value > 0) return 'draft-sync'
   if (lastSyncMessage.value) return 'synced'
   if (updateReady.value) return 'update'
-  if (canInstallNative.value) return 'install'
-  if (showIosInstallHint.value) return 'ios-install'
   return null
 })
 
@@ -105,12 +82,6 @@ const bannerText = computed(() => {
   if (bannerKind.value === 'update') {
     return `${APP_NAME}已发现新版本，刷新页面即可切换到最新体验。`
   }
-  if (bannerKind.value === 'install') {
-    return `将「${APP_NAME}」添加到桌面，全屏启动获得类原生 App 学习体验。`
-  }
-  if (bannerKind.value === 'ios-install') {
-    return `在 Safari 点击底部「分享」按钮，选择「添加到主屏幕」，即可像 App 一样打开${APP_NAME}。`
-  }
   return ''
 })
 
@@ -123,13 +94,6 @@ async function handleSyncDrafts() {
     )
   } else if (failed > 0) {
     ElMessage.warning('部分草稿存在版本冲突或网络异常，请打开「我的笔记」查看')
-  }
-}
-
-async function handleInstall() {
-  const accepted = await promptInstall()
-  if (accepted) {
-    ElMessage.success('正在添加到主屏幕')
   }
 }
 </script>
@@ -163,8 +127,6 @@ async function handleInstall() {
   background: var(--green-soft);
 }
 
-.pwa-banner--install,
-.pwa-banner--ios-install,
 .pwa-banner--update {
   border-color: color-mix(in srgb, var(--brand) 30%, var(--line));
   background: var(--brand-light);

@@ -28,9 +28,15 @@
             :key="item.path"
             :command="item.path"
             :divided="index === 0"
-            :class="{ 'is-current': route.path === item.path }"
+            :class="{ 'is-current': isAccountItemActive(item.path) }"
           >
             <AppIcon :name="item.icon" :size="17" />{{ item.label }}
+          </el-dropdown-item>
+          <el-dropdown-item
+            command="preferences"
+            :class="{ 'is-current': route.path === '/profile' && route.query.view !== 'account' }"
+          >
+            <AppIcon name="config" :size="17" />学习偏好设置
           </el-dropdown-item>
           <el-dropdown-item command="avatar" divided :disabled="avatarUploading">
             <AppIcon name="camera" :size="17" />{{ avatarUploading ? '正在上传头像…' : '更换头像' }}
@@ -78,7 +84,11 @@ const accountItems = computed(() =>
     (item) => !item.adminOnly || userStore.isAdmin
   )
 )
-const accountPageActive = computed(() => accountItems.value.some((item) => item.path === route.path))
+const accountPageActive = computed(
+  () => route.path === '/profile' || accountItems.value.some((item) => item.path === route.path)
+)
+const isAccountItemActive = (path: string) =>
+  path === '/profile' ? route.path === '/profile' && route.query.view === 'account' : route.path === path
 
 watch(avatarSrc, () => {
   avatarLoadFailed.value = false
@@ -87,6 +97,7 @@ watch(avatarSrc, () => {
 const handleCommand = (command: string) => {
   const item = accountItems.value.find((entry) => entry.path === command)
   if (item) void router.push({ path: item.path, query: item.query })
+  if (command === 'preferences') void router.push({ path: '/profile' })
   if (command === 'avatar') avatarInputRef.value?.click()
   if (command === 'logout') {
     userStore.logout()

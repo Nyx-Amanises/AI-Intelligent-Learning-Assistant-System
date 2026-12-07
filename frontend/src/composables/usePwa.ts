@@ -236,6 +236,7 @@ export const initPwa = () => {
 }
 
 export const usePwa = () => {
+  const hasNativeInstallPrompt = computed(() => Boolean(deferredPrompt.value) && !isStandalone.value)
   const canInstallNative = computed(
     () => Boolean(deferredPrompt.value) && !isStandalone.value && !installDismissed.value
   )
@@ -280,6 +281,8 @@ export const usePwa = () => {
   return {
     isOnline,
     isStandalone,
+    isIosSafari,
+    hasNativeInstallPrompt,
     canInstallNative,
     showIosInstallHint,
     updateReady,

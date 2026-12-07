@@ -68,6 +68,35 @@
         <span class="preference-row__label">我的内容</span>
         <MobileIcon name="next" :size="16" />
       </RouterLink>
+      <button
+        type="button"
+        class="preference-row"
+        :aria-expanded="installExpanded"
+        aria-controls="preference-install-app"
+        @click="installExpanded = !installExpanded"
+      >
+        <span class="preference-row__label">添加到桌面</span>
+        <span class="preference-row__value">{{ isStandalone ? '已安装' : '桌面应用' }}</span>
+        <MobileIcon :name="installExpanded ? 'down' : 'next'" :size="16" />
+      </button>
+      <div v-if="installExpanded" id="preference-install-app" class="preference-install-panel">
+        <p class="preference-install-panel__desc">
+          将「{{ APP_NAME }}」添加到桌面，全屏启动获得类原生 App 学习体验。
+        </p>
+        <p v-if="isStandalone" class="preference-install-panel__hint">当前已处于桌面独立应用模式。</p>
+        <div v-else-if="hasNativeInstallPrompt" class="preference-install-panel__actions">
+          <button type="button" class="preference-install-btn" @click="handleInstallApp">
+            <AppIcon name="download" :size="15" />
+            <span>安装到桌面</span>
+          </button>
+        </div>
+        <p v-else-if="isIosSafari" class="preference-install-panel__hint">
+          在 Safari 点击底部「分享」按钮，选择「添加到主屏幕」，即可像 App 一样打开{{ APP_NAME }}。
+        </p>
+        <p v-else class="preference-install-panel__hint">
+          可在浏览器地址栏右侧点击安装图标，或在浏览器菜单中选择「安装应用 / 添加到主屏幕」。
+        </p>
+      </div>
       <button type="button" class="preference-row" @click="logout">
         <span class="preference-row__label">退出登录</span>
         <MobileIcon name="next" :size="16" />
@@ -78,9 +107,12 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { RouterLink, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
+import { APP_NAME } from '@/config/brand'
+import { usePwa } from '@/composables/usePwa'
 import { useTheme } from '@/composables/useTheme'
 import { useUserStore } from '@/stores/user'
 
@@ -88,7 +120,17 @@ const userStore = useUserStore()
 const router = useRouter()
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '未设置昵称')
 const themeExpanded = ref(false)
+const installExpanded = ref(false)
 const { currentTheme, currentThemeOption, themeOptions, setTheme } = useTheme()
+const { isStandalone, isIosSafari, hasNativeInstallPrompt, promptInstall } = usePwa()
+
+const handleInstallApp = async () => {
+  const accepted = await promptInstall()
+  if (accepted) {
+    ElMessage.success('正在添加到桌面')
+  }
+}
+
 const logout = () => {
   userStore.logout()
   void router.push('/login')
@@ -166,6 +208,47 @@ const logout = () => {
 }
 .preference-theme-options button[aria-pressed='true'] {
   color: var(--brand);
+  background: var(--brand-light);
+}
+.preference-install-panel {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.preference-install-panel__desc {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.preference-install-panel__hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.preference-install-panel__actions {
+  margin-top: 10px;
+}
+.preference-install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--line-strong));
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.preference-install-btn:hover {
+  border-color: var(--brand);
   background: var(--brand-light);
 }
 .mobile-preferences a:focus-visible,
