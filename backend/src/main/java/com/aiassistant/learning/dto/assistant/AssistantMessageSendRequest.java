@@ -37,4 +37,7 @@ public class AssistantMessageSendRequest {
 
     /** 是否开启深度思考展示（默认为 true）。 */
     private Boolean deepThinking;
+
+    /** 是否开启实时联网搜索（默认为 false）。 */
+    private Boolean webSearch;
 }

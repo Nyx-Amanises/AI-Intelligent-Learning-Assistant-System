@@ -27,6 +27,17 @@
             {{ link.label }} <span>{{ link.actionLabel }}</span>
           </RouterLink>
         </nav>
+        <nav v-if="toolWebLinks(tool).length" class="assistant-tool-activity__records" aria-label="联网参考来源">
+          <a
+            v-for="link in toolWebLinks(tool)"
+            :key="link.key"
+            :href="link.url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {{ link.title }} <span>{{ link.source ? `${link.source} ↗` : '打开网页 ↗' }}</span>
+          </a>
+        </nav>
         <p v-if="tool.errorMessage && tool.summaryText" class="assistant-tool-activity__error">
           错误：{{ clipToolText(tool.errorMessage) }}
         </p>
@@ -80,7 +91,8 @@ import {
   toolFailed,
   toolPracticeRecords,
   toolQueryObject,
-  toolSummary
+  toolSummary,
+  toolWebLinks
 } from '@/utils/assistantToolPresentation'
 defineProps<{ tools: AssistantToolCall[] }>()
 const emit = defineEmits<{ openPractice: [] }>()

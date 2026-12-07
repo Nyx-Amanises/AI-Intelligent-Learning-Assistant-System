@@ -19,6 +19,7 @@ export interface AssistantMessageSendPayload {
   questionSetId?: number
   practiceSessionId?: number
   deepThinking?: boolean
+  webSearch?: boolean
 }
 
 export interface AssistantMessage {

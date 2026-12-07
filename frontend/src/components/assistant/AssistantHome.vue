@@ -11,9 +11,10 @@
         variant="hero"
         :sending="sending"
         :deep-thinking="deepThinking"
-        :context-label="bindingLabel"
+        :web-search="webSearch"
         @update:model-value="emit('update:draft', $event)"
         @update:deep-thinking="emit('update:deepThinking', $event)"
+        @update:web-search="emit('update:webSearch', $event)"
         @send="emit('send')"
       />
 
@@ -44,11 +45,13 @@ defineProps<{
   draft: string
   sending: boolean
   deepThinking: boolean
+  webSearch: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'update:draft', value: string): void
   (event: 'update:deepThinking', value: boolean): void
+  (event: 'update:webSearch', value: boolean): void
   (event: 'send'): void
   (event: 'pick-prompt', prompt: string): void
 }>()

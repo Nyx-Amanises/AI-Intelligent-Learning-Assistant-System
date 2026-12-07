@@ -50,6 +50,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   const draftMessage = ref('')
   const draftCount = computed(() => draftMessage.value.length)
   const deepThinking = ref(true)
+  const webSearch = ref(false)
   const sendingMessage = ref(false)
   const pendingTurn = ref<PendingTurnState | null>(null)
   const toolCallMap = ref<Record<number, AssistantToolCall[]>>({})
@@ -476,7 +477,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
       await streamAssistantMessageApi({
         sessionId: detail.id,
-        data: { contentText, deepThinking: deepThinking.value },
+        data: { contentText, deepThinking: deepThinking.value, webSearch: webSearch.value },
         signal: controller.signal,
         onEvent: (event) => {
           switch (event.type) {
@@ -601,6 +602,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     draftMessage,
     draftCount,
     deepThinking,
+    webSearch,
     sendingMessage,
     pendingTurn,
     liveAnnouncement,

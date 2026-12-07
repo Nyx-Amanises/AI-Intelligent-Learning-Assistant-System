@@ -12,6 +12,7 @@ const TOOL_LABELS: Record<string, string> = {
   'question_set.list': '查找题集',
   'question_set.detail': '读取题集',
   'rag.retrieve': '检索资料依据',
+  'web.search': '联网搜索',
   'note.personal': '个人笔记联动',
   'wrong_question.analyze': '错题本错因分析',
   'study_resource.recommend': '学习资源库推荐',
@@ -148,6 +149,34 @@ export const toolEntityLinks = (tool: AssistantToolCall): ToolEntityLink[] => {
     return links
   }
 
+  return links
+}
+export interface ToolExternalLink {
+  key: string
+  title: string
+  url: string
+  source?: string
+}
+export const toolWebLinks = (tool: AssistantToolCall): ToolExternalLink[] => {
+  if (tool.toolName !== 'web.search' || String(tool.status || '').toUpperCase() !== 'SUCCESS') return []
+  const result = parseObject(tool.toolResultJson)
+  const items = Array.isArray(result.items) ? result.items : []
+  const links: ToolExternalLink[] = []
+  for (let i = 0; i < Math.min(items.length, 6); i++) {
+    const raw = items[i]
+    if (!raw || typeof raw !== 'object') continue
+    const row = raw as Record<string, unknown>
+    const url = readableValue(row.url).trim()
+    if (!/^https?:\/\//i.test(url)) continue
+    const title = readableValue(row.title).trim() || url
+    const source = readableValue(row.source).trim()
+    links.push({
+      key: `web-${i}-${url}`,
+      title: clipToolText(title, 72),
+      url,
+      source: source || undefined
+    })
+  }
   return links
 }
 export const toolPracticeRecords = (tool: AssistantToolCall): ToolPracticeRecord[] => {

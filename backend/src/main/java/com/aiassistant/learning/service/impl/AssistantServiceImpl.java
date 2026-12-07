@@ -19,6 +19,7 @@ import com.aiassistant.learning.service.assistant.AssistantConversationHistory;
 import com.aiassistant.learning.service.assistant.AssistantContextBinder;
 import com.aiassistant.learning.service.assistant.AssistantActionService;
 import com.aiassistant.learning.service.assistant.AssistantTool;
+import com.aiassistant.learning.service.assistant.AssistantWebSearchService;
 import com.aiassistant.learning.vo.assistant.AssistantChatReplyVO;
 import com.aiassistant.learning.vo.assistant.AssistantMessageVO;
 import com.aiassistant.learning.vo.assistant.AssistantRelevantMemoryVO;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import org.springframework.http.MediaType;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
@@ -78,6 +80,8 @@ public class AssistantServiceImpl implements AssistantService {
     private final ObjectMapper objectMapper;
     /** 流式回复使用独立的有界线程池（见 AsyncExecutorConfig），避免阻塞 Web 请求线程。 */
     private final Executor assistantStreamExecutor;
+    /** 实时联网搜索服务（用户开启联网搜索开关时触发）。 */
+    private final AssistantWebSearchService webSearchService;
 
     public AssistantServiceImpl(
             AssistantSessionMapper assistantSessionMapper,
@@ -91,6 +95,25 @@ public class AssistantServiceImpl implements AssistantService {
             ObjectMapper objectMapper,
             @Qualifier("assistantStreamExecutor") Executor assistantStreamExecutor
     ) {
+        this(assistantSessionMapper, assistantMessageMapper, assistantToolCallMapper, aiChatService,
+                assistantAgentOrchestrator, conversationHistory, contextBinder, actionService,
+                objectMapper, assistantStreamExecutor, null);
+    }
+
+    @Autowired
+    public AssistantServiceImpl(
+            AssistantSessionMapper assistantSessionMapper,
+            AssistantMessageMapper assistantMessageMapper,
+            AssistantToolCallMapper assistantToolCallMapper,
+            AiChatService aiChatService,
+            AssistantAgentOrchestrator assistantAgentOrchestrator,
+            AssistantConversationHistory conversationHistory,
+            AssistantContextBinder contextBinder,
+            AssistantActionService actionService,
+            ObjectMapper objectMapper,
+            @Qualifier("assistantStreamExecutor") Executor assistantStreamExecutor,
+            @Autowired(required = false) AssistantWebSearchService webSearchService
+    ) {
         this.assistantStreamExecutor = assistantStreamExecutor;
         this.assistantSessionMapper = assistantSessionMapper;
         this.assistantMessageMapper = assistantMessageMapper;
@@ -101,6 +124,7 @@ public class AssistantServiceImpl implements AssistantService {
         this.contextBinder = contextBinder;
         this.actionService = actionService;
         this.objectMapper = objectMapper;
+        this.webSearchService = webSearchService;
     }
 
     /**
@@ -354,21 +378,30 @@ public class AssistantServiceImpl implements AssistantService {
         StringBuilder assistantReplyBuilder = new StringBuilder();
         StringBuilder reasoningBuilder = new StringBuilder();
         boolean deepThinkingEnabled = !Boolean.FALSE.equals(request.getDeepThinking());
+        boolean webSearchEnabled = Boolean.TRUE.equals(request.getWebSearch());
         long[] thinkingStartMs = new long[] {0L};
         long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
+        AssistantAgentOrchestrator.AssistantPreparedResult effectivePrepared = preparedResult;
+        AssistantWebSearchService.WebSearchOutcome webSearchOutcome = null;
         try {
             sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
-            sendStreamEvent(emitter, buildTraceEventPayload(preparedResult));
 
-            if (preparedResult.useModel()) {
+            if (webSearchEnabled && webSearchService != null) {
+                webSearchOutcome = webSearchService.search(request.getContentText().trim());
+                effectivePrepared = enrichPreparedWithWebSearch(preparedResult, webSearchOutcome);
+            }
+
+            sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
+
+            if (effectivePrepared.useModel()) {
                 String systemPrompt = deepThinkingEnabled
-                        ? appendDeepThinkingGuidance(preparedResult.systemPrompt())
-                        : preparedResult.systemPrompt();
+                        ? appendDeepThinkingGuidance(effectivePrepared.systemPrompt())
+                        : effectivePrepared.systemPrompt();
                 aiChatService.streamChat(
                         systemPrompt,
-                        preparedResult.messages(),
-                        preparedResult.modelName(),
+                        effectivePrepared.messages(),
+                        effectivePrepared.modelName(),
                         0.3,
                         delta -> {
                             if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
@@ -387,14 +420,14 @@ public class AssistantServiceImpl implements AssistantService {
                 );
             } else {
                 if (deepThinkingEnabled) {
-                    String fallbackThought = buildFallbackThinkingSummary(preparedResult, request.getContentText());
+                    String fallbackThought = buildFallbackThinkingSummary(effectivePrepared, request.getContentText());
                     if (StringUtils.hasText(fallbackThought)) {
                         thinkingStartMs[0] = System.currentTimeMillis();
                         emitReasoningChunks(emitter, reasoningBuilder, fallbackThought);
                         thinkingEndMs[0] = System.currentTimeMillis();
                     }
                 }
-                emitFallbackReply(emitter, assistantReplyBuilder, preparedResult.fallbackReply());
+                emitFallbackReply(emitter, assistantReplyBuilder, effectivePrepared.fallbackReply());
             }
 
             if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
@@ -402,14 +435,14 @@ public class AssistantServiceImpl implements AssistantService {
             }
             String assistantReply = assistantReplyBuilder.toString().trim();
             if (!StringUtils.hasText(assistantReply)) {
-                assistantReply = preparedResult.fallbackReply();
+                assistantReply = effectivePrepared.fallbackReply();
             }
             if (!StringUtils.hasText(assistantReply)) {
                 throw new BusinessException("AI 返回内容为空");
             }
 
             String mergedReasoningJson = mergeThinkingIntoReasoningJson(
-                    preparedResult.reasoningJson(),
+                    effectivePrepared.reasoningJson(),
                     reasoningBuilder.toString().trim(),
                     thinkingStartMs[0] > 0L ? Math.max(100L, thinkingEndMs[0] - thinkingStartMs[0]) : null
             );
@@ -419,7 +452,7 @@ public class AssistantServiceImpl implements AssistantService {
                     session,
                     userMessage,
                     request,
-                    preparedResult,
+                    effectivePrepared,
                     assistantReply,
                     "TEXT",
                     mergedReasoningJson
@@ -430,7 +463,7 @@ public class AssistantServiceImpl implements AssistantService {
         } catch (AiStreamAbortedException exception) {
             // 前端主动停止或连接断开：不再推送事件，只把已经生成的部分保存下来。
             if (!replyPersisted) {
-                persistInterruptedReply(userId, session, userMessage, request, preparedResult, assistantReplyBuilder.toString());
+                persistInterruptedReply(userId, session, userMessage, request, effectivePrepared, assistantReplyBuilder.toString());
             }
             completeQuietly(emitter);
         } catch (Exception exception) {
@@ -443,7 +476,7 @@ public class AssistantServiceImpl implements AssistantService {
                     session,
                     userMessage,
                     request,
-                    preparedResult,
+                    effectivePrepared,
                     resolveStreamErrorMessage(exception)
                 );
             } else {
@@ -537,6 +570,42 @@ public class AssistantServiceImpl implements AssistantService {
         }
         reasoningBuilder.append(delta);
         sendStreamEvent(emitter, Map.of("type", "reasoning_delta", "delta", delta));
+    }
+
+    private AssistantAgentOrchestrator.AssistantPreparedResult enrichPreparedWithWebSearch(
+            AssistantAgentOrchestrator.AssistantPreparedResult base,
+            AssistantWebSearchService.WebSearchOutcome outcome
+    ) {
+        if (outcome == null) {
+            return base;
+        }
+        List<AssistantTool.ToolExecutionResult> mergedTools = new ArrayList<>();
+        if (base.toolExecutions() != null) {
+            mergedTools.addAll(base.toolExecutions());
+        }
+        if (outcome.toolExecution() != null) {
+            mergedTools.add(outcome.toolExecution());
+        }
+        String promptAddition = webSearchService.formatForPrompt(outcome);
+        String nextSystemPrompt = StringUtils.hasText(promptAddition)
+                ? (StringUtils.hasText(base.systemPrompt()) ? base.systemPrompt().trim() + "\n\n" + promptAddition : promptAddition)
+                : base.systemPrompt();
+        String webFallback = webSearchService.formatFallbackReply(outcome);
+        String nextFallback = StringUtils.hasText(webFallback)
+                ? (StringUtils.hasText(base.fallbackReply()) ? webFallback + "\n\n---\n\n" + base.fallbackReply() : webFallback)
+                : base.fallbackReply();
+        return new AssistantAgentOrchestrator.AssistantPreparedResult(
+                base.useModel(),
+                nextSystemPrompt,
+                base.userPrompt(),
+                nextFallback,
+                base.reasoningJson(),
+                base.toolPlanJson(),
+                base.modelName(),
+                mergedTools,
+                base.usedMemories(),
+                base.messages()
+        );
     }
 
     private String appendDeepThinkingGuidance(String systemPrompt) {

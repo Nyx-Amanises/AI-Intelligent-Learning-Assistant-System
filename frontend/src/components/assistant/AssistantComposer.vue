@@ -25,40 +25,44 @@
         >
           <svg
             class="composer-pill__icon"
-            width="15"
-            height="15"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.8"
+            stroke-width="1.85"
             aria-hidden="true"
           >
-            <circle cx="12" cy="12" r="2.8" />
-            <ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(35 12 12)" />
-            <ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-35 12 12)" />
+            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(45 12 12)" />
+            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(-45 12 12)" />
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
           </svg>
           <span>深度思考</span>
         </button>
 
-        <span
-          class="composer-pill composer-pill--context is-active"
-          :title="contextLabel || '自动联动资料库、个人笔记与错题本检索'"
+        <button
+          type="button"
+          class="composer-pill"
+          :class="{ 'is-active': webSearch }"
+          :aria-pressed="webSearch"
+          title="开启后将实时检索公开网页并结合最新信息作答"
+          @click="emit('update:webSearch', !webSearch)"
         >
           <svg
             class="composer-pill__icon"
-            width="15"
-            height="15"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
             stroke-width="1.8"
             aria-hidden="true"
           >
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+            <circle cx="12" cy="12" r="8.8" />
+            <path d="M3.6 9.5h16.8M3.6 14.5h16.8M12 3.2a13.2 13.2 0 0 1 0 17.6M12 3.2a13.2 13.2 0 0 0 0 17.6" />
           </svg>
-          <span class="composer-pill__text">{{ contextBadgeText }}</span>
-        </span>
+          <span>联网搜索</span>
+        </button>
       </div>
 
       <div class="assistant-composer__actions">
@@ -114,20 +118,21 @@ const props = withDefaults(
     sending?: boolean
     disabled?: boolean
     deepThinking?: boolean
-    contextLabel?: string
+    webSearch?: boolean
   }>(),
   {
     variant: 'dock',
     sending: false,
     disabled: false,
     deepThinking: true,
-    contextLabel: ''
+    webSearch: false
   }
 )
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string): void
   (event: 'update:deepThinking', value: boolean): void
+  (event: 'update:webSearch', value: boolean): void
   (event: 'send'): void
   (event: 'stop'): void
 }>()
@@ -142,14 +147,6 @@ const text = computed({
 const placeholderText = computed(() =>
   props.variant === 'hero' ? `给 ${ASSISTANT_NAME} 发送消息` : `继续给 ${ASSISTANT_NAME} 发送消息…`
 )
-
-const contextBadgeText = computed(() => {
-  const raw = (props.contextLabel || '').trim()
-  if (!raw || raw === '不限页面' || raw === '全局对话' || raw === '自由对话') {
-    return '智能检索'
-  }
-  return raw.length > 14 ? `${raw.slice(0, 14)}…` : raw
-})
 
 const autoResize = () => {
   const el = textareaRef.value

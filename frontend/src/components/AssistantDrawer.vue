@@ -139,6 +139,7 @@
                 v-if="!sessionDetail || !sessionDetail.messages.length"
                 v-model:draft="draftMessage"
                 v-model:deep-thinking="deepThinking"
+                v-model:web-search="webSearch"
                 :greeting-name="greetingName"
                 :binding-label="currentBinding.label"
                 :quick-prompts="quickPrompts"
@@ -152,6 +153,7 @@
                 ref="conversationRef"
                 v-model:draft="draftMessage"
                 v-model:deep-thinking="deepThinking"
+                v-model:web-search="webSearch"
                 :session="sessionDetail"
                 :sending="sendingMessage"
                 :streaming-message-id="streamingMessageId"
@@ -489,6 +491,7 @@ const {
 const {
   draftMessage,
   deepThinking,
+  webSearch,
   sendingMessage,
   pendingTurn,
   liveAnnouncement,
