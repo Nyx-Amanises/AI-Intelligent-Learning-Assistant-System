@@ -680,7 +680,7 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
 .assistant-panel {
   position: relative;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: clamp(192px, 24%, 280px) minmax(0, 1fr);
   width: min(1040px, 100%);
   height: min(760px, 100%);
   min-width: min(560px, 100%);

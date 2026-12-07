@@ -23,10 +23,10 @@
         @click="toggleReasoning"
       >
         <span class="assistant-reasoning__icon" :class="{ 'is-spinning': isActivelyThinking }" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <circle cx="12" cy="12" r="3" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(35 12 12)" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-35 12 12)" />
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(45 12 12)" />
+            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(-45 12 12)" />
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
           </svg>
         </span>
         <span class="assistant-reasoning__label">{{ reasoningLabel }}</span>
@@ -68,19 +68,27 @@
     </p>
 
     <div v-if="!isUser && !streaming && hasCopyableContent" class="assistant-turn__actions">
-      <button type="button" class="assistant-turn__action-btn" @click="copyReply">
-        <AppIcon :name="copied ? 'check' : 'book-open'" :size="14" />
-        <span>{{ copied ? '已复制' : '复制' }}</span>
+      <button
+        type="button"
+        class="assistant-turn__icon-btn"
+        :class="{ 'is-done': copied }"
+        :data-tooltip="copied ? '已复制' : '复制'"
+        :aria-label="copied ? '已复制' : '复制回复'"
+        @click="copyReply"
+      >
+        <AppIcon :name="copied ? 'check' : 'copy'" :size="16" />
       </button>
       <button
         v-if="hasNoteableContent"
         type="button"
-        class="assistant-turn__action-btn"
+        class="assistant-turn__icon-btn"
+        :class="{ 'is-done': savedNoteId !== null }"
+        :data-tooltip="savingNote ? '正在写入笔记…' : savedNoteId ? '已写入个人笔记' : '写入个人笔记'"
+        :aria-label="savingNote ? '正在写入笔记' : savedNoteId ? '已写入个人笔记' : '写入个人笔记'"
         :disabled="savingNote || savedNoteId !== null"
         @click="saveExplanationToNote"
       >
-        <AppIcon :name="savedNoteId ? 'check' : 'edit'" :size="14" />
-        <span>{{ savingNote ? '正在写入笔记…' : savedNoteId ? '已写入个人笔记' : '写入个人笔记' }}</span>
+        <AppIcon :name="savedNoteId ? 'check' : 'pencil-line'" :size="16" />
       </button>
       <RouterLink
         v-if="savedNoteId"
@@ -450,37 +458,67 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 4px;
+  margin-top: 8px;
 }
 
-.assistant-turn__action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 3px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--text-secondary);
-  font-size: 12px;
+.assistant-turn__icon-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
   transition:
-    border-color var(--duration-fast) ease,
     color var(--duration-fast) ease,
     background-color var(--duration-fast) ease;
 }
 
-.assistant-turn__action-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, #4d6bfe 40%, var(--line));
-  background: color-mix(in srgb, #4d6bfe 7%, var(--panel));
-  color: #3b63e8;
+.assistant-turn__icon-btn:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text);
 }
 
-.assistant-turn__action-btn:disabled {
+.assistant-turn__icon-btn.is-done {
+  color: var(--brand);
+}
+
+.assistant-turn__icon-btn:disabled {
   opacity: 0.72;
   cursor: default;
+}
+
+/* 悬停轻量 Tooltip，不占用常驻文字空间 */
+.assistant-turn__icon-btn::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translate(-50%, 4px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--panel);
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
+  z-index: 10;
+}
+
+.assistant-turn__icon-btn:hover::after,
+.assistant-turn__icon-btn:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 .assistant-turn__action-link {

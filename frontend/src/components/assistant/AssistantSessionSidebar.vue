@@ -139,15 +139,15 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="rename">
-                      <AppIcon name="edit" :size="15" />
+                      <AppIcon name="pencil-line" :size="16" />
                       <span>重命名</span>
                     </el-dropdown-item>
                     <el-dropdown-item :command="isSessionPinned(item) ? 'unpin' : 'pin'">
-                      <AppIcon name="pin" :size="15" />
+                      <AppIcon name="pin" :size="16" />
                       <span>{{ isSessionPinned(item) ? '取消置顶' : '置顶' }}</span>
                     </el-dropdown-item>
                     <el-dropdown-item command="delete" divided class="assistant-session-menu__danger">
-                      <AppIcon name="close" :size="15" />
+                      <AppIcon name="trash" :size="16" />
                       <span>删除</span>
                     </el-dropdown-item>
                   </el-dropdown-menu>
@@ -171,7 +171,6 @@
         <span v-else class="assistant-sidebar__avatar">{{ avatarText }}</span>
         <div class="assistant-sidebar__user-meta">
           <strong :title="displayName">{{ displayName }}</strong>
-          <small :title="bindingHelperText">{{ bindingLabel }}</small>
         </div>
       </div>
       <button
@@ -519,7 +518,7 @@ defineExpose({ rootRef, focusSearch })
 }
 
 .assistant-session-card--active {
-  background: color-mix(in srgb, #4d6bfe 10%, var(--bg-secondary));
+  background: color-mix(in srgb, #4d6bfe 12%, var(--panel));
 }
 
 .assistant-session-card__select {
@@ -539,13 +538,17 @@ defineExpose({ rootRef, focusSearch })
   cursor: pointer;
 }
 
-.assistant-session-card:hover .assistant-session-card__select,
-.assistant-session-card--active .assistant-session-card__select {
+.assistant-session-card:hover .assistant-session-card__select {
   color: var(--text);
 }
 
 .assistant-session-card--active .assistant-session-card__select {
+  color: #3b63e8;
   font-weight: 550;
+}
+
+:global([data-theme='dark'] .assistant-session-card--active .assistant-session-card__select) {
+  color: #9bb4ff;
 }
 
 .assistant-session-card__title {
