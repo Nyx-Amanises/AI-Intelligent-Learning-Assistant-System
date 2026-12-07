@@ -166,9 +166,14 @@ async function handleSyncDrafts() {
 }
 
 .pwa-banner__btn--primary {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+  background: var(--panel);
+  color: var(--brand);
+  font-weight: 600;
+}
+.pwa-banner__btn--primary:hover:not(:disabled) {
   border-color: var(--brand);
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--brand-light);
 }
 
 .pwa-banner__btn:disabled {

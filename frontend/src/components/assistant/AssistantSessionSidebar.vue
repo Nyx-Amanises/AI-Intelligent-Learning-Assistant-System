@@ -267,11 +267,14 @@ defineExpose({ rootRef })
 }
 
 .assistant-control--primary {
-  background: var(--brand);
-  color: var(--on-brand);
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+  background: var(--panel);
+  color: var(--brand);
+  font-weight: 600;
 }
 .assistant-control--primary:not(:disabled):hover {
-  background: var(--brand-hover);
+  border-color: var(--brand);
+  background: var(--brand-light);
 }
 .assistant-control--ghost {
   justify-content: center;
@@ -494,8 +497,9 @@ defineExpose({ rootRef })
   }
   .assistant-control--primary,
   .assistant-control--primary:not(:disabled):hover {
-    background: var(--mobile-accent, var(--brand));
-    color: var(--text);
+    border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+    background: var(--panel);
+    color: var(--brand);
     font-weight: 600;
   }
   .assistant-session-list {

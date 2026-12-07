@@ -400,13 +400,17 @@ const closeDetail = (done?: () => void) => {
 .material-reader-action {
   height: 30px;
   padding: 0 10px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
   border-radius: 6px;
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--panel);
+  color: var(--brand);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
+}
+.material-reader-action:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-light);
 }
 .material-reader-action:disabled {
   opacity: 0.5;

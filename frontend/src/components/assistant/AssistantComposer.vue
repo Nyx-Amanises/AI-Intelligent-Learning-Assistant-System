@@ -174,18 +174,21 @@ defineExpose({
   flex: 0 0 auto;
   min-height: 44px;
   padding: 10px 18px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
   border-radius: var(--el-border-radius-base);
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--panel);
+  color: var(--brand);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: background var(--duration-fast) ease;
+  transition:
+    background var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
 }
 
 .assistant-send-button:not(:disabled):hover {
-  background: var(--brand-hover);
+  border-color: var(--brand);
+  background: var(--brand-light);
 }
 
 .assistant-send-button:disabled {
@@ -251,15 +254,16 @@ defineExpose({
     min-width: 88px;
     min-height: 48px;
     padding: 12px 20px;
+    border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
     border-radius: 12px;
     font-size: 15px;
     font-weight: 600;
-    background: var(--mobile-accent, var(--brand));
-    color: var(--text);
+    background: var(--panel);
+    color: var(--brand);
   }
   .assistant-send-button:not(:disabled):hover {
-    background: var(--mobile-accent, var(--brand));
-    filter: brightness(0.97);
+    border-color: var(--brand);
+    background: var(--brand-light);
   }
   .assistant-send-button--stop {
     background: var(--panel);

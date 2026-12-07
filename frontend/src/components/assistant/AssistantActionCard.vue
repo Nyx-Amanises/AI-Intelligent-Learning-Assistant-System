@@ -301,9 +301,14 @@ const taskLabel = (type: string) =>
   cursor: pointer;
 }
 .assistant-action-card button.assistant-action-card__confirm {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+  background: var(--panel);
+  color: var(--brand);
+  font-weight: 600;
+}
+.assistant-action-card button.assistant-action-card__confirm:hover:not(:disabled) {
   border-color: var(--brand);
-  background: var(--brand);
-  color: white;
+  background: var(--brand-light);
 }
 .assistant-action-card button:disabled {
   cursor: default;
@@ -364,9 +369,9 @@ const taskLabel = (type: string) =>
     font-size: 15px;
   }
   .assistant-action-card button.assistant-action-card__confirm {
-    border-color: transparent;
-    background: var(--mobile-accent, var(--brand));
-    color: var(--text);
+    border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+    background: var(--panel);
+    color: var(--brand);
     font-weight: 600;
   }
 }

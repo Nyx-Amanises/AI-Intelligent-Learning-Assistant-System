@@ -599,10 +599,10 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
   gap: 10px;
   min-height: 52px;
   padding: 12px 18px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--line-strong));
   border-radius: var(--radius-lg);
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--panel);
+  color: var(--brand);
   box-shadow: var(--shadow-lg);
   cursor: pointer;
 }
@@ -613,8 +613,8 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 16%);
-  color: var(--on-brand);
+  background: var(--brand-light);
+  color: var(--brand);
 }
 
 .assistant-fab__label {
@@ -882,9 +882,10 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
     right: 16px;
     bottom: 18px;
     padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--line-strong));
     border-radius: 50%;
-    background: var(--mobile-accent, var(--brand));
-    color: var(--text);
+    background: var(--panel);
+    color: var(--brand);
   }
   .assistant-fab__icon {
     background: transparent;

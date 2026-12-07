@@ -17,19 +17,20 @@
     font-size: 15px;
   }
   :root .el-button--primary:not(.is-plain, .is-text, .is-link) {
-    --el-button-text-color: var(--on-brand);
-    --el-button-bg-color: var(--brand);
-    --el-button-border-color: var(--brand);
-    --el-button-hover-text-color: var(--on-brand);
-    --el-button-hover-bg-color: var(--brand-hover);
-    --el-button-hover-border-color: var(--brand-hover);
-    --el-button-active-text-color: var(--on-brand);
-    --el-button-active-bg-color: var(--brand);
+    --el-button-text-color: var(--brand);
+    --el-button-bg-color: var(--panel);
+    --el-button-border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+    --el-button-hover-text-color: var(--brand-hover);
+    --el-button-hover-bg-color: var(--brand-light);
+    --el-button-hover-border-color: var(--brand);
+    --el-button-active-text-color: var(--brand-hover);
+    --el-button-active-bg-color: var(--brand-soft);
     --el-button-active-border-color: var(--brand);
-    --el-button-disabled-text-color: color-mix(in srgb, var(--on-brand) 70%, transparent);
-    --el-button-disabled-bg-color: color-mix(in srgb, var(--brand) 48%, var(--panel));
-    --el-button-disabled-border-color: color-mix(in srgb, var(--brand) 48%, var(--panel));
-    box-shadow: none;
+    --el-button-disabled-text-color: var(--muted);
+    --el-button-disabled-bg-color: var(--bg-secondary);
+    --el-button-disabled-border-color: var(--line);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
   }
   :root .el-input__wrapper,
   :root .el-select__wrapper {

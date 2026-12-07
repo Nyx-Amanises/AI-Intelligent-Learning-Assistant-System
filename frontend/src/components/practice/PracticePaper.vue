@@ -950,9 +950,9 @@ const isAnswerTooLong = (questionId: number) => (answerForm.value[questionId] ||
     padding-bottom: 12px;
   }
   .practice-paper-submit--pending .practice-paper-submit__actions :deep(.el-button--primary) {
-    border: 0;
-    background: var(--mobile-accent, var(--brand));
-    color: var(--text);
+    border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
+    background: var(--panel);
+    color: var(--brand);
     font-weight: 650;
   }
 }

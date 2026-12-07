@@ -531,36 +531,34 @@ onUnmounted(() => {
   gap: 10px;
 }
 
-/* 雕塑质感主按钮 */
+/* 清爽轻盈主按钮 */
 .btn-primary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 44px;
   padding: 0 18px 0 15px;
-  border: 1px solid color-mix(in srgb, var(--brand-hover) 65%, var(--brand));
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
   border-radius: 12px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 88%, #ffffff 12%) 0%, var(--brand) 100%);
-  color: var(--on-brand);
+  background: var(--panel);
+  color: var(--brand);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 22%),
-    0 6px 16px -6px color-mix(in srgb, var(--brand) 52%, transparent);
+  box-shadow: var(--shadow-sm);
   transition:
     transform var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease,
-    filter var(--duration-fast) ease;
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.04);
+  border-color: var(--brand);
+  background: var(--brand-light);
   transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 26%),
-    0 10px 20px -8px color-mix(in srgb, var(--brand) 58%, transparent);
+  box-shadow: var(--shadow);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -575,7 +573,8 @@ onUnmounted(() => {
 .btn-primary__meta {
   padding: 2px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--on-brand) 18%, transparent);
+  background: var(--brand-light);
+  color: var(--brand);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -686,8 +685,8 @@ onUnmounted(() => {
 
 .ask-bar__btn:hover {
   border-color: var(--brand);
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--brand-soft);
+  color: var(--brand-hover);
 }
 
 /* 高频彩色图标快捷入口 */

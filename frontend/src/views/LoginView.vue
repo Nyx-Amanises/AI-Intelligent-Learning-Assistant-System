@@ -1179,31 +1179,30 @@ watch(
   background: var(--brand-light);
 }
 
-/* 雕塑质感主按钮 */
+/* 清爽轻盈主按钮 */
 .auth-submit {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 48px;
+  min-height: 46px;
   margin-top: 6px;
-  padding: 12px 42px;
-  border: 1px solid color-mix(in srgb, var(--brand-hover) 65%, var(--brand));
+  padding: 11px 42px;
+  border: 1px solid color-mix(in srgb, var(--brand) 44%, var(--line-strong));
   border-radius: 12px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 90%, #ffffff 10%) 0%, var(--brand) 100%);
-  color: var(--on-brand);
+  background: var(--panel);
+  color: var(--brand);
   font: inherit;
   font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 22%),
-    0 6px 16px -6px color-mix(in srgb, var(--brand) 52%, transparent);
+  box-shadow: var(--shadow-sm);
   transition:
     transform var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease,
-    filter var(--duration-fast) ease;
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 
 .auth-submit > .app-icon {
@@ -1213,11 +1212,10 @@ watch(
 }
 
 .auth-submit:hover:not(:disabled) {
-  filter: brightness(1.04);
+  border-color: var(--brand);
+  background: var(--brand-light);
   transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 26%),
-    0 10px 22px -8px color-mix(in srgb, var(--brand) 58%, transparent);
+  box-shadow: var(--shadow);
 }
 
 .auth-submit:active:not(:disabled) {
@@ -1236,7 +1234,7 @@ watch(
 .auth-submit__spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid color-mix(in srgb, var(--on-brand) 35%, transparent);
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
   border-top-color: currentColor;
   border-radius: 50%;
   animation: auth-spin 0.7s linear infinite;
