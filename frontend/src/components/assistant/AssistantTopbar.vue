@@ -4,36 +4,92 @@
     :class="{ 'assistant-topbar--draggable': draggable }"
     @pointerdown="handlePointerDown"
   >
-    <button
-      ref="menuButtonRef"
-      type="button"
-      class="assistant-topbar__menu-button"
-      aria-label="打开会话菜单"
-      :aria-expanded="mobileSidebarOpen"
-      @click="emit('open-menu')"
-    >
-      <AppIcon name="menu" :size="19" />
-    </button>
-    <div class="assistant-topbar__title-block">
-      <h1 :title="draggable ? `${title}（按住此处可拖动窗口）` : title">{{ title }}</h1>
-    </div>
-    <div class="assistant-topbar__actions">
+    <div class="assistant-topbar__left">
       <button
+        ref="menuButtonRef"
         type="button"
-        class="assistant-top-button assistant-top-button--ghost"
-        :disabled="loading"
-        aria-label="刷新对话列表"
-        @click="emit('refresh')"
+        class="assistant-topbar__menu-button"
+        aria-label="打开会话菜单"
+        :aria-expanded="mobileSidebarOpen"
+        @click="emit('open-menu')"
       >
-        <AppIcon name="refresh" :size="18" :class="{ 'is-loading': loading }" />
+        <AppIcon name="menu" :size="19" />
       </button>
+
+      <!-- DeepSeek 风格：桌面端侧边栏收起时的左上角胶囊工具条 -->
+      <div v-if="sidebarCollapsed" class="assistant-collapsed-dock">
+        <AssistantMark :size="24" class="assistant-collapsed-dock__logo" />
+        <div class="assistant-collapsed-dock__pill" role="toolbar" aria-label="对话快捷操作">
+          <button
+            type="button"
+            class="assistant-dock-btn"
+            aria-label="展开侧边栏"
+            title="展开侧边栏"
+            @click="emit('expand-sidebar')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <path d="M9 4v16" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="assistant-dock-btn"
+            aria-label="搜索历史对话"
+            title="搜索对话"
+            @click="emit('search-sessions')"
+          >
+            <AppIcon name="search" :size="16" />
+          </button>
+          <button
+            type="button"
+            class="assistant-dock-btn"
+            aria-label="开启新对话"
+            title="开启新对话"
+            @click="emit('create-session')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="assistant-topbar__title-block">
+      <h1 v-if="showTitle" :title="draggable ? `${title}（按住此处可拖动窗口）` : title">{{ title }}</h1>
+    </div>
+
+    <div class="assistant-topbar__actions">
       <button
         type="button"
         class="assistant-top-button assistant-top-button--close"
         :aria-label="`关闭${ASSISTANT_NAME}`"
+        title="关闭窗口"
         @click="emit('close')"
       >
-        <AppIcon name="close" :size="19" />
+        <AppIcon name="close" :size="18" />
       </button>
     </div>
   </header>
@@ -43,16 +99,22 @@
 import { ref } from 'vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
+import AssistantMark from '@/components/assistant/AssistantMark.vue'
 
 const props = defineProps<{
   title: string
+  showTitle?: boolean
   loading: boolean
+  sidebarCollapsed?: boolean
   mobileSidebarOpen: boolean
   draggable?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'open-menu'): void
+  (event: 'expand-sidebar'): void
+  (event: 'search-sessions'): void
+  (event: 'create-session'): void
   (event: 'refresh'): void
   (event: 'close'): void
   (event: 'drag-start', pointerEvent: PointerEvent): void
@@ -72,34 +134,86 @@ defineExpose({ menuButtonRef })
 
 <style scoped>
 .assistant-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  min-height: 44px;
-  margin-bottom: 16px;
+  min-height: 46px;
+  margin-bottom: 6px;
 }
+
 .assistant-topbar--draggable {
   cursor: grab;
   user-select: none;
   touch-action: none;
 }
+
 .assistant-topbar--draggable:active {
   cursor: grabbing;
 }
 
-.assistant-topbar__title-block {
-  flex: 1;
+.assistant-topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+}
+
+.assistant-collapsed-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.assistant-collapsed-dock__logo {
+  flex-shrink: 0;
+}
+
+.assistant-collapsed-dock__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.assistant-dock-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.assistant-dock-btn:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.assistant-topbar__title-block {
+  min-width: 0;
+  max-width: 360px;
+  text-align: center;
 }
 
 .assistant-topbar h1 {
   margin: 0;
   color: var(--text);
-  font-size: 19px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -107,42 +221,30 @@ defineExpose({ menuButtonRef })
 
 .assistant-topbar__actions {
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .assistant-top-button {
   display: grid;
   place-items: center;
-  width: 40px;
-  min-height: 44px;
-  padding: 8px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 9px;
   background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--muted);
   cursor: pointer;
-  transition: background var(--duration-fast) ease;
+  transition:
+    background var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 
-.assistant-top-button--ghost {
-  border-color: transparent;
-}
-
-.assistant-top-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.assistant-top-button:not(:disabled):hover {
-  background: var(--panel-hover);
-  color: var(--brand);
-}
-.assistant-top-button .is-loading {
-  animation: zx-spin 0.8s linear infinite;
+.assistant-top-button:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
 }
 
 .assistant-topbar__menu-button {
@@ -151,75 +253,35 @@ defineExpose({ menuButtonRef })
 
 @media (max-width: 900px) {
   .assistant-topbar {
-    display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
-    align-items: center;
-    gap: 8px;
-    min-height: 64px;
-    margin-bottom: 8px;
-    padding: 10px 0;
+    min-height: 52px;
+    margin-bottom: 4px;
   }
 
-  .assistant-topbar__title-block {
-    text-align: center;
-  }
-
-  .assistant-topbar h1 {
-    font-size: 17px;
-    line-height: 1.4;
-    letter-spacing: 0;
-  }
-
-  .assistant-topbar__actions {
-    justify-content: flex-end;
-    gap: 0;
-  }
-
-  .assistant-top-button--ghost {
+  .assistant-collapsed-dock {
     display: none;
   }
 
-  .assistant-top-button--close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    padding: 8px;
-    font-size: 12px;
+  .assistant-topbar__title-block {
+    max-width: none;
   }
 
   .assistant-topbar__menu-button {
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 10px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: 10px;
     background: transparent;
+    color: var(--text-secondary);
     cursor: pointer;
   }
 
   .assistant-topbar__menu-button:hover {
-    background: var(--panel-hover);
-    color: var(--brand);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .assistant-top-button {
-    transition: none;
-  }
-}
-@media (max-width: 760px) {
-  .assistant-topbar {
-    min-height: 68px;
-    padding-block: 12px;
-    margin-bottom: 12px;
-  }
-  .assistant-topbar h1 {
-    font-size: 18px;
-    font-weight: 600;
+    background: var(--bg-secondary);
+    color: var(--text);
   }
 }
 </style>

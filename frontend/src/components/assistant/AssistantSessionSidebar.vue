@@ -2,128 +2,204 @@
   <aside
     ref="rootRef"
     class="assistant-sidebar"
-    :class="{ 'assistant-sidebar--mobile-open': mobileOpen }"
+    :class="{
+      'assistant-sidebar--mobile-open': mobileOpen,
+      'assistant-sidebar--collapsed': collapsed
+    }"
     :inert="sidebarInert"
     :aria-label="`${ASSISTANT_NAME}会话`"
   >
-    <div class="assistant-sidebar__brand">
-      <div class="assistant-sidebar__brand-row">
-        <span class="assistant-sidebar__logo">
-          <AssistantMark :size="28" />
-        </span>
-        <div>
-          <h2>{{ ASSISTANT_NAME }}</h2>
-        </div>
-        <button type="button" class="assistant-sidebar__close" aria-label="收起会话列表" @click="emit('close-mobile')">
-          收起
+    <div class="assistant-sidebar__top">
+      <div class="assistant-sidebar__brand">
+        <AssistantMark :size="24" />
+        <h2>{{ ASSISTANT_NAME }}</h2>
+      </div>
+      <div class="assistant-sidebar__top-actions">
+        <button
+          type="button"
+          class="assistant-icon-btn"
+          :class="{ 'is-active': searchOpen }"
+          aria-label="搜索历史对话"
+          title="搜索对话"
+          @click="toggleSearch"
+        >
+          <AppIcon name="search" :size="17" />
+        </button>
+        <button
+          type="button"
+          class="assistant-icon-btn"
+          aria-label="收起侧边栏"
+          title="收起侧边栏"
+          @click="handleCollapseClick"
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M9 4v16" />
+          </svg>
         </button>
       </div>
     </div>
 
-    <details class="assistant-context-card">
-      <summary>
-        <span>对话范围</span><strong>{{ bindingLabel }}</strong
-        ><AppIcon name="chevron-down" :size="14" />
-      </summary>
-      <p>{{ bindingHelperText }}</p>
-      <p>提问时可以说明资料或题集的名称。</p>
-    </details>
+    <button
+      type="button"
+      class="assistant-new-chat-btn"
+      :disabled="creating"
+      @click="emit('create')"
+    >
+      <svg
+        width="17"
+        height="17"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.9"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v8M8 12h8" />
+      </svg>
+      <span>{{ creating ? '正在创建…' : '开启新对话' }}</span>
+    </button>
 
-    <div class="assistant-sidebar__actions">
+    <div v-if="searchOpen" class="assistant-sidebar__search">
+      <AppIcon name="search" :size="15" />
+      <input
+        ref="searchInputRef"
+        v-model="searchKeyword"
+        type="text"
+        placeholder="搜索对话标题…"
+        aria-label="搜索历史对话"
+      />
       <button
+        v-if="searchKeyword"
         type="button"
-        class="assistant-control assistant-control--primary"
-        :disabled="creating"
-        @click="emit('create')"
+        class="assistant-sidebar__search-clear"
+        aria-label="清空搜索"
+        @click="searchKeyword = ''"
       >
-        <AppIcon name="plus" :size="17" />{{ creating ? '正在创建…' : '新对话' }}
-      </button>
-      <button
-        type="button"
-        class="assistant-control assistant-control--ghost"
-        :disabled="loading"
-        :aria-label="loading ? '正在刷新对话' : '刷新对话列表'"
-        @click="emit('refresh')"
-      >
-        <AppIcon name="refresh" :size="17" :class="{ 'is-loading': loading }" />
+        <AppIcon name="close" :size="13" />
       </button>
     </div>
 
-    <div class="assistant-session-header">
-      <div>
-        <span>最近对话</span>
-        <strong>{{ total }}</strong>
+    <div class="assistant-session-scroll">
+      <div v-if="loading && !sessions.length" class="assistant-sidebar__empty" role="status">正在加载对话…</div>
+      <div v-else-if="!groupedSessions.length" class="assistant-sidebar__empty">
+        {{ searchKeyword.trim() ? '未找到匹配的历史对话' : '还没有对话，发送消息即可开始。' }}
+      </div>
+      <div v-else class="assistant-session-groups">
+        <section v-for="group in groupedSessions" :key="group.label" class="assistant-session-group">
+          <h3 class="assistant-session-group__title">{{ group.label }}</h3>
+          <div class="assistant-session-list">
+            <article
+              v-for="item in group.items"
+              :key="item.id"
+              class="assistant-session-card"
+              :class="{
+                'assistant-session-card--active': activeSessionId === item.id,
+                'assistant-session-card--pinned': isSessionPinned(item)
+              }"
+            >
+              <button
+                type="button"
+                class="assistant-session-card__select"
+                :aria-current="activeSessionId === item.id ? 'true' : undefined"
+                :title="item.title || '新对话'"
+                @click="emit('select', item.id)"
+              >
+                <span class="assistant-session-card__title">{{ item.title || '新对话' }}</span>
+              </button>
+              <el-dropdown
+                trigger="click"
+                placement="bottom-start"
+                popper-class="assistant-session-menu"
+                :disabled="busySessionIds.includes(item.id)"
+                @command="handleCommand(item, $event)"
+              >
+                <button
+                  type="button"
+                  class="assistant-session-card__menu-button"
+                  :disabled="busySessionIds.includes(item.id)"
+                  :aria-label="`${item.title || '新对话'}的更多操作`"
+                  @click.stop
+                >
+                  <AppIcon name="more-horizontal" :size="15" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="rename">
+                      <AppIcon name="edit" :size="15" />
+                      <span>重命名</span>
+                    </el-dropdown-item>
+                    <el-dropdown-item :command="isSessionPinned(item) ? 'unpin' : 'pin'">
+                      <AppIcon name="pin" :size="15" />
+                      <span>{{ isSessionPinned(item) ? '取消置顶' : '置顶' }}</span>
+                    </el-dropdown-item>
+                    <el-dropdown-item command="delete" divided class="assistant-session-menu__danger">
+                      <AppIcon name="close" :size="15" />
+                      <span>删除</span>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </article>
+          </div>
+        </section>
       </div>
     </div>
 
-    <div v-if="loading && !sessions.length" class="assistant-sidebar__empty" role="status">正在加载对话…</div>
-    <div v-else-if="!sessions.length" class="assistant-sidebar__empty">还没有对话。输入问题，就能开始。</div>
-    <div v-else class="assistant-session-list">
-      <article
-        v-for="item in sessions"
-        :key="item.id"
-        class="assistant-session-card"
-        :class="{
-          'assistant-session-card--active': activeSessionId === item.id,
-          'assistant-session-card--pinned': isSessionPinned(item)
-        }"
-      >
-        <div class="assistant-session-card__top">
-          <span v-if="isSessionPinned(item)" class="assistant-session-card__pin" title="已置顶">
-            <AppIcon name="pin" :size="13" />
-          </span>
-          <button
-            type="button"
-            class="assistant-session-card__select"
-            :aria-current="activeSessionId === item.id ? 'true' : undefined"
-            :title="item.title || '新对话'"
-            @click="emit('select', item.id)"
-          >
-            {{ item.title || '新对话' }}
-          </button>
-          <el-dropdown
-            trigger="click"
-            popper-class="assistant-session-menu"
-            :disabled="busySessionIds.includes(item.id)"
-            @command="handleCommand(item, $event)"
-          >
-            <button
-              type="button"
-              class="assistant-session-card__menu-button"
-              :disabled="busySessionIds.includes(item.id)"
-              :aria-label="`${item.title || '新对话'}的更多操作`"
-              @click.stop
-            >
-              <AppIcon name="more-horizontal" :size="16" />
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="rename">重命名</el-dropdown-item>
-                <el-dropdown-item :command="isSessionPinned(item) ? 'unpin' : 'pin'">
-                  {{ isSessionPinned(item) ? '取消置顶' : '置顶对话' }}
-                </el-dropdown-item>
-                <el-dropdown-item command="delete" divided class="assistant-session-menu__danger">
-                  删除
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+    <footer class="assistant-sidebar__footer">
+      <div class="assistant-sidebar__user">
+        <img
+          v-if="avatarSrc && !avatarLoadFailed"
+          :src="avatarSrc"
+          alt=""
+          class="assistant-sidebar__avatar"
+          @error="avatarLoadFailed = true"
+        />
+        <span v-else class="assistant-sidebar__avatar">{{ avatarText }}</span>
+        <div class="assistant-sidebar__user-meta">
+          <strong :title="displayName">{{ displayName }}</strong>
+          <small :title="bindingHelperText">{{ bindingLabel }}</small>
         </div>
-      </article>
-    </div>
+      </div>
+      <button
+        type="button"
+        class="assistant-icon-btn"
+        :disabled="loading"
+        aria-label="刷新对话列表"
+        title="刷新列表"
+        @click="emit('refresh')"
+      >
+        <AppIcon name="refresh" :size="15" :class="{ 'is-loading': loading }" />
+      </button>
+    </footer>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { AssistantSessionPageItem } from '@/api/modules/assistant'
 import type { AssistantSessionCommand } from '@/composables/useAssistantSessions'
 import AppIcon from '@/components/AppIcon.vue'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
-import { isSessionPinned } from '@/utils/assistantFormat'
+import { useUserStore } from '@/stores/user'
+import { isSessionPinned, toTimeValue } from '@/utils/assistantFormat'
+import { resolveAvatarUrl } from '@/utils/avatar'
 
-defineProps<{
+const props = defineProps<{
   sessions: AssistantSessionPageItem[]
   total: number
   activeSessionId: number | null
@@ -133,6 +209,8 @@ defineProps<{
   busySessionIds: number[]
   bindingLabel: string
   bindingHelperText: string
+  /** 桌面端是否折叠侧栏。 */
+  collapsed?: boolean
   /** 移动端离屏侧栏是否展开。 */
   mobileOpen: boolean
   /** 紧凑布局下侧栏收起时整块置为 inert，避免被 Tab 到。 */
@@ -144,384 +222,462 @@ const emit = defineEmits<{
   (event: 'refresh'): void
   (event: 'select', sessionId: number): void
   (event: 'command', item: AssistantSessionPageItem, command: AssistantSessionCommand): void
+  (event: 'toggle-collapse'): void
   (event: 'close-mobile'): void
 }>()
 
+const userStore = useUserStore()
 const rootRef = ref<HTMLElement | null>(null)
+const searchInputRef = ref<HTMLInputElement | null>(null)
+const searchOpen = ref(false)
+const searchKeyword = ref('')
+const avatarLoadFailed = ref(false)
+
+const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '学习者')
+const avatarText = computed(() => Array.from(displayName.value)[0]?.toUpperCase() || '学')
+const avatarSrc = computed(() => resolveAvatarUrl(userStore.profile?.avatarUrl))
+
+watch(avatarSrc, () => {
+  avatarLoadFailed.value = false
+})
+
+const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+
+const groupedSessions = computed(() => {
+  const kw = searchKeyword.value.trim().toLowerCase()
+  const filtered = kw
+    ? props.sessions.filter((item) => (item.title || '新对话').toLowerCase().includes(kw))
+    : props.sessions
+
+  const now = new Date()
+  const todayStart = startOfDay(now)
+  const yesterdayStart = todayStart - 24 * 60 * 60 * 1000
+  const sevenDaysStart = todayStart - 7 * 24 * 60 * 60 * 1000
+
+  const buckets: Record<string, AssistantSessionPageItem[]> = {
+    置顶: [],
+    今天: [],
+    昨天: [],
+    '7 天内': [],
+    更早: []
+  }
+
+  for (const item of filtered) {
+    if (isSessionPinned(item)) {
+      buckets['置顶'].push(item)
+      continue
+    }
+    const ts = toTimeValue(item.lastMessageAt || item.createdAt)
+    if (!ts || ts >= todayStart) {
+      buckets['今天'].push(item)
+    } else if (ts >= yesterdayStart) {
+      buckets['昨天'].push(item)
+    } else if (ts >= sevenDaysStart) {
+      buckets['7 天内'].push(item)
+    } else {
+      buckets['更早'].push(item)
+    }
+  }
+
+  return Object.entries(buckets)
+    .filter(([, items]) => items.length > 0)
+    .map(([label, items]) => ({ label, items }))
+})
+
+const toggleSearch = async () => {
+  searchOpen.value = !searchOpen.value
+  if (searchOpen.value) {
+    await nextTick()
+    searchInputRef.value?.focus()
+  } else {
+    searchKeyword.value = ''
+  }
+}
+
+const focusSearch = async () => {
+  searchOpen.value = true
+  await nextTick()
+  searchInputRef.value?.focus()
+}
+
+const handleCollapseClick = () => {
+  if (props.mobileOpen) {
+    emit('close-mobile')
+  } else {
+    emit('toggle-collapse')
+  }
+}
 
 const handleCommand = (item: AssistantSessionPageItem, command: unknown) => {
   emit('command', item, String(command) as AssistantSessionCommand)
 }
 
-defineExpose({ rootRef })
+defineExpose({ rootRef, focusSearch })
 </script>
 
 <style scoped>
 .assistant-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   height: 100%;
   min-height: 0;
-  padding: 24px 18px;
+  padding: 16px 12px 12px;
   border-right: 1px solid var(--line);
   background: var(--bg);
   overflow: hidden;
 }
 
-.assistant-sidebar__brand-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.assistant-sidebar--collapsed {
+  display: none;
 }
 
-.assistant-sidebar__logo {
-  display: grid;
-  flex: 0 0 40px;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  background: var(--brand);
-  color: var(--on-brand);
+.assistant-sidebar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.assistant-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .assistant-sidebar__brand h2 {
   margin: 0;
-  color: var(--text);
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: -0.3px;
+  color: #1296db;
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
-.assistant-context-card p {
-  display: block;
-  margin: 10px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-style: normal;
-  line-height: 1.7;
-}
-
-.assistant-sidebar__close {
-  display: none;
-}
-
-.assistant-context-card {
-  padding: 4px 0 14px;
-  border-bottom: 1px solid var(--line);
-}
-
-.assistant-context-card summary {
+.assistant-sidebar__top-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  color: var(--muted);
-  font-size: 12px;
-  list-style: none;
-  cursor: pointer;
-}
-.assistant-context-card summary::-webkit-details-marker {
-  display: none;
-}
-.assistant-context-card summary .app-icon {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-.assistant-context-card[open] summary .app-icon {
-  transform: rotate(180deg);
+  gap: 2px;
 }
 
-.assistant-context-card strong {
-  min-width: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.assistant-sidebar__actions {
+.assistant-icon-btn {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  gap: 6px;
-}
-
-.assistant-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
-  border-radius: var(--el-border-radius-base);
+  border-radius: 9px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  text-align: left;
   cursor: pointer;
-  transition: background var(--duration-fast) ease;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 
-.assistant-control--primary {
-  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
-  background: var(--panel);
-  color: var(--brand);
-  font-weight: 600;
+.assistant-icon-btn:hover:not(:disabled),
+.assistant-icon-btn.is-active {
+  background: var(--bg-secondary);
+  color: var(--text);
 }
-.assistant-control--primary:not(:disabled):hover {
-  border-color: var(--brand);
-  background: var(--brand-light);
+
+.assistant-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-.assistant-control--ghost {
-  justify-content: center;
-}
-.assistant-control .is-loading {
+
+.assistant-icon-btn .is-loading {
   animation: zx-spin 0.8s linear infinite;
 }
 
-.assistant-control:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.assistant-control--ghost:not(:disabled):hover {
-  background: var(--brand-light);
-}
-
-.assistant-session-header {
+.assistant-new-chat-btn {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.assistant-session-header span {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.assistant-session-header strong {
-  margin-left: 8px;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.assistant-sidebar__empty {
-  padding: 8px 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.75;
-}
-
-.assistant-session-list {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 0;
-  padding-right: 6px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-
-.assistant-session-list::-webkit-scrollbar {
-  width: 8px;
-}
-
-.assistant-session-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.assistant-session-list::-webkit-scrollbar-thumb {
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--line);
-}
-
-.assistant-session-list::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
-}
-
-.assistant-session-card {
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) ease;
-  cursor: pointer;
-}
-
-.assistant-session-card:hover {
   background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 
-.assistant-session-card--pinned:not(.assistant-session-card--active) {
-  background: color-mix(in srgb, var(--panel) 32%, transparent);
+.assistant-new-chat-btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--panel-hover);
+  box-shadow: var(--shadow);
 }
 
-.assistant-session-card--active,
-.assistant-session-card--active:hover {
-  background: var(--brand-soft);
+.assistant-new-chat-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
-.assistant-session-card__top {
+.assistant-sidebar__search {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--muted);
 }
 
-.assistant-session-card__pin {
-  display: inline-grid;
-  flex: 0 0 auto;
-  place-items: center;
-  color: var(--text-secondary);
-}
-
-.assistant-session-card__select {
+.assistant-sidebar__search input {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  padding: 0;
   border: 0;
+  outline: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 13px;
-  font-weight: 500;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
-.assistant-session-card--active .assistant-session-card__select {
-  color: var(--brand);
-  font-weight: 600;
-}
-
-.assistant-session-card__menu-button {
-  display: inline-grid;
-  flex: 0 0 auto;
+.assistant-sidebar__search-clear {
+  display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 50%;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--muted);
   cursor: pointer;
-  transition: background var(--duration-fast) ease;
 }
 
-.assistant-session-card__menu-button:not(:disabled):hover,
-.assistant-session-card__menu-button:not(:disabled):focus-visible {
-  background: var(--line);
+.assistant-sidebar__search-clear:hover {
+  background: var(--bg-secondary);
   color: var(--text);
 }
 
-.assistant-session-card__menu-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
+.assistant-session-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
 }
 
-/* 下拉菜单挂在 body 下，需要全局选择器。 */
-:global(.assistant-session-menu__danger) {
+.assistant-session-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.assistant-session-group__title {
+  margin: 0 0 4px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.assistant-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assistant-sidebar__empty {
+  padding: 20px 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.assistant-session-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 2px;
+  border-radius: 11px;
+  background: transparent;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.assistant-session-card:hover {
+  background: var(--bg-secondary);
+}
+
+.assistant-session-card--active {
+  background: color-mix(in srgb, #4d6bfe 10%, var(--bg-secondary));
+}
+
+.assistant-session-card__select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.assistant-session-card:hover .assistant-session-card__select,
+.assistant-session-card--active .assistant-session-card__select {
+  color: var(--text);
+}
+
+.assistant-session-card--active .assistant-session-card__select {
+  font-weight: 550;
+}
+
+.assistant-session-card__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-session-card__menu-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.assistant-session-card:hover .assistant-session-card__menu-button,
+.assistant-session-card--active .assistant-session-card__menu-button,
+.assistant-session-card__menu-button:focus-visible {
+  opacity: 1;
+}
+
+.assistant-session-card__menu-button:hover:not(:disabled) {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.assistant-sidebar__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 4px 0;
+  border-top: 1px solid var(--line);
+}
+
+.assistant-sidebar__user {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.assistant-sidebar__avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: color-mix(in srgb, #4d6bfe 14%, var(--panel));
+  color: #3b63e8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.assistant-sidebar__user-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.assistant-sidebar__user-meta strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-sidebar__user-meta small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global(.assistant-session-menu .el-dropdown-menu) {
+  min-width: 148px;
+  padding: 6px;
+  border-radius: 14px;
+}
+
+:global(.assistant-session-menu .el-dropdown-menu__item) {
+  gap: 8px;
+  border-radius: 9px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+:global(.assistant-session-menu .assistant-session-menu__danger) {
   color: var(--red);
 }
 
 @media (max-width: 900px) {
-  .assistant-sidebar {
+  .assistant-sidebar,
+  .assistant-sidebar--collapsed {
     position: absolute;
     inset: 0 auto 0 0;
-    z-index: 3;
-    width: min(86vw, 320px);
-    padding: 22px 16px;
-    overflow-y: auto;
-    box-shadow: 14px 0 36px rgb(27 42 32 / 12%);
-    transform: translateX(-105%);
-    visibility: hidden;
-    transition:
-      transform var(--duration) var(--ease-out),
-      visibility var(--duration) ease;
+    z-index: 4;
+    display: flex;
+    width: min(84vw, 300px);
+    box-shadow: var(--shadow-xl);
+    transform: translateX(-102%);
+    transition: transform var(--duration) var(--ease-out);
   }
 
   .assistant-sidebar--mobile-open {
     transform: translateX(0);
-    visibility: visible;
   }
 
-  .assistant-sidebar__close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
-    margin-left: auto;
-    padding: 0 4px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 12px;
-    cursor: pointer;
-  }
-}
-
-@media (max-width: 760px) {
-  .assistant-sidebar {
-    width: min(88vw, 340px);
-    padding: calc(24px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
-    gap: 20px;
-  }
-  .assistant-sidebar__logo {
-    background: var(--mobile-accent, var(--brand));
-    color: var(--text);
-  }
-  .assistant-sidebar__brand h2 {
-    font-size: 20px;
-  }
-  .assistant-context-card {
-    padding-bottom: 20px;
-  }
-  .assistant-context-card p {
-    font-size: 13px;
-  }
-  .assistant-control {
-    min-height: 48px;
-  }
-  .assistant-control--primary,
-  .assistant-control--primary:not(:disabled):hover {
-    border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
-    background: var(--panel);
-    color: var(--brand);
-    font-weight: 600;
-  }
-  .assistant-session-list {
-    gap: 8px;
-    padding-right: 0;
-  }
-  .assistant-session-card {
-    padding-block: 5px;
-    border-radius: 12px;
-  }
-  .assistant-session-card__select {
-    font-size: 14px;
-  }
-  .assistant-session-card--active .assistant-session-card__select {
-    color: var(--text);
+  .assistant-session-card__menu-button {
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .assistant-sidebar,
-  .assistant-control,
-  .assistant-session-card__menu-button {
+  .assistant-sidebar {
     transition: none;
   }
 }

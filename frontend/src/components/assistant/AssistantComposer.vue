@@ -1,72 +1,133 @@
 <template>
   <div class="assistant-composer" :class="`assistant-composer--${variant}`">
-    <div v-if="$slots.topline" class="assistant-composer__topline">
-      <slot name="topline" />
-    </div>
-
     <textarea
       ref="textareaRef"
       v-model="text"
       class="assistant-textarea"
       :class="{ 'assistant-textarea--compact': variant === 'dock' }"
       maxlength="4000"
+      rows="1"
       :aria-label="variant === 'hero' ? `向${ASSISTANT_NAME}提问` : `继续向${ASSISTANT_NAME}提问`"
-      :placeholder="variant === 'hero' ? '输入问题，也可以写下资料或题集的名称…' : '继续提问…'"
+      :placeholder="placeholderText"
+      @input="autoResize"
       @keydown="handleKeydown"
     />
 
     <div class="assistant-composer__bottom">
-      <div class="assistant-composer__meta">
-        <span v-if="metaLabel">{{ metaLabel }}</span>
-        <span class="assistant-composer__shortcut">回车发送 · Shift + 回车换行</span>
-        <span>{{ modelValue.length }}/4000</span>
+      <div class="assistant-composer__pills">
+        <button
+          type="button"
+          class="composer-pill"
+          :class="{ 'is-active': deepThinking }"
+          :aria-pressed="deepThinking"
+          title="开启后将展示模型的思考推理过程"
+          @click="emit('update:deepThinking', !deepThinking)"
+        >
+          <svg
+            class="composer-pill__icon"
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="2.8" />
+            <ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(35 12 12)" />
+            <ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-35 12 12)" />
+          </svg>
+          <span>深度思考</span>
+        </button>
+
+        <span
+          class="composer-pill composer-pill--context is-active"
+          :title="contextLabel || '自动联动资料库、个人笔记与错题本检索'"
+        >
+          <svg
+            class="composer-pill__icon"
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+          </svg>
+          <span class="composer-pill__text">{{ contextBadgeText }}</span>
+        </span>
       </div>
-      <button
-        v-if="variant === 'dock' && sending"
-        type="button"
-        class="assistant-send-button assistant-send-button--stop"
-        @click="emit('stop')"
-      >
-        <span class="assistant-send-button__stop-icon" aria-hidden="true" />
-        停止生成
-      </button>
-      <button
-        v-else
-        type="button"
-        class="assistant-send-button"
-        :disabled="disabled || sending || !modelValue.trim()"
-        @click="emit('send')"
-      >
-        {{ sendLabel }}
-      </button>
+
+      <div class="assistant-composer__actions">
+        <span v-if="modelValue.length > 3200" class="assistant-composer__count">{{ modelValue.length }}/4000</span>
+        <button
+          v-if="sending"
+          type="button"
+          class="assistant-circle-btn assistant-circle-btn--stop"
+          aria-label="停止生成"
+          title="停止生成"
+          @click="emit('stop')"
+        >
+          <span class="assistant-circle-btn__stop-sq" aria-hidden="true" />
+        </button>
+        <button
+          v-else
+          type="button"
+          class="assistant-circle-btn assistant-circle-btn--send"
+          :disabled="disabled || !modelValue.trim()"
+          aria-label="发送消息"
+          title="发送（Enter）"
+          @click="emit('send')"
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 19V5" />
+            <path d="m6 11 6-6 6 6" />
+          </svg>
+        </button>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 
 const props = withDefaults(
   defineProps<{
     modelValue: string
-    /** hero：首页大输入框；dock：会话底部输入条。 */
+    /** hero：欢迎页居中大输入框；dock：会话底部输入条。 */
     variant?: 'hero' | 'dock'
     sending?: boolean
     disabled?: boolean
-    /** 显示在字数前面的说明（首页用来展示对话范围）。 */
-    metaLabel?: string
+    deepThinking?: boolean
+    contextLabel?: string
   }>(),
   {
     variant: 'dock',
     sending: false,
     disabled: false,
-    metaLabel: ''
+    deepThinking: true,
+    contextLabel: ''
   }
 )
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string): void
+  (event: 'update:deepThinking', value: boolean): void
   (event: 'send'): void
   (event: 'stop'): void
 }>()
@@ -78,12 +139,32 @@ const text = computed({
   set: (value: string) => emit('update:modelValue', value)
 })
 
-const sendLabel = computed(() => {
-  if (props.variant === 'hero') {
-    return props.sending ? '发送中…' : '发送'
+const placeholderText = computed(() =>
+  props.variant === 'hero' ? `给 ${ASSISTANT_NAME} 发送消息` : `继续给 ${ASSISTANT_NAME} 发送消息…`
+)
+
+const contextBadgeText = computed(() => {
+  const raw = (props.contextLabel || '').trim()
+  if (!raw || raw === '不限页面' || raw === '全局对话' || raw === '自由对话') {
+    return '智能检索'
   }
-  return '发送'
+  return raw.length > 14 ? `${raw.slice(0, 14)}…` : raw
 })
+
+const autoResize = () => {
+  const el = textareaRef.value
+  if (!el) return
+  el.style.height = 'auto'
+  const maxHeight = props.variant === 'hero' ? 180 : 148
+  el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
+}
+
+watch(
+  () => props.modelValue,
+  () => {
+    void nextTick(autoResize)
+  }
+)
 
 /** 回车发送、Shift + 回车换行；输入法组合输入期间的回车不触发发送。 */
 const handleKeydown = (event: KeyboardEvent) => {
@@ -102,56 +183,53 @@ defineExpose({
 
 <style scoped>
 .assistant-composer {
-  width: min(720px, 100%);
-  padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  width: min(740px, 100%);
+  padding: 14px 16px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 24px;
   background: var(--panel);
-  box-shadow: var(--shadow-sm);
+  box-shadow:
+    0 2px 10px rgb(24 34 31 / 4%),
+    0 8px 24px -12px rgb(24 34 31 / 8%);
   transition:
     border-color var(--duration-fast) ease,
     box-shadow var(--duration-fast) ease;
 }
 
 .assistant-composer:focus-within {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 3px var(--brand-soft);
+  border-color: color-mix(in srgb, #4d6bfe 52%, var(--line-strong));
+  box-shadow:
+    0 4px 16px rgb(77 107 254 / 8%),
+    0 0 0 3px color-mix(in srgb, #4d6bfe 10%, transparent);
 }
 
 .assistant-composer--dock {
   flex: 0 0 auto;
-  width: min(820px, 100%);
-  margin: 10px auto 0;
-  padding: 12px 18px;
-}
-
-.assistant-composer__topline,
-.assistant-composer__bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.assistant-composer__topline {
-  color: var(--muted);
-  font-size: 12px;
+  width: min(780px, 100%);
+  margin: 8px auto 0;
+  padding: 12px 14px 10px;
+  border-radius: 22px;
 }
 
 .assistant-textarea {
+  display: block;
   width: 100%;
-  min-height: 92px;
+  min-height: 54px;
+  max-height: 180px;
+  padding: 2px 4px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: 15.5px;
+  line-height: 1.65;
   outline: none;
   resize: none;
 }
 
 .assistant-textarea--compact {
-  min-height: 46px;
+  min-height: 36px;
+  max-height: 148px;
   font-size: 15px;
   line-height: 1.55;
 }
@@ -160,136 +238,157 @@ defineExpose({
   color: var(--muted);
 }
 
-.assistant-composer__meta {
+.assistant-composer__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.assistant-composer__pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.assistant-send-button {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 10px 18px;
-  border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
-  border-radius: var(--el-border-radius-base);
-  background: var(--panel);
-  color: var(--brand);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background var(--duration-fast) ease,
-    border-color var(--duration-fast) ease;
-}
-
-.assistant-send-button:not(:disabled):hover {
-  border-color: var(--brand);
-  background: var(--brand-light);
-}
-
-.assistant-send-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.assistant-send-button--stop {
-  display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.composer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
   background: var(--panel);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.composer-pill:hover {
+  background: var(--bg-secondary);
   color: var(--text);
 }
 
-.assistant-send-button--stop:not(:disabled):hover {
+.composer-pill.is-active {
+  border-color: color-mix(in srgb, #4d6bfe 36%, var(--line));
+  background: color-mix(in srgb, #4d6bfe 11%, var(--panel));
+  color: #3b63e8;
+}
+
+.composer-pill--context {
+  max-width: 210px;
+  cursor: default;
+}
+
+.composer-pill__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-pill__icon {
+  flex-shrink: 0;
+}
+
+.assistant-composer__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.assistant-composer__count {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.assistant-circle-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
+}
+
+.assistant-circle-btn--send {
+  background: #4d6bfe;
+  color: #ffffff;
+}
+
+.assistant-circle-btn--send:hover:not(:disabled) {
+  background: #3b58ea;
+  transform: translateY(-1px);
+}
+
+.assistant-circle-btn--send:disabled {
+  background: color-mix(in srgb, #4d6bfe 38%, var(--panel));
+  color: rgb(255 255 255 / 92%);
+  cursor: not-allowed;
+}
+
+.assistant-circle-btn--stop {
+  border: 1px solid color-mix(in srgb, #4d6bfe 36%, var(--line-strong));
+  background: color-mix(in srgb, #4d6bfe 10%, var(--panel));
+  color: #3b63e8;
+}
+
+.assistant-circle-btn--stop:hover {
   border-color: var(--red);
   background: var(--red-soft);
   color: var(--red);
 }
 
-.assistant-send-button__stop-icon {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+.assistant-circle-btn__stop-sq {
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
   background: currentColor;
 }
 
-@media (max-width: 760px) {
-  .assistant-composer--hero {
-    padding: 18px;
-    border-color: transparent;
-    border-radius: 18px;
-    background: var(--bg);
-    box-shadow: none;
-  }
-  .assistant-composer--dock {
-    margin-top: 8px;
-    padding: 14px 16px;
-    border-color: transparent;
-    border-radius: 18px;
-    background: var(--bg);
-    box-shadow: none;
-  }
-  .assistant-composer__topline {
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .assistant-composer__shortcut {
-    display: none;
-  }
-  .assistant-textarea {
-    min-height: 112px;
-    font-size: 16px;
-    line-height: 1.8;
-  }
-  .assistant-textarea--compact {
-    min-height: 44px;
-    max-height: 18dvh;
-  }
-  .assistant-send-button {
-    min-width: 88px;
-    min-height: 48px;
-    padding: 12px 20px;
-    border: 1px solid color-mix(in srgb, var(--brand) 42%, var(--line-strong));
-    border-radius: 12px;
-    font-size: 15px;
-    font-weight: 600;
-    background: var(--panel);
-    color: var(--brand);
-  }
-  .assistant-send-button:not(:disabled):hover {
-    border-color: var(--brand);
-    background: var(--brand-light);
-  }
-  .assistant-send-button--stop {
-    background: var(--panel);
-    color: var(--text);
-  }
-  .assistant-send-button--stop:not(:disabled):hover {
-    background: var(--red-soft);
-    color: var(--red);
-  }
-}
-@media (max-width: 760px) and (max-height: 600px) {
-  .assistant-composer--dock {
-    padding: 8px 12px;
-  }
-  .assistant-composer--dock .assistant-textarea {
-    min-height: 38px;
-  }
-  .assistant-composer__topline {
-    font-size: 11px;
-  }
+:global([data-theme='dark'] .composer-pill.is-active) {
+  border-color: rgb(118 148 255 / 42%);
+  background: rgb(77 107 254 / 20%);
+  color: #9bb4ff;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .assistant-composer,
-  .assistant-send-button {
-    transition: none;
+@media (max-width: 760px) {
+  .assistant-composer {
+    padding: 12px 14px 10px;
+    border-radius: 20px;
+  }
+
+  .assistant-textarea {
+    min-height: 48px;
+    font-size: 16px;
+  }
+
+  .composer-pill {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .assistant-circle-btn {
+    width: 36px;
+    height: 36px;
   }
 }
 </style>

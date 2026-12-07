@@ -35,7 +35,10 @@
             id="global-assistant-panel"
             ref="panelRef"
             class="assistant-panel"
-            :class="{ 'assistant-panel--dragging': panelDragging || panelResizing }"
+            :class="{
+              'assistant-panel--dragging': panelDragging || panelResizing,
+              'assistant-panel--sidebar-collapsed': desktopSidebarCollapsed
+            }"
             :style="panelStyle"
             role="dialog"
             aria-modal="true"
@@ -97,12 +100,14 @@
               :busy-session-ids="busySessionIds"
               :binding-label="currentBinding.label"
               :binding-helper-text="currentBinding.helperText"
+              :collapsed="!isCompactLayout && desktopSidebarCollapsed"
               :mobile-open="mobileSidebarOpen"
-              :sidebar-inert="isCompactLayout && !mobileSidebarOpen"
+              :sidebar-inert="isCompactLayout ? !mobileSidebarOpen : desktopSidebarCollapsed"
               @create="createSession(false)"
               @refresh="loadSessionPage(true)"
               @select="selectSession"
               @command="handleSessionCommand"
+              @toggle-collapse="desktopSidebarCollapsed = true"
               @close-mobile="closeMobileSidebar"
             />
 
@@ -110,10 +115,15 @@
               <AssistantTopbar
                 ref="topbarRef"
                 :title="sessionDetail ? sessionDetail.title || '新对话' : ASSISTANT_NAME"
+                :show-title="Boolean(sessionDetail && sessionDetail.messages.length)"
                 :loading="sessionPageLoading"
+                :sidebar-collapsed="!isCompactLayout && desktopSidebarCollapsed"
                 :mobile-sidebar-open="mobileSidebarOpen"
                 :draggable="!isCompactLayout"
                 @open-menu="openMobileSidebar"
+                @expand-sidebar="desktopSidebarCollapsed = false"
+                @search-sessions="handleExpandAndSearch"
+                @create-session="createSession(false)"
                 @refresh="loadSessionPage(true)"
                 @close="closePanel"
                 @drag-start="startPanelDrag"
@@ -126,8 +136,9 @@
               </div>
 
               <AssistantHome
-                v-if="!sessionDetail"
+                v-if="!sessionDetail || !sessionDetail.messages.length"
                 v-model:draft="draftMessage"
+                v-model:deep-thinking="deepThinking"
                 :greeting-name="greetingName"
                 :binding-label="currentBinding.label"
                 :quick-prompts="quickPrompts"
@@ -140,6 +151,7 @@
                 v-else
                 ref="conversationRef"
                 v-model:draft="draftMessage"
+                v-model:deep-thinking="deepThinking"
                 :session="sessionDetail"
                 :sending="sendingMessage"
                 :streaming-message-id="streamingMessageId"
@@ -218,6 +230,7 @@ const mobileMenuRef = computed(() => topbarRef.value?.menuButtonRef ?? null)
 
 const aiMockMode = ref(false)
 const aiConfigChecking = ref(false)
+const desktopSidebarCollapsed = ref(false)
 const { nextZIndex } = useZIndex()
 const overlayZIndex = ref(0)
 const viewport = reactive({ height: 0, width: 0, top: 0, left: 0 })
@@ -475,6 +488,7 @@ const {
 
 const {
   draftMessage,
+  deepThinking,
   sendingMessage,
   pendingTurn,
   liveAnnouncement,
@@ -549,6 +563,12 @@ const loadAiConfigNotice = async () => {
 const fillPrompt = (prompt: string) => {
   draftMessage.value = prompt
   panelRef.value?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+}
+
+const handleExpandAndSearch = async () => {
+  desktopSidebarCollapsed.value = false
+  await nextTick()
+  void sidebarComponentRef.value?.focusSearch()
 }
 
 const openingPractice = ref(false)
@@ -657,19 +677,22 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
 .assistant-panel {
   position: relative;
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
-  width: min(900px, 100%);
-  height: min(740px, 100%);
+  grid-template-columns: 248px minmax(0, 1fr);
+  width: min(1040px, 100%);
+  height: min(760px, 100%);
   min-width: min(560px, 100%);
   min-height: min(440px, 100%);
   max-width: 100%;
   max-height: 100%;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 20px;
   background: var(--panel);
   box-shadow: var(--shadow-xl);
   outline: none;
   overflow: hidden;
+}
+.assistant-panel--sidebar-collapsed {
+  grid-template-columns: minmax(0, 1fr);
 }
 .assistant-panel--dragging {
   transition: none !important;
@@ -764,7 +787,7 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
   min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: 14px 20px;
+  padding: 12px 22px 16px;
   background: var(--panel);
   overflow: hidden;
 }
@@ -774,65 +797,21 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 10px;
-  width: min(920px, 100%);
-  margin: 0 auto 12px;
-  padding: 10px 14px;
+  width: min(780px, 100%);
+  margin: 0 auto 10px;
+  padding: 8px 14px;
   border: 1px solid var(--accent-soft);
-  border-radius: var(--radius-sm);
+  border-radius: 12px;
   background: var(--accent-soft);
   color: var(--text);
-  line-height: 1.6;
+  line-height: 1.5;
   flex-shrink: 0;
-}
-
-/* 问候与推荐可以滚动，输入区始终留在浮窗底部。 */
-.assistant-main :deep(.assistant-home) {
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 16px;
-  padding: 12px 0 0;
-  overflow: hidden;
-}
-.assistant-main :deep(.assistant-home__hero) {
-  flex: 0 0 auto;
-  text-align: left;
-}
-.assistant-main :deep(.assistant-home__hero h2) {
-  margin-top: 6px;
-  font-size: 25px;
-}
-.assistant-main :deep(.assistant-home__hero p) {
-  margin: 8px 0 0;
-  font-size: 14px;
-}
-.assistant-main :deep(.assistant-suggestion-row) {
-  flex: 1 1 0;
-  min-height: 0;
-  align-content: flex-start;
-  justify-content: flex-start;
-  overflow-y: auto;
-}
-.assistant-main :deep(.assistant-home .assistant-composer) {
-  order: 2;
-  flex: 0 0 auto;
-}
-.assistant-main :deep(.assistant-composer--hero) {
-  padding: 12px 14px;
-}
-.assistant-main :deep(.assistant-textarea) {
-  min-height: 64px;
-}
-.assistant-main :deep(.assistant-textarea--compact) {
-  min-height: 44px;
-}
-.assistant-main :deep(.assistant-top-button) {
-  min-width: 44px;
 }
 
 .assistant-mock-notice strong {
   color: var(--accent);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .assistant-mock-notice span {
