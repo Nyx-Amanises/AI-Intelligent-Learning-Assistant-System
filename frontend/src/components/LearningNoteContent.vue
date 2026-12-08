@@ -1,292 +1,124 @@
 <template>
-  <div class="learning-note">
-    <template v-for="(block, index) in blocks" :key="index">
-      <component
-        :is="'h' + Math.min(block.level + 1, 6)"
-        v-if="block.type === 'heading'"
-        class="learning-note__heading"
-      >
-        <component v-for="(part, partIndex) in block.parts" :is="part.tag" :key="partIndex">{{ part.text }}</component>
-      </component>
-      <component
-        :is="block.ordered ? 'ol' : 'ul'"
-        v-else-if="block.type === 'list'"
-        class="learning-note__list"
-        :start="block.ordered ? block.items[0]?.value : undefined"
-      >
-        <li v-for="(item, itemIndex) in block.items" :key="itemIndex" :value="item.value">
-          <component v-for="(part, partIndex) in item.parts" :is="part.tag" :key="partIndex">{{ part.text }}</component>
-        </li>
-      </component>
-      <div v-else-if="block.type === 'code'" class="learning-note__code-block">
-        <div class="learning-note__code-bar">
-          <span>{{ block.lang || '代码' }}</span>
-          <button
-            type="button"
-            class="learning-note__copy"
-            :class="{ 'is-copied': copiedIndex === index }"
-            :aria-label="copiedIndex === index ? '代码已复制' : '复制代码'"
-            @click="copyCode(index, block.text)"
-          >
-            {{ copiedIndex === index ? '已复制' : '复制' }}
-          </button>
-        </div>
-        <pre class="learning-note__code"><code>{{ block.text }}</code></pre>
-      </div>
-      <hr v-else-if="block.type === 'rule'" class="learning-note__rule" />
-      <blockquote v-else-if="block.type === 'quote'" class="learning-note__quote">
-        <p>
-          <component v-for="(part, partIndex) in block.parts" :is="part.tag" :key="partIndex">{{
-            part.text
-          }}</component>
-        </p>
-      </blockquote>
-      <div v-else-if="block.type === 'table'" class="learning-note__table-wrap">
-        <table class="learning-note__table">
-          <thead>
-            <tr>
-              <th
-                v-for="(cell, cellIndex) in block.header"
-                :key="cellIndex"
-                :style="alignStyle(block.aligns[cellIndex])"
-              >
-                <component v-for="(part, partIndex) in cell" :is="part.tag" :key="partIndex">{{ part.text }}</component>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(row, rowIndex) in block.rows" :key="rowIndex">
-              <td v-for="(cell, cellIndex) in row" :key="cellIndex" :style="alignStyle(block.aligns[cellIndex])">
-                <component v-for="(part, partIndex) in cell" :is="part.tag" :key="partIndex">{{ part.text }}</component>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="learning-note__paragraph">
-        <component v-for="(part, partIndex) in block.parts" :is="part.tag" :key="partIndex">{{ part.text }}</component>
-      </p>
-    </template>
-  </div>
+  <!-- eslint-disable vue/no-v-html -->
+  <div ref="containerRef" class="learning-note" @click="handleContainerClick" v-html="renderedHtml" />
+  <!-- eslint-enable vue/no-v-html -->
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import MarkdownIt from 'markdown-it'
 
 const props = defineProps<{ text?: string | null }>()
 
-interface InlinePart {
-  tag: 'span' | 'strong' | 'code'
-  text: string
-}
-
-type TableAlign = 'left' | 'center' | 'right' | undefined
-
-type NoteBlock =
-  | { type: 'heading'; level: number; parts: InlinePart[] }
-  | { type: 'paragraph'; parts: InlinePart[] }
-  | { type: 'list'; ordered: boolean; items: { value?: number; parts: InlinePart[] }[] }
-  | { type: 'code'; text: string; lang: string }
-  | { type: 'rule' }
-  | { type: 'quote'; parts: InlinePart[] }
-  | { type: 'table'; header: InlinePart[][]; aligns: TableAlign[]; rows: InlinePart[][][] }
-
-// A small text formatter, deliberately excluding HTML, links and embedded media.
-const parseInline = (text: string): InlinePart[] => {
-  const parts: InlinePart[] = []
-  let plain = ''
-  let cursor = 0
-  const flushPlain = () => {
-    if (plain) parts.push({ tag: 'span', text: plain })
-    plain = ''
-  }
-
-  while (cursor < text.length) {
-    const isCode = text.charCodeAt(cursor) === 96
-    const isStrong = text.startsWith('**', cursor)
-    if (!isCode && !isStrong) {
-      plain += text[cursor++]
-      continue
-    }
-
-    let markerLength = isStrong ? 2 : 1
-    if (isCode) {
-      while (text.charCodeAt(cursor + markerLength) === 96) markerLength++
-    }
-    const marker = text.slice(cursor, cursor + markerLength)
-    let end = text.indexOf(marker, cursor + markerLength)
-    if (isCode) {
-      while (end >= 0 && (text.charCodeAt(end - 1) === 96 || text.charCodeAt(end + markerLength) === 96)) {
-        end = text.indexOf(marker, end + markerLength)
-      }
-    }
-    const nextLine = text.indexOf('\n', cursor + markerLength)
-    const isEscaped = cursor > 0 && text.charCodeAt(cursor - 1) === 92
-    if (isEscaped || end <= cursor + markerLength || (nextLine >= 0 && end > nextLine)) {
-      plain += marker
-      cursor += markerLength
-      continue
-    }
-
-    flushPlain()
-    parts.push({ tag: isCode ? 'code' : 'strong', text: text.slice(cursor + markerLength, end) })
-    cursor = end + markerLength
-  }
-
-  flushPlain()
-  return parts
-}
-
-const syntaxLine = (line: string) => (line.endsWith('\r') ? line.slice(0, -1) : line)
-const listPattern = /^ {0,3}([-+*]|\d{1,9}[.)])[ \t]+(.+)$/
-const rulePattern = /^ {0,3}([-*_])(?: *\1){2,} *$/
-const quotePattern = /^ {0,3}> ?(.*)$/
-const tableDividerPattern = /^ {0,3}\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
-
-const splitTableRow = (line: string) => {
-  let content = line.trim()
-  if (content.startsWith('|')) content = content.slice(1)
-  if (content.endsWith('|') && !content.endsWith('\\|')) content = content.slice(0, -1)
-  const cells: string[] = []
-  let current = ''
-  for (let index = 0; index < content.length; index++) {
-    const char = content[index]
-    if (char === '\\' && content[index + 1] === '|') {
-      current += '|'
-      index++
-    } else if (char === '|') {
-      cells.push(current.trim())
-      current = ''
-    } else {
-      current += char
-    }
-  }
-  cells.push(current.trim())
-  return cells
-}
-
-const isTableRow = (line: string) => line.includes('|') && Boolean(line.trim())
-
-const resolveAlign = (divider: string): TableAlign => {
-  const cell = divider.trim()
-  const left = cell.startsWith(':')
-  const right = cell.endsWith(':')
-  if (left && right) return 'center'
-  if (right) return 'right'
-  if (left) return 'left'
-  return undefined
-}
-
-const parseBlocks = (text: string): NoteBlock[] => {
-  const result: NoteBlock[] = []
-  const lines = text.split('\n')
-  let paragraph: string[] = []
-  let cursor = 0
-  const flushParagraph = () => {
-    const content = paragraph.join('\n')
-    if (content.trim()) result.push({ type: 'paragraph', parts: parseInline(content) })
-    paragraph = []
-  }
-
-  while (cursor < lines.length) {
-    const line = syntaxLine(lines[cursor])
-    const fence = line.match(/^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)$/)
-    if (fence && !fence[2].includes(String.fromCharCode(96))) {
-      const closingPattern = new RegExp('^ {0,3}' + fence[1][0] + '{' + fence[1].length + ',}[ \\t]*$')
-      let closing = cursor + 1
-      while (closing < lines.length && !closingPattern.test(syntaxLine(lines[closing]))) closing++
-      flushParagraph()
-      const body = lines.slice(cursor + 1, closing)
-      result.push({
-        type: 'code',
-        text: body.join('\n') + (body.length ? '\n' : ''),
-        lang: fence[2].trim().split(/\s+/)[0] || ''
-      })
-      // An unclosed fence (typical while a reply is still streaming) is rendered as code up to the end.
-      cursor = closing === lines.length ? lines.length : closing + 1
-      continue
-    }
-
-    if (rulePattern.test(line)) {
-      flushParagraph()
-      result.push({ type: 'rule' })
-      cursor++
-      continue
-    }
-
-    const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/)
-    if (heading) {
-      flushParagraph()
-      result.push({ type: 'heading', level: heading[1].length, parts: parseInline(heading[2]) })
-      cursor++
-      continue
-    }
-
-    if (quotePattern.test(line)) {
-      flushParagraph()
-      const quoteLines: string[] = []
-      while (cursor < lines.length) {
-        const quote = syntaxLine(lines[cursor]).match(quotePattern)
-        if (!quote) break
-        quoteLines.push(quote[1])
-        cursor++
-      }
-      const quoteText = quoteLines.join('\n').trim()
-      if (quoteText) result.push({ type: 'quote', parts: parseInline(quoteText) })
-      continue
-    }
-
-    const nextLine = cursor + 1 < lines.length ? syntaxLine(lines[cursor + 1]) : ''
-    if (isTableRow(line) && tableDividerPattern.test(nextLine)) {
-      const headerCells = splitTableRow(line)
-      const dividerCells = splitTableRow(nextLine)
-      if (headerCells.length >= 1 && dividerCells.length >= 1) {
-        flushParagraph()
-        const columnCount = headerCells.length
-        const aligns = Array.from({ length: columnCount }, (_, index) => resolveAlign(dividerCells[index] || ''))
-        const rows: InlinePart[][][] = []
-        cursor += 2
-        while (cursor < lines.length) {
-          const rowLine = syntaxLine(lines[cursor])
-          if (!isTableRow(rowLine)) break
-          const cells = splitTableRow(rowLine)
-          rows.push(Array.from({ length: columnCount }, (_, index) => parseInline(cells[index] || '')))
-          cursor++
-        }
-        result.push({ type: 'table', header: headerCells.map(parseInline), aligns, rows })
-        continue
-      }
-    }
-
-    const list = line.match(listPattern)
-    if (list) {
-      flushParagraph()
-      const ordered = /^\d/.test(list[1])
-      const items: { value?: number; parts: InlinePart[] }[] = []
-      while (cursor < lines.length) {
-        const item = syntaxLine(lines[cursor]).match(listPattern)
-        if (!item || /^\d/.test(item[1]) !== ordered) break
-        items.push({ value: ordered ? Number.parseInt(item[1], 10) : undefined, parts: parseInline(item[2]) })
-        cursor++
-      }
-      result.push({ type: 'list', ordered, items })
-      continue
-    }
-
-    paragraph.push(lines[cursor])
-    cursor++
-  }
-  flushParagraph()
-  return result
-}
-
-const blocks = computed(() => parseBlocks(props.text || ''))
-
-const alignStyle = (align: TableAlign) => (align ? { textAlign: align } : undefined)
-
-const copiedIndex = ref<number | null>(null)
+const containerRef = ref<HTMLElement | null>(null)
+let codeBlocks: string[] = []
 let copiedTimer: number | undefined
+
+const isSafeHttpUrl = (rawUrl: string) => {
+  try {
+    const parsed = new URL(rawUrl.trim())
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+const createMarkdownRenderer = () => {
+  const md = new MarkdownIt({
+    html: false,
+    breaks: true,
+    linkify: false,
+    typographer: false
+  })
+
+  md.validateLink = (url: string) => isSafeHttpUrl(url)
+
+  md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]
+    const level = Math.min(Number(token.tag.slice(1)) + 1, 6)
+    token.tag = `h${level}`
+    token.attrJoin('class', 'learning-note__heading')
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.heading_close = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]
+    const level = Math.min(Number(token.tag.slice(1)) + 1, 6)
+    token.tag = `h${level}`
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.paragraph_open = (tokens, idx, options, env, self) => {
+    tokens[idx].attrJoin('class', 'learning-note__paragraph')
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.bullet_list_open = (tokens, idx, options, env, self) => {
+    tokens[idx].attrJoin('class', 'learning-note__list')
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.ordered_list_open = (tokens, idx, options, env, self) => {
+    tokens[idx].attrJoin('class', 'learning-note__list')
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.blockquote_open = (tokens, idx, options, env, self) => {
+    tokens[idx].attrJoin('class', 'learning-note__quote')
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.hr = () => '<hr class="learning-note__rule" />'
+
+  md.renderer.rules.table_open = () => '<div class="learning-note__table-wrap"><table class="learning-note__table">'
+  md.renderer.rules.table_close = () => '</table></div>'
+
+  md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]
+    const nextText = tokens[idx + 1]?.type === 'text' ? tokens[idx + 1].content.trim() : ''
+    const isCitationNum = /^\[?\d{1,2}\]?$/.test(nextText)
+    token.attrSet('target', '_blank')
+    token.attrSet('rel', 'noopener noreferrer')
+    token.attrJoin('class', isCitationNum ? 'learning-note__citation' : 'learning-note__link')
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.fence = (tokens, idx, _options, env) => {
+    const token = tokens[idx]
+    const lang = token.info.trim().split(/\s+/)[0] || ''
+    const rawCode = token.content || ''
+    const store = (env as { codeBlocks?: string[] })?.codeBlocks
+    const codeIndex = store ? store.push(rawCode) - 1 : idx
+    const safeLang = md.utils.escapeHtml(lang || '代码')
+    const safeCode = md.utils.escapeHtml(rawCode)
+    return (
+      `<div class="learning-note__code-block">` +
+      `<div class="learning-note__code-bar">` +
+      `<span>${safeLang}</span>` +
+      `<button type="button" class="learning-note__copy" data-code-index="${codeIndex}" aria-label="复制代码">复制</button>` +
+      `</div>` +
+      `<pre class="learning-note__code"><code>${safeCode}</code></pre>` +
+      `</div>`
+    )
+  }
+
+  return md
+}
+
+const mdRenderer = createMarkdownRenderer()
+
+const renderedHtml = computed(() => {
+  const source = props.text || ''
+  if (!source) {
+    codeBlocks = []
+    return ''
+  }
+  const env: { codeBlocks: string[] } = { codeBlocks: [] }
+  const html = mdRenderer.render(source, env)
+  codeBlocks = env.codeBlocks
+  return html
+})
 
 const writeClipboard = async (text: string) => {
   if (navigator.clipboard?.writeText) {
@@ -305,13 +137,28 @@ const writeClipboard = async (text: string) => {
   if (!copied) throw new Error('copy command failed')
 }
 
-const copyCode = async (index: number, text: string) => {
+const handleContainerClick = async (event: MouseEvent) => {
+  const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('.learning-note__copy')
+  if (!button) return
+  const index = Number(button.dataset.codeIndex)
+  const rawCode = Number.isInteger(index) ? codeBlocks[index] : undefined
+  if (rawCode === undefined) return
   try {
-    await writeClipboard(text.replace(/\n$/, ''))
-    copiedIndex.value = index
+    await writeClipboard(rawCode.replace(/\n$/, ''))
+    const allButtons = containerRef.value?.querySelectorAll<HTMLButtonElement>('.learning-note__copy')
+    allButtons?.forEach((el) => {
+      el.classList.remove('is-copied')
+      el.textContent = '复制'
+      el.setAttribute('aria-label', '复制代码')
+    })
+    button.classList.add('is-copied')
+    button.textContent = '已复制'
+    button.setAttribute('aria-label', '代码已复制')
     window.clearTimeout(copiedTimer)
     copiedTimer = window.setTimeout(() => {
-      copiedIndex.value = null
+      button.classList.remove('is-copied')
+      button.textContent = '复制'
+      button.setAttribute('aria-label', '复制代码')
     }, 1600)
   } catch {
     ElMessage.error('复制失败，请手动选中代码后复制')
@@ -325,58 +172,107 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
 .learning-note {
   color: var(--text);
   font-size: 15px;
-  line-height: 1.9;
+  line-height: 1.88;
   overflow-wrap: anywhere;
 }
-.learning-note > :first-child {
+.learning-note :deep(> :first-child) {
   margin-top: 0;
 }
-.learning-note > :last-child {
+.learning-note :deep(> :last-child) {
   margin-bottom: 0;
 }
-.learning-note__heading {
-  margin: 28px 0 12px;
+.learning-note :deep(.learning-note__heading) {
+  margin: 22px 0 10px;
   color: var(--text);
   font-weight: 650;
-  line-height: 1.55;
+  line-height: 1.5;
 }
-h2.learning-note__heading {
-  font-size: 23px;
-  letter-spacing: -0.4px;
+.learning-note :deep(h2.learning-note__heading) {
+  font-size: 20px;
+  letter-spacing: -0.2px;
 }
-h3.learning-note__heading {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-  font-size: 18px;
+.learning-note :deep(h3.learning-note__heading) {
+  font-size: 17px;
 }
-h4.learning-note__heading,
-h5.learning-note__heading,
-h6.learning-note__heading {
-  font-size: 16px;
+.learning-note :deep(h4.learning-note__heading),
+.learning-note :deep(h5.learning-note__heading),
+.learning-note :deep(h6.learning-note__heading) {
+  font-size: 15.5px;
 }
-.learning-note__paragraph {
-  margin: 0 0 16px;
-  white-space: pre-wrap;
+.learning-note :deep(.learning-note__paragraph) {
+  margin: 0 0 12px;
 }
-.learning-note__list {
-  margin: 12px 0 20px;
-  padding-left: 1.6em;
+.learning-note :deep(.learning-note__list) {
+  margin: 8px 0 14px;
+  padding-left: 1.55em;
 }
-.learning-note__list li {
-  padding-left: 5px;
-  white-space: pre-wrap;
+.learning-note :deep(.learning-note__list .learning-note__list) {
+  margin: 6px 0 6px;
 }
-.learning-note__list li + li {
-  margin-top: 7px;
+.learning-note :deep(.learning-note__list li) {
+  padding-left: 3px;
 }
-.learning-note__list li::marker {
-  color: var(--brand);
+.learning-note :deep(.learning-note__list li > .learning-note__paragraph) {
+  margin-bottom: 4px;
+}
+.learning-note :deep(.learning-note__list li > .learning-note__paragraph:last-child) {
+  margin-bottom: 0;
+}
+.learning-note :deep(.learning-note__list li + li) {
+  margin-top: 6px;
+}
+.learning-note :deep(.learning-note__list li::marker) {
+  color: var(--text-secondary);
   font-weight: 600;
 }
-.learning-note strong {
+.learning-note :deep(strong) {
   font-weight: 650;
 }
-.learning-note code {
+.learning-note :deep(.learning-note__link) {
+  display: inline;
+  padding: 1px 6px;
+  margin: 0 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #4d6bfe 9%, var(--panel));
+  color: #365be0;
+  font-size: 0.92em;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+.learning-note :deep(.learning-note__link:hover) {
+  background: color-mix(in srgb, #4d6bfe 16%, var(--panel));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.learning-note :deep(.learning-note__citation) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin: 0 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #4d6bfe 12%, var(--bg-secondary));
+  color: #365be0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  vertical-align: middle;
+}
+.learning-note :deep(.learning-note__citation:hover) {
+  background: #4d6bfe;
+  color: #ffffff;
+}
+:global([data-theme='dark']) .learning-note :deep(.learning-note__link),
+:global([data-theme='dark']) .learning-note :deep(.learning-note__citation) {
+  color: #9bb4ff;
+}
+.learning-note :deep(code) {
   padding: 2px 5px;
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -385,14 +281,14 @@ h6.learning-note__heading {
   font-family: Consolas, 'SFMono-Regular', monospace;
   font-size: 0.9em;
 }
-.learning-note__code-block {
-  margin: 18px 0 22px;
+.learning-note :deep(.learning-note__code-block) {
+  margin: 16px 0 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-secondary);
   overflow: hidden;
 }
-.learning-note__code-bar {
+.learning-note :deep(.learning-note__code-bar) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -403,9 +299,9 @@ h6.learning-note__heading {
   font-size: 12px;
   letter-spacing: 0.02em;
 }
-.learning-note__copy {
-  min-height: 30px;
-  padding: 4px 12px;
+.learning-note :deep(.learning-note__copy) {
+  min-height: 28px;
+  padding: 3px 11px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
@@ -418,21 +314,21 @@ h6.learning-note__heading {
     background-color 0.15s ease,
     border-color 0.15s ease;
 }
-.learning-note__copy:hover {
+.learning-note :deep(.learning-note__copy:hover) {
   color: var(--brand);
   border-color: var(--line);
   background: var(--panel);
 }
-.learning-note__copy.is-copied {
+.learning-note :deep(.learning-note__copy.is-copied) {
   color: var(--green);
 }
-.learning-note__copy:focus-visible {
+.learning-note :deep(.learning-note__copy:focus-visible) {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
-.learning-note__code {
+.learning-note :deep(.learning-note__code) {
   margin: 0;
-  padding: 16px 20px;
+  padding: 15px 18px;
   overflow-x: auto;
   border: 0;
   border-radius: 0;
@@ -441,7 +337,7 @@ h6.learning-note__heading {
   overflow-wrap: normal;
   tab-size: 4;
 }
-.learning-note__code code {
+.learning-note :deep(.learning-note__code code) {
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -449,64 +345,63 @@ h6.learning-note__heading {
   color: var(--text);
   line-height: 1.7;
 }
-.learning-note__rule {
+.learning-note :deep(.learning-note__rule) {
   height: 0;
-  margin: 22px 0;
+  margin: 20px 0;
   border: 0;
   border-top: 1px solid var(--line);
 }
-.learning-note__quote {
-  margin: 14px 0 18px;
-  padding: 8px 18px;
+.learning-note :deep(.learning-note__quote) {
+  margin: 12px 0 16px;
+  padding: 8px 16px;
   border-left: 3px solid var(--brand);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--brand-light);
   color: var(--text-secondary);
 }
-.learning-note__quote p {
+.learning-note :deep(.learning-note__quote p) {
   margin: 0;
-  white-space: pre-wrap;
 }
-.learning-note__table-wrap {
-  margin: 14px 0 20px;
+.learning-note :deep(.learning-note__table-wrap) {
+  margin: 12px 0 18px;
   overflow-x: auto;
 }
-.learning-note__table {
+.learning-note :deep(.learning-note__table) {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.95em;
+  font-size: 0.94em;
   line-height: 1.6;
 }
-.learning-note__table th,
-.learning-note__table td {
+.learning-note :deep(.learning-note__table th),
+.learning-note :deep(.learning-note__table td) {
   padding: 9px 12px;
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
 }
-.learning-note__table th {
+.learning-note :deep(.learning-note__table th) {
   background: var(--bg-secondary);
   color: var(--text);
   font-weight: 600;
 }
-.learning-note__table tbody tr:nth-child(even) td {
+.learning-note :deep(.learning-note__table tbody tr:nth-child(even) td) {
   background: color-mix(in srgb, var(--bg-secondary) 50%, transparent);
 }
 @media (max-width: 640px) {
   .learning-note {
     font-size: 14px;
   }
-  h2.learning-note__heading {
-    font-size: 21px;
+  .learning-note :deep(h2.learning-note__heading) {
+    font-size: 19px;
   }
-  h3.learning-note__heading {
-    font-size: 17px;
+  .learning-note :deep(h3.learning-note__heading) {
+    font-size: 16px;
   }
-  .learning-note__code {
-    padding: 14px;
+  .learning-note :deep(.learning-note__code) {
+    padding: 13px;
   }
-  .learning-note__table th,
-  .learning-note__table td {
+  .learning-note :deep(.learning-note__table th),
+  .learning-note :deep(.learning-note__table td) {
     padding: 7px 9px;
   }
 }

@@ -156,6 +156,12 @@ export interface ToolExternalLink {
   title: string
   url: string
   source?: string
+  pageRead?: boolean
+}
+export interface ToolWebSearchSummary {
+  searchedCount: number
+  relevantCount: number
+  readPages: ToolExternalLink[]
 }
 export const toolWebLinks = (tool: AssistantToolCall): ToolExternalLink[] => {
   if (tool.toolName !== 'web.search' || String(tool.status || '').toUpperCase() !== 'SUCCESS') return []
@@ -174,10 +180,49 @@ export const toolWebLinks = (tool: AssistantToolCall): ToolExternalLink[] => {
       key: `web-${i}-${url}`,
       title: clipToolText(title, 72),
       url,
-      source: source || undefined
+      source: source || undefined,
+      pageRead: Boolean(row.pageRead)
     })
   }
   return links
+}
+export const summarizeWebSearch = (tools: AssistantToolCall[]): ToolWebSearchSummary | null => {
+  const webTools = tools.filter(
+    (tool) => tool.toolName === 'web.search' && String(tool.status || '').toUpperCase() === 'SUCCESS'
+  )
+  if (!webTools.length) return null
+  let searchedCount = 0
+  let relevantCount = 0
+  const readMap = new Map<string, ToolExternalLink>()
+  for (const tool of webTools) {
+    const result = parseObject(tool.toolResultJson)
+    const totalCandidates = Number(result.totalCandidates)
+    const count = Number(result.count)
+    if (Number.isFinite(totalCandidates) && totalCandidates > 0) {
+      searchedCount += totalCandidates
+    } else if (Array.isArray(result.attempts)) {
+      for (const attempt of result.attempts) {
+        if (attempt && typeof attempt === 'object') {
+          const returned = Number((attempt as Record<string, unknown>).returned)
+          if (Number.isFinite(returned) && returned > 0) searchedCount += returned
+        }
+      }
+    }
+    if (Number.isFinite(count) && count > 0) {
+      relevantCount += count
+    }
+    for (const link of toolWebLinks(tool)) {
+      if (link.pageRead && !readMap.has(link.url)) {
+        readMap.set(link.url, link)
+      }
+    }
+  }
+  if (!searchedCount && !relevantCount) return null
+  return {
+    searchedCount: Math.max(searchedCount, relevantCount),
+    relevantCount,
+    readPages: [...readMap.values()]
+  }
 }
 export const toolPracticeRecords = (tool: AssistantToolCall): ToolPracticeRecord[] => {
   if (String(tool.status || '').toUpperCase() !== 'SUCCESS') return []

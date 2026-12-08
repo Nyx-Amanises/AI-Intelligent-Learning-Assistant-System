@@ -14,6 +14,31 @@
       <span class="assistant-turn__time">{{ formatDateTime(message.createdAt) }}</span>
     </div>
 
+    <!-- DeepSeek 风格实时联网检索与浏览轨迹条 -->
+    <div v-if="!isUser && webSearchSummary" class="assistant-web-trace">
+      <div class="assistant-web-trace__row">
+        <AppIcon name="search" :size="14" class="assistant-web-trace__icon" />
+        <span>
+          已搜索到 <strong>{{ webSearchSummary.searchedCount }}</strong> 个网页（采纳 {{ webSearchSummary.relevantCount }} 条有效证据）
+        </span>
+      </div>
+      <div v-if="webSearchSummary.readPages.length" class="assistant-web-trace__row assistant-web-trace__pages">
+        <AppIcon name="book-open" :size="14" class="assistant-web-trace__icon" />
+        <span>已阅读 {{ webSearchSummary.readPages.length }} 个页面</span>
+        <a
+          v-for="page in webSearchSummary.readPages"
+          :key="page.key"
+          :href="page.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="assistant-web-trace__chip"
+        >
+          <span>{{ page.title }}</span>
+          <AppIcon name="arrow-up-right" :size="12" />
+        </a>
+      </div>
+    </div>
+
     <!-- DeepSeek 风格可折叠深度思考过程 -->
     <div v-if="!isUser && thinkingInfo" class="assistant-reasoning" :class="{ 'is-thinking': isActivelyThinking }">
       <button
@@ -133,6 +158,7 @@ import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
+import { summarizeWebSearch } from '@/utils/assistantToolPresentation'
 import { extractMessageThinking } from '@/utils/assistantTypewriter'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { safeRandomUuid } from '@/utils/uuid'
@@ -186,8 +212,10 @@ const reasoningLabel = computed(() => {
   if (isActivelyThinking.value) {
     return durationText ? `正在深度思考…（${durationText}）` : '正在深度思考…'
   }
-  return durationText ? `已深度思考（接收用时 ${durationText}）` : '已深度思考'
+  return durationText ? `已深度思考（用时 ${durationText}）` : '已深度思考'
 })
+
+const webSearchSummary = computed(() => (isUser.value ? null : summarizeWebSearch(props.toolCalls)))
 
 const copyReply = async () => {
   const text = (props.message.contentText || '').trim()
@@ -304,6 +332,66 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* DeepSeek 风格联网检索与阅读轨迹 */
+.assistant-web-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.assistant-web-trace__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.assistant-web-trace__icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.assistant-web-trace__row strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.assistant-web-trace__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 280px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-decoration: none;
+  transition:
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.assistant-web-trace__chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-web-trace__chip:hover {
+  border-color: color-mix(in srgb, #4d6bfe 40%, var(--line));
+  color: #365be0;
 }
 
 /* DeepSeek 风格可折叠深度思考面板 */
