@@ -11,7 +11,8 @@
       @mousedown.prevent
       @click="ask"
     >
-      <AppIcon name="assistant" :size="17" />问 AI
+      <AssistantMark :size="18" />
+      <span>问 AI</span>
     </button>
   </Teleport>
 </template>
@@ -19,7 +20,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import AppIcon from '@/components/AppIcon.vue'
+import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import { selectionQuestionPrompt, type SelectedReadingText } from '@/utils/selectionAssistant'
 
 const emit = defineEmits<{ ask: [request: { prompt: string }] }>()
@@ -132,24 +133,37 @@ onBeforeUnmount(() => {
   z-index: 6000;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 34px;
-  padding: 0 13px;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
+  padding: 0 13px 0 11px;
+  border: 1px solid color-mix(in srgb, #2563eb 28%, var(--line-strong));
+  border-radius: 10px;
   background: var(--panel);
-  color: var(--brand);
+  color: #2563eb;
   box-shadow: var(--shadow-md);
   font: inherit;
   font-size: 13px;
+  font-weight: 550;
   cursor: pointer;
   user-select: none;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
 }
 .selection-assistant:hover {
-  background: var(--brand-light);
+  border-color: color-mix(in srgb, #2563eb 52%, var(--line));
+  background: color-mix(in srgb, #2563eb 8%, var(--panel));
 }
 .selection-assistant:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid #2563eb;
   outline-offset: 2px;
+}
+:global([data-theme='dark']) .selection-assistant {
+  border-color: rgb(96 165 250 / 36%);
+  color: #60a5fa;
+}
+:global([data-theme='dark']) .selection-assistant:hover {
+  border-color: rgb(96 165 250 / 60%);
+  background: rgb(59 130 246 / 16%);
 }
 </style>
