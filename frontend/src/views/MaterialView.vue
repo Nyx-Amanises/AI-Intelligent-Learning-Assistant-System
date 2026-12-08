@@ -77,7 +77,7 @@
       </div>
 
       <div v-if="tableLoading" class="record-list" role="status" aria-label="正在加载资料">
-        <div v-for="i in 4" :key="i" class="list-row record-row record-row--loading" aria-hidden="true">
+        <div v-for="i in 6" :key="i" class="list-row record-row record-row--loading" aria-hidden="true">
           <span class="skeleton record-row__sk-lead" />
           <div class="record-row__main">
             <span class="skeleton record-row__sk-title" />
@@ -799,10 +799,10 @@ void loadMaterials()
   font-size: 11px;
 }
 .material-library .record-row {
-  --record-lead: 60px;
+  --record-lead: 68px;
 }
 .material-row__cover {
-  --resource-cover-width: 60px;
+  --resource-cover-width: 68px;
   flex: 0 0 auto;
   display: block;
   padding: 0;
@@ -818,10 +818,11 @@ void loadMaterials()
 @media (max-width: 760px) {
   .material-library .record-row:not(.record-row--loading) {
     display: grid;
-    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     gap: 6px 12px;
   }
   .material-library .material-row__cover {
+    --resource-cover-width: 64px;
     grid-row: 1 / span 2;
   }
   .material-library .record-row__actions {
@@ -853,36 +854,43 @@ void loadMaterials()
   }
   .material-library .record-list {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
   }
   .material-library .record-row {
-    --record-lead: 60px;
+    --record-lead: 72px;
     display: grid;
     grid-template-columns: var(--record-lead) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
-    gap: 14px;
+    gap: 12px;
     min-width: 0;
-    padding: 18px;
+    padding: 14px;
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: 14px;
     background: var(--panel);
+  }
+  .material-library .material-row__cover {
+    --resource-cover-width: 72px;
   }
   .material-library .record-row:hover {
     border-color: var(--line-strong);
   }
   .material-library .record-row__main {
     grid-column: 2;
+    min-width: 0;
   }
   .material-library .record-row__title {
+    display: flex;
     align-items: flex-start;
     flex-wrap: wrap;
-    gap: 6px;
-    font-size: 16px;
+    gap: 4px 6px;
+    font-size: 15px;
+    line-height: 1.45;
   }
-  .material-library .record-row__title > :first-child {
+  .material-library .record-row__title > button:first-child {
     display: -webkit-box;
-    flex: 1 1 100%;
+    flex: 1 1 calc(100% - 32px);
+    min-width: 0;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     white-space: normal;
@@ -896,33 +904,40 @@ void loadMaterials()
     grid-column: 1 / -1;
     align-self: end;
     justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 6px;
+    flex-wrap: nowrap;
+    gap: 4px;
     min-width: 0;
-    padding: 12px 0 0;
+    padding: 10px 0 0;
     border-top: 1px solid var(--line);
   }
   .material-library .record-row__actions > .el-dropdown {
     margin-left: auto;
   }
-  .material-library .record-row__actions > .el-button,
+  .material-library .record-row__actions > .el-button {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+  }
   .material-library .record-row__actions :deep(.icon-menu-button) {
-    min-height: 44px;
-    border-radius: 11px;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    border-radius: 9px;
   }
   .material-library .record-row__sk-actions {
     grid-column: 1 / -1;
     width: 160px;
-    margin-top: 12px;
+    margin-top: 10px;
   }
   .material-library .workspace-pagination {
     padding: 18px 0 0;
     border: 0;
   }
 }
-@media (min-width: 761px) and (max-width: 980px) {
+@media (min-width: 761px) and (max-width: 1040px) {
   .material-library .record-list {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>
