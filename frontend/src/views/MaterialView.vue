@@ -122,11 +122,53 @@
           <div class="record-row__main">
             <h2 class="record-row__title">
               <button type="button" :title="row.title" @click="viewDetail(row.id)">{{ row.title }}</button>
+              <el-popover
+                trigger="hover"
+                placement="bottom-start"
+                :width="320"
+                :show-after="100"
+                :hide-after="120"
+                popper-class="material-info-popover"
+              >
+                <template #reference>
+                  <button
+                    type="button"
+                    class="material-row__info-btn"
+                    :aria-label="`查看${row.title}的来源与标签信息`"
+                    @click.stop
+                  >
+                    <AppIcon name="info" :size="15" />
+                  </button>
+                </template>
+                <div class="material-info-card">
+                  <div v-if="row.description" class="material-info-card__section">
+                    <span class="material-info-card__label">来源与说明</span>
+                    <p class="material-info-card__desc">{{ row.description }}</p>
+                  </div>
+                  <div class="material-info-card__row">
+                    <span class="material-info-card__label">添加时间</span>
+                    <time :datetime="row.createdAt" :title="formatDateTime(row.createdAt)">
+                      {{ formatRelativeDay(row.createdAt) }}添加（{{ formatDateTime(row.createdAt) }}）
+                    </time>
+                  </div>
+                  <div v-if="row.summaryStatus === 'SUCCESS'" class="material-info-card__row">
+                    <span class="material-info-card__label">学习总结</span>
+                    <span class="material-row__summary">
+                      有总结<GenerationModeBadge v-if="row.summaryGenerationMode === 'MOCK'" :mode="row.summaryGenerationMode" />
+                    </span>
+                  </div>
+                  <div v-if="row.tagList.length" class="material-info-card__section">
+                    <span class="material-info-card__label">知识点标签（{{ row.tagList.length }}）</span>
+                    <div class="material-info-card__tags">
+                      <span v-for="tag in row.tagList" :key="tag" class="record-row__chip" :title="tag">{{ tag }}</span>
+                    </div>
+                  </div>
+                </div>
+              </el-popover>
               <StatusPill v-if="isProcessingMaterial(row)" tone="processing" :label="getProcessingText(row)" />
               <StatusPill v-else-if="row.parseStatus === 'FAILED'" tone="failed" label="解析失败" />
               <StatusPill v-else-if="row.parseStatus === 'PENDING'" tone="muted" label="待解析" />
             </h2>
-            <p v-if="row.description" class="record-row__desc" :title="row.description">{{ row.description }}</p>
             <p v-if="row.parseStatus === 'FAILED'" class="material-row__error">
               {{ row.parseErrorMessage || '没有记录失败原因，重新解析一次可以看到详情。' }}
             </p>
@@ -135,20 +177,6 @@
                 <MaterialTypeBadge :type="row.materialType" :filename="row.title" :size="18" />
                 {{ formatMaterialType(row.materialType) }}
               </span>
-              <time :datetime="row.createdAt" :title="formatDateTime(row.createdAt)"
-                >{{ formatRelativeDay(row.createdAt) }}添加</time
-              >
-              <span v-if="row.summaryStatus === 'SUCCESS'" class="material-row__summary"
-                >有总结<GenerationModeBadge
-                  v-if="row.summaryGenerationMode === 'MOCK'"
-                  :mode="row.summaryGenerationMode"
-              /></span>
-              <span v-for="tag in row.tagList.slice(0, 3)" :key="tag" class="record-row__chip" :title="tag">{{
-                tag
-              }}</span>
-              <span v-if="row.tagList.length > 3" class="record-row__chip" :title="row.tagList.slice(3).join('、')"
-                >+{{ row.tagList.length - 3 }}</span
-              >
             </p>
           </div>
           <div class="record-row__actions" role="group" :aria-label="`${row.title}的操作`">
@@ -698,6 +726,66 @@ void loadMaterials()
   gap: 5px;
   color: var(--text-secondary);
   font-weight: 500;
+}
+.material-row__info-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+.material-row__info-btn:hover,
+.material-row__info-btn:focus-visible {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.material-info-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.material-info-card__section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.material-info-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.material-info-card__label {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.material-info-card__desc {
+  margin: 0;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+.material-info-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:global(.material-info-popover.el-popover) {
+  padding: 14px 16px;
+  border-radius: 14px;
 }
 .material-row__error {
   margin: 4px 0 0;
