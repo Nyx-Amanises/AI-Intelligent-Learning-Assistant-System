@@ -53,7 +53,7 @@
     <button
       type="button"
       class="assistant-new-chat-btn"
-      :disabled="creating"
+      :disabled="creating || deleting"
       @click="emit('create')"
     >
       <svg
@@ -99,38 +99,62 @@
         {{ searchKeyword.trim() ? '未找到匹配的历史对话' : '还没有对话，发送消息即可开始。' }}
       </div>
       <div v-else class="assistant-session-groups">
-        <section v-for="group in groupedSessions" :key="group.label" class="assistant-session-group">
-          <h3 class="assistant-session-group__title">{{ group.label }}</h3>
+        <section v-for="(group, groupIndex) in groupedSessions" :key="group.label" class="assistant-session-group">
+          <div class="assistant-session-group__head">
+            <h3 class="assistant-session-group__title">{{ group.label }}</h3>
+            <button
+              v-if="groupIndex === 0 && !selectionMode"
+              type="button"
+              class="assistant-group-multiselect-btn"
+              aria-label="多选管理对话"
+              title="多选"
+              :disabled="deleting"
+              @click="emit('toggle-selection-mode', true)"
+            >
+              <AppIcon name="multi-select" :size="15" />
+            </button>
+          </div>
           <div class="assistant-session-list">
             <article
               v-for="item in group.items"
               :key="item.id"
               class="assistant-session-card"
               :class="{
-                'assistant-session-card--active': activeSessionId === item.id,
+                'assistant-session-card--active': !selectionMode && activeSessionId === item.id,
+                'assistant-session-card--selected': selectionMode && isSelected(item.id),
                 'assistant-session-card--pinned': isSessionPinned(item)
               }"
             >
               <button
                 type="button"
                 class="assistant-session-card__select"
-                :aria-current="activeSessionId === item.id ? 'true' : undefined"
+                :aria-current="!selectionMode && activeSessionId === item.id ? 'true' : undefined"
+                :aria-pressed="selectionMode ? isSelected(item.id) : undefined"
                 :title="item.title || '新对话'"
-                @click="emit('select', item.id)"
+                @click="handleItemClick(item.id)"
               >
+                <span
+                  v-if="selectionMode"
+                  class="assistant-session-checkbox"
+                  :class="{ 'is-checked': isSelected(item.id) }"
+                  aria-hidden="true"
+                >
+                  <AppIcon v-if="isSelected(item.id)" name="check" :size="12" />
+                </span>
                 <span class="assistant-session-card__title">{{ item.title || '新对话' }}</span>
               </button>
               <el-dropdown
+                v-if="!selectionMode"
                 trigger="click"
                 placement="bottom-start"
                 popper-class="assistant-session-menu"
-                :disabled="busySessionIds.includes(item.id)"
+                :disabled="busySessionIds.includes(item.id) || deleting"
                 @command="handleCommand(item, $event)"
               >
                 <button
                   type="button"
                   class="assistant-session-card__menu-button"
-                  :disabled="busySessionIds.includes(item.id)"
+                  :disabled="busySessionIds.includes(item.id) || deleting"
                   :aria-label="`${item.title || '新对话'}的更多操作`"
                   @click.stop
                 >
@@ -146,6 +170,10 @@
                       <AppIcon name="pin" :size="16" />
                       <span>{{ isSessionPinned(item) ? '取消置顶' : '置顶' }}</span>
                     </el-dropdown-item>
+                    <el-dropdown-item command="multi-select">
+                      <AppIcon name="multi-select" :size="16" />
+                      <span>多选</span>
+                    </el-dropdown-item>
                     <el-dropdown-item command="delete" divided class="assistant-session-menu__danger">
                       <AppIcon name="trash" :size="16" />
                       <span>删除</span>
@@ -159,7 +187,47 @@
       </div>
     </div>
 
-    <footer class="assistant-sidebar__footer">
+    <!-- 多选批量删除操作栏 -->
+    <div v-if="selectionMode" class="assistant-batch-bar" role="region" aria-label="批量管理对话">
+      <div class="assistant-batch-bar__top">
+        <button
+          type="button"
+          class="assistant-batch-select-all"
+          :disabled="deleting || !visibleSessionIds.length"
+          @click="toggleSelectAll"
+        >
+          <span
+            class="assistant-session-checkbox"
+            :class="{ 'is-checked': allVisibleSelected }"
+            aria-hidden="true"
+          >
+            <AppIcon v-if="allVisibleSelected" name="check" :size="12" />
+          </span>
+          <span>{{ allVisibleSelected ? '取消全选' : '全选' }}</span>
+        </button>
+        <span class="assistant-batch-bar__count">已选 {{ selectedIds.length }} 条</span>
+      </div>
+      <div class="assistant-batch-bar__actions">
+        <button
+          type="button"
+          class="assistant-batch-btn assistant-batch-btn--cancel"
+          :disabled="deleting"
+          @click="emit('toggle-selection-mode', false)"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="assistant-batch-btn assistant-batch-btn--delete"
+          :disabled="deleting || !selectedIds.length"
+          @click="emit('batch-delete')"
+        >
+          删除{{ selectedIds.length ? ` (${selectedIds.length})` : '' }}
+        </button>
+      </div>
+    </div>
+
+    <footer v-else class="assistant-sidebar__footer">
       <div class="assistant-sidebar__user">
         <img
           v-if="avatarSrc && !avatarLoadFailed"
@@ -198,29 +266,43 @@ import { useUserStore } from '@/stores/user'
 import { isSessionPinned, toTimeValue } from '@/utils/assistantFormat'
 import { resolveAvatarUrl } from '@/utils/avatar'
 
-const props = defineProps<{
-  sessions: AssistantSessionPageItem[]
-  total: number
-  activeSessionId: number | null
-  loading: boolean
-  creating: boolean
-  /** 正在重命名 / 置顶 / 删除中的会话 id，对应菜单会被禁用。 */
-  busySessionIds: number[]
-  bindingLabel: string
-  bindingHelperText: string
-  /** 桌面端是否折叠侧栏。 */
-  collapsed?: boolean
-  /** 移动端离屏侧栏是否展开。 */
-  mobileOpen: boolean
-  /** 紧凑布局下侧栏收起时整块置为 inert，避免被 Tab 到。 */
-  sidebarInert: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    sessions: AssistantSessionPageItem[]
+    total: number
+    activeSessionId: number | null
+    loading: boolean
+    creating: boolean
+    deleting?: boolean
+    selectionMode?: boolean
+    selectedIds?: number[]
+    /** 正在重命名 / 置顶 / 删除中的会话 id，对应菜单会被禁用。 */
+    busySessionIds: number[]
+    bindingLabel: string
+    bindingHelperText: string
+    /** 桌面端是否折叠侧栏。 */
+    collapsed?: boolean
+    /** 移动端离屏侧栏是否展开。 */
+    mobileOpen: boolean
+    /** 紧凑布局下侧栏收起时整块置为 inert，避免被 Tab 到。 */
+    sidebarInert: boolean
+  }>(),
+  {
+    deleting: false,
+    selectionMode: false,
+    selectedIds: () => [],
+    collapsed: false
+  }
+)
 
 const emit = defineEmits<{
   (event: 'create'): void
   (event: 'refresh'): void
   (event: 'select', sessionId: number): void
   (event: 'command', item: AssistantSessionPageItem, command: AssistantSessionCommand): void
+  (event: 'toggle-selection-mode', enabled: boolean): void
+  (event: 'update-selection', ids: number[]): void
+  (event: 'batch-delete'): void
   (event: 'toggle-collapse'): void
   (event: 'close-mobile'): void
 }>()
@@ -242,12 +324,23 @@ watch(avatarSrc, () => {
 
 const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 
-const groupedSessions = computed(() => {
+const filteredSessions = computed(() => {
   const kw = searchKeyword.value.trim().toLowerCase()
-  const filtered = kw
+  return kw
     ? props.sessions.filter((item) => (item.title || '新对话').toLowerCase().includes(kw))
     : props.sessions
+})
 
+const visibleSessionIds = computed(() => filteredSessions.value.map((item) => item.id))
+
+const selectedSet = computed(() => new Set(props.selectedIds))
+const isSelected = (id: number) => selectedSet.value.has(id)
+
+const allVisibleSelected = computed(
+  () => visibleSessionIds.value.length > 0 && visibleSessionIds.value.every((id) => selectedSet.value.has(id))
+)
+
+const groupedSessions = computed(() => {
   const now = new Date()
   const todayStart = startOfDay(now)
   const yesterdayStart = todayStart - 24 * 60 * 60 * 1000
@@ -261,7 +354,7 @@ const groupedSessions = computed(() => {
     更早: []
   }
 
-  for (const item of filtered) {
+  for (const item of filteredSessions.value) {
     if (isSessionPinned(item)) {
       buckets['置顶'].push(item)
       continue
@@ -282,6 +375,33 @@ const groupedSessions = computed(() => {
     .filter(([, items]) => items.length > 0)
     .map(([label, items]) => ({ label, items }))
 })
+
+const handleItemClick = (sessionId: number) => {
+  if (!props.selectionMode) {
+    emit('select', sessionId)
+    return
+  }
+  const next = new Set(props.selectedIds)
+  if (next.has(sessionId)) {
+    next.delete(sessionId)
+  } else {
+    next.add(sessionId)
+  }
+  emit('update-selection', [...next])
+}
+
+const toggleSelectAll = () => {
+  if (allVisibleSelected.value) {
+    const visible = new Set(visibleSessionIds.value)
+    emit(
+      'update-selection',
+      props.selectedIds.filter((id) => !visible.has(id))
+    )
+    return
+  }
+  const merged = new Set([...props.selectedIds, ...visibleSessionIds.value])
+  emit('update-selection', [...merged])
+}
 
 const toggleSearch = async () => {
   searchOpen.value = !searchOpen.value
@@ -308,7 +428,13 @@ const handleCollapseClick = () => {
 }
 
 const handleCommand = (item: AssistantSessionPageItem, command: unknown) => {
-  emit('command', item, String(command) as AssistantSessionCommand)
+  const cmd = String(command)
+  if (cmd === 'multi-select') {
+    emit('toggle-selection-mode', true)
+    emit('update-selection', [item.id])
+    return
+  }
+  emit('command', item, cmd as AssistantSessionCommand)
 }
 
 defineExpose({ rootRef, focusSearch })
@@ -481,12 +607,41 @@ defineExpose({ rootRef, focusSearch })
   gap: 14px;
 }
 
+.assistant-session-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 6px 0 10px;
+  margin-bottom: 4px;
+}
+
 .assistant-session-group__title {
-  margin: 0 0 4px;
-  padding: 0 10px;
+  margin: 0;
   color: var(--muted);
   font-size: 11.5px;
   font-weight: 500;
+}
+
+.assistant-group-multiselect-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.assistant-group-multiselect-btn:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text);
 }
 
 .assistant-session-list {
@@ -517,7 +672,8 @@ defineExpose({ rootRef, focusSearch })
   background: var(--bg-secondary);
 }
 
-.assistant-session-card--active {
+.assistant-session-card--active,
+.assistant-session-card--selected {
   background: color-mix(in srgb, #4d6bfe 12%, var(--panel));
 }
 
@@ -525,6 +681,7 @@ defineExpose({ rootRef, focusSearch })
   display: flex;
   flex: 1;
   align-items: center;
+  gap: 8px;
   min-width: 0;
   height: 36px;
   padding: 0 8px;
@@ -542,13 +699,35 @@ defineExpose({ rootRef, focusSearch })
   color: var(--text);
 }
 
-.assistant-session-card--active .assistant-session-card__select {
+.assistant-session-card--active .assistant-session-card__select,
+.assistant-session-card--selected .assistant-session-card__select {
   color: #3b63e8;
   font-weight: 550;
 }
 
-:global([data-theme='dark'] .assistant-session-card--active .assistant-session-card__select) {
+:global([data-theme='dark'] .assistant-session-card--active .assistant-session-card__select),
+:global([data-theme='dark'] .assistant-session-card--selected .assistant-session-card__select) {
   color: #9bb4ff;
+}
+
+.assistant-session-checkbox {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--panel);
+  color: #ffffff;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.assistant-session-checkbox.is-checked {
+  border-color: #4d6bfe;
+  background: #4d6bfe;
 }
 
 .assistant-session-card__title {
@@ -585,6 +764,96 @@ defineExpose({ rootRef, focusSearch })
 .assistant-session-card__menu-button:hover:not(:disabled) {
   background: var(--panel);
   color: var(--text);
+}
+
+/* 底部批量操作栏 */
+.assistant-batch-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 4px 0;
+  border-top: 1px solid var(--line);
+}
+
+.assistant-batch-bar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.assistant-batch-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.assistant-batch-select-all:hover:not(:disabled) {
+  background: var(--bg-secondary);
+}
+
+.assistant-batch-bar__count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.assistant-batch-bar__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.assistant-batch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
+}
+
+.assistant-batch-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.assistant-batch-btn--cancel {
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.assistant-batch-btn--cancel:hover:not(:disabled) {
+  background: var(--bg-secondary);
+}
+
+.assistant-batch-btn--delete {
+  border: 1px solid #e51919;
+  background: #e51919;
+  color: #ffffff;
+}
+
+.assistant-batch-btn--delete:hover:not(:disabled) {
+  border-color: #cc1414;
+  background: #cc1414;
 }
 
 .assistant-sidebar__footer {
@@ -628,14 +897,6 @@ defineExpose({ rootRef, focusSearch })
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.assistant-sidebar__user-meta small {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

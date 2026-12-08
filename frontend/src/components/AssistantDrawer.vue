@@ -24,12 +24,12 @@
         @click.self="closePanel"
       >
         <AssistantFocusTrap
-          :trapped="visible"
+          :trapped="visible && !deleteConfirmationOpen"
           :loop="true"
           :focus-trap-el="(isCompactLayout && mobileSidebarOpen ? sidebarRef : panelRef) || undefined"
           focus-start-el="container"
           @focus-after-released.prevent
-          @release-requested="handlePanelKeydown"
+          @release-requested="handleAssistantEscape"
         >
           <div
             id="global-assistant-panel"
@@ -45,7 +45,7 @@
             aria-modal="true"
             :aria-label="ASSISTANT_NAME"
             tabindex="-1"
-            @keydown="handlePanelKeydown"
+            @keydown="handleAssistantEscape"
           >
             <template v-if="!isCompactLayout && !panelMaximized">
               <div
@@ -98,6 +98,9 @@
               :active-session-id="activeSessionId"
               :loading="sessionPageLoading"
               :creating="creatingBlank"
+              :deleting="deleting"
+              :selection-mode="selectionMode"
+              :selected-ids="selectedSessionIds"
               :busy-session-ids="busySessionIds"
               :binding-label="currentBinding.label"
               :binding-helper-text="currentBinding.helperText"
@@ -108,6 +111,9 @@
               @refresh="loadSessionPage(true)"
               @select="selectSession"
               @command="handleSessionCommand"
+              @toggle-selection-mode="setSelectionMode"
+              @update-selection="updateSelection"
+              @batch-delete="requestDeletion(selectedSessionIds)"
               @toggle-collapse="desktopSidebarCollapsed = true"
               @close-mobile="closeMobileSidebar"
             />
@@ -181,6 +187,16 @@
         </AssistantFocusTrap>
       </div>
     </transition>
+
+    <AssistantDeleteDialog
+      :open="deleteConfirmationOpen"
+      :count="pendingDeleteIds.length"
+      :deleting="deleting"
+      :error="deleteError"
+      :z-index="overlayZIndex + 10"
+      @cancel="cancelDeletion"
+      @confirm="confirmDeletion"
+    />
   </Teleport>
 </template>
 
@@ -195,6 +211,7 @@ import AssistantSessionSidebar from '@/components/assistant/AssistantSessionSide
 import AssistantTopbar from '@/components/assistant/AssistantTopbar.vue'
 import AssistantHome from '@/components/assistant/AssistantHome.vue'
 import AssistantConversation from '@/components/assistant/AssistantConversation.vue'
+import AssistantDeleteDialog from '@/components/assistant/AssistantDeleteDialog.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { useAssistantPageBinding } from '@/composables/useAssistantPageBinding'
 import { useAssistantSessions } from '@/composables/useAssistantSessions'
@@ -483,6 +500,17 @@ const {
   sessionPage,
   sessionPageLoading,
   creatingBlank,
+  deleting,
+  selectionMode,
+  selectedSessionIds,
+  pendingDeleteIds,
+  deleteError,
+  deleteConfirmationOpen,
+  updateSelection,
+  setSelectionMode,
+  requestDeletion,
+  cancelDeletion,
+  confirmDeletion,
   activeSessionId,
   sessionDetail,
   sessionActionBusy,
@@ -497,7 +525,8 @@ const {
   beforeSwitch: () => abortStreamingIfNeeded(),
   isStreamingSession: (sessionId) => pendingTurn.value?.sessionId === sessionId,
   onDetailLoaded: (detail) => ingestToolCalls(detail.recentToolCalls),
-  afterSelect: () => closeMobileSidebar()
+  afterSelect: () => closeMobileSidebar(),
+  onActiveDeleted: () => resetStreamState()
 })
 
 const {
@@ -511,6 +540,7 @@ const {
   streamingMessageId,
   relatedToolCallMap,
   ingestToolCalls,
+  resetStreamState,
   sendMessage,
   stopStreaming,
   abortStreamingIfNeeded
@@ -584,6 +614,20 @@ const handleExpandAndSearch = async () => {
   desktopSidebarCollapsed.value = false
   await nextTick()
   void sidebarComponentRef.value?.focusSearch()
+}
+
+const handleAssistantEscape = (event?: KeyboardEvent) => {
+  if (deleteConfirmationOpen.value) {
+    if (!event || event.key === 'Escape') {
+      cancelDeletion()
+    }
+    return
+  }
+  if (selectionMode.value && event?.key === 'Escape') {
+    setSelectionMode(false)
+    return
+  }
+  handlePanelKeydown(event as KeyboardEvent)
 }
 
 const openingPractice = ref(false)

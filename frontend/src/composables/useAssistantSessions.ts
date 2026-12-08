@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   type AssistantSessionCreatePayload,
@@ -27,6 +27,8 @@ export interface AssistantSessionsOptions {
   onDetailLoaded: (detail: AssistantSessionDetail) => void
   /** 选中 / 新建会话后的回调（移动端用于收起侧栏）。 */
   afterSelect: () => void
+  /** 当前会话删除成功后清空其草稿与流式预览。 */
+  onActiveDeleted?: () => void
 }
 
 export const normalizeSessionDetail = (detail: AssistantSessionDetail): AssistantSessionDetail => ({
@@ -59,15 +61,22 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   })
   const sessionPageLoading = ref(false)
   const creatingBlank = ref(false)
-  const deletingSessionId = ref<number | null>(null)
+  const deleting = ref(false)
+  const selectionMode = ref(false)
+  const selectedSessionIds = ref<number[]>([])
+  const pendingDeleteIds = ref<number[]>([])
+  const deleteError = ref('')
+  const deleteConfirmationOpen = computed(() => pendingDeleteIds.value.length > 0)
+  const deletedSessionIds = new Set<number>()
   const renamingSessionId = ref<number | null>(null)
   const pinningSessionId = ref<number | null>(null)
   const activeSessionId = ref<number | null>(null)
   const sessionDetail = ref<AssistantSessionDetail | null>(null)
   const sessionDetailRequest = useLatestRequest()
+  const sessionPageRequest = useLatestRequest()
 
   const sessionActionBusy = (sessionId: number) =>
-    deletingSessionId.value === sessionId ||
+    (deleting.value && pendingDeleteIds.value.includes(sessionId)) ||
     renamingSessionId.value === sessionId ||
     pinningSessionId.value === sessionId
 
@@ -98,15 +107,17 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   }
 
   const resetSessionState = () => {
+    sessionDetailRequest.invalidate()
     activeSessionId.value = null
     sessionDetail.value = null
   }
 
   const loadSessionDetail = async (sessionId: number) => {
+    if (deletedSessionIds.has(sessionId) || (deleting.value && pendingDeleteIds.value.includes(sessionId))) return
     const requestId = sessionDetailRequest.begin()
     try {
       const res = await getAssistantSessionDetailApi(sessionId, 30)
-      if (!sessionDetailRequest.isLatest(requestId)) return
+      if (!sessionDetailRequest.isLatest(requestId) || deletedSessionIds.has(sessionId)) return
       const detail = normalizeSessionDetail(res.data.data as AssistantSessionDetail)
       activeSessionId.value = sessionId
       sessionDetail.value = detail
@@ -118,6 +129,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   }
 
   const selectSession = async (sessionId: number) => {
+    if (deleting.value || deletedSessionIds.has(sessionId)) return
     if (sessionDetail.value?.id === sessionId) {
       activeSessionId.value = sessionId
       options.afterSelect()
@@ -128,7 +140,9 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     options.afterSelect()
   }
 
-  const loadSessionPage = async (selectFallback: boolean) => {
+  const loadSessionPage = async (selectFallback: boolean, afterDeletion = false) => {
+    if (deleting.value && !afterDeletion) return
+    const requestId = sessionPageRequest.begin()
     sessionPageLoading.value = true
     try {
       const res = await getAssistantSessionPageApi({
@@ -136,11 +150,12 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
         size: sessionPage.size
       })
       const data = res.data.data
+      if (!sessionPageRequest.isLatest(requestId)) return
       sessionPage.current = data.current || sessionPage.current
       sessionPage.size = data.size || sessionPage.size
       sessionPage.total = data.total || 0
       sessionPage.pages = data.pages || 0
-      sessionPage.records = data.records || []
+      sessionPage.records = (data.records || []).filter((item: AssistantSessionPageItem) => !deletedSessionIds.has(item.id))
 
       if (!sessionPage.records.length) {
         if (selectFallback) {
@@ -164,9 +179,10 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
         await selectSession(sessionPage.records[0].id)
       }
     } catch (error) {
+      if (!sessionPageRequest.isLatest(requestId)) return
       ElMessage.error(getErrorMessage(error, '加载助手会话失败'))
     } finally {
-      sessionPageLoading.value = false
+      if (sessionPageRequest.isLatest(requestId)) sessionPageLoading.value = false
     }
   }
 
@@ -175,6 +191,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
    * `allowWhileSending` 供发送流程使用：首条消息前新建会话时不中止自身。
    */
   const createSession = async (bindCurrentPage: boolean, silent = false, allowWhileSending = false) => {
+    if (deleting.value) return null
     if (!allowWhileSending) {
       options.beforeSwitch()
     }
@@ -205,6 +222,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   }
 
   const renameSession = async (item: AssistantSessionPageItem) => {
+    if (deleting.value || deletedSessionIds.has(item.id)) return
     let nextTitle = ''
     try {
       const result = await ElMessageBox.prompt('请输入新的对话名称', '重命名对话', {
@@ -250,6 +268,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   }
 
   const updateSessionPinned = async (item: AssistantSessionPageItem, pinned: boolean) => {
+    if (deleting.value || deletedSessionIds.has(item.id)) return
     pinningSessionId.value = item.id
     try {
       const res = await updateAssistantSessionPinnedApi(item.id, pinned)
@@ -263,35 +282,71 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     }
   }
 
-  const removeSession = async (sessionId: number) => {
+  const updateSelection = (ids: number[]) => {
+    if (deleting.value) return
+    const available = new Set(sessionPage.records.map(item => item.id))
+    selectedSessionIds.value = [...new Set(ids)].filter(id => available.has(id) && !deletedSessionIds.has(id))
+  }
+  const setSelectionMode = (enabled: boolean) => {
+    if (deleting.value) return
+    selectionMode.value = enabled
+    if (!enabled) selectedSessionIds.value = []
+  }
+  const requestDeletion = (ids: number[]) => {
+    if (deleting.value || deleteConfirmationOpen.value) return
+    const available = new Set([...sessionPage.records.map(item => item.id), activeSessionId.value])
+    pendingDeleteIds.value = [...new Set(ids)].filter(id =>
+      Number.isSafeInteger(id) && id > 0 && available.has(id) && !deletedSessionIds.has(id) && !sessionActionBusy(id)
+    )
+    deleteError.value = ''
+  }
+  const removeSession = (sessionId: number) => requestDeletion([sessionId])
+  const cancelDeletion = () => {
+    if (deleting.value) return
+    pendingDeleteIds.value = []
+    deleteError.value = ''
+  }
+  const confirmDeletion = async () => {
+    if (deleting.value || !pendingDeleteIds.value.length) return
+    deleting.value = true
+    deleteError.value = ''
+    sessionPageRequest.invalidate()
+    sessionPageLoading.value = false
+    const requested = [...pendingDeleteIds.value]
+    const failed: number[] = []
+    let firstError = ''
+    let removed = 0
+    if (requested.some(options.isStreamingSession)) options.beforeSwitch()
     try {
-      await ElMessageBox.confirm('删除后该会话中的聊天记录、工具调用和上下文都将一起移除，确定继续吗？', '删除确认', {
-        type: 'warning',
-        confirmButtonText: '确认删除',
-        cancelButtonText: '取消'
-      })
-    } catch {
-      return
-    }
-
-    if (options.isStreamingSession(sessionId)) {
-      options.beforeSwitch()
-    }
-    deletingSessionId.value = sessionId
-    try {
-      await deleteAssistantSessionApi(sessionId)
-      if (sessionPage.records.length === 1 && sessionPage.current > 1) {
-        sessionPage.current -= 1
+      // One request at a time keeps retries scoped to the confirmed selection.
+      for (const id of requested) {
+        try {
+          await deleteAssistantSessionApi(id)
+          deletedSessionIds.add(id)
+          removed++
+          sessionPage.records = sessionPage.records.filter(item => item.id !== id)
+          sessionPage.total = Math.max(0, sessionPage.total - 1)
+          selectedSessionIds.value = selectedSessionIds.value.filter(selected => selected !== id)
+          if (activeSessionId.value === id || sessionDetail.value?.id === id) {
+            resetSessionState()
+            options.onActiveDeleted?.()
+          }
+        } catch (error) {
+          failed.push(id)
+          firstError ||= getErrorMessage(error, '删除失败，请稍后重试')
+        }
       }
-      if (activeSessionId.value === sessionId) {
-        resetSessionState()
+      if (!sessionPage.records.length && sessionPage.current > 1) sessionPage.current--
+      await loadSessionPage(false, true)
+      pendingDeleteIds.value = failed
+      if (failed.length) {
+        deleteError.value = `${removed ? `已删除 ${removed} 条，` : ''}${failed.length} 条对话未删除：${firstError}`
+      } else {
+        if (!selectedSessionIds.value.length) selectionMode.value = false
+        ElMessage.success(removed === 1 ? '对话已删除' : `已删除 ${removed} 条对话`)
       }
-      await loadSessionPage(true)
-      ElMessage.success('会话已删除')
-    } catch (error) {
-      ElMessage.error(getErrorMessage(error, '删除会话失败'))
     } finally {
-      deletingSessionId.value = null
+      deleting.value = false
     }
   }
 
@@ -313,6 +368,17 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     sessionPage,
     sessionPageLoading,
     creatingBlank,
+    deleting,
+    selectionMode,
+    selectedSessionIds,
+    pendingDeleteIds,
+    deleteError,
+    deleteConfirmationOpen,
+    updateSelection,
+    setSelectionMode,
+    requestDeletion,
+    cancelDeletion,
+    confirmDeletion,
     activeSessionId,
     sessionDetail,
     sessionActionBusy,
