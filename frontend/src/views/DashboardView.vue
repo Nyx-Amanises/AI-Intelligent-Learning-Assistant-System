@@ -55,17 +55,11 @@
       </div>
     </section>
 
-    <!-- 多彩柔和快捷入口（呼应「我的内容」色系） -->
+    <!-- 清爽素雅快捷入口（无花哨底色） -->
     <nav class="quick-strip" aria-label="高频学习入口">
-      <RouterLink
-        v-for="entry in quickEntries"
-        :key="entry.path"
-        :to="entry.to"
-        class="quick-pill surface"
-        :class="`quick-pill--${entry.palette}`"
-      >
+      <RouterLink v-for="entry in quickEntries" :key="entry.path" :to="entry.to" class="quick-pill surface">
         <span class="quick-pill__icon">
-          <RichIcon :name="entry.icon" :size="21" tone="inherit" />
+          <RichIcon :name="entry.icon" :size="20" tone="muted" />
         </span>
         <span class="quick-pill__text">
           <strong>{{ entry.label }}</strong>
@@ -80,9 +74,19 @@
     <!-- 非对称双栏学习工作台 -->
     <div class="desk-grid">
       <div class="desk-col">
-        <DashboardTodayPlanCard
+        <DashboardCheckinCard
           class="reveal"
           style="--i: 0"
+          :loading="checkinState.loading"
+          :error="checkinState.error"
+          :submitting="checkinSubmitting"
+          :overview="checkinOverview"
+          @reload="loadCheckinOverview"
+          @checkin="handleDailyCheckin"
+        />
+        <DashboardTodayPlanCard
+          class="reveal"
+          style="--i: 1"
           :loading="planState.loading"
           :error="planState.error"
           :overview="planOverview"
@@ -92,7 +96,7 @@
         />
         <DashboardTodayReviewCard
           class="reveal"
-          style="--i: 1"
+          style="--i: 2"
           :loading="reviewState.loading"
           :error="reviewState.error"
           :overview="reviewOverview"
@@ -162,6 +166,12 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { RouterLink, useRouter } from 'vue-router'
+import {
+  getDailyCheckinOverviewApi,
+  submitDailyCheckinApi,
+  type DailyCheckinOverview,
+  type DailyCheckinPayload
+} from '@/api/modules/checkin'
 import { getKnowledgeMasteryOverviewApi, type KnowledgeMasteryItem } from '@/api/modules/knowledgeMastery'
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
 import { getLearningAnalyticsOverviewApi, type LearningAnalyticsOverviewPayload } from '@/api/modules/learningAnalytics'
@@ -179,6 +189,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import type { ContinuePractice } from '@/components/dashboard/DashboardContinueCard.vue'
+import DashboardCheckinCard from '@/components/dashboard/DashboardCheckinCard.vue'
 import DashboardRecentCard from '@/components/dashboard/DashboardRecentCard.vue'
 import DashboardTodayPlanCard from '@/components/dashboard/DashboardTodayPlanCard.vue'
 import DashboardTodayReviewCard from '@/components/dashboard/DashboardTodayReviewCard.vue'
@@ -324,6 +335,33 @@ const loadReviewOverview = () =>
     }
   )
 
+const checkinOverview = ref<DailyCheckinOverview | null>(null)
+const checkinState = useSection()
+const checkinSubmitting = ref(false)
+const loadCheckinOverview = () =>
+  run(
+    checkinState,
+    () => getDailyCheckinOverviewApi(),
+    (res) => {
+      checkinOverview.value = res.data.data
+    }
+  )
+
+const handleDailyCheckin = async (payload: DailyCheckinPayload) => {
+  if (checkinSubmitting.value) return
+  checkinSubmitting.value = true
+  try {
+    const wasChecked = Boolean(checkinOverview.value?.checkedInToday)
+    const res = await submitDailyCheckinApi(payload)
+    checkinOverview.value = res.data.data
+    ElMessage.success(wasChecked ? '今日打卡心得已更新' : `打卡成功！已连续学习 ${res.data.data.currentStreak} 天`)
+  } catch {
+    ElMessage.error('打卡失败，请稍后重试')
+  } finally {
+    checkinSubmitting.value = false
+  }
+}
+
 const planOverview = ref<StudyPlanTodayOverview | null>(null)
 const planState = useSection()
 const togglingPlanTaskId = ref<number | null>(null)
@@ -440,6 +478,7 @@ const submitInlineAsk = () => {
 
 const reloadAll = () =>
   void Promise.all([
+    loadCheckinOverview(),
     loadMaterials(),
     loadDraft(),
     loadWeek(),
@@ -707,7 +746,7 @@ onUnmounted(() => {
   color: #2b59b5;
 }
 
-/* 多彩柔和快捷入口（呼应「我的内容」页粉彩磁贴） */
+/* 清爽素雅快捷入口（无花哨彩色底） */
 .quick-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -716,14 +755,13 @@ onUnmounted(() => {
 }
 
 .quick-pill {
-  --tile-accent: #4075d6;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 14px 15px;
   border-radius: 16px;
-  border-color: color-mix(in srgb, var(--tile-accent) 18%, var(--line));
-  background: color-mix(in srgb, var(--tile-accent) 6.5%, var(--panel));
+  border-color: var(--line);
+  background: var(--panel);
   box-shadow: var(--shadow-sm);
   transition:
     border-color var(--duration-fast) ease,
@@ -732,27 +770,11 @@ onUnmounted(() => {
     transform var(--duration-fast) ease;
 }
 
-.quick-pill--blue {
-  --tile-accent: #4075d6;
-}
-
-.quick-pill--mint {
-  --tile-accent: #228f7a;
-}
-
-.quick-pill--amber {
-  --tile-accent: #b88016;
-}
-
-.quick-pill--teal {
-  --tile-accent: #238697;
-}
-
 .quick-pill:hover {
-  border-color: color-mix(in srgb, var(--tile-accent) 44%, var(--line));
-  background: color-mix(in srgb, var(--tile-accent) 11%, var(--panel));
+  border-color: var(--line-strong);
+  background: var(--panel-hover);
   box-shadow: var(--shadow);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 .quick-pill__icon {
@@ -761,9 +783,10 @@ onUnmounted(() => {
   place-items: center;
   width: 40px;
   height: 40px;
+  border: 1px solid var(--line);
   border-radius: 11px;
-  background: color-mix(in srgb, var(--tile-accent) 13%, var(--panel));
-  color: var(--tile-accent);
+  background: var(--bg);
+  color: var(--text-secondary);
 }
 
 .quick-pill__text {
@@ -796,12 +819,15 @@ onUnmounted(() => {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--tile-accent) 11%, var(--panel));
-  color: var(--tile-accent);
-  transition: transform var(--duration-fast) ease;
+  background: var(--bg-secondary);
+  color: var(--muted);
+  transition:
+    transform var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 
 .quick-pill:hover .quick-pill__arrow {
+  color: var(--text);
   transform: translateX(2px);
 }
 
