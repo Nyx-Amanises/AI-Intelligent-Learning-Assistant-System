@@ -20,7 +20,10 @@ const props = withDefaults(
 const user = useUserStore()
 const imageUrl = ref('')
 
-// 私有封面通过带鉴权的请求读取；令牌不放进图片 URL。
+const isDirectPublicCover = (url: string) =>
+  /^\/open-books\/[a-z0-9-]+\/cover\.webp$/i.test(url) || /^https?:\/\//i.test(url)
+
+// 公开资源封面直接使用原地址（与「找资料」一致）；私有上传封面通过鉴权接口读取，令牌不放进图片 URL。
 watch(
   () => [props.materialId, props.coverUrl, user.token] as const,
   async ([id, coverUrl, token], _, onCleanup) => {
@@ -31,7 +34,13 @@ watch(
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     })
-    if (!coverUrl || !token) return
+    const trimmed = coverUrl?.trim() || ''
+    if (!trimmed) return
+    if (isDirectPublicCover(trimmed)) {
+      imageUrl.value = trimmed
+      return
+    }
+    if (!token) return
     try {
       const response = await getMaterialCoverApi(id, controller.signal)
       if (controller.signal.aborted || !response.data.type.startsWith('image/')) return

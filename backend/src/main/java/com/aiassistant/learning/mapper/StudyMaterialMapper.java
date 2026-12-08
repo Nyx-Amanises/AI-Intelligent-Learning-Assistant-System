@@ -3,6 +3,8 @@ package com.aiassistant.learning.mapper;
 import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.entity.StudyResource;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import java.util.List;
+import java.util.Map;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
@@ -14,7 +16,7 @@ import org.apache.ibatis.annotations.Update;
  */
 public interface StudyMaterialMapper extends BaseMapper<StudyMaterial> {
     @Select("""
-            SELECT r.id, r.document_url
+            SELECT r.id, r.document_url, r.cover_url
             FROM study_resource_user u
             INNER JOIN study_material m ON m.id = u.material_id AND m.user_id = u.user_id AND m.deleted = 0
             INNER JOIN study_resource r ON r.id = u.resource_id
@@ -23,6 +25,21 @@ public interface StudyMaterialMapper extends BaseMapper<StudyMaterial> {
             ORDER BY r.id ASC LIMIT 1
             """)
     StudyResource findPublishedSourceDocument(@Param("userId") Long userId, @Param("materialId") Long materialId);
+
+    @Select("""
+            <script>
+            SELECT u.material_id AS material_id, r.cover_url AS cover_url, r.document_url AS document_url
+            FROM study_resource_user u
+            INNER JOIN study_resource r ON r.id = u.resource_id
+            WHERE u.material_id IN
+            <foreach collection="materialIds" item="id" open="(" separator="," close=")">
+              #{id}
+            </foreach>
+              AND r.status = 'PUBLISHED'
+            ORDER BY r.id ASC
+            </script>
+            """)
+    List<Map<String, Object>> findPublishedSourceResourcesByMaterialIds(@Param("materialIds") List<Long> materialIds);
 
     @Select("SELECT source_text FROM study_material WHERE id = #{materialId} AND user_id = #{userId} AND deleted = 0")
     String findOwnedSourceText(@Param("userId") Long userId, @Param("materialId") Long materialId);

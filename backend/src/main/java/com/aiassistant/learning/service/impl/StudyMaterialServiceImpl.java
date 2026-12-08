@@ -398,7 +398,13 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
     public MaterialDetailVO getMaterialDetail(Long userId, Long materialId) {
         StudyMaterial material = getUserOwnedMaterial(userId, materialId);
         StudyResource sourceDocument = getBaseMapper().findPublishedSourceDocument(userId, materialId);
+        SourceResourceMeta sourceMeta = buildSourceResourceMetaMap(List.of(materialId)).get(materialId);
         String contentText = sourceDocument == null ? getBaseMapper().findOwnedSourceText(userId, materialId) : null;
+        String resolvedCoverUrl = resolveEffectiveCoverUrl(material, sourceDocument != null ? sourceDocument.getCoverUrl() : (sourceMeta == null ? null : sourceMeta.coverUrl()));
+        String resolvedMaterialType = resolveEffectiveMaterialType(
+                material.getMaterialType(),
+                sourceDocument != null ? sourceDocument.getDocumentUrl() : (sourceMeta == null ? null : sourceMeta.documentUrl())
+        );
         EmbeddingStats embeddingStats = buildEmbeddingStatsMap(List.of(materialId))
                 .getOrDefault(materialId, EmbeddingStats.empty());
         List<MaterialSegmentVO> segments = materialSegmentMapper.selectList(
@@ -416,12 +422,12 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 .toList();
         return MaterialDetailVO.builder()
                 .id(material.getId())
-                .coverUrl(MaterialCoverFiles.publicUrl(material.getId(), material.getCoverUrl()))
+                .coverUrl(resolvedCoverUrl)
                 .resourceId(sourceDocument == null ? null : sourceDocument.getId())
                 .documentUrl(sourceDocument == null ? null : sourceDocument.getDocumentUrl())
                 .contentText(contentText)
                 .title(material.getTitle())
-                .materialType(material.getMaterialType())
+                .materialType(resolvedMaterialType)
                 .sourceType(material.getSourceType())
                 .fileName(material.getFileName())
                 .fileSize(material.getFileSize())
@@ -732,17 +738,22 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         if (materials == null || materials.isEmpty()) {
             return List.of();
         }
-        Map<Long, EmbeddingStats> embeddingStatsMap = buildEmbeddingStatsMap(materials.stream()
+        List<Long> materialIds = materials.stream()
                 .map(StudyMaterial::getId)
-                .toList());
+                .toList();
+        Map<Long, EmbeddingStats> embeddingStatsMap = buildEmbeddingStatsMap(materialIds);
+        Map<Long, SourceResourceMeta> sourceMetaMap = buildSourceResourceMetaMap(materialIds);
         return materials.stream()
                 .map(item -> {
                     EmbeddingStats stats = embeddingStatsMap.getOrDefault(item.getId(), EmbeddingStats.empty());
+                    SourceResourceMeta sourceMeta = sourceMetaMap.get(item.getId());
                     return MaterialPageVO.builder()
                             .id(item.getId())
-                            .coverUrl(MaterialCoverFiles.publicUrl(item.getId(), item.getCoverUrl()))
+                            .coverUrl(resolveEffectiveCoverUrl(item, sourceMeta == null ? null : sourceMeta.coverUrl()))
                             .title(item.getTitle())
-                            .materialType(item.getMaterialType())
+                            .materialType(resolveEffectiveMaterialType(
+                                    item.getMaterialType(),
+                                    sourceMeta == null ? null : sourceMeta.documentUrl()))
                             .parseStatus(item.getParseStatus())
                             .parseErrorMessage(item.getParseErrorMessage())
                             .summaryStatus(item.getSummaryStatus())
@@ -763,6 +774,50 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                             .build();
                 })
                 .toList();
+    }
+
+    private record SourceResourceMeta(String coverUrl, String documentUrl) {
+    }
+
+    private Map<Long, SourceResourceMeta> buildSourceResourceMetaMap(List<Long> materialIds) {
+        if (materialIds == null || materialIds.isEmpty() || getBaseMapper() == null) {
+            return Map.of();
+        }
+        List<Map<String, Object>> rows = getBaseMapper().findPublishedSourceResourcesByMaterialIds(materialIds);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, SourceResourceMeta> map = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Long materialId = toLong(readIgnoreCase(row, "material_id"));
+            if (materialId == null || map.containsKey(materialId)) {
+                continue;
+            }
+            Object rawCover = readIgnoreCase(row, "cover_url");
+            Object rawDoc = readIgnoreCase(row, "document_url");
+            String coverUrl = rawCover == null ? null : trimToNull(String.valueOf(rawCover));
+            String documentUrl = rawDoc == null ? null : trimToNull(String.valueOf(rawDoc));
+            map.put(materialId, new SourceResourceMeta(coverUrl, documentUrl));
+        }
+        return map;
+    }
+
+    private String resolveEffectiveCoverUrl(StudyMaterial material, String sourceCoverUrl) {
+        String privateCover = MaterialCoverFiles.publicUrl(material.getId(), material.getCoverUrl());
+        if (StringUtils.hasText(privateCover)) {
+            return privateCover;
+        }
+        return trimToNull(sourceCoverUrl);
+    }
+
+    private String resolveEffectiveMaterialType(String storedType, String sourceDocumentUrl) {
+        String normalized = storedType == null ? "" : storedType.trim().toUpperCase(Locale.ROOT);
+        if ((normalized.isEmpty() || "TEXT".equals(normalized) || "TXT".equals(normalized))
+                && StringUtils.hasText(sourceDocumentUrl)
+                && sourceDocumentUrl.trim().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            return "PDF";
+        }
+        return storedType;
     }
 
     /**

@@ -118,7 +118,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         String attribution = attribution(resource);
         MaterialCreateRequest request = new MaterialCreateRequest();
         request.setTitle(resource.getTitle());
-        request.setMaterialType("TEXT");
+        request.setMaterialType(resolveImportedMaterialType(resource));
         request.setTags(truncate(resource.getKnowledgePoints(), 255));
         request.setDifficultyLevel(resource.getDifficultyLevel());
         request.setDescription(truncate("来源：" + resource.getSourceName() + "；作者：" + resource.getAuthor()
@@ -203,6 +203,14 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         if (resourceMapper.updateStatus(resourceId, request.getStatus(), note, userId) != 1) {
             throw new BusinessException(409, "资源状态更新失败，请重试");
         }
+    }
+
+    private static String resolveImportedMaterialType(StudyResource resource) {
+        String documentUrl = resource == null ? null : resource.getDocumentUrl();
+        if (documentUrl != null && documentUrl.trim().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
+            return "PDF";
+        }
+        return "TEXT";
     }
 
     private PageVO<ResourceVO> queryPage(Long userId, ResourcePageQuery query, String status,
