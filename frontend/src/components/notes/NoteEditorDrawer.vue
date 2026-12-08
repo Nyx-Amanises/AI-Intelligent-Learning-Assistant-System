@@ -1,5 +1,5 @@
 <template>
-  <NotePanelShell :model-value="visible" :compact="compact" :before-close="closeEditor">
+  <NotePanelShell :model-value="visible" :compact="compact" :fullscreen="maximized" :before-close="closeEditor">
     <template #header>
       <div class="note-editor-head">
         <button
@@ -47,6 +47,49 @@
           @click="showOutline = !showOutline"
         >
           <AppIcon name="list" :size="20" />
+        </button>
+        <button
+          v-if="!compact"
+          class="note-icon"
+          type="button"
+          :aria-label="maximized ? '还原文档窗口' : '全屏编辑文档'"
+          :title="maximized ? '还原窗口' : '放大全屏编辑'"
+          @click="maximized = !maximized"
+        >
+          <svg
+            v-if="maximized"
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+            <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+            <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+            <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+          </svg>
+          <svg
+            v-else
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+            <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
         </button>
         <button class="note-icon" type="button" aria-label="关闭笔记" title="保存并关闭笔记" @click="closeEditor()">
           <AppIcon name="close" :size="20" />
@@ -319,6 +362,7 @@ const form = reactive({
   favorite: false
 })
 const showOutline = ref(false)
+const maximized = ref(false)
 const editorRevision = ref(0)
 const imageInput = ref<HTMLInputElement>()
 const imageUploading = ref(0)

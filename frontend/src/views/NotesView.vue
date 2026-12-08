@@ -1,297 +1,361 @@
 <template>
-  <section class="learning-page notes-view" aria-labelledby="notes-title">
+  <section class="learning-page notes-workspace" aria-labelledby="notes-title">
     <h1 id="notes-title" class="visually-hidden">我的笔记</h1>
-    <header class="notes-header">
-      <div class="notes-tabs" role="tablist" aria-label="笔记视图">
-        <button
-          id="notes-tab-quick"
-          ref="quickTabButton"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'notes'"
-          :tabindex="activeTab === 'notes' ? 0 : -1"
-          aria-controls="notes-panel"
-          @click="changeTab('notes')"
-          @keydown="handleTabKey"
-        >
-          小记
-        </button>
-        <button
-          id="notes-tab-books"
-          ref="notebookTabButton"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'notebooks'"
-          :tabindex="activeTab === 'notebooks' ? 0 : -1"
-          aria-controls="notes-panel"
-          @click="changeTab('notebooks')"
-          @keydown="handleTabKey"
-        >
-          笔记本
-        </button>
-      </div>
-      <div class="notes-header__actions">
-        <div v-if="showNotebookIndex" class="notebook-layout" role="group" aria-label="笔记本布局">
+
+    <div class="yuque-shell">
+      <!-- 左侧语雀风导航与知识库栏 -->
+      <aside class="yuque-sidebar" aria-label="笔记与知识库导航">
+        <div class="yuque-sidebar__search-row">
+          <div class="yuque-search-box">
+            <AppIcon name="search" :size="15" />
+            <input
+              ref="searchInput"
+              v-model="keywordInput"
+              type="text"
+              maxlength="100"
+              placeholder="搜索文档"
+              aria-label="搜索文档标题或正文"
+              @input="scheduleSearch"
+              @keydown.enter.prevent="applySearch"
+            />
+            <button
+              v-if="keywordInput"
+              type="button"
+              class="yuque-search-box__clear"
+              aria-label="清空搜索"
+              @click="clearSearch"
+            >
+              <AppIcon name="close" :size="13" />
+            </button>
+          </div>
           <button
             type="button"
-            :aria-pressed="notebookLayout === 'list'"
-            aria-label="列表布局"
-            title="列表布局"
-            @click="setNotebookLayout('list')"
+            class="yuque-plus-btn"
+            aria-label="新建文档"
+            title="新建文档"
+            :disabled="creatingNote"
+            @click="startNote"
           >
-            <AppIcon name="list" :size="19" />
+            <AppIcon name="plus" :size="16" />
+          </button>
+        </div>
+
+        <nav class="yuque-nav" aria-label="视图切换">
+          <button
+            type="button"
+            class="yuque-nav__item"
+            :class="{ 'is-active': isStartView }"
+            @click="selectNav('all')"
+          >
+            <AppIcon name="clock" :size="16" />
+            <span>开始</span>
           </button>
           <button
             type="button"
-            :aria-pressed="notebookLayout === 'grid'"
-            aria-label="书架布局"
-            title="书架布局"
-            @click="setNotebookLayout('grid')"
+            class="yuque-nav__item"
+            :class="{ 'is-active': !selectedNotebook && sourceGroup === 'READING' && !favoriteOnly }"
+            @click="selectNav('reading')"
           >
-            <AppIcon name="grid" :size="18" />
+            <AppIcon name="book-open" :size="16" />
+            <span>阅读摘录</span>
           </button>
-        </div>
-        <button
-          class="notes-icon-button"
-          type="button"
-          aria-label="刷新笔记"
-          title="刷新"
-          :disabled="visibleLoading"
-          @click="refreshAll"
-        >
-          <AppIcon name="refresh" :size="19" />
-        </button>
-      </div>
-    </header>
+          <button
+            type="button"
+            class="yuque-nav__item"
+            :class="{ 'is-active': !selectedNotebook && sourceGroup === 'QUESTION' && !favoriteOnly }"
+            @click="selectNav('question')"
+          >
+            <AppIcon name="edit" :size="16" />
+            <span>做题小记</span>
+          </button>
+          <button
+            type="button"
+            class="yuque-nav__item"
+            :class="{ 'is-active': !selectedNotebook && favoriteOnly }"
+            @click="selectNav('favorite')"
+          >
+            <AppIcon name="pin" :size="16" />
+            <span>置顶收藏</span>
+          </button>
+        </nav>
 
-    <form v-if="searchVisible" class="notes-search" role="search" @submit.prevent="applySearch">
-      <el-input
-        ref="searchInput"
-        v-model="keywordInput"
-        clearable
-        maxlength="100"
-        :placeholder="showNotebookIndex ? '搜索笔记本' : '搜索标题或正文'"
-        :aria-label="showNotebookIndex ? '搜索笔记本' : '搜索笔记标题或正文'"
-        @input="scheduleSearch"
-        @clear="applySearch"
-        ><template #prefix><AppIcon name="search" :size="18" /></template
-      ></el-input>
-      <button type="button" class="notes-icon-button" aria-label="关闭搜索" @click="closeSearch">
-        <AppIcon name="close" :size="18" />
-      </button>
-    </form>
-
-    <div v-if="selectedNotebook" class="notebook-heading">
-      <button type="button" class="notes-icon-button" aria-label="返回笔记本列表" @click="leaveNotebook">
-        <AppIcon name="arrow-left" :size="21" />
-      </button>
-      <span class="notebook-heading__cover" :style="notebookColorStyle(selectedNotebook.color)" aria-hidden="true"
-        ><AppIcon name="book-open" :size="24"
-      /></span>
-      <div>
-        <h2>{{ selectedNotebook.name }}</h2>
-        <p>{{ selectedNotebook.noteCount }} 篇小记</p>
-      </div>
-      <el-dropdown trigger="click" @command="handleNotebookCommand($event, selectedNotebook!)">
-        <IconMenuButton :label="`${selectedNotebook.name}的操作`" :loading="notebookBusyIds.has(selectedNotebook.id)" />
-        <template #dropdown
-          ><el-dropdown-menu
-            ><el-dropdown-item command="rename">重命名</el-dropdown-item
-            ><el-dropdown-item command="delete" divided class="menu-item--danger"
-              >删除笔记本</el-dropdown-item
-            ></el-dropdown-menu
-          ></template
-        >
-      </el-dropdown>
-    </div>
-
-    <nav v-if="!showNotebookIndex" class="notes-filters" aria-label="筛选小记">
-      <button type="button" :aria-pressed="sourceGroup === ''" @click="changeSourceGroup('')">全部</button>
-      <button type="button" :aria-pressed="sourceGroup === 'READING'" @click="changeSourceGroup('READING')">
-        <AppIcon name="book-open" :size="15" />阅读
-      </button>
-      <button type="button" :aria-pressed="sourceGroup === 'QUESTION'" @click="changeSourceGroup('QUESTION')">
-        <AppIcon name="quiz" :size="15" />做题
-      </button>
-      <button type="button" :aria-pressed="favoriteOnly" @click="toggleFavoriteFilter">
-        <AppIcon name="pin" :size="15" />置顶
-      </button>
-      <span class="notes-sort-label">最近更新</span>
-    </nav>
-
-    <p v-if="actionError" class="notes-action-error" role="alert">
-      <span>{{ actionError }}</span
-      ><button type="button" class="notes-icon-button" aria-label="关闭操作提示" @click="actionError = ''">
-        <AppIcon name="close" :size="16" />
-      </button>
-    </p>
-
-    <div
-      id="notes-panel"
-      role="tabpanel"
-      :aria-labelledby="activeTab === 'notes' ? 'notes-tab-quick' : 'notes-tab-books'"
-      :aria-busy="visibleLoading"
-    >
-      <template v-if="showNotebookIndex">
-        <div
-          v-if="notebooksLoading"
-          class="notebook-grid"
-          :class="{ 'notebook-grid--list': notebookLayout === 'list' }"
-          role="status"
-          aria-label="正在加载笔记本"
-        >
-          <div v-for="i in 3" :key="i" class="notebook-card notebook-card--skeleton" aria-hidden="true">
-            <span class="skeleton notebook-skeleton-cover" />
-            <div><span class="skeleton notes-skeleton-title" /><span class="skeleton notes-skeleton-line" /></div>
-          </div>
-        </div>
-        <EmptyState
-          v-else-if="notebooksError"
-          class="notes-empty"
-          variant="error"
-          title="笔记本暂时无法加载"
-          :description="notebooksError"
-          ><el-button @click="loadNotebooks">重试</el-button></EmptyState
-        >
-        <EmptyState
-          v-else-if="!filteredNotebooks.length"
-          class="notes-empty"
-          icon="folder"
-          :title="keywordInput.trim() ? '没有找到这个笔记本' : '建一本笔记，慢慢积累'"
-          :description="keywordInput.trim() ? '换个名称试试。' : '按课程或主题整理你的阅读和练习小记。'"
-          ><el-button v-if="keywordInput.trim()" @click="clearSearch">清除搜索</el-button
-          ><el-button v-else class="notes-soft-button" @click="openNotebookDialog()">新建笔记本</el-button></EmptyState
-        >
-        <ul
-          v-else
-          class="notebook-grid"
-          :class="{ 'notebook-grid--list': notebookLayout === 'list' }"
-          aria-label="我的笔记本"
-        >
-          <li v-for="book in filteredNotebooks" :key="book.id" class="notebook-card">
+        <div class="yuque-kb-section">
+          <div class="yuque-kb-section__head">
+            <span>知识库</span>
             <button
               type="button"
-              class="notebook-card__open"
-              :aria-label="`打开笔记本：${book.name}`"
-              @click="enterNotebook(book)"
+              class="yuque-kb-section__add"
+              aria-label="新建知识库"
+              title="新建知识库"
+              @click="openNotebookDialog()"
             >
-              <span class="notebook-cover" :style="notebookColorStyle(book.color)" aria-hidden="true"
-                ><AppIcon name="book-open" :size="28"
-              /></span>
-              <span class="notebook-card__text"
-                ><strong>{{ book.name }}</strong
-                ><span>{{ book.noteCount }} 篇小记</span
-                ><time :datetime="book.updatedAt" :title="formatDateTime(book.updatedAt)"
-                  >{{ formatRelativeDay(book.updatedAt) }}更新</time
-                ></span
-              >
+              <AppIcon name="plus" :size="14" />
             </button>
-            <el-dropdown trigger="click" @command="handleNotebookCommand($event, book)">
-              <IconMenuButton :label="`${book.name}的操作`" :loading="notebookBusyIds.has(book.id)" />
-              <template #dropdown
-                ><el-dropdown-menu
-                  ><el-dropdown-item command="rename">重命名</el-dropdown-item
-                  ><el-dropdown-item command="delete" divided class="menu-item--danger"
-                    >删除笔记本</el-dropdown-item
-                  ></el-dropdown-menu
-                ></template
-              >
-            </el-dropdown>
-          </li>
-        </ul>
-      </template>
-      <template v-else>
-        <div v-if="notesLoading" class="note-list" role="status" aria-label="正在加载小记">
-          <div v-for="i in 6" :key="i" class="note-row" aria-hidden="true">
-            <span class="skeleton note-row__skeleton" />
           </div>
-        </div>
-        <EmptyState
-          v-else-if="notesError"
-          class="notes-empty"
-          variant="error"
-          title="小记暂时无法加载"
-          :description="notesError"
-          ><el-button @click="loadNotes">重试</el-button></EmptyState
-        >
-        <EmptyState
-          v-else-if="!notes.length"
-          class="notes-empty"
-          icon="summary"
-          :title="hasNoteFilters ? '没有找到相关小记' : selectedNotebook ? '这本笔记还没有内容' : '记下此刻的想法'"
-          :description="hasNoteFilters ? '换个关键词，或清除筛选。' : '读到的重点、做题的思路，都可以记在这里。'"
-          ><el-button v-if="hasNoteFilters" @click="resetNoteFilters">清除筛选</el-button
-          ><el-button v-else class="notes-soft-button" @click="startNote">写一条小记</el-button></EmptyState
-        >
-        <ul v-else class="note-list" aria-label="小记列表">
-          <li v-for="note in orderedNotes" :key="note.id" class="note-row">
-            <button
-              type="button"
-              class="note-row__open"
-              :disabled="openingNoteId !== null"
-              :aria-label="`打开小记：${noteTitle(note)}`"
-              :aria-description="note.favorite ? '已置顶' : undefined"
-              :title="noteTitle(note)"
-              @click="openExistingNote(note.id)"
-            >
-              <span v-if="note.favorite" class="note-row__pin" aria-hidden="true"
-                ><AppIcon name="pin" :size="14"
-              /></span>
-              <span class="note-row__title">{{ noteTitle(note) }}</span>
-            </button>
-            <el-dropdown trigger="click" @command="handleNoteCommand($event, note)">
-              <IconMenuButton :label="`${noteTitle(note)}的操作`" :loading="noteBusyIds.has(note.id)" />
-              <template #dropdown
-                ><el-dropdown-menu
-                  ><el-dropdown-item command="open">打开小记</el-dropdown-item
-                  ><el-dropdown-item command="flashcards">转成闪卡</el-dropdown-item
-                  ><el-dropdown-item command="favorite">{{ note.favorite ? '取消置顶' : '置顶' }}</el-dropdown-item
-                  ><el-dropdown-item command="delete" divided class="menu-item--danger"
-                    >删除小记</el-dropdown-item
-                  ></el-dropdown-menu
-                ></template
-              >
-            </el-dropdown>
-          </li>
-        </ul>
-        <div v-if="!notesLoading && !notesError && total > PAGE_SIZE" class="notes-pagination">
-          <el-pagination
-            :current-page="currentPage"
-            :page-size="PAGE_SIZE"
-            :total="total"
-            :pager-count="5"
-            layout="prev, pager, next"
-            @current-change="changePage"
-          />
-        </div>
-      </template>
-    </div>
 
-    <div class="notes-dock" role="group" aria-label="笔记快捷操作">
-      <button
-        type="button"
-        class="notes-dock__search"
-        :aria-label="showNotebookIndex ? '搜索笔记本' : '搜索小记'"
-        :aria-expanded="searchVisible"
-        @click="toggleSearch"
-      >
-        <AppIcon name="search" :size="23" /><span>搜索</span>
-      </button>
-      <span class="notes-dock__divider" aria-hidden="true" />
-      <button
-        type="button"
-        class="notes-dock__create"
-        :aria-label="showNotebookIndex ? '新建笔记本' : '新建小记'"
-        :disabled="creatingNote"
-        @click="handleCreate"
-      >
-        <AppIcon name="plus" :size="26" /><span>{{ showNotebookIndex ? '笔记本' : '小记' }}</span>
-      </button>
+          <div v-if="notebooksLoading && !notebooks.length" class="yuque-kb-empty">正在加载…</div>
+          <div v-else-if="!notebooks.length" class="yuque-kb-empty">
+            暂无知识库，点击右上角 <strong>+</strong> 创建
+          </div>
+          <ul v-else class="yuque-kb-list" aria-label="我的知识库">
+            <li
+              v-for="book in sortedNotebooks"
+              :key="book.id"
+              class="yuque-kb-item"
+              :class="{ 'is-active': selectedNotebook?.id === book.id }"
+            >
+              <button type="button" class="yuque-kb-item__btn" @click="enterNotebook(book)">
+                <span class="yuque-kb-item__icon" :style="notebookColorStyle(book.color)" aria-hidden="true">
+                  <AppIcon name="book-open" :size="14" />
+                </span>
+                <span class="yuque-kb-item__name" :title="book.name">{{ book.name }}</span>
+                <span class="yuque-kb-item__count">{{ book.noteCount }}</span>
+              </button>
+              <el-dropdown trigger="click" @command="handleNotebookCommand($event, book)">
+                <button
+                  type="button"
+                  class="yuque-kb-item__more"
+                  :aria-label="`${book.name}的操作`"
+                  :disabled="notebookBusyIds.has(book.id)"
+                  @click.stop
+                >
+                  <AppIcon name="more-horizontal" :size="14" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="rename">重命名</el-dropdown-item>
+                    <el-dropdown-item command="delete" divided class="menu-item--danger">删除知识库</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </li>
+          </ul>
+        </div>
+      </aside>
+
+      <!-- 右侧语雀风主内容区 -->
+      <div class="yuque-main">
+        <!-- 顶部：开始快捷入口卡片 OR 选中的知识库标题 -->
+        <header v-if="selectedNotebook" class="yuque-kb-header">
+          <div class="yuque-kb-header__left">
+            <span class="yuque-kb-header__badge" :style="notebookColorStyle(selectedNotebook.color)" aria-hidden="true">
+              <AppIcon name="book-open" :size="20" />
+            </span>
+            <div>
+              <h2>{{ selectedNotebook.name }}</h2>
+              <p>{{ selectedNotebook.noteCount }} 篇文档 · 最近更新 {{ formatRelativeDay(selectedNotebook.updatedAt) }}</p>
+            </div>
+          </div>
+          <div class="yuque-kb-header__actions">
+            <el-button type="primary" size="small" :loading="creatingNote" @click="startNote">
+              <AppIcon name="plus" :size="15" />新建文档
+            </el-button>
+            <el-dropdown trigger="click" @command="handleNotebookCommand($event, selectedNotebook!)">
+              <IconMenuButton :label="`${selectedNotebook.name}的操作`" :loading="notebookBusyIds.has(selectedNotebook.id)" />
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="rename">重命名</el-dropdown-item>
+                  <el-dropdown-item command="delete" divided class="menu-item--danger">删除知识库</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </header>
+
+        <section v-else class="yuque-start-section" aria-label="快捷开始">
+          <h2 class="yuque-section-title">开始</h2>
+          <div class="yuque-action-cards">
+            <button type="button" class="yuque-action-card" :disabled="creatingNote" @click="startNote">
+              <span class="yuque-action-card__icon yuque-action-card__icon--blue">
+                <AppIcon name="summary" :size="18" />
+              </span>
+              <span class="yuque-action-card__body">
+                <strong>新建文档</strong>
+                <small>记录课堂重点、摘录与解题思路</small>
+              </span>
+            </button>
+
+            <button type="button" class="yuque-action-card" @click="openNotebookDialog()">
+              <span class="yuque-action-card__icon yuque-action-card__icon--mint">
+                <AppIcon name="folder" :size="18" />
+              </span>
+              <span class="yuque-action-card__body">
+                <strong>新建知识库</strong>
+                <small>按课程或专题归档你的学习文档</small>
+              </span>
+            </button>
+
+            <RouterLink to="/materials" class="yuque-action-card">
+              <span class="yuque-action-card__icon yuque-action-card__icon--amber">
+                <AppIcon name="book-open" :size="18" />
+              </span>
+              <span class="yuque-action-card__body">
+                <strong>从阅读摘录</strong>
+                <small>在资料库阅读原文并随手记笔记</small>
+              </span>
+            </RouterLink>
+
+            <RouterLink to="/review" class="yuque-action-card">
+              <span class="yuque-action-card__icon yuque-action-card__icon--teal">
+                <AppIcon name="spark" :size="18" />
+              </span>
+              <span class="yuque-action-card__body">
+                <strong>知识转闪卡</strong>
+                <small>把文档要点加入艾宾浩斯间隔复习</small>
+              </span>
+            </RouterLink>
+          </div>
+        </section>
+
+        <p v-if="actionError" class="notes-action-error" role="alert">
+          <span>{{ actionError }}</span>
+          <button type="button" class="notes-close-btn" aria-label="关闭提示" @click="actionError = ''">
+            <AppIcon name="close" :size="15" />
+          </button>
+        </p>
+
+        <!-- 文档列表区 -->
+        <section class="yuque-docs-section" aria-label="文档列表" :aria-busy="notesLoading">
+          <div class="yuque-docs-header">
+            <h2 class="yuque-section-title">{{ selectedNotebook ? '库内文档' : '文档' }}</h2>
+            <div class="yuque-docs-toolbar">
+              <div class="yuque-filter-pills" role="group" aria-label="筛选文档">
+                <button
+                  type="button"
+                  :class="{ 'is-active': !sourceGroup && !favoriteOnly }"
+                  @click="resetSubFilters"
+                >
+                  全部
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': sourceGroup === 'READING' }"
+                  @click="changeSourceGroup('READING')"
+                >
+                  阅读摘录
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': sourceGroup === 'QUESTION' }"
+                  @click="changeSourceGroup('QUESTION')"
+                >
+                  做题小记
+                </button>
+                <button type="button" :class="{ 'is-active': favoriteOnly }" @click="toggleFavoriteFilter">
+                  已置顶
+                </button>
+              </div>
+              <button
+                type="button"
+                class="yuque-refresh-btn"
+                aria-label="刷新文档列表"
+                title="刷新"
+                :disabled="notesLoading"
+                @click="refreshAll"
+              >
+                <AppIcon name="refresh" :size="16" :class="{ 'is-loading': notesLoading }" />
+              </button>
+            </div>
+          </div>
+
+          <div v-if="notesLoading" class="yuque-doc-list" role="status" aria-label="正在加载文档">
+            <div v-for="i in 6" :key="i" class="yuque-doc-row yuque-doc-row--skeleton" aria-hidden="true">
+              <span class="skeleton yuque-doc-sk-title" />
+              <span class="skeleton yuque-doc-sk-meta" />
+              <span class="skeleton yuque-doc-sk-time" />
+            </div>
+          </div>
+
+          <EmptyState
+            v-else-if="notesError"
+            class="notes-empty"
+            variant="error"
+            title="文档列表暂时无法加载"
+            :description="notesError"
+          >
+            <el-button @click="loadNotes">重试</el-button>
+          </EmptyState>
+
+          <EmptyState
+            v-else-if="!notes.length"
+            class="notes-empty"
+            icon="summary"
+            :title="hasNoteFilters ? '没有找到匹配的文档' : selectedNotebook ? '这个知识库还没有文档' : '还没有学习文档'"
+            :description="hasNoteFilters ? '换个关键词，或者清除筛选条件再试试。' : '点击上方「新建文档」，记下今天的重点与思考。'"
+          >
+            <el-button v-if="hasNoteFilters" @click="resetNoteFilters">清除筛选</el-button>
+            <el-button v-else type="primary" @click="startNote">新建文档</el-button>
+          </EmptyState>
+
+          <ul v-else class="yuque-doc-list">
+            <li v-for="note in orderedNotes" :key="note.id" class="yuque-doc-row">
+              <button
+                type="button"
+                class="yuque-doc-row__main"
+                :disabled="openingNoteId !== null"
+                :aria-label="`打开文档：${noteTitle(note)}`"
+                @click="openExistingNote(note.id)"
+              >
+                <span class="yuque-doc-row__icon" aria-hidden="true">
+                  <AppIcon name="summary" :size="16" />
+                </span>
+                <span v-if="note.favorite" class="yuque-doc-row__pin" title="已置顶" aria-hidden="true">
+                  <AppIcon name="pin" :size="13" />
+                </span>
+                <span class="yuque-doc-row__title" :title="noteTitle(note)">{{ noteTitle(note) }}</span>
+              </button>
+
+              <span class="yuque-doc-row__kb" :title="notebookDisplayName(note)">
+                {{ notebookDisplayName(note) }}
+              </span>
+
+              <time
+                class="yuque-doc-row__time"
+                :datetime="note.updatedAt"
+                :title="formatDateTime(note.updatedAt)"
+              >
+                {{ formatDocTime(note.updatedAt) }}
+              </time>
+
+              <el-dropdown trigger="click" @command="handleNoteCommand($event, note)">
+                <button
+                  type="button"
+                  class="yuque-doc-row__more"
+                  :aria-label="`${noteTitle(note)}的操作`"
+                  :disabled="noteBusyIds.has(note.id)"
+                  @click.stop
+                >
+                  <AppIcon name="more-horizontal" :size="16" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="open">打开文档</el-dropdown-item>
+                    <el-dropdown-item command="flashcards">转成记忆闪卡</el-dropdown-item>
+                    <el-dropdown-item command="favorite">{{ note.favorite ? '取消置顶' : '置顶' }}</el-dropdown-item>
+                    <el-dropdown-item command="delete" divided class="menu-item--danger">删除文档</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </li>
+          </ul>
+
+          <div v-if="!notesLoading && !notesError && total > PAGE_SIZE" class="notes-pagination">
+            <el-pagination
+              :current-page="currentPage"
+              :page-size="PAGE_SIZE"
+              :total="total"
+              :pager-count="5"
+              layout="prev, pager, next"
+              @current-change="changePage"
+            />
+          </div>
+        </section>
+      </div>
     </div>
 
     <el-dialog
       v-model="notebookDialogVisible"
-      :title="editingNotebook ? '重命名笔记本' : '新建笔记本'"
+      :title="editingNotebook ? '重命名知识库' : '新建知识库'"
       width="min(440px, calc(100vw - 32px))"
       class="notebook-dialog"
       :close-on-click-modal="!savingNotebook"
@@ -301,17 +365,18 @@
       @closed="notebookFormError = ''"
     >
       <el-form label-position="top" @submit.prevent="saveNotebook">
-        <el-form-item label="名称" required :error="notebookFormError"
-          ><el-input
+        <el-form-item label="名称" required :error="notebookFormError">
+          <el-input
             v-model="notebookForm.name"
             maxlength="60"
             show-word-limit
             placeholder="例如：高数复习"
             :disabled="savingNotebook"
             @keyup.enter="saveNotebook"
-        /></el-form-item>
-        <el-form-item label="颜色"
-          ><div class="notebook-colors" role="group" aria-label="笔记本颜色">
+          />
+        </el-form-item>
+        <el-form-item label="主题色">
+          <div class="notebook-colors" role="group" aria-label="知识库颜色">
             <button
               v-for="color in NOTEBOOK_COLORS"
               :key="color.value"
@@ -323,21 +388,22 @@
               @click="notebookForm.color = color.value"
             >
               <span /><AppIcon v-if="notebookForm.color === color.value" name="check" :size="16" />
-            </button></div
-        ></el-form-item>
+            </button>
+          </div>
+        </el-form-item>
       </el-form>
-      <template #footer
-        ><el-button :disabled="savingNotebook" @click="notebookDialogVisible = false">取消</el-button
-        ><el-button class="notes-soft-button" :loading="savingNotebook" @click="saveNotebook">保存</el-button></template
-      >
+      <template #footer>
+        <el-button :disabled="savingNotebook" @click="notebookDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingNotebook" @click="saveNotebook">保存</el-button>
+      </template>
     </el-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
@@ -358,42 +424,35 @@ import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { confirmDanger } from '@/utils/confirm'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime, formatRelativeDay } from '@/utils/format'
-import { readStorage, writeStorage } from '@/utils/storage'
 
-type NotesTab = 'notes' | 'notebooks'
 type SourceGroup = '' | 'READING' | 'QUESTION'
-const PAGE_SIZE = 12
+const PAGE_SIZE = 15
 const NOTEBOOK_COLORS = [
+  { value: 'blue', hex: '#4075D6', label: '雾蓝色' },
+  { value: 'green', hex: '#228F7A', label: '松绿色' },
   { value: 'orange', hex: '#B96830', label: '暖橙色' },
-  { value: 'green', hex: '#448577', label: '松绿色' },
-  { value: 'blue', hex: '#4C7DA8', label: '雾蓝色' },
-  { value: 'purple', hex: '#836AA5', label: '紫藤色' },
-  { value: 'pink', hex: '#9A717D', label: '藕粉色' },
-  { value: 'gray', hex: '#737577', label: '石灰色' }
+  { value: 'purple', hex: '#7E65A3', label: '紫藤色' },
+  { value: 'pink', hex: '#A5637A', label: '藕粉色' },
+  { value: 'gray', hex: '#6B7280', label: '石灰色' }
 ]
 const notebookColor = (value?: string | null) =>
   NOTEBOOK_COLORS.find((color) => color.value === value) || NOTEBOOK_COLORS[0]!
+
 const route = useRoute()
 const router = useRouter()
 const noteWorkspace = useNoteWorkspace()
-const activeTab = ref<NotesTab>('notes')
 const notes = ref<PersonalNote[]>([])
 const total = ref(0)
 const currentPage = ref(1)
 const notebooks = ref<NoteNotebook[]>([])
 const selectedNotebook = ref<NoteNotebook | null>(null)
-const notebookLayout = ref<'list' | 'grid'>(readStorage('notes-notebook-layout') === 'list' ? 'list' : 'grid')
 const notesLoading = ref(true)
 const notebooksLoading = ref(true)
 const notesError = ref('')
-const notebooksError = ref('')
 const actionError = ref('')
 const keywordInput = ref('')
 const searchKeyword = ref('')
-const searchVisible = ref(false)
-const searchInput = ref<{ focus: () => void } | null>(null)
-const quickTabButton = ref<HTMLButtonElement | null>(null)
-const notebookTabButton = ref<HTMLButtonElement | null>(null)
+const searchInput = ref<HTMLInputElement | null>(null)
 const sourceGroup = ref<SourceGroup>('')
 const favoriteOnly = ref(false)
 const openingNoteId = ref<number | null>(null)
@@ -410,26 +469,40 @@ let notebooksRequest = 0
 let active = true
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-const showNotebookIndex = computed(() => activeTab.value === 'notebooks' && !selectedNotebook.value)
-const visibleLoading = computed(() => (showNotebookIndex.value ? notebooksLoading.value : notesLoading.value))
+const isStartView = computed(() => !selectedNotebook.value && !sourceGroup.value && !favoriteOnly.value)
 const hasNoteFilters = computed(() => Boolean(searchKeyword.value || sourceGroup.value || favoriteOnly.value))
-const filteredNotebooks = computed(() => {
-  const keyword = keywordInput.value.trim().toLocaleLowerCase()
-  return notebooks.value
-    .filter((book) => !keyword || book.name.toLocaleLowerCase().includes(keyword))
-    .slice()
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
-})
+
+const sortedNotebooks = computed(() =>
+  notebooks.value.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
+)
+
+const notebookNameMap = computed(() => new Map(notebooks.value.map((book) => [book.id, book.name])))
+
 const orderedNotes = computed(() =>
   notes.value
     .slice()
     .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
 )
-const noteTitle = (note: PersonalNote) => note.title?.trim() || '无标题小记'
+
+const noteTitle = (note: PersonalNote) => note.title?.trim() || '无标题文档'
 const notebookColorStyle = (color?: string | null) => ({ '--notebook-color': notebookColor(color).hex })
 
+const notebookDisplayName = (note: PersonalNote) => {
+  if (note.notebookId && notebookNameMap.value.has(note.notebookId)) {
+    return notebookNameMap.value.get(note.notebookId)!
+  }
+  if (note.sourceTitle?.trim()) return note.sourceTitle.trim()
+  return '随手记'
+}
+
+const formatDocTime = (value?: string) => {
+  if (!value) return '—'
+  const full = formatDateTime(value)
+  // YYYY-MM-DD HH:mm -> MM-DD HH:mm 像语雀一样的简洁时间列
+  return full.length >= 16 ? full.slice(5, 16) : full
+}
+
 async function loadNotes() {
-  if (showNotebookIndex.value) return
   const request = ++notesRequest
   notesLoading.value = true
   notesError.value = ''
@@ -442,8 +515,9 @@ async function loadNotes() {
     const response = await getNotesApi(params)
     if (!active || request !== notesRequest) return
     const result = response.data.data
-    if (!result || !Array.isArray(result.records) || !Number.isFinite(result.total))
-      throw new Error('未收到完整的小记列表，请重试')
+    if (!result || !Array.isArray(result.records) || !Number.isFinite(result.total)) {
+      throw new Error('未收到完整的文档列表，请重试')
+    }
     total.value = result.total
     const lastPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE))
     if (currentPage.value > lastPage) {
@@ -453,7 +527,7 @@ async function loadNotes() {
     }
     notes.value = result.records
   } catch (error) {
-    if (active && request === notesRequest) notesError.value = getErrorMessage(error, '小记暂时无法加载')
+    if (active && request === notesRequest) notesError.value = getErrorMessage(error, '文档暂时无法加载')
   } finally {
     if (active && request === notesRequest) notesLoading.value = false
   }
@@ -462,19 +536,17 @@ async function loadNotes() {
 async function loadNotebooks() {
   const request = ++notebooksRequest
   notebooksLoading.value = true
-  notebooksError.value = ''
   try {
     const response = await getNotebooksApi()
     if (!active || request !== notebooksRequest) return
-    if (!Array.isArray(response.data.data)) throw new Error('未收到完整的笔记本列表，请重试')
+    if (!Array.isArray(response.data.data)) throw new Error('未收到完整的知识库列表')
     notebooks.value = response.data.data
     if (selectedNotebook.value) {
       const refreshed = notebooks.value.find((book) => book.id === selectedNotebook.value?.id)
-      if (refreshed) selectedNotebook.value = refreshed
-      else leaveNotebook()
+      selectedNotebook.value = refreshed || null
     }
-  } catch (error) {
-    if (active && request === notebooksRequest) notebooksError.value = getErrorMessage(error, '笔记本暂时无法加载')
+  } catch {
+    // 知识库加载失败不阻断文档列表
   } finally {
     if (active && request === notebooksRequest) notebooksLoading.value = false
   }
@@ -484,99 +556,82 @@ async function refreshAll() {
   await Promise.allSettled([loadNotebooks(), loadNotes()])
 }
 
-function resetSearchState() {
-  clearTimeout(searchTimer)
-  keywordInput.value = ''
-  searchKeyword.value = ''
-  currentPage.value = 1
-}
-function changeTab(tab: NotesTab) {
-  if (activeTab.value === tab && !selectedNotebook.value) return
-  notesRequest++
-  activeTab.value = tab
+function selectNav(kind: 'all' | 'reading' | 'question' | 'favorite') {
   selectedNotebook.value = null
-  actionError.value = ''
-  resetSearchState()
-  sourceGroup.value = ''
-  favoriteOnly.value = false
-  if (tab === 'notes') void loadNotes()
-  else void loadNotebooks()
+  currentPage.value = 1
+  if (kind === 'all') {
+    sourceGroup.value = ''
+    favoriteOnly.value = false
+  } else if (kind === 'reading') {
+    sourceGroup.value = 'READING'
+    favoriteOnly.value = false
+  } else if (kind === 'question') {
+    sourceGroup.value = 'QUESTION'
+    favoriteOnly.value = false
+  } else {
+    sourceGroup.value = ''
+    favoriteOnly.value = true
+  }
+  void loadNotes()
 }
-function handleTabKey(event: KeyboardEvent) {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-  const target =
-    event.key === 'Home'
-      ? 'notes'
-      : event.key === 'End'
-        ? 'notebooks'
-        : activeTab.value === 'notes'
-          ? 'notebooks'
-          : 'notes'
-  changeTab(target)
-  void nextTick(() => (target === 'notes' ? quickTabButton.value : notebookTabButton.value)?.focus())
-}
-function setNotebookLayout(layout: 'list' | 'grid') {
-  notebookLayout.value = layout
-  writeStorage('notes-notebook-layout', layout)
-}
+
 function enterNotebook(book: NoteNotebook) {
-  resetSearchState()
+  selectedNotebook.value = book
   sourceGroup.value = ''
   favoriteOnly.value = false
-  selectedNotebook.value = book
-  void loadNotes()
-}
-function leaveNotebook() {
-  notesRequest++
-  selectedNotebook.value = null
-  activeTab.value = 'notebooks'
-  resetSearchState()
-}
-function changeSourceGroup(group: SourceGroup) {
-  sourceGroup.value = group
   currentPage.value = 1
   void loadNotes()
 }
+
+function resetSubFilters() {
+  sourceGroup.value = ''
+  favoriteOnly.value = false
+  currentPage.value = 1
+  void loadNotes()
+}
+
+function changeSourceGroup(group: SourceGroup) {
+  sourceGroup.value = sourceGroup.value === group ? '' : group
+  currentPage.value = 1
+  void loadNotes()
+}
+
 function toggleFavoriteFilter() {
   favoriteOnly.value = !favoriteOnly.value
   currentPage.value = 1
   void loadNotes()
 }
+
 function resetNoteFilters() {
-  resetSearchState()
+  clearTimeout(searchTimer)
+  keywordInput.value = ''
+  searchKeyword.value = ''
   sourceGroup.value = ''
   favoriteOnly.value = false
+  currentPage.value = 1
   void loadNotes()
 }
+
 function scheduleSearch() {
   clearTimeout(searchTimer)
-  if (showNotebookIndex.value) return
-  searchTimer = setTimeout(applySearch, 300)
+  searchTimer = setTimeout(applySearch, 280)
 }
+
 function applySearch() {
   clearTimeout(searchTimer)
   searchKeyword.value = keywordInput.value.trim()
   currentPage.value = 1
   void loadNotes()
 }
+
 function clearSearch() {
-  resetSearchState()
+  clearTimeout(searchTimer)
+  keywordInput.value = ''
+  searchKeyword.value = ''
+  currentPage.value = 1
   void loadNotes()
 }
-async function toggleSearch() {
-  if (searchVisible.value) {
-    searchInput.value?.focus()
-    return
-  }
-  searchVisible.value = true
-  await nextTick()
-  searchInput.value?.focus()
-}
-function closeSearch() {
-  searchVisible.value = false
-  clearSearch()
-}
+
 function changePage(page: number) {
   currentPage.value = page
   void loadNotes()
@@ -589,11 +644,12 @@ async function openExistingNote(id: number) {
   try {
     await noteWorkspace.openNote(id)
   } catch (error) {
-    actionError.value = getErrorMessage(error, '小记没有打开，请重试')
+    actionError.value = getErrorMessage(error, '文档没有打开，请重试')
   } finally {
     openingNoteId.value = null
   }
 }
+
 async function startNote() {
   if (creatingNote.value) return
   creatingNote.value = true
@@ -601,15 +657,12 @@ async function startNote() {
   try {
     await noteWorkspace.createNote({ sourceType: 'GENERAL' }, selectedNotebook.value?.id)
   } catch (error) {
-    actionError.value = getErrorMessage(error, '暂时无法新建小记')
+    actionError.value = getErrorMessage(error, '暂时无法新建文档')
   } finally {
     creatingNote.value = false
   }
 }
-function handleCreate() {
-  if (showNotebookIndex.value) openNotebookDialog()
-  else void startNote()
-}
+
 async function handleNoteCommand(command: string, note: PersonalNote) {
   if (command === 'open') return openExistingNote(note.id)
   if (noteBusyIds.has(note.id)) return
@@ -619,7 +672,7 @@ async function handleNoteCommand(command: string, note: PersonalNote) {
     try {
       const res = await generateFlashcardsFromNoteApi(note.id, 6)
       const count = res.data.data?.createdCount ?? 0
-      ElMessage.success(count > 0 ? `已从笔记生成 ${count} 张闪卡，可在间隔复习中刷背` : '该笔记要点已转过闪卡')
+      ElMessage.success(count > 0 ? `已从文档生成 ${count} 张闪卡，可在间隔复习中刷背` : '该文档要点已转过闪卡')
       void router.push('/review')
     } catch (error) {
       actionError.value = getErrorMessage(error, '生成闪卡失败，请稍后重试')
@@ -628,7 +681,7 @@ async function handleNoteCommand(command: string, note: PersonalNote) {
     }
     return
   }
-  if (command === 'delete' && !(await confirmDanger(`删除“${noteTitle(note)}”？`, { title: '删除小记' }))) return
+  if (command === 'delete' && !(await confirmDanger(`删除“${noteTitle(note)}”？`, { title: '删除文档' }))) return
   if (!['favorite', 'delete'].includes(command)) return
   noteBusyIds.add(note.id)
   actionError.value = ''
@@ -639,13 +692,14 @@ async function handleNoteCommand(command: string, note: PersonalNote) {
   } catch (error) {
     actionError.value = getErrorMessage(
       error,
-      command === 'favorite' ? '置顶状态没有保存，请重试' : '小记没有删除，请重试'
+      command === 'favorite' ? '置顶状态没有保存，请重试' : '文档没有删除，请重试'
     )
     if (command === 'favorite') await loadNotes()
   } finally {
     noteBusyIds.delete(note.id)
   }
 }
+
 function openNotebookDialog(book?: NoteNotebook) {
   editingNotebook.value = book || null
   notebookForm.name = book?.name || ''
@@ -653,15 +707,16 @@ function openNotebookDialog(book?: NoteNotebook) {
   notebookFormError.value = ''
   notebookDialogVisible.value = true
 }
+
 async function saveNotebook() {
   if (savingNotebook.value) return
   const name = notebookForm.name.trim()
   if (!name) {
-    notebookFormError.value = '请输入笔记本名称'
+    notebookFormError.value = '请输入知识库名称'
     return
   }
   if (name.length > 60) {
-    notebookFormError.value = '笔记本名称最多 60 个字符'
+    notebookFormError.value = '知识库名称最多 60 个字符'
     return
   }
   savingNotebook.value = true
@@ -673,11 +728,12 @@ async function saveNotebook() {
     notebookDialogVisible.value = false
     await refreshAll()
   } catch (error) {
-    notebookFormError.value = getErrorMessage(error, '笔记本没有保存，请重试')
+    notebookFormError.value = getErrorMessage(error, '知识库没有保存，请重试')
   } finally {
     savingNotebook.value = false
   }
 }
+
 async function handleNotebookCommand(command: string, book: NoteNotebook) {
   if (notebookBusyIds.has(book.id)) return
   if (command === 'rename') {
@@ -686,17 +742,18 @@ async function handleNotebookCommand(command: string, book: NoteNotebook) {
   }
   if (
     command !== 'delete' ||
-    !(await confirmDanger(`删除“${book.name}”后，其中的小记仍会保留在全部小记中。`, { title: '删除笔记本' }))
-  )
+    !(await confirmDanger(`删除“${book.name}”后，其中的文档仍会保留在全部文档中。`, { title: '删除知识库' }))
+  ) {
     return
+  }
   notebookBusyIds.add(book.id)
   actionError.value = ''
   try {
     await deleteNotebookApi(book.id)
-    if (selectedNotebook.value?.id === book.id) leaveNotebook()
+    if (selectedNotebook.value?.id === book.id) selectedNotebook.value = null
     await refreshAll()
   } catch (error) {
-    actionError.value = getErrorMessage(error, '笔记本没有删除，请重试')
+    actionError.value = getErrorMessage(error, '知识库没有删除，请重试')
   } finally {
     notebookBusyIds.delete(book.id)
   }
@@ -724,385 +781,667 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.notes-view {
-  max-width: 1120px;
-  padding-bottom: 112px;
+.notes-workspace {
+  max-width: 1180px;
 }
-.notes-header,
-.notes-header__actions,
-.notes-tabs,
-.notebook-layout,
-.notes-search,
-.notes-filters,
-.notes-dock,
-.notebook-heading {
-  display: flex;
-  align-items: center;
-}
-.notes-header {
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-.notes-tabs {
-  gap: 24px;
-}
-.notes-tabs button {
-  min-height: 48px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 25px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.notes-tabs button[aria-selected='true'] {
-  color: var(--text);
-  font-weight: 700;
-}
-.notes-header__actions {
-  gap: 8px;
-}
-.notes-icon-button,
-.notebook-layout button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 44px;
-  width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.notes-icon-button:hover:not(:disabled),
-.notebook-layout button:hover {
+
+.yuque-shell {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: calc(100dvh - 148px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
   background: var(--panel);
-  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
-.notes-icon-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.notebook-layout {
-  padding: 2px;
-  border-radius: 13px;
+
+/* 左侧栏（语雀极简浅灰底） */
+.yuque-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 12px;
+  border-right: 1px solid var(--line);
   background: var(--bg-secondary);
 }
-.notebook-layout button[aria-pressed='true'] {
-  background: var(--panel);
-  color: var(--text);
-}
-.notes-view button:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 3px;
-}
-.notes-search {
-  gap: 8px;
-  margin-bottom: 18px;
-}
-.notes-search :deep(.el-input__wrapper) {
-  min-height: 46px;
-  border-radius: 14px;
-  box-shadow: none;
-}
-.notes-filters {
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: -4px 0 18px;
-}
-.notes-filters button {
-  display: inline-flex;
+
+.yuque-sidebar__search-row {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 0 12px;
+  gap: 6px;
+}
+
+.yuque-search-box {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.yuque-search-box:focus-within {
+  border-color: var(--line-strong);
+}
+
+.yuque-search-box input {
+  flex: 1;
+  min-width: 0;
   border: 0;
-  border-radius: 12px;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.yuque-search-box__clear {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
   background: transparent;
   color: var(--muted);
-  font: inherit;
-  font-size: 14px;
   cursor: pointer;
 }
-.notes-filters button[aria-pressed='true'] {
+
+.yuque-plus-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.yuque-plus-btn:hover:not(:disabled) {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.yuque-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.yuque-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.yuque-nav__item:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+
+.yuque-nav__item.is-active {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.yuque-kb-section {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.yuque-kb-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 6px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.yuque-kb-section__add {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.yuque-kb-section__add:hover {
   background: var(--panel);
   color: var(--text);
 }
-.notes-filters button:last-of-type[aria-pressed='true'] {
-  background: var(--brand-light);
-  color: var(--brand);
-}
-.notes-sort-label {
-  margin-left: auto;
-  padding-left: 10px;
+
+.yuque-kb-empty {
+  padding: 12px 10px;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.6;
 }
+
+.yuque-kb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.yuque-kb-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 9px;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.yuque-kb-item:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.yuque-kb-item.is-active {
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.yuque-kb-item__btn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yuque-kb-item.is-active .yuque-kb-item__btn {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.yuque-kb-item__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--notebook-color) 14%, var(--panel));
+  color: var(--notebook-color);
+}
+
+.yuque-kb-item__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yuque-kb-item__count {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yuque-kb-item__more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.yuque-kb-item:hover .yuque-kb-item__more,
+.yuque-kb-item.is-active .yuque-kb-item__more,
+.yuque-kb-item__more:focus-visible {
+  opacity: 1;
+}
+
+.yuque-kb-item__more:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+/* 右侧主区 */
+.yuque-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  padding: 24px 30px 32px;
+  background: var(--panel);
+}
+
+.yuque-section-title {
+  margin: 0 0 14px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.yuque-action-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.yuque-action-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.yuque-action-card:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.yuque-action-card:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.yuque-action-card__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+.yuque-action-card__icon--blue {
+  background: color-mix(in srgb, #4075d6 12%, var(--panel));
+  color: #4075d6;
+}
+
+.yuque-action-card__icon--mint {
+  background: color-mix(in srgb, #228f7a 12%, var(--panel));
+  color: #228f7a;
+}
+
+.yuque-action-card__icon--amber {
+  background: color-mix(in srgb, #b88016 12%, var(--panel));
+  color: #b88016;
+}
+
+.yuque-action-card__icon--teal {
+  background: color-mix(in srgb, #238697 12%, var(--panel));
+  color: #238697;
+}
+
+.yuque-action-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.yuque-action-card__body strong {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.yuque-action-card__body small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yuque-kb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.yuque-kb-header__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.yuque-kb-header__badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--notebook-color) 14%, var(--panel));
+  color: var(--notebook-color);
+}
+
+.yuque-kb-header h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.yuque-kb-header p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.yuque-kb-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 文档表格区 */
+.yuque-docs-header {
+  margin-bottom: 8px;
+}
+
+.yuque-docs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.yuque-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-secondary);
+}
+
+.yuque-filter-pills button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.yuque-filter-pills button.is-active {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.yuque-refresh-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.yuque-refresh-btn:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.yuque-refresh-btn .is-loading {
+  animation: zx-spin 0.8s linear infinite;
+}
+
+.yuque-doc-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.yuque-doc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(90px, 0.7fr) 104px 34px;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 8px 0 6px;
+  border-bottom: 1px solid var(--line-subtle, var(--line));
+  border-radius: 8px;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.yuque-doc-row:hover {
+  background: var(--panel-hover);
+}
+
+.yuque-doc-row__main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 50px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yuque-doc-row__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: #4075d6;
+}
+
+.yuque-doc-row__pin {
+  display: inline-flex;
+  flex: none;
+  color: var(--brand);
+}
+
+.yuque-doc-row__title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yuque-doc-row__kb {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yuque-doc-row__time {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.yuque-doc-row__more {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.yuque-doc-row:hover .yuque-doc-row__more,
+.yuque-doc-row__more:focus-visible {
+  opacity: 1;
+}
+
+.yuque-doc-row__more:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.yuque-doc-row--skeleton {
+  grid-template-columns: 1fr 120px 80px;
+}
+
+.yuque-doc-sk-title {
+  height: 15px;
+  width: 68%;
+  border-radius: 5px;
+}
+
+.yuque-doc-sk-meta,
+.yuque-doc-sk-time {
+  height: 13px;
+  border-radius: 5px;
+}
+
 .notes-action-error {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 0 16px;
-  padding: 4px 8px 4px 16px;
-  border-radius: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
   background: var(--red-soft);
   color: var(--red);
-  font-size: 14px;
-  overflow-wrap: anywhere;
+  font-size: 13px;
 }
-.notes-action-error .notes-icon-button {
-  color: inherit;
-}
-.notebook-grid {
+
+.notes-close-btn {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.note-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--panel);
-  list-style: none;
-}
-.note-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 56px;
-  padding: 0 8px 0 16px;
-}
-.note-row + .note-row {
-  border-top: 1px solid var(--line);
-}
-.note-row:hover {
-  background: var(--panel-hover);
-}
-.note-row__open {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  min-height: 44px;
+  place-items: center;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
 }
-.note-row__open:disabled {
-  cursor: wait;
-}
-.note-row__title {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 16px;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.note-row__pin {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  color: var(--brand);
-}
-.note-row__skeleton {
-  display: block;
-  width: min(64%, 260px);
-  height: 14px;
-  border-radius: 4px;
-}
-.notes-view :deep(.icon-menu-button) {
-  width: 44px;
-  height: 44px;
-}
+
 .notes-empty {
-  min-height: 320px;
-  border-radius: 18px;
-  background: var(--panel);
+  min-height: 260px;
 }
+
 .notes-pagination {
   display: flex;
   justify-content: center;
-  margin-top: 24px;
+  margin-top: 20px;
 }
-.notebook-grid--list {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  overflow: hidden;
-  border-radius: 18px;
-  background: var(--panel);
-}
-.notebook-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 20px 14px 20px 20px;
-  border-radius: 18px;
-  background: var(--panel);
-}
-.notebook-grid--list .notebook-card {
-  border-radius: 0;
-}
-.notebook-grid--list .notebook-card + .notebook-card {
-  border-top: 1px solid var(--line);
-}
-.notebook-card__open {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-.notebook-cover,
-.notebook-heading__cover {
-  display: grid;
-  place-items: center;
-  flex: 0 0 56px;
-  width: 56px;
-  height: 72px;
-  border-left: 4px solid color-mix(in srgb, var(--notebook-color) 45%, var(--panel));
-  border-radius: 4px 11px 11px 4px;
-  background: color-mix(in srgb, var(--notebook-color) 12%, var(--panel));
-  color: var(--notebook-color);
-}
-.notebook-card__text {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-.notebook-card__text strong {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.notebook-card__text > span,
-.notebook-card__text time {
-  color: var(--muted);
-  font-size: 12px;
-}
-.notebook-heading {
-  gap: 14px;
-  margin: 0 0 20px;
-  padding: 18px 12px;
-  border-radius: 16px;
-  background: var(--panel);
-}
-.notebook-heading > div:not(.el-dropdown) {
-  flex: 1;
-  min-width: 0;
-}
-.notebook-heading h2 {
-  margin: 0;
-  font-size: 20px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.notebook-heading p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-.notebook-heading__cover {
-  flex-basis: 44px;
-  width: 44px;
-  height: 56px;
-}
-.notes-dock {
-  position: fixed;
-  z-index: 35;
-  bottom: calc(24px + env(safe-area-inset-bottom));
-  left: 50%;
-  gap: 8px;
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel);
-  box-shadow: 0 8px 28px rgb(24 34 29 / 12%);
-  transform: translateX(-50%);
-}
-.notes-dock button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-width: 94px;
-  min-height: 48px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-.notes-dock .notes-dock__create {
-  color: var(--brand);
-}
-.notes-dock button:hover {
-  background: var(--bg-secondary);
-}
-.notes-dock button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-.notes-dock__divider {
-  width: 1px;
-  height: 26px;
-  background: var(--line);
-}
-.notes-soft-button {
-  --el-button-text-color: var(--brand);
-  --el-button-bg-color: var(--brand-light);
-  --el-button-border-color: transparent;
-  --el-button-hover-text-color: var(--brand);
-  --el-button-hover-bg-color: var(--brand-soft);
-  --el-button-hover-border-color: transparent;
-  min-height: 44px;
-  box-shadow: none;
-}
+
 .notebook-colors {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
+
 .notebook-colors button {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 50%;
@@ -1110,101 +1449,62 @@ onBeforeUnmount(() => {
   color: var(--text);
   cursor: pointer;
 }
+
 .notebook-colors button[aria-pressed='true'] {
   border-color: var(--notebook-color);
 }
+
 .notebook-colors button > span {
   position: absolute;
   inset: 5px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--notebook-color) 23%, var(--panel));
+  background: color-mix(in srgb, var(--notebook-color) 24%, var(--panel));
 }
+
 .notebook-colors button :deep(.app-icon) {
   z-index: 1;
 }
-.notes-skeleton-title,
-.notes-skeleton-line {
-  display: block;
-  border-radius: 5px;
-}
-.notes-skeleton-title {
-  width: 64%;
-  height: 20px;
-}
-.notes-skeleton-line {
-  width: 100%;
-  height: 13px;
-}
-.notebook-card--skeleton {
-  grid-template-columns: 56px minmax(0, 1fr);
-  gap: 16px;
-}
-.notebook-card--skeleton > div {
-  display: grid;
-  gap: 12px;
-}
-.notebook-skeleton-cover {
-  width: 56px;
-  height: 72px;
-  border-radius: 10px;
-}
-@media (min-width: 1180px) {
-  .notebook-grid:not(.notebook-grid--list) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+@media (max-width: 1080px) {
+  .yuque-action-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 760px) {
-  .notes-header {
-    gap: 8px;
-    margin-bottom: 20px;
-  }
-  .notes-tabs {
-    gap: 22px;
-  }
-  .notes-tabs button {
-    font-size: 24px;
-  }
-  .notes-header__actions {
-    gap: 2px;
-  }
-  .notebook-layout {
-    gap: 0;
-    padding: 0;
-    background: transparent;
-  }
-  .notebook-grid {
+
+@media (max-width: 820px) {
+  .yuque-shell {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    min-height: auto;
   }
-  .notebook-grid--list {
-    gap: 0;
+  .yuque-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
   }
-  .notes-filters {
-    gap: 1px;
-    margin-bottom: 14px;
+  .yuque-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
   }
-  .notes-filters button {
-    padding-inline: 9px;
-    font-size: 13px;
+  .yuque-nav__item {
+    width: auto;
   }
-  .notes-sort-label {
+  .yuque-kb-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .yuque-kb-item__more,
+  .yuque-doc-row__more {
+    opacity: 1;
+  }
+  .yuque-main {
+    padding: 18px 16px 24px;
+  }
+  .yuque-doc-row {
+    grid-template-columns: minmax(0, 1fr) 88px 30px;
+  }
+  .yuque-doc-row__kb {
     display: none;
-  }
-  .notebook-card {
-    padding: 17px 12px 17px 18px;
-  }
-  .notebook-heading {
-    gap: 10px;
-    padding: 14px 6px;
-  }
-  .notebook-heading h2 {
-    font-size: 18px;
-  }
-  .notes-dock {
-    bottom: calc(22px + env(safe-area-inset-bottom));
-  }
-  .notes-dock button {
-    min-width: 90px;
   }
 }
 </style>

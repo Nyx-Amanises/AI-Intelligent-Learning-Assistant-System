@@ -16,17 +16,29 @@
     <template #footer><slot name="footer" /></template>
   </el-drawer>
   <Teleport v-else to="body">
-    <aside
-      v-if="modelValue"
-      class="note-editor-drawer note-desktop-panel"
-      aria-label="学习笔记"
-      :style="{ zIndex }"
-      @keydown.esc.stop="beforeClose()"
-    >
-      <header class="el-drawer__header"><slot name="header" /></header>
-      <div class="el-drawer__body"><slot /></div>
-      <footer class="el-drawer__footer"><slot name="footer" /></footer>
-    </aside>
+    <transition name="note-modal-fade">
+      <div
+        v-if="modelValue"
+        class="note-modal-overlay"
+        :class="{ 'note-modal-overlay--fullscreen': fullscreen }"
+        :style="{ zIndex }"
+        @click.self="beforeClose()"
+      >
+        <section
+          class="note-editor-drawer note-desktop-modal"
+          :class="{ 'note-desktop-modal--fullscreen': fullscreen }"
+          role="dialog"
+          aria-modal="true"
+          aria-label="学习笔记"
+          tabindex="-1"
+          @keydown.esc.stop="beforeClose()"
+        >
+          <header class="el-drawer__header"><slot name="header" /></header>
+          <div class="el-drawer__body"><slot /></div>
+          <footer class="el-drawer__footer"><slot name="footer" /></footer>
+        </section>
+      </div>
+    </transition>
   </Teleport>
 </template>
 
@@ -34,11 +46,15 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useZIndex } from 'element-plus'
 
-const props = defineProps<{
-  modelValue: boolean
-  compact: boolean
-  beforeClose: (done?: () => void) => void | Promise<void>
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    compact: boolean
+    fullscreen?: boolean
+    beforeClose: (done?: () => void) => void | Promise<void>
+  }>(),
+  { fullscreen: false }
+)
 const { nextZIndex } = useZIndex()
 const zIndex = ref(nextZIndex())
 const viewportHeight = ref(window.innerHeight)
@@ -71,21 +87,82 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
-.note-desktop-panel {
+.note-modal-overlay {
   position: fixed;
-  inset: 0 0 0 auto;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(15 23 20 / 32%);
+  backdrop-filter: blur(2px);
+}
+.note-modal-overlay--fullscreen {
+  padding: 0;
+}
+.note-desktop-modal {
   display: flex;
   flex-direction: column;
-  width: 460px;
+  width: min(940px, calc(100vw - 48px));
+  height: min(88dvh, 860px);
   max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+  outline: none;
   box-sizing: border-box;
+  transition:
+    width 0.18s var(--ease-out),
+    height 0.18s var(--ease-out),
+    border-radius 0.18s var(--ease-out);
 }
-.note-desktop-panel > .el-drawer__body {
-  flex: 1;
-  overflow: auto;
+.note-desktop-modal--fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
 }
-.note-desktop-panel > .el-drawer__header,
-.note-desktop-panel > .el-drawer__footer {
+.note-desktop-modal > .el-drawer__header {
   flex: 0 0 auto;
+  margin-bottom: 0;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.note-desktop-modal > .el-drawer__body {
+  flex: 1;
+  min-height: 0;
+  padding: 24px 32px 40px;
+  overflow: auto;
+  background: var(--panel);
+}
+.note-desktop-modal > .el-drawer__footer {
+  flex: 0 0 auto;
+  padding: 10px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.note-desktop-modal .note-editor-document {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.note-modal-fade-enter-active,
+.note-modal-fade-leave-active {
+  transition: opacity 0.16s ease;
+}
+.note-modal-fade-enter-from,
+.note-modal-fade-leave-to {
+  opacity: 0;
+}
+.note-modal-fade-enter-active .note-desktop-modal,
+.note-modal-fade-leave-active .note-desktop-modal {
+  transition: transform 0.18s var(--ease-out);
+}
+.note-modal-fade-enter-from .note-desktop-modal,
+.note-modal-fade-leave-to .note-desktop-modal {
+  transform: translateY(8px) scale(0.985);
 }
 </style>
