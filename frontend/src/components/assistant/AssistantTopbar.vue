@@ -84,6 +84,29 @@
     <div class="assistant-topbar__actions">
       <button
         type="button"
+        class="assistant-top-button"
+        :aria-label="maximized ? '缩小 AI 助手窗口' : '放大 AI 助手窗口'"
+        :title="maximized ? '还原窗口' : '放大窗口'"
+        :aria-pressed="maximized"
+        @click="emit('toggle-maximize')"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path v-if="maximized" d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6" />
+          <path v-else d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
+        </svg>
+      </button>
+      <button
+        type="button"
         class="assistant-top-button assistant-top-button--close"
         :aria-label="`关闭${ASSISTANT_NAME}`"
         title="关闭窗口"
@@ -108,6 +131,7 @@ const props = defineProps<{
   sidebarCollapsed?: boolean
   mobileSidebarOpen: boolean
   draggable?: boolean
+  maximized?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -117,6 +141,7 @@ const emit = defineEmits<{
   (event: 'create-session'): void
   (event: 'refresh'): void
   (event: 'close'): void
+  (event: 'toggle-maximize'): void
   (event: 'drag-start', pointerEvent: PointerEvent): void
 }>()
 
@@ -253,7 +278,7 @@ defineExpose({ menuButtonRef })
 
 @media (max-width: 900px) {
   .assistant-topbar {
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
     min-height: 52px;
     margin-bottom: 4px;
   }

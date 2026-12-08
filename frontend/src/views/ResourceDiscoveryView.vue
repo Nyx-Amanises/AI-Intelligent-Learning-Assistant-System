@@ -437,6 +437,15 @@ const toggleBookmark = async (item: ResourceVO) => {
     await setResourceBookmarkApi(item.id, !previous)
     if (disposed) return
     updateBookmark(item.id, !previous, false)
+    ElMessage.success(
+      previous
+        ? item.resourceType === 'INTERNAL'
+          ? '已取消收藏，资料库中已添加的资料仍会保留'
+          : '已从收藏资料中移除'
+        : item.resourceType === 'INTERNAL'
+          ? '已收藏并加入资料库'
+          : '已加入资料库的收藏资料，可继续前往原站阅读'
+    )
     if (activeTab.value === 'bookmarks') {
       if (previous) await reloadAfterRemoval(item.id)
       else await loadResources()

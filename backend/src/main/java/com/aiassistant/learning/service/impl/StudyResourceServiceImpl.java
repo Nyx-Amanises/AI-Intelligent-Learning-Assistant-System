@@ -74,11 +74,17 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         requireUser(userId);
         requireId(resourceId);
         if (bookmarked) {
-            // Use the same resource lock as publication/import so withdrawal cannot race with adding a bookmark.
-            requirePublished(resourceMapper.lockById(resourceId));
-            userResourceMapper.ensureLink(userId, resourceId);
+            // Saving a hosted resource also adds its readable copy to the user's material library.
+            // Both writes share the transaction and resource lock, so retries cannot create duplicate copies.
+            StudyResource resource = requirePublished(resourceMapper.lockById(resourceId));
+            if ("INTERNAL".equals(resource.getResourceType())) {
+                importPublishedMaterial(userId, resource);
+            } else {
+                // External resources remain links in the library's saved collection, never fabricated lesson text.
+                userResourceMapper.ensureLink(userId, resourceId);
+            }
         }
-        // Unbookmarking remains possible after withdrawal and does not reveal resource metadata.
+        // Removing a bookmark must not delete the user's imported copy, notes, or generated exercises.
         userResourceMapper.setBookmarked(userId, resourceId, bookmarked);
     }
 
@@ -88,6 +94,11 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         requireUser(userId);
         requireId(resourceId);
         StudyResource resource = requirePublished(resourceMapper.lockById(resourceId));
+        return importPublishedMaterial(userId, resource);
+    }
+
+    private Long importPublishedMaterial(Long userId, StudyResource resource) {
+        Long resourceId = resource.getId();
         if (!isImportable(resource)) {
             throw new BusinessException("该资源仅支持前往原站学习，不能导入");
         }

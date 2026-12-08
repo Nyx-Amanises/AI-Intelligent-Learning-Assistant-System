@@ -51,6 +51,7 @@ describe('assistantTypewriter', () => {
       role: 'ASSISTANT',
       reasoningJson: JSON.stringify({
         interactionMode: 'STUDY_QA',
+        thinkingSource: 'PROVIDER',
         thinkingText: '1. 分析问题\n2. 检索知识点',
         thinkingDurationMs: 2400
       })
@@ -59,6 +60,27 @@ describe('assistantTypewriter', () => {
     expect(info).toEqual({
       text: '1. 分析问题\n2. 检索知识点',
       durationMs: 2400
+    })
+  })
+
+  it('does not present unverified legacy or simulated reasoning as model thinking', () => {
+    const base = { id: 1, role: 'ASSISTANT' }
+    expect(
+      extractMessageThinking({
+        ...base,
+        reasoningJson: JSON.stringify({ thinkingText: '自动生成的思考', thinkingDurationMs: 100 })
+      })
+    ).toBeNull()
+    expect(extractMessageThinking({ ...base, modelName: 'mock-chat', thinkingText: '模拟思考' })).toBeNull()
+    expect(
+      extractMessageThinking({
+        ...base,
+        reasoningJson: JSON.stringify({ thinkingSource: 'FALLBACK', thinkingText: '模拟思考' })
+      })
+    ).toBeNull()
+    expect(extractMessageThinking({ ...base, thinkingText: '原生流式增量', thinkingDurationMs: 0 })).toEqual({
+      text: '原生流式增量',
+      durationMs: 0
     })
   })
 })

@@ -247,13 +247,10 @@ public class AssistantServiceImpl implements AssistantService {
         AssistantSession session = getOwnedSessionForUpdate(userId, sessionId);
         AssistantMessage userMessage = persistUserMessage(userId, session, request);
         List<AiChatService.ChatMessage> history = conversationHistory.loadBefore(userId, sessionId, userMessage.getId());
-        AssistantAgentOrchestrator.AssistantAgentResult agentResult = assistantAgentOrchestrator.respond(
-                userId,
-                session,
-                request.getContentText().trim(),
-                request.getModelName(),
-                history
-        );
+        AssistantAgentOrchestrator.AssistantAgentResult agentResult = Boolean.TRUE.equals(request.getWebSearch())
+                || Boolean.TRUE.equals(request.getDeepThinking())
+                ? respondWithOptions(userId, session, request, history)
+                : assistantAgentOrchestrator.respond(userId, session, request.getContentText().trim(), request.getModelName(), history);
 
         AssistantMessage assistantMessage = new AssistantMessage();
         assistantMessage.setSessionId(session.getId());
@@ -276,6 +273,38 @@ public class AssistantServiceImpl implements AssistantService {
         assistantSessionMapper.updateById(session);
 
         return buildChatReplyVO(session, userMessage, assistantMessage, toolCalls, agentResult.usedMemories());
+    }
+
+    /** 同步接口与 SSE 使用相同的按需搜索及真实推理选项。 */
+    private AssistantAgentOrchestrator.AssistantAgentResult respondWithOptions(Long userId, AssistantSession session,
+            AssistantMessageSendRequest request, List<AiChatService.ChatMessage> history) {
+        var prepared = prepareWebSearch(assistantAgentOrchestrator.prepare(userId, session,
+                request.getContentText().trim(), request.getModelName(), history), request);
+        StringBuilder answer = new StringBuilder();
+        StringBuilder thinking = new StringBuilder();
+        long[] times = {0L, 0L};
+        if (prepared.useModel()) {
+            boolean deepThinking = !Boolean.FALSE.equals(request.getDeepThinking());
+            aiChatService.streamChat(prepared.systemPrompt(), prepared.messages(), prepared.modelName(), 0.3,
+                    delta -> {
+                        if (times[0] > 0L && times[1] == 0L) times[1] = System.currentTimeMillis();
+                        if (delta != null) answer.append(delta);
+                    }, deepThinking ? delta -> {
+                        if (delta == null || delta.isEmpty()) return;
+                        if (times[0] == 0L) times[0] = System.currentTimeMillis();
+                        thinking.append(delta);
+                    } : null, deepThinking);
+        } else if (StringUtils.hasText(prepared.fallbackReply())) {
+            answer.append(prepared.fallbackReply());
+        }
+        if (times[0] > 0L && times[1] == 0L) times[1] = System.currentTimeMillis();
+        if (!StringUtils.hasText(answer)) throw new BusinessException("AI 返回内容为空");
+        String reply = answer.toString().trim();
+        assistantAgentOrchestrator.captureConversationMemory(userId, session, request.getContentText().trim(), reply);
+        return new AssistantAgentOrchestrator.AssistantAgentResult(reply,
+                mergeThinkingIntoReasoningJson(prepared.reasoningJson(), thinking.toString().trim(),
+                        times[0] > 0L ? Math.max(0L, times[1] - times[0]) : null),
+                prepared.toolPlanJson(), prepared.modelName(), prepared.toolExecutions(), prepared.usedMemories());
     }
 
     /**
@@ -357,12 +386,6 @@ public class AssistantServiceImpl implements AssistantService {
         return userMessage;
     }
 
-    /** 开启深度思考且非原生推理模型时的轻量引导提示词。 */
-    private static final String DEEP_THINKING_GUIDANCE = """
-            【思考过程要求】
-            如果你本身不具备独立的 reasoning_content 思考字段，请先用 <think>...</think> 包裹简洁清晰的推理思考过程（3~6 条要点，说明审题思路、关键知识点拆解与组织策略），紧接 </think> 后输出正式、清晰、有条理的学习回答；不要在正式回答中重复思考标签。
-            """;
-
     /**
      * 在线程池中执行流式助手回复。
      */
@@ -378,28 +401,20 @@ public class AssistantServiceImpl implements AssistantService {
         StringBuilder assistantReplyBuilder = new StringBuilder();
         StringBuilder reasoningBuilder = new StringBuilder();
         boolean deepThinkingEnabled = !Boolean.FALSE.equals(request.getDeepThinking());
-        boolean webSearchEnabled = Boolean.TRUE.equals(request.getWebSearch());
         long[] thinkingStartMs = new long[] {0L};
         long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
         AssistantAgentOrchestrator.AssistantPreparedResult effectivePrepared = preparedResult;
-        AssistantWebSearchService.WebSearchOutcome webSearchOutcome = null;
         try {
             sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
 
-            if (webSearchEnabled && webSearchService != null) {
-                webSearchOutcome = webSearchService.search(request.getContentText().trim());
-                effectivePrepared = enrichPreparedWithWebSearch(preparedResult, webSearchOutcome);
-            }
+            effectivePrepared = prepareWebSearch(preparedResult, request);
 
             sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
 
             if (effectivePrepared.useModel()) {
-                String systemPrompt = deepThinkingEnabled
-                        ? appendDeepThinkingGuidance(effectivePrepared.systemPrompt())
-                        : effectivePrepared.systemPrompt();
                 aiChatService.streamChat(
-                        systemPrompt,
+                        effectivePrepared.systemPrompt(),
                         effectivePrepared.messages(),
                         effectivePrepared.modelName(),
                         0.3,
@@ -416,17 +431,10 @@ public class AssistantServiceImpl implements AssistantService {
                                     }
                                     appendReasoningDelta(emitter, reasoningBuilder, reasoningDelta);
                                 }
-                                : null
+                                : null,
+                        deepThinkingEnabled
                 );
             } else {
-                if (deepThinkingEnabled) {
-                    String fallbackThought = buildFallbackThinkingSummary(effectivePrepared, request.getContentText());
-                    if (StringUtils.hasText(fallbackThought)) {
-                        thinkingStartMs[0] = System.currentTimeMillis();
-                        emitReasoningChunks(emitter, reasoningBuilder, fallbackThought);
-                        thinkingEndMs[0] = System.currentTimeMillis();
-                    }
-                }
                 emitFallbackReply(emitter, assistantReplyBuilder, effectivePrepared.fallbackReply());
             }
 
@@ -434,7 +442,7 @@ public class AssistantServiceImpl implements AssistantService {
                 thinkingEndMs[0] = System.currentTimeMillis();
             }
             String assistantReply = assistantReplyBuilder.toString().trim();
-            if (!StringUtils.hasText(assistantReply)) {
+            if (!StringUtils.hasText(assistantReply) && !effectivePrepared.useModel()) {
                 assistantReply = effectivePrepared.fallbackReply();
             }
             if (!StringUtils.hasText(assistantReply)) {
@@ -444,7 +452,7 @@ public class AssistantServiceImpl implements AssistantService {
             String mergedReasoningJson = mergeThinkingIntoReasoningJson(
                     effectivePrepared.reasoningJson(),
                     reasoningBuilder.toString().trim(),
-                    thinkingStartMs[0] > 0L ? Math.max(100L, thinkingEndMs[0] - thinkingStartMs[0]) : null
+                    thinkingStartMs[0] > 0L ? Math.max(0L, thinkingEndMs[0] - thinkingStartMs[0]) : null
             );
 
             AssistantChatReplyVO replyVO = persistStreamReply(
@@ -569,7 +577,7 @@ public class AssistantServiceImpl implements AssistantService {
             return;
         }
         reasoningBuilder.append(delta);
-        sendStreamEvent(emitter, Map.of("type", "reasoning_delta", "delta", delta));
+        sendStreamEvent(emitter, Map.of("type", "reasoning_delta", "delta", delta, "source", "PROVIDER"));
     }
 
     private AssistantAgentOrchestrator.AssistantPreparedResult enrichPreparedWithWebSearch(
@@ -591,11 +599,9 @@ public class AssistantServiceImpl implements AssistantService {
                 ? (StringUtils.hasText(base.systemPrompt()) ? base.systemPrompt().trim() + "\n\n" + promptAddition : promptAddition)
                 : base.systemPrompt();
         String webFallback = webSearchService.formatFallbackReply(outcome);
-        String nextFallback = StringUtils.hasText(webFallback)
-                ? (StringUtils.hasText(base.fallbackReply()) ? webFallback + "\n\n---\n\n" + base.fallbackReply() : webFallback)
-                : base.fallbackReply();
+        String nextFallback = StringUtils.hasText(webFallback) ? webFallback : base.fallbackReply();
         return new AssistantAgentOrchestrator.AssistantPreparedResult(
-                base.useModel(),
+                base.useModel() || webSearchService.canSynthesizeAnswer(),
                 nextSystemPrompt,
                 base.userPrompt(),
                 nextFallback,
@@ -608,45 +614,13 @@ public class AssistantServiceImpl implements AssistantService {
         );
     }
 
-    private String appendDeepThinkingGuidance(String systemPrompt) {
-        if (!StringUtils.hasText(systemPrompt)) {
-            return DEEP_THINKING_GUIDANCE.trim();
-        }
-        return systemPrompt.trim() + "\n\n" + DEEP_THINKING_GUIDANCE.trim();
-    }
-
-    private String buildFallbackThinkingSummary(
-            AssistantAgentOrchestrator.AssistantPreparedResult preparedResult,
-            String userQuestion
-    ) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("1. 理解问题意图：").append(abbreviate(userQuestion, 60)).append('\n');
-        List<AssistantTool.ToolExecutionResult> tools = preparedResult.toolExecutions();
-        if (tools != null && !tools.isEmpty()) {
-            sb.append("2. 已调用学习工具核对数据（");
-            for (int i = 0; i < tools.size(); i++) {
-                if (i > 0) sb.append("、");
-                sb.append(tools.get(i).toolName());
-            }
-            sb.append("）并整理关键依据。\n");
-            sb.append("3. 结合检索结果组织结构化答复。");
-        } else {
-            sb.append("2. 梳理当前学习上下文与核心要点，组织清晰回答。");
-        }
-        return sb.toString();
-    }
-
-    private void emitReasoningChunks(SseEmitter emitter, StringBuilder reasoningBuilder, String text) {
-        if (!StringUtils.hasText(text)) {
-            return;
-        }
-        int start = 0;
-        while (start < text.length()) {
-            int end = Math.min(text.length(), start + 12);
-            String chunk = text.substring(start, end);
-            appendReasoningDelta(emitter, reasoningBuilder, chunk);
-            start = end;
-        }
+    private AssistantAgentOrchestrator.AssistantPreparedResult prepareWebSearch(
+            AssistantAgentOrchestrator.AssistantPreparedResult prepared, AssistantMessageSendRequest request) {
+        if (!Boolean.TRUE.equals(request.getWebSearch()) || webSearchService == null) return prepared;
+        // 当前增强提示不参与检索词改写；只使用历史和用户原始问题。
+        var history = prepared.messages().subList(0, Math.max(0, prepared.messages().size() - 1));
+        String query = webSearchService.planQuery(request.getContentText().trim(), history, prepared.modelName());
+        return StringUtils.hasText(query) ? enrichPreparedWithWebSearch(prepared, webSearchService.search(query)) : prepared;
     }
 
     private String mergeThinkingIntoReasoningJson(String baseReasoningJson, String thinkingText, Long durationMs) {
@@ -665,7 +639,8 @@ public class AssistantServiceImpl implements AssistantService {
             }
         }
         merged.put("thinkingText", thinkingText);
-        if (durationMs != null && durationMs > 0L) {
+        merged.put("thinkingSource", "PROVIDER");
+        if (durationMs != null && durationMs >= 0L) {
             merged.put("thinkingDurationMs", durationMs);
         }
         try {

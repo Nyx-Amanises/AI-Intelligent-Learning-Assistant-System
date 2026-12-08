@@ -156,7 +156,14 @@
               >
             </div>
           </div>
-          <article v-if="readableParagraphs.length" class="material-library-detail__body" aria-label="资料正文">
+          <article
+            v-if="readableParagraphs.length"
+            class="material-library-detail__body"
+            aria-label="资料正文"
+            :data-ai-source-title="detail.title"
+            :data-ai-source-id="detail.id"
+            data-ai-source-type="material"
+          >
             <p v-for="(paragraph, index) in readableParagraphs" :key="index">{{ paragraph }}</p>
           </article>
           <div v-else class="material-library-detail__empty">解析后可以在这里阅读原文。</div>
@@ -325,7 +332,11 @@ const readableParagraphs = computed(() => {
 
 const allowNoteFocus = (event: Event) => {
   // ElDrawer keeps an internal focus trap even without trap-focus; allow both split panes to receive focus.
-  if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
+  if (
+    document.querySelector('.assistant-panel') ||
+    (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches)
+  )
+    event.stopImmediatePropagation()
 }
 
 const recordMaterialNote = () => {

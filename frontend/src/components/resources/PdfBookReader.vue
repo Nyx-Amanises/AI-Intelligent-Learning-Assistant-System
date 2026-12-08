@@ -222,6 +222,9 @@
     <div
       ref="viewport"
       class="book-reader__viewport"
+      :data-ai-source-title="title"
+      :data-ai-source-id="resourceId"
+      :data-ai-source-type="resourceId ? 'resource' : undefined"
       :class="{ 'book-reader__viewport--continuous': scrollMode }"
       @scroll.passive="handleViewportScroll"
     >
@@ -286,6 +289,7 @@
       <article
         v-else-if="textMode"
         class="book-reader__text"
+        :data-page="pageNumber"
         :aria-label="`第 ${pageNumber} 页图文重排`"
         :style="{ fontSize: `${fontSize}px` }"
       >
@@ -321,6 +325,11 @@
             role="img"
             :aria-label="`${title}，第 ${p} 页`"
           />
+          <PdfTextLayer
+            v-if="selectablePages.get(p)"
+            :page="selectablePages.get(p)!.page"
+            :scale="selectablePages.get(p)!.scale"
+          />
           <span v-if="!renderedContinuousPages.has(p)" class="book-reader__slot-placeholder">第 {{ p }} 页</span>
         </div>
       </div>
@@ -328,13 +337,14 @@
       <!-- 原版：单页翻页模式 -->
       <div v-else class="book-reader__single-wrap">
         <p v-if="rendering" class="book-reader__inline-loading" role="status">正在渲染第 {{ pageNumber }} 页…</p>
-        <canvas
-          v-show="!rendering"
-          ref="canvas"
-          class="book-reader__page"
-          role="img"
-          :aria-label="`${title}，第 ${pageNumber} 页`"
-        />
+        <div v-show="!rendering" class="book-reader__single-page" :data-page="pageNumber">
+          <canvas ref="canvas" class="book-reader__page" role="img" :aria-label="`${title}，第 ${pageNumber} 页`" />
+          <PdfTextLayer
+            v-if="singleSelectablePage"
+            :page="singleSelectablePage.page"
+            :scale="singleSelectablePage.scale"
+          />
+        </div>
       </div>
     </div>
 
@@ -355,7 +365,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
 import {
@@ -366,6 +376,7 @@ import {
 } from '@/utils/pdfReadingLayout'
 import { createPdfReadingSource } from '@/utils/pdfReadingSource'
 import BookTextRuns from './BookTextRuns.vue'
+import PdfTextLayer from './PdfTextLayer.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 
@@ -421,6 +432,8 @@ const renderedContinuousPages = reactive(new Set<number>())
 const continuousSlotRefs = new Map<number, HTMLElement>()
 const continuousCanvasRefs = new Map<number, HTMLCanvasElement>()
 const activeContinuousTasks = new Map<number, RenderTask>()
+const selectablePages = shallowReactive(new Map<number, { page: PDFPageProxy; scale: number }>())
+const singleSelectablePage = shallowRef<{ page: PDFPageProxy; scale: number }>()
 const pageTextCache = new Map<number, ReadingBlock[]>()
 
 const continuousTextRange = reactive({ start: 1, end: 1 })
@@ -546,7 +559,6 @@ const recordNote = () => {
   if (!props.resourceId) return
   const selection = window.getSelection()
   const selected =
-    textMode.value &&
     selection?.anchorNode &&
     selection.focusNode &&
     viewport.value?.contains(selection.anchorNode) &&
@@ -693,6 +705,7 @@ const cancelContinuousRenders = () => {
   for (const task of activeContinuousTasks.values()) task.cancel()
   activeContinuousTasks.clear()
   renderedContinuousPages.clear()
+  selectablePages.clear()
   for (const el of continuousCanvasRefs.values()) {
     el.width = 0
     el.height = 0
@@ -721,6 +734,7 @@ const renderContinuousWindow = async (centerPage: number) => {
       activeContinuousTasks.get(existingPage)?.cancel()
       activeContinuousTasks.delete(existingPage)
       renderedContinuousPages.delete(existingPage)
+      selectablePages.delete(existingPage)
       const staleCanvas = continuousCanvasRefs.get(existingPage)
       if (staleCanvas) {
         staleCanvas.width = 0
@@ -769,6 +783,7 @@ const renderContinuousWindow = async (centerPage: number) => {
       activeContinuousTasks.delete(p)
       if (version === continuousVersion && !disposed) {
         renderedContinuousPages.add(p)
+        selectablePages.set(p, { page, scale })
       }
     } catch (exception) {
       activeContinuousTasks.delete(p)
@@ -949,6 +964,7 @@ const renderActiveView = async () => {
   const version = ++renderVersion
   const previous = singleRenderTask
   previous?.cancel()
+  singleSelectablePage.value = undefined
   rendering.value = true
   try {
     if (previous) await previous.promise.catch(() => undefined)
@@ -989,6 +1005,7 @@ const renderActiveView = async () => {
     })
     await singleRenderTask.promise
     if (version !== renderVersion || disposed) return
+    singleSelectablePage.value = { page, scale }
     error.value = false
     errorDetail.value = ''
     saveReadingPosition(pageIndex)
@@ -1067,6 +1084,7 @@ const loadBook = async () => {
   ++chapterVersion
   ++renderVersion
   singleRenderTask?.cancel()
+  singleSelectablePage.value = undefined
   cancelContinuousRenders()
   ++textStreamVersion
   for (const key of Object.keys(textPageBlocks)) delete textPageBlocks[Number(key)]
@@ -1561,6 +1579,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+.book-reader__single-page {
+  position: relative;
+  flex: none;
 }
 .book-reader__page {
   display: block;

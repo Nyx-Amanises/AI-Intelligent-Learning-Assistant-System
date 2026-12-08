@@ -96,8 +96,8 @@
           type="button"
           class="reader-action-btn resource-bookmark"
           :class="{ 'is-active': detail.bookmarked }"
-          :aria-label="detail.bookmarked ? '取消收藏' : '收藏资源'"
-          :title="detail.bookmarked ? '取消收藏' : '收藏资源'"
+          :aria-label="detail.bookmarked ? '取消收藏' : '收藏并加入资料库'"
+          :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏并加入资料库'"
           :aria-pressed="detail.bookmarked"
           :aria-busy="bookmarkLoading"
           :disabled="bookmarkLoading"
@@ -142,7 +142,13 @@
       </template>
     </PdfBookReader>
 
-    <div v-else-if="detail" class="resource-detail">
+    <div
+      v-else-if="detail"
+      class="resource-detail"
+      :data-ai-source-title="detail.title"
+      :data-ai-source-id="detail.id"
+      data-ai-source-type="resource"
+    >
       <h3>{{ detail.title }}</h3>
       <p v-if="detail.summary" class="resource-detail__summary">{{ detail.summary }}</p>
       <dl class="resource-attribution">
@@ -276,7 +282,8 @@
           type="button"
           class="resource-icon-button resource-bookmark"
           :class="{ 'is-active': detail.bookmarked }"
-          :aria-label="detail.bookmarked ? '取消收藏' : '收藏资源'"
+          :aria-label="detail.bookmarked ? '取消收藏' : '收藏并加入资料库'"
+          :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏并加入资料库'"
           :aria-pressed="detail.bookmarked"
           :aria-busy="bookmarkLoading"
           :disabled="bookmarkLoading"
@@ -358,7 +365,11 @@ const readingProgress = ref(0)
 const { visible: noteVisible } = useNoteWorkspace()
 
 const allowNoteFocus = (event: Event) => {
-  if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
+  if (
+    document.querySelector('.assistant-panel') ||
+    (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches)
+  )
+    event.stopImmediatePropagation()
 }
 
 const documentUrl = computed(() => resolveOpenBookPdfUrl(props.detail?.documentUrl))

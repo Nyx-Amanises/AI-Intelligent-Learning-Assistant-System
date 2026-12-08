@@ -193,6 +193,7 @@ export type AssistantStreamEvent =
   | {
       type: 'reasoning_delta'
       delta: string
+      source?: 'PROVIDER'
     }
   | {
       type: 'delta'

@@ -19,7 +19,7 @@
       <div
         v-if="visible"
         class="assistant-overlay"
-        :class="{ 'assistant-overlay--short': viewport.height < 540 }"
+        :class="{ 'assistant-overlay--short': viewport.height < 540, 'assistant-overlay--maximized': panelMaximized }"
         :style="overlayStyle"
         @click.self="closePanel"
       >
@@ -37,7 +37,8 @@
             class="assistant-panel"
             :class="{
               'assistant-panel--dragging': panelDragging || panelResizing,
-              'assistant-panel--sidebar-collapsed': desktopSidebarCollapsed
+              'assistant-panel--sidebar-collapsed': desktopSidebarCollapsed,
+              'assistant-panel--maximized': panelMaximized
             }"
             :style="panelStyle"
             role="dialog"
@@ -46,7 +47,7 @@
             tabindex="-1"
             @keydown="handlePanelKeydown"
           >
-            <template v-if="!isCompactLayout">
+            <template v-if="!isCompactLayout && !panelMaximized">
               <div
                 class="assistant-resize-handle assistant-resize-handle--e"
                 aria-hidden="true"
@@ -119,13 +120,15 @@
                 :loading="sessionPageLoading"
                 :sidebar-collapsed="!isCompactLayout && desktopSidebarCollapsed"
                 :mobile-sidebar-open="mobileSidebarOpen"
-                :draggable="!isCompactLayout"
+                :draggable="!isCompactLayout && !panelMaximized"
+                :maximized="panelMaximized"
                 @open-menu="openMobileSidebar"
                 @expand-sidebar="desktopSidebarCollapsed = false"
                 @search-sessions="handleExpandAndSearch"
                 @create-session="createSession(false)"
                 @refresh="loadSessionPage(true)"
                 @close="closePanel"
+                @toggle-maximize="togglePanelMaximize"
                 @drag-start="startPanelDrag"
               />
 
@@ -242,6 +245,7 @@ const panelOffset = reactive({ x: 0, y: 0 })
 const panelSize = reactive<{ width: number | null; height: number | null }>({ width: null, height: null })
 const panelDragging = ref(false)
 const panelResizing = ref(false)
+const panelMaximized = ref(false)
 const PANEL_MIN_WIDTH = 560
 const PANEL_MIN_HEIGHT = 440
 const PANEL_PAD = 16
@@ -265,7 +269,7 @@ const overlayStyle = computed(() => ({
   height: `${viewport.height}px`
 }))
 const panelStyle = computed(() => {
-  if (isCompactLayout.value) return undefined
+  if (isCompactLayout.value || panelMaximized.value) return undefined
   const style: Record<string, string> = {}
   if (panelSize.width) style.width = `${panelSize.width}px`
   if (panelSize.height) style.height = `${panelSize.height}px`
@@ -310,7 +314,7 @@ const stopPanelDrag = () => {
 }
 
 const startPanelDrag = (event: PointerEvent) => {
-  if (isCompactLayout.value || !event.isPrimary || event.button !== 0) return
+  if (isCompactLayout.value || panelMaximized.value || !event.isPrimary || event.button !== 0) return
   panelDragOrigin = {
     pointerId: event.pointerId,
     startX: event.clientX,
@@ -378,7 +382,7 @@ const stopPanelResize = () => {
 }
 
 const startPanelResize = (direction: ResizeDirection, event: PointerEvent) => {
-  if (isCompactLayout.value || !event.isPrimary || event.button !== 0 || !panelRef.value) return
+  if (isCompactLayout.value || panelMaximized.value || !event.isPrimary || event.button !== 0 || !panelRef.value) return
   event.preventDefault()
   event.stopPropagation()
   panelResizeOrigin = {
@@ -397,6 +401,14 @@ const startPanelResize = (direction: ResizeDirection, event: PointerEvent) => {
   window.addEventListener('pointercancel', stopPanelResize)
 }
 
+const togglePanelMaximize = async () => {
+  stopPanelDrag()
+  stopPanelResize()
+  panelMaximized.value = !panelMaximized.value
+  await nextTick()
+  if (!panelMaximized.value) syncViewport()
+}
+
 const syncViewport = () => {
   const visual = window.visualViewport
   viewport.height = visual?.height || window.innerHeight
@@ -409,7 +421,7 @@ const syncViewport = () => {
   if (panelSize.height) {
     panelSize.height = Math.min(panelSize.height, Math.max(PANEL_MIN_HEIGHT, viewport.height - PANEL_PAD * 2))
   }
-  if (panelOffset.x !== 0 || panelOffset.y !== 0) {
+  if (!panelMaximized.value && (panelOffset.x !== 0 || panelOffset.y !== 0)) {
     const clamped = clampPanelOffset(
       panelOffset.x,
       panelOffset.y,
@@ -605,7 +617,17 @@ const openWithPrompt = async (prompt?: string) => {
   const trimmed = prompt?.trim()
   if (!trimmed) return
   await nextTick()
-  fillPrompt(trimmed)
+  const existing = draftMessage.value.trim()
+  if (existing === trimmed) {
+    fillPrompt(existing)
+    return
+  }
+  const combined = existing ? `${existing}\n\n${trimmed}` : trimmed
+  if (combined.length > 4000) {
+    ElMessage.warning('输入框已有较长草稿，请先发送或整理草稿后再引用选文。')
+    return
+  }
+  fillPrompt(combined)
 }
 
 defineExpose({ openPracticeAnalysis, openWithPrompt })
@@ -696,6 +718,14 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
 }
 .assistant-panel--sidebar-collapsed {
   grid-template-columns: minmax(0, 1fr);
+}
+.assistant-overlay.assistant-overlay--maximized {
+  padding: 0;
+}
+.assistant-panel.assistant-panel--maximized {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
 }
 .assistant-panel--dragging {
   transition: none !important;

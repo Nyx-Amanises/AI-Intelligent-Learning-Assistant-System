@@ -48,7 +48,7 @@
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
-      <span>正在思考…</span>
+      <span>正在准备回复…</span>
     </div>
 
     <div
@@ -159,33 +159,24 @@ const isActivelyThinking = computed(
   () => props.streaming && Boolean(props.message.isThinking || (thinkingInfo.value && !props.message.contentText))
 )
 
-/** 流式思考时自动展开，历史消息默认收起以保持阅读流畅，用户手动点击后尊重用户选择。 */
-const userToggledReasoning = ref(false)
+/** 默认收起推理，让回答保持在阅读区；用户主动展开后保留其选择。 */
 const reasoningExpanded = ref(false)
 
 watch(
-  () => [props.streaming, isActivelyThinking.value, Boolean(thinkingInfo.value)] as const,
-  ([streamingNow, activelyThinking, hasThinking]) => {
-    if (userToggledReasoning.value) return
-    if (activelyThinking) {
-      reasoningExpanded.value = true
-    } else if (!streamingNow && hasThinking) {
-      // 仅对历史上加载的已完成消息默认折叠；本轮刚刚流式生成结束仍保持展开方便查看。
-      if (props.message.id > 0 && !props.message.thinkingText) {
-        reasoningExpanded.value = false
-      }
-    }
+  () => props.message.id,
+  () => {
+    reasoningExpanded.value = false
   },
   { immediate: true }
 )
 
 const toggleReasoning = () => {
-  userToggledReasoning.value = true
   reasoningExpanded.value = !reasoningExpanded.value
 }
 
 const formatThinkingSeconds = (ms?: number) => {
-  if (!ms || ms <= 0) return ''
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return ''
+  if (ms < 1000) return '不足 1 秒'
   const seconds = ms / 1000
   return seconds < 10 ? `${seconds.toFixed(1)} 秒` : `${Math.round(seconds)} 秒`
 }
@@ -195,7 +186,7 @@ const reasoningLabel = computed(() => {
   if (isActivelyThinking.value) {
     return durationText ? `正在深度思考…（${durationText}）` : '正在深度思考…'
   }
-  return durationText ? `已深度思考（用时 ${durationText}）` : '已深度思考'
+  return durationText ? `已深度思考（接收用时 ${durationText}）` : '已深度思考'
 })
 
 const copyReply = async () => {

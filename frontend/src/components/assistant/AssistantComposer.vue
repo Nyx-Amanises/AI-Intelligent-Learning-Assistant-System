@@ -20,7 +20,7 @@
           class="composer-pill"
           :class="{ 'is-active': deepThinking }"
           :aria-pressed="deepThinking"
-          title="开启后将展示模型的思考推理过程"
+          title="请求模型深度思考；模型返回推理内容时可展开查看"
           @click="emit('update:deepThinking', !deepThinking)"
         >
           <svg
@@ -45,7 +45,7 @@
           class="composer-pill"
           :class="{ 'is-active': webSearch }"
           :aria-pressed="webSearch"
-          title="开启后将实时检索公开网页并结合最新信息作答"
+          title="允许助手按问题需要联网，查询实时信息并提供来源"
           @click="emit('update:webSearch', !webSearch)"
         >
           <svg

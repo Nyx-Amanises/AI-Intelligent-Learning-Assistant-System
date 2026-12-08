@@ -305,11 +305,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     if (!currentPendingTurn || !delta) {
       return
     }
-    const elapsed = thinkingStartedAt > 0 ? Math.max(100, Date.now() - thinkingStartedAt) : undefined
     updateMessage(currentPendingTurn.assistantMessageId, (message) => ({
       ...message,
-      isThinking: true,
-      thinkingDurationMs: elapsed ?? message.thinkingDurationMs,
+      isThinking: thinkingStartedAt > 0,
       thinkingText: `${message.thinkingText || ''}${delta}`
     }))
     void nextTick(() => options.requestScroll())
@@ -331,7 +329,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
   const finishThinkingClock = () => {
     if (!thinkingStartedAt) return
-    const elapsed = Math.max(100, Date.now() - thinkingStartedAt)
+    const elapsed = Math.max(0, Date.now() - thinkingStartedAt)
     window.clearInterval(thinkingElapsedTimer)
     thinkingElapsedTimer = undefined
     thinkingStartedAt = 0
@@ -488,6 +486,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
               applyStreamTraceEvent(event)
               break
             case 'reasoning_delta':
+              if (!event.delta || event.source !== 'PROVIDER') break
               startThinkingClockIfNeeded()
               activeThinkingQueue?.push(event.delta)
               break
@@ -500,6 +499,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
               activeContentQueue?.push(event.delta)
               break
             case 'done':
+              activeThinkingQueue?.flushImmediate()
+              finishThinkingClock()
               finalReply = event.reply
               break
             case 'error':

@@ -127,13 +127,34 @@ class StudyResourceServiceTest {
     }
 
     @Test
-    void addingBookmarkLocksVisibilityBeforeWritingOnlyCurrentUsersLink() {
+    void addingExternalBookmarkLocksVisibilityWithoutInventingMaterialContent() {
+        resource.setResourceType("EXTERNAL");
         when(resources.lockById(11L)).thenReturn(resource);
         service.bookmark(7L, 11L, true);
         InOrder order = inOrder(resources, links);
         order.verify(resources).lockById(11L);
         order.verify(links).ensureLink(7L, 11L);
         order.verify(links).setBookmarked(7L, 11L, true);
+        verifyNoInteractions(materials);
+    }
+
+    @Test
+    void addingHostedBookmarkImportsContentBeforeMarkingItSaved() {
+        prepareImport(link(7L, 11L, null), 91L);
+        service.bookmark(7L, 11L, true);
+        InOrder order = inOrder(links, materials);
+        order.verify(materials).createTextMaterial(eq(7L), any());
+        order.verify(links).setMaterialId(7L, 11L, 91L);
+        order.verify(links).setBookmarked(7L, 11L, true);
+    }
+
+    @Test
+    void bookmarkDoesNotReportSuccessWhenImportFails() {
+        when(resources.lockById(11L)).thenReturn(resource);
+        when(links.lockLink(7L, 11L)).thenReturn(link(7L, 11L, null));
+        when(materials.createTextMaterial(eq(7L), any())).thenThrow(new BusinessException("保存失败"));
+        assertThrows(BusinessException.class, () -> service.bookmark(7L, 11L, true));
+        verify(links, never()).setBookmarked(anyLong(), anyLong(), anyBoolean());
     }
 
     @Test

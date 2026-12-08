@@ -398,6 +398,30 @@ class StudyResourceDatabaseTest {
     }
 
     @Test
+    void bookmarkingImportsOneReadableCopyAndUnbookmarkingPreservesIt() {
+        service.bookmark(7L, 1L, true);
+        Long materialId = links.findVisibleLinks(7L, List.of(1L)).get(0).getMaterialId();
+        assertNotNull(materialId);
+        assertEquals(resources.findById(1L).getContentText(),
+                jdbc.queryForObject("SELECT source_text FROM study_material WHERE id=?", String.class, materialId));
+        service.bookmark(7L, 1L, true);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM study_material WHERE user_id=7", Integer.class));
+        service.bookmark(7L, 1L, false);
+        assertEquals(materialId, links.findVisibleLinks(7L, List.of(1L)).get(0).getMaterialId());
+        assertEquals(0, jdbc.queryForObject("SELECT deleted FROM study_material WHERE id=?", Integer.class, materialId));
+    }
+
+    @Test
+    void failedBookmarkImportRollsBackTheWholeLibrarySave() {
+        StudyResourceUserMapper failingLinks = mock(StudyResourceUserMapper.class, AdditionalAnswers.delegatesTo(links));
+        doReturn(0).when(failingLinks).setMaterialId(anyLong(), anyLong(), anyLong());
+        StudyResourceService failingService = transactionalService(failingLinks);
+        assertThrows(BusinessException.class, () -> failingService.bookmark(7L, 1L, true));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM study_material", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM study_resource_user", Integer.class));
+    }
+
+    @Test
     void withdrawnBookmarksCanBeRemovedAndCannotAppearInPublicPage() {
         service.bookmark(7L, 1L, true);
         resources.updateStatus(1L, "WITHDRAWN", "停止发布", 9L);

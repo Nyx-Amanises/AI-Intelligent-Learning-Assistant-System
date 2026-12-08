@@ -273,7 +273,7 @@ class AiChatConversationHttpTest {
     }
 
     @Test
-    void splitsChunkedThinkTagsIntoReasoningAndAnswerStreams() {
+    void doesNotMislabelInlineThinkTextAsNativeReasoning() {
         AiChatServiceImpl service = service(false);
         response.set(new StubResponse(200, "text/event-stream; charset=utf-8",
                 "data: {\"choices\":[{\"delta\":{\"content\":\"<thi\"}}]}\n\n"
@@ -285,8 +285,19 @@ class AiChatConversationHttpTest {
         StringBuilder answer = new StringBuilder();
         service.streamChat(SYSTEM, HISTORY, "test-model", 0.3, answer::append, reasoning::append);
 
-        assertEquals("拆解问题要点", reasoning.toString());
-        assertEquals("正式回答在这里", answer.toString());
+        assertEquals("", reasoning.toString());
+        assertEquals("<think>拆解问题要点</think>\n\n正式回答在这里", answer.toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,true", "false,false", "true,true", "true,false"})
+    void sendsDeepSeekThinkingModeToProvider(boolean responses, boolean thinking) throws Exception {
+        AiChatServiceImpl service = service(responses);
+        setSuccessResponse(responses, true);
+        service.streamChat(SYSTEM, HISTORY, "deepseek-flash", 0.3, text -> {}, text -> {}, thinking);
+        JsonNode body = takeRequest().body();
+        if (responses) assertEquals(thinking ? "high" : "none", body.path("reasoning").path("effort").asText());
+        else assertEquals(thinking ? "enabled" : "disabled", body.path("thinking").path("type").asText());
     }
 
     private AiChatServiceImpl service(boolean responses) {

@@ -131,9 +131,28 @@ public class AiChatServiceImpl implements AiChatService {
             Consumer<String> onDelta,
             Consumer<String> onReasoningDelta
     ) {
+        streamChatWithMode(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta, null);
+    }
+
+    @Override
+    public void streamChat(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature,
+                           Consumer<String> onDelta, Consumer<String> onReasoningDelta, boolean deepThinking) {
+        streamChatWithMode(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta, deepThinking);
+    }
+
+    private void streamChatWithMode(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature,
+                                    Consumer<String> onDelta, Consumer<String> onReasoningDelta, Boolean deepThinking) {
         AiConfigService.ResolvedAiConfig config = validateConfig();
         URI target = resolveTargetUri(config);
         Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, true);
+        // DeepSeek 官方及兼容代理采用显式模式开关；其他模型保留其原生协议，不能靠提示词伪造推理。
+        if (deepThinking != null && modelName.toLowerCase(java.util.Locale.ROOT).startsWith("deepseek")) {
+            if (isResponsesApi(target)) {
+                requestBody.put("reasoning", Map.of("effort", deepThinking ? "high" : "none"));
+            } else {
+                requestBody.put("thinking", Map.of("type", deepThinking ? "enabled" : "disabled"));
+            }
+        }
         HttpRequest request = buildHttpRequest(target, config, requestBody);
 
         try {
@@ -152,14 +171,13 @@ public class AiChatServiceImpl implements AiChatService {
                 );
             }
 
-            ThinkTagStreamSplitter splitter = onReasoningDelta == null ? null : new ThinkTagStreamSplitter(onDelta, onReasoningDelta);
             try (InputStream inputStream = response.body();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
                 List<String> dataLines = new ArrayList<>();
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.isEmpty()) {
-                        consumeEventPayload(dataLines, onDelta, onReasoningDelta, splitter);
+                        consumeEventPayload(dataLines, onDelta, onReasoningDelta);
                         dataLines.clear();
                         continue;
                     }
@@ -170,10 +188,7 @@ public class AiChatServiceImpl implements AiChatService {
                         dataLines.add(line.substring(5).trim());
                     }
                 }
-                consumeEventPayload(dataLines, onDelta, onReasoningDelta, splitter);
-                if (splitter != null) {
-                    splitter.finish();
-                }
+                consumeEventPayload(dataLines, onDelta, onReasoningDelta);
             }
         } catch (AiStreamAbortedException exception) {
             throw exception;
@@ -336,8 +351,7 @@ public class AiChatServiceImpl implements AiChatService {
     private void consumeEventPayload(
             List<String> dataLines,
             Consumer<String> onDelta,
-            Consumer<String> onReasoningDelta,
-            ThinkTagStreamSplitter splitter
+            Consumer<String> onReasoningDelta
     ) {
         if (dataLines == null || dataLines.isEmpty()) {
             return;
@@ -356,11 +370,7 @@ public class AiChatServiceImpl implements AiChatService {
             }
             String deltaText = extractDeltaContent(root);
             if (deltaText != null && !deltaText.isEmpty()) {
-                if (splitter != null) {
-                    splitter.accept(deltaText);
-                } else {
-                    onDelta.accept(deltaText);
-                }
+                onDelta.accept(deltaText);
             }
         } catch (AiStreamAbortedException exception) {
             // 前端已断开连接，停止继续消费模型输出。

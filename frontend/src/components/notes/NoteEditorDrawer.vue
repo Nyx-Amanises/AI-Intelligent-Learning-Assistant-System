@@ -2,10 +2,25 @@
   <NotePanelShell :model-value="visible" :compact="compact" :before-close="closeEditor">
     <template #header>
       <div class="note-editor-head">
-        <button class="note-icon" type="button" aria-label="收起笔记" @click="closeEditor()">
+        <button
+          class="note-icon"
+          type="button"
+          aria-label="收起笔记"
+          title="收起，稍后继续编辑"
+          @click="collapseEditor()"
+        >
           <MobileIcon name="back" :size="22" />
         </button>
         <span class="note-save-state" :class="{ 'has-error': saveError }" role="status">{{ saveStatus }}</span>
+        <button
+          class="note-manual-save"
+          type="button"
+          :disabled="loading || Boolean(loadError) || saving || imageUploading > 0"
+          aria-label="保存笔记"
+          @click="manualSave"
+        >
+          {{ saving ? '保存中' : '保存' }}
+        </button>
         <button
           class="note-icon"
           type="button"
@@ -32,6 +47,9 @@
           @click="showOutline = !showOutline"
         >
           <AppIcon name="list" :size="20" />
+        </button>
+        <button class="note-icon" type="button" aria-label="关闭笔记" title="保存并关闭笔记" @click="closeEditor()">
+          <AppIcon name="close" :size="20" />
         </button>
       </div>
     </template>
@@ -224,6 +242,19 @@
       </div>
     </template>
   </NotePanelShell>
+  <Teleport to="body">
+    <div v-if="collapsed && !visible" class="note-resume" role="group" aria-label="已收起的笔记">
+      <button class="note-resume__open" type="button" aria-label="继续编辑笔记" @click="resumeEditor">
+        <MobileIcon name="pencil" :size="18" />
+        <span
+          >{{ form.title || '未命名笔记' }}<small>{{ saveStatus }} · 继续编辑</small></span
+        >
+      </button>
+      <button class="note-icon" type="button" aria-label="关闭已收起的笔记" @click="closeEditor()">
+        <AppIcon name="close" :size="18" />
+      </button>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -268,6 +299,7 @@ import { safeRandomUuid } from '@/utils/uuid'
 const router = useRouter()
 const userStore = useUserStore()
 const { visible, request, notifySaved } = useNoteWorkspace()
+const collapsed = ref(false)
 const compact = ref(window.innerWidth < 1100)
 const loading = ref(false)
 const loadError = ref('')
@@ -466,6 +498,7 @@ function applyNote(note: PersonalNote) {
 async function initialize() {
   const current = request.value
   if (!current) return
+  collapsed.value = false
   imageUploadController?.abort()
   imageUploading.value = 0
   imageError.value = ''
@@ -644,15 +677,42 @@ function save(): Promise<boolean> {
   saveTask = { key, promise }
   return promise
 }
-async function closeEditor(done?: () => void) {
+async function manualSave() {
+  if (!saveable()) {
+    ElMessage.info('先写下标题或内容，再保存笔记')
+    return
+  }
+  if (await save()) ElMessage.success('笔记已保存')
+}
+function collapseEditor() {
   if (imageUploading.value > 0) {
     ElMessage.info('图片正在上传，完成后即可收起')
     return
   }
   persistDraft()
-  // Closing remains available even while the network is slow; the draft is already local.
   void save()
+  collapsed.value = true
   visible.value = false
+}
+function resumeEditor() {
+  collapsed.value = false
+  visible.value = true
+}
+async function closeEditor(done?: () => void) {
+  if (imageUploading.value > 0) {
+    ElMessage.info('图片正在上传，完成后即可关闭')
+    return
+  }
+  const closingKey = activeKey
+  persistDraft()
+  if (!(await save())) {
+    if (closingKey === activeKey) resumeEditor()
+    return
+  }
+  if (closingKey !== activeKey) return
+  collapsed.value = false
+  visible.value = false
+  request.value = null
   done?.()
 }
 async function saveCopy() {
@@ -802,7 +862,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
     event.preventDefault()
     event.returnValue = ''
   }
-  if (visible.value && dirty.value) {
+  if ((visible.value || collapsed.value) && dirty.value) {
     persistDraft()
     if (!localDraftStored) {
       event.preventDefault()
@@ -826,13 +886,14 @@ watch(
     if (value !== ownerToken) {
       imageUploadController?.abort()
       activeKey++
+      collapsed.value = false
       visible.value = false
       if (timer) clearTimeout(timer)
     }
   }
 )
 function handleOnlineReconnect() {
-  if (visible.value && !loading.value && !loadError.value && dirty.value && !conflict.value) {
+  if ((visible.value || collapsed.value) && !loading.value && !loadError.value && dirty.value && !conflict.value) {
     void save()
   }
 }
@@ -844,7 +905,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   imageUploadController?.abort()
-  if (visible.value) persistDraft()
+  if (visible.value || collapsed.value) persistDraft()
   activeKey++
   if (timer) clearTimeout(timer)
   media?.removeEventListener('change', syncLayout)
@@ -880,6 +941,55 @@ onBeforeUnmount(() => {
   align-items: center;
   width: 100%;
   gap: 4px;
+}
+.note-manual-save {
+  flex: none;
+  padding: 7px 12px;
+  border: 1px solid var(--brand);
+  border-radius: 8px;
+  background: var(--brand-light);
+  color: var(--brand);
+  cursor: pointer;
+}
+.note-manual-save:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.note-resume {
+  position: fixed;
+  right: 20px;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  z-index: 3100;
+  display: flex;
+  align-items: center;
+  max-width: min(300px, calc(100vw - 40px));
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+}
+.note-resume__open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.note-resume__open > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-resume__open small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
 }
 .note-icon {
   display: inline-grid;

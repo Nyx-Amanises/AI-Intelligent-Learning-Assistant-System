@@ -24,13 +24,28 @@
           type="button"
           class="resource-icon-button resource-bookmark"
           :class="{ 'is-active': item.bookmarked }"
-          :aria-label="`${item.bookmarked ? '取消收藏' : '收藏'}：${item.title}`"
+          :aria-label="`${bookmarkLoading ? '正在保存' : item.bookmarked ? '取消收藏' : '收藏并加入资料库'}：${item.title}`"
+          :title="bookmarkLoading ? '正在保存…' : item.bookmarked ? '已加入资料库，点击取消收藏' : '收藏并加入资料库'"
           :aria-pressed="item.bookmarked"
           :aria-busy="bookmarkLoading"
           :disabled="bookmarkLoading"
           @click="emit('toggle-bookmark', item)"
         >
           <svg
+            v-if="bookmarkLoading"
+            class="resource-bookmark__spinner"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="8" stroke-dasharray="36 15" />
+          </svg>
+          <svg
+            v-else
             width="20"
             height="20"
             viewBox="0 0 24 24"
@@ -175,6 +190,19 @@ const emit = defineEmits<{
 }
 .resource-bookmark.is-active {
   color: var(--brand);
+}
+.resource-bookmark__spinner {
+  animation: resource-bookmark-spin 0.9s linear infinite;
+}
+@keyframes resource-bookmark-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .resource-bookmark__spinner {
+    animation: none;
+  }
 }
 .resource-card__heading .resource-bookmark {
   position: relative;

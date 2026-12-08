@@ -34,6 +34,7 @@
     <WorkspaceBottomNav />
     <WorkspaceSearchDialog v-model="searchVisible" />
     <NoteEditorDrawer v-if="noteRequest" />
+    <SelectionAssistant @ask="openAssistant" />
     <FloatingAssistant ref="floatingAssistantRef" :open="assistantVisible" @open="openAssistant" />
     <AssistantDrawer
       ref="assistantDrawerRef"
@@ -50,6 +51,7 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import { getProfileApi } from '@/api/modules/auth'
 import AssistantDrawer from '@/components/AssistantDrawer.vue'
 import FloatingAssistant from '@/components/FloatingAssistant.vue'
+import SelectionAssistant from '@/components/SelectionAssistant.vue'
 import WorkspaceBottomNav from '@/components/layout/WorkspaceBottomNav.vue'
 import WorkspaceSearchDialog from '@/components/layout/WorkspaceSearchDialog.vue'
 import WorkspaceSectionNav from '@/components/layout/WorkspaceSectionNav.vue'

@@ -51,8 +51,7 @@ public interface AiChatService {
     /**
      * 按给定顺序传递会话消息，同时分别消费思考过程增量（onReasoningDelta）与正文增量（onDelta）。
      *
-     * <p>兼容 DeepSeek-R1/Reasoner、火山方舟思考模型、QwQ 等原生 reasoning_content/Responses reasoning 事件，
-     * 也兼容内联 {@code <think>...</think>} 标签。</p>
+     * <p>只消费提供商的 reasoning_content/Responses reasoning 事件，正文中的思考标签不算原生推理。</p>
      */
     default void streamChat(
             String systemPrompt,
@@ -63,5 +62,11 @@ public interface AiChatService {
             Consumer<String> onReasoningDelta
     ) {
         streamChat(systemPrompt, messages, modelName, temperature, onDelta);
+    }
+
+    /** 深度思考开关独立传递；仅支持该参数的提供商会收到模式配置。 */
+    default void streamChat(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature,
+                            Consumer<String> onDelta, Consumer<String> onReasoningDelta, boolean deepThinking) {
+        streamChat(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta);
     }
 }

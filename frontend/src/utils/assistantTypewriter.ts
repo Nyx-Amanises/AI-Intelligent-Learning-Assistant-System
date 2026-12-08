@@ -139,6 +139,7 @@ export interface ParsedThinkingInfo {
  * 统一解析助手消息中的思考过程（优先读取实时流字段，其次解析持久化 reasoningJson）。
  */
 export const extractMessageThinking = (message: AssistantMessage): ParsedThinkingInfo | null => {
+  if (/mock|demo/i.test(message.modelName || '')) return null
   if (message.thinkingText && message.thinkingText.trim()) {
     return {
       text: message.thinkingText,
@@ -152,8 +153,13 @@ export const extractMessageThinking = (message: AssistantMessage): ParsedThinkin
     const parsed = JSON.parse(message.reasoningJson) as {
       thinkingText?: unknown
       thinkingDurationMs?: unknown
+      thinkingSource?: unknown
     }
-    if (typeof parsed?.thinkingText === 'string' && parsed.thinkingText.trim()) {
+    if (
+      parsed?.thinkingSource === 'PROVIDER' &&
+      typeof parsed.thinkingText === 'string' &&
+      parsed.thinkingText.trim()
+    ) {
       return {
         text: parsed.thinkingText.trim(),
         durationMs: typeof parsed.thinkingDurationMs === 'number' ? parsed.thinkingDurationMs : undefined

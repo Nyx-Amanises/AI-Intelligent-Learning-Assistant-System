@@ -19,7 +19,13 @@
     </header>
     <MobileContentHub v-if="showContentHub" />
 
-    <div v-show="!showContentHub" class="workspace-panel material-library__panel">
+    <nav v-if="!showContentHub" class="material-library__collections" aria-label="资料库分类">
+      <button type="button" :aria-pressed="!showBookmarks" @click="changeCollection(false)">学习资料</button>
+      <button type="button" :aria-pressed="showBookmarks" @click="changeCollection(true)">收藏资料</button>
+    </nav>
+    <BookmarkedResourcesPanel v-if="!showContentHub && showBookmarks" />
+
+    <div v-show="!showContentHub && !showBookmarks" class="workspace-panel material-library__panel">
       <div class="workspace-toolbar workspace-toolbar--filter">
         <div
           id="material-list-filters"
@@ -264,6 +270,7 @@ import IconMenuButton from '@/components/IconMenuButton.vue'
 import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
 import MaterialCover from '@/components/resources/MaterialCover.vue'
 import MaterialCoverEditor from '@/components/resources/MaterialCoverEditor.vue'
+import BookmarkedResourcesPanel from '@/components/resources/BookmarkedResourcesPanel.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import MaterialUploadDialog from '@/components/materials/MaterialUploadDialog.vue'
@@ -313,6 +320,12 @@ const showContentHub = computed(
   () =>
     route.query.view !== 'library' && !route.query.keyword && !route.query.materialId && route.query.action !== 'upload'
 )
+const showBookmarks = computed(() => route.query.collection === 'bookmarks')
+const changeCollection = (bookmarks: boolean) =>
+  router.replace({
+    path: '/materials',
+    query: { view: 'library', collection: bookmarks ? 'bookmarks' : undefined }
+  })
 
 const materials = ref<MaterialPageItem[]>([])
 const total = ref(0)
@@ -656,6 +669,29 @@ void loadMaterials()
 </script>
 
 <style scoped>
+.material-library__collections {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.material-library__collections button {
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.material-library__collections button[aria-pressed='true'] {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.material-library__collections button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
 .material-row__type {
   display: inline-flex;
   align-items: center;

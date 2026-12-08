@@ -73,7 +73,7 @@ class StudyResourceCatalogMigrationTest {
                 assertEquals(reference.get("publisher").asText(), book.getPublisher());
                 assertEquals(reference.get("licenseCode").asText(), book.getLicenseCode());
                 assertEquals(reference.get("pageCount").asInt(), book.getPageCount());
-                assertEquals(Files.readString(folder.resolve("body.txt")), book.getContentText());
+                assertTrue(readCanonicalBody(folder).equals(book.getContentText()), "SQL must retain the complete body: " + slug);
                 assertEquals(reference.get("textSha256").asText(), sha256(book.getContentText().getBytes(StandardCharsets.UTF_8)));
                 assertEquals(reference.get("sha256").asText(), sha256(Files.readAllBytes(folder.resolve("book.pdf"))));
                 assertEquals("INTERNAL", book.getResourceType());
@@ -382,7 +382,7 @@ class StudyResourceCatalogMigrationTest {
                 assertEquals(reference.get("licenseNote").asText(), book.getLicenseNote());
                 assertEquals(reference.get("pageCount").asInt(), book.getPageCount());
                 Path folder = project.resolve("frontend/public/open-books").resolve(slug);
-                String fullBody = Files.readString(folder.resolve("body.txt"));
+                String fullBody = readCanonicalBody(folder);
                 assertTrue(fullBody.equals(book.getContentText()), "SQL must retain the complete body, including backslashes: " + slug);
                 assertEquals(reference.get("textSha256").asText(), sha256(book.getContentText().getBytes(StandardCharsets.UTF_8)));
                 byte[] document = Files.readAllBytes(folder.resolve("book.pdf"));
@@ -497,6 +497,11 @@ class StudyResourceCatalogMigrationTest {
         assertNotNull(value, field + ": " + book.getId());
         assertFalse(value.isBlank(), field + ": " + book.getId());
         assertTrue(value.length() <= max, field + ": " + book.getId());
+    }
+
+    /** Git autocrlf may change the working copy; catalogue hashes and SQL retain the original LF bytes. */
+    private static String readCanonicalBody(Path folder) throws Exception {
+        return Files.readString(folder.resolve("body.txt"), StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private static void assertValidIsbn(String isbn) {

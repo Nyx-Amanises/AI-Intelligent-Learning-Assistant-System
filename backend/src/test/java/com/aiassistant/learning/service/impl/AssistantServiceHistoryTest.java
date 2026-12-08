@@ -20,6 +20,7 @@ import com.aiassistant.learning.service.assistant.AssistantAgentOrchestrator.Ass
 import com.aiassistant.learning.service.assistant.AssistantConversationHistory;
 import com.aiassistant.learning.service.assistant.AssistantContextBinder;
 import com.aiassistant.learning.service.assistant.AssistantActionService;
+import com.aiassistant.learning.service.assistant.AssistantWebSearchService;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -102,13 +103,13 @@ class AssistantServiceHistoryTest {
             Consumer<String> delta = invocation.getArgument(4);
             delta.accept("14");
             return null;
-        }).when(chat).streamChat(eq("system"), eq(withCurrent), eq("test-model"), eq(0.3), any());
+        }).when(chat).streamChat(eq("system"), eq(withCurrent), eq("test-model"), eq(0.3), any(), any(), eq(true));
 
         service(Runnable::run).streamMessage(7L, 42L, request());
 
         verify(history).loadBefore(7L, 42L, 100L);
         verify(orchestrator).prepare(7L, session, "那n乘2是多少？", "test-model", previous);
-        verify(chat).streamChat(eq("system"), eq(withCurrent), eq("test-model"), eq(0.3), any());
+        verify(chat).streamChat(eq("system"), eq(withCurrent), eq("test-model"), eq(0.3), any(), any(), eq(true));
         verify(chat, never()).streamChat(anyString(), anyString(), anyString(), anyDouble(), any());
         assertEquals(2, inserted.size());
         assertEquals(100L, inserted.get(1).getReplyToMessageId());
@@ -137,7 +138,7 @@ class AssistantServiceHistoryTest {
     @Test
     void streamFailureIsStoredAsErrorForDisplayWithoutCapturingMemory() {
         when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(true));
-        doThrow(new BusinessException("测试模型失败")).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any());
+        doThrow(new BusinessException("测试模型失败")).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any(), any(), anyBoolean());
         service(Runnable::run).streamMessage(7L, 42L, request());
 
         assertEquals(2, inserted.size());
@@ -154,7 +155,7 @@ class AssistantServiceHistoryTest {
             Consumer<String> delta = invocation.getArgument(4);
             delta.accept("算到一半");
             throw new AiStreamAbortedException("user stopped");
-        }).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any());
+        }).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any(), any(), anyBoolean());
         service(Runnable::run).streamMessage(7L, 42L, request());
 
         assertEquals(2, inserted.size());
@@ -167,7 +168,7 @@ class AssistantServiceHistoryTest {
     @Test
     void stopBeforeAnyTextPreservesOriginalNoAssistantRowBehavior() {
         when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(true));
-        doThrow(new AiStreamAbortedException("stopped")).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any());
+        doThrow(new AiStreamAbortedException("stopped")).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any(), any(), anyBoolean());
         service(Runnable::run).streamMessage(7L, 42L, request());
         assertEquals(1, inserted.size());
         verify(orchestrator, never()).captureConversationMemory(anyLong(), any(), anyString(), anyString());
@@ -179,9 +180,85 @@ class AssistantServiceHistoryTest {
         service(Runnable::run).streamMessage(7L, 42L, request());
         assertEquals("TEXT", inserted.get(1).getMessageType());
         assertEquals("请确认使用哪份资料", inserted.get(1).getContentText());
+        assertFalse(inserted.get(1).getReasoningJson().contains("thinkingText"));
         assertEquals(100L, inserted.get(1).getReplyToMessageId());
         verifyNoInteractions(chat);
         verify(orchestrator).captureConversationMemory(7L, session, "那n乘2是多少？", "请确认使用哪份资料");
+    }
+
+    @Test
+    void nativeReasoningHasProviderProvenanceWithoutSyntheticMinimumTime() throws Exception {
+        when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(true));
+        doAnswer(invocation -> {
+            Consumer<String> reasoning = invocation.getArgument(5);
+            Consumer<String> answer = invocation.getArgument(4);
+            reasoning.accept("由前文 n=7，计算 7×2。");
+            answer.accept("14");
+            return null;
+        }).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any(), any(), eq(true));
+        service(Runnable::run).streamMessage(7L, 42L, request());
+        var reasoning = new ObjectMapper().readTree(inserted.get(1).getReasoningJson());
+        assertEquals("PROVIDER", reasoning.path("thinkingSource").asText());
+        assertEquals("由前文 n=7，计算 7×2。", reasoning.path("thinkingText").asText());
+        assertTrue(reasoning.path("thinkingDurationMs").asLong() >= 0);
+    }
+
+    @Test
+    void webSwitchPlansFirstAndDoesNotSearchWhenUnnecessary() {
+        var web = mock(AssistantWebSearchService.class);
+        when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(false));
+        when(web.planQuery(anyString(), anyList(), anyString())).thenReturn("");
+        var request = request();
+        request.setWebSearch(true);
+        service(Runnable::run, web).streamMessage(7L, 42L, request);
+        verify(web).planQuery("那n乘2是多少？", previous, "test-model");
+        verify(web, never()).search(anyString());
+        assertEquals("请确认使用哪份资料", inserted.get(1).getContentText());
+    }
+
+    @Test
+    void searchResultsMustBeSynthesizedEvenIfPlannerInitiallyReturnedADirectReply() {
+        var web = mock(AssistantWebSearchService.class);
+        when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(false));
+        var outcome = new AssistantWebSearchService.WebSearchOutcome("完整查询", "Bing", List.of(), null);
+        when(web.planQuery(anyString(), anyList(), anyString())).thenReturn("完整查询");
+        when(web.search("完整查询")).thenReturn(outcome);
+        when(web.formatForPrompt(outcome)).thenReturn("证据不足，不得猜测");
+        when(web.canSynthesizeAnswer()).thenReturn(true);
+        doAnswer(invocation -> {
+            Consumer<String> answer = invocation.getArgument(4);
+            answer.accept("本次未能核实当前信息。");
+            return null;
+        }).when(chat).streamChat(contains("证据不足"), eq(withCurrent), eq("test-model"), anyDouble(), any(), any(), eq(true));
+        var request = request();
+        request.setWebSearch(true);
+        service(Runnable::run, web).streamMessage(7L, 42L, request);
+        assertEquals("本次未能核实当前信息。", inserted.get(1).getContentText());
+    }
+
+    @Test
+    void synchronousWebRequestUsesSameRoutingAndNeverFabricatesReasoning() {
+        var web = mock(AssistantWebSearchService.class);
+        when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(false));
+        when(web.planQuery(anyString(), anyList(), anyString())).thenReturn("");
+        var request = request();
+        request.setWebSearch(true);
+        request.setDeepThinking(true);
+        var reply = service(Runnable::run, web).sendMessage(7L, 42L, request);
+        assertEquals("请确认使用哪份资料", reply.getAssistantMessage().getContentText());
+        assertFalse(reply.getAssistantMessage().getReasoningJson().contains("thinkingText"));
+        verify(web, never()).search(anyString());
+        verifyNoInteractions(chat);
+    }
+
+    @Test
+    void disabledWebSearchDoesNotInvokeRouterOrNetwork() {
+        var web = mock(AssistantWebSearchService.class);
+        when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(false));
+        var request = request();
+        request.setWebSearch(false);
+        service(Runnable::run, web).streamMessage(7L, 42L, request);
+        verifyNoInteractions(web);
     }
 
     @Test
@@ -238,7 +315,11 @@ class AssistantServiceHistoryTest {
     }
 
     private AssistantServiceImpl service(Executor executor) {
-        return new AssistantServiceImpl(sessions, messages, tools, chat, orchestrator, history, mock(AssistantContextBinder.class), mock(AssistantActionService.class), new ObjectMapper(), executor);
+        return service(executor, null);
+    }
+
+    private AssistantServiceImpl service(Executor executor, AssistantWebSearchService web) {
+        return new AssistantServiceImpl(sessions, messages, tools, chat, orchestrator, history, mock(AssistantContextBinder.class), mock(AssistantActionService.class), new ObjectMapper(), executor, web);
     }
 
     private AssistantPreparedResult prepared(boolean useModel) {
