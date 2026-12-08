@@ -12,6 +12,7 @@
       }"
       :style="{
         transform: docked ? 'none' : `translate3d(${position.x}px, ${position.y}px, 0)`,
+        zIndex: docked ? undefined : floatingZIndex,
         '--assistant-width': `${docked ? 34 : WIDTH}px`,
         '--assistant-height': `${docked ? 34 : HEIGHT}px`
       }"
@@ -51,6 +52,7 @@ const docked = computed(
 )
 const confirmationOpen = ref(false)
 const searchSurfaceOpen = ref(false)
+const floatingZIndex = ref(100)
 const launcherHidden = computed(
   () => props.open || props.suppressed || confirmationOpen.value || searchSurfaceOpen.value
 )
@@ -141,13 +143,16 @@ async function syncSurface() {
     Number(getComputedStyle(element.closest('.el-overlay') || element).zIndex) || 0
   dialogs.sort((first, second) => zIndex(first) - zIndex(second))
   const topDialog = dialogs.at(-1)
+  const topZ = topDialog ? zIndex(topDialog) : 0
+  floatingZIndex.value = topZ > 0 ? Math.max(100, topZ + 10) : 100
   const readingSlot =
     topDialog?.classList.contains('resource-source-dialog--reading') ||
     topDialog?.classList.contains('resource-source-drawer--reading') ||
     topDialog?.classList.contains('material-library-modal--book')
       ? topDialog.querySelector<HTMLElement>('.resource-reader-assistant-slot')
       : null
-  const target = readingSlot && isVisible(readingSlot) ? readingSlot : topDialog || 'body'
+  // 仅全屏 PDF 阅读器停靠进工具栏；其余普通弹窗（如阅读总结等）不再困住悬浮球，保持全局自由拖动并位于弹窗之上。
+  const target = readingSlot && isVisible(readingSlot) ? readingSlot : 'body'
   if (portalTarget.value !== target) {
     cancelDrag()
     const wasFocused = document.activeElement === buttonRef.value

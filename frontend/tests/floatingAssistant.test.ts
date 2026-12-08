@@ -161,4 +161,21 @@ describe('搜索弹窗中的悬浮助手入口', () => {
     expect(button.style.transform).toBe('none')
     wrapper.unmount()
   })
+
+  it('打开阅读总结等普通弹窗时，悬浮助手不被限制在弹窗内，保持在 body 上并提升层级', async () => {
+    const wrapper = mount(FloatingAssistant, { props: { open: false }, global: { stubs: { AssistantMark: true } } })
+    await settleSurface()
+    const overlay = document.createElement('div')
+    overlay.className = 'el-overlay'
+    overlay.style.zIndex = '2025'
+    overlay.innerHTML = '<div class="el-dialog summary-dialog summary-reader">总结正文</div>'
+    document.body.append(overlay)
+    await settleSurface()
+
+    const button = document.querySelector<HTMLButtonElement>('.floating-assistant')!
+    expect(button.parentElement).toBe(document.body)
+    expect(overlay.contains(button)).toBe(false)
+    expect(Number(button.style.zIndex)).toBeGreaterThan(2025)
+    wrapper.unmount()
+  })
 })

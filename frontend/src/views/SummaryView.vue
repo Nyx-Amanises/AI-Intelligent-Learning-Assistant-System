@@ -246,23 +246,89 @@
     <el-dialog
       v-model="summaryDialogVisible"
       :title="activeSummary?.materialTitle || '学习总结'"
-      width="min(900px, calc(100vw - 32px))"
-      top="5vh"
+      :width="summaryFullscreen ? '100vw' : 'min(900px, calc(100vw - 32px))'"
+      :fullscreen="summaryFullscreen"
+      :top="summaryFullscreen ? '0' : '5vh'"
       :close-on-click-modal="false"
+      :show-close="false"
       destroy-on-close
       class="summary-dialog summary-reader"
+      :class="{ 'summary-reader--fullscreen': summaryFullscreen }"
+      @closed="summaryFullscreen = false"
     >
       <template #header="{ titleId, titleClass }">
-        <p class="summary-reader__eyebrow">
-          <span>{{ formatSummaryType(activeSummary?.summaryType) }}</span>
-          <span>{{ formatDateTime(activeSummary?.createdAt) }}</span>
-          <GenerationModeBadge :mode="activeSummary?.generationMode" />
-        </p>
-        <h2 :id="titleId" :class="[titleClass, 'dialog-title', 'summary-reader__title']">
-          {{ activeSummary?.materialTitle || '学习总结' }}
-        </h2>
+        <div class="summary-reader__header-bar">
+          <div class="summary-reader__header-main">
+            <p class="summary-reader__eyebrow">
+              <span>{{ formatSummaryType(activeSummary?.summaryType) }}</span>
+              <span>{{ formatDateTime(activeSummary?.createdAt) }}</span>
+              <GenerationModeBadge :mode="activeSummary?.generationMode" />
+            </p>
+            <h2 :id="titleId" :class="[titleClass, 'dialog-title', 'summary-reader__title']">
+              {{ activeSummary?.materialTitle || '学习总结' }}
+            </h2>
+          </div>
+          <div class="summary-reader__window-actions">
+            <button
+              type="button"
+              class="summary-reader__window-btn"
+              :aria-label="summaryFullscreen ? '缩小窗口' : '放大窗口'"
+              :title="summaryFullscreen ? '还原窗口' : '放大全屏阅读'"
+              @click="summaryFullscreen = !summaryFullscreen"
+            >
+              <svg
+                v-if="summaryFullscreen"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+                <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+                <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+              </svg>
+              <svg
+                v-else
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="summary-reader__window-btn"
+              aria-label="关闭总结阅读"
+              title="关闭"
+              @click="summaryDialogVisible = false"
+            >
+              <AppIcon name="close" :size="18" />
+            </button>
+          </div>
+        </div>
       </template>
-      <article class="summary-reader__body">
+      <article
+        class="summary-reader__body"
+        :data-ai-source-title="activeSummary?.materialTitle || '学习总结'"
+        :data-ai-source-id="activeSummary?.materialId ? String(activeSummary.materialId) : undefined"
+        data-ai-source-type="material"
+      >
         <p v-if="activeSummary?.generationMode === 'MOCK'" class="summary-reader__mock">
           这份总结由演示模式生成，只用来体验流程，内容不一定准确。
         </p>
@@ -430,6 +496,7 @@ const selectedMaterialDetail = ref<MaterialDetail | null>(null)
 const summaryHistory = ref<SummaryHistoryItem[]>([])
 const activeSummary = ref<SummaryHistoryItem | null>(null)
 const summaryDialogVisible = ref(false)
+const summaryFullscreen = ref(false)
 const previewDialogVisible = ref(false)
 const generateDialogVisible = ref(false)
 const detailLoading = ref(false)
@@ -809,6 +876,41 @@ onUnmounted(() => {
   background: var(--red-soft);
   color: var(--red);
 }
+.summary-reader__header-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.summary-reader__header-main {
+  flex: 1;
+  min-width: 0;
+}
+.summary-reader__window-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.summary-reader__window-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+.summary-reader__window-btn:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
 .summary-reader__eyebrow {
   display: flex;
   align-items: center;
@@ -828,6 +930,11 @@ onUnmounted(() => {
 }
 .summary-reader__body {
   padding: 4px 0 20px;
+}
+:global(.summary-reader--fullscreen .el-dialog__body) {
+  max-width: 900px;
+  margin-inline: auto;
+  width: 100%;
 }
 .summary-reader__mock {
   margin: 0 0 16px;
