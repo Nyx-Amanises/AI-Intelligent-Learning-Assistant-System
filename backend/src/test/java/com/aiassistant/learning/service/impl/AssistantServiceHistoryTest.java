@@ -212,7 +212,7 @@ class AssistantServiceHistoryTest {
         request.setWebSearch(true);
         service(Runnable::run, web).streamMessage(7L, 42L, request);
         verify(web).planQuery("那n乘2是多少？", previous, "test-model");
-        verify(web, never()).search(anyString());
+        verify(web, never()).search(anyString(), anyString(), anyString());
         assertEquals("请确认使用哪份资料", inserted.get(1).getContentText());
     }
 
@@ -222,7 +222,7 @@ class AssistantServiceHistoryTest {
         when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(false));
         var outcome = new AssistantWebSearchService.WebSearchOutcome("完整查询", "Bing", List.of(), null);
         when(web.planQuery(anyString(), anyList(), anyString())).thenReturn("完整查询");
-        when(web.search("完整查询")).thenReturn(outcome);
+        when(web.search("完整查询", "那n乘2是多少？", "test-model")).thenReturn(outcome);
         when(web.formatForPrompt(outcome)).thenReturn("证据不足，不得猜测");
         when(web.canSynthesizeAnswer()).thenReturn(true);
         doAnswer(invocation -> {
@@ -233,6 +233,7 @@ class AssistantServiceHistoryTest {
         var request = request();
         request.setWebSearch(true);
         service(Runnable::run, web).streamMessage(7L, 42L, request);
+        verify(web).search("完整查询", "那n乘2是多少？", "test-model");
         assertEquals("本次未能核实当前信息。", inserted.get(1).getContentText());
     }
 
@@ -247,7 +248,7 @@ class AssistantServiceHistoryTest {
         var reply = service(Runnable::run, web).sendMessage(7L, 42L, request);
         assertEquals("请确认使用哪份资料", reply.getAssistantMessage().getContentText());
         assertFalse(reply.getAssistantMessage().getReasoningJson().contains("thinkingText"));
-        verify(web, never()).search(anyString());
+        verify(web, never()).search(anyString(), anyString(), anyString());
         verifyNoInteractions(chat);
     }
 

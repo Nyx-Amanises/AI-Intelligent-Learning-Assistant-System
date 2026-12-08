@@ -619,8 +619,12 @@ public class AssistantServiceImpl implements AssistantService {
         if (!Boolean.TRUE.equals(request.getWebSearch()) || webSearchService == null) return prepared;
         // 当前增强提示不参与检索词改写；只使用历史和用户原始问题。
         var history = prepared.messages().subList(0, Math.max(0, prepared.messages().size() - 1));
-        String query = webSearchService.planQuery(request.getContentText().trim(), history, prepared.modelName());
-        return StringUtils.hasText(query) ? enrichPreparedWithWebSearch(prepared, webSearchService.search(query)) : prepared;
+        String question = request.getContentText().trim();
+        String query = webSearchService.planQuery(question, history, prepared.modelName());
+        // 保留原始问题用于核对结果主题，不能只按模型改写后的日期或泛化关键词判断搜索成功。
+        return StringUtils.hasText(query)
+                ? enrichPreparedWithWebSearch(prepared, webSearchService.search(query, question, prepared.modelName()))
+                : prepared;
     }
 
     private String mergeThinkingIntoReasoningJson(String baseReasoningJson, String thinkingText, Long durationMs) {

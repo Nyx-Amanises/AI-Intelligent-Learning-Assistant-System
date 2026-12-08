@@ -2,6 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     class="search-palette"
+    modal-class="workspace-search-overlay"
     width="min(560px, calc(100vw - 24px))"
     top="12vh"
     :show-close="false"

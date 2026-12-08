@@ -35,7 +35,12 @@
     <WorkspaceSearchDialog v-model="searchVisible" />
     <NoteEditorDrawer v-if="noteRequest" />
     <SelectionAssistant @ask="openAssistant" />
-    <FloatingAssistant ref="floatingAssistantRef" :open="assistantVisible" @open="openAssistant" />
+    <FloatingAssistant
+      ref="floatingAssistantRef"
+      :open="assistantVisible"
+      :suppressed="searchVisible"
+      @open="openAssistant"
+    />
     <AssistantDrawer
       ref="assistantDrawerRef"
       v-model="assistantVisible"

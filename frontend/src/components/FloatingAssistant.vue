@@ -1,7 +1,7 @@
 <template>
   <Teleport :to="portalTarget">
     <button
-      v-show="!open && !confirmationOpen"
+      v-show="!launcherHidden"
       ref="buttonRef"
       type="button"
       class="floating-assistant"
@@ -19,6 +19,7 @@
       aria-haspopup="dialog"
       aria-controls="global-assistant-panel"
       :aria-expanded="open"
+      :disabled="launcherHidden"
       :title="docked ? `打开${ASSISTANT_NAME}` : `打开${ASSISTANT_NAME} · 拖动可调整位置，方向键可移动`"
       @pointerdown="startDrag"
       @pointermove="moveDrag"
@@ -35,11 +36,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 
-defineProps<{ open: boolean }>()
+const props = defineProps<{ open: boolean; suppressed?: boolean }>()
 const emit = defineEmits<{ (event: 'open'): void }>()
 const buttonRef = ref<HTMLButtonElement | null>(null)
 const portalTarget = shallowRef<string | HTMLElement>('body')
@@ -49,6 +50,10 @@ const docked = computed(
     portalTarget.value instanceof HTMLElement && portalTarget.value.classList.contains('resource-reader-assistant-slot')
 )
 const confirmationOpen = ref(false)
+const searchSurfaceOpen = ref(false)
+const launcherHidden = computed(
+  () => props.open || props.suppressed || confirmationOpen.value || searchSurfaceOpen.value
+)
 const dragging = ref(false)
 const position = reactive({ x: 0, y: 0 })
 const WIDTH = 56
@@ -120,7 +125,18 @@ function savePosition() {
 async function syncSurface() {
   frame = 0
   confirmationOpen.value = Array.from(document.querySelectorAll<HTMLElement>('.el-message-box')).some(isVisible)
-  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('.el-drawer, .el-dialog')).filter(isVisible)
+  // Search owns focus until its closing transition ends. Never move the launcher into
+  // its short dialog, or measure/persist drag coordinates relative to that dialog.
+  searchSurfaceOpen.value = Array.from(
+    document.querySelectorAll<HTMLElement>('.workspace-search-overlay, .el-dialog.search-palette')
+  ).some(isVisible)
+  if (props.suppressed || searchSurfaceOpen.value) {
+    cancelDrag()
+    return
+  }
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('.el-drawer, .el-dialog')).filter(
+    (dialog) => !dialog.classList.contains('search-palette') && isVisible(dialog)
+  )
   const zIndex = (element: HTMLElement) =>
     Number(getComputedStyle(element.closest('.el-overlay') || element).zIndex) || 0
   dialogs.sort((first, second) => zIndex(first) - zIndex(second))
@@ -149,6 +165,7 @@ function scheduleSync() {
 }
 
 function startDrag(event: PointerEvent) {
+  if (launcherHidden.value) return
   if (docked.value) return
   if (!event.isPrimary || event.button !== 0) return
   pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: position.x, originY: position.y }
@@ -156,6 +173,7 @@ function startDrag(event: PointerEvent) {
 }
 
 function moveDrag(event: PointerEvent) {
+  if (launcherHidden.value) return
   if (!pointer || pointer.id !== event.pointerId) return
   const deltaX = event.clientX - pointer.x
   const deltaY = event.clientY - pointer.y
@@ -167,6 +185,10 @@ function moveDrag(event: PointerEvent) {
 }
 
 function endDrag(event: PointerEvent) {
+  if (launcherHidden.value) {
+    cancelDrag()
+    return
+  }
   if (!pointer || pointer.id !== event.pointerId) return
   const moved = dragging.value || Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= 8
   pointer = null
@@ -183,17 +205,21 @@ function endDrag(event: PointerEvent) {
 
 function cancelDrag() {
   if (!pointer) return
+  const pointerId = pointer.id
   pointer = null
   dragging.value = false
+  if (buttonRef.value?.hasPointerCapture(pointerId)) buttonRef.value.releasePointerCapture(pointerId)
   snapToEdge()
 }
 
 function handleClick(event: MouseEvent) {
+  if (launcherHidden.value) return
   // 停靠按钮使用原生激活；浮窗的指针激活已由 pointerup 处理。
   if (docked.value || event.detail === 0) emit('open')
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  if (launcherHidden.value) return
   if (docked.value) return
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
   event.preventDefault()
@@ -205,6 +231,15 @@ function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'ArrowDown') position.y = clamp(position.y + 32, box.minY, box.maxY)
   savePosition()
 }
+
+watch(
+  () => props.suppressed,
+  (suppressed) => {
+    if (suppressed) cancelDrag()
+    scheduleSync()
+  },
+  { flush: 'sync' }
+)
 
 onMounted(() => {
   try {
