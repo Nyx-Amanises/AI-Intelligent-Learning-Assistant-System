@@ -117,6 +117,9 @@ public class AssistantInteractionModeResolver {
                 return pendingMode != AssistantInteractionMode.UNKNOWN ? pendingMode : AssistantInteractionMode.MATERIAL_SELECTION;
             }
         }
+        if (taskIntentParser.isReadingSelectionQuestion(userMessage)) {
+            return AssistantInteractionMode.STUDY_QA;
+        }
         if (taskIntentParser.looksLikeMaterialAmbiguityChallenge(userMessage)
                 || Boolean.TRUE.equals(structuredIntent == null ? null : structuredIntent.getMaterialDisambiguation())
                 || Boolean.TRUE.equals(structuredIntent == null ? null : structuredIntent.getContextChallenge())) {

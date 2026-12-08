@@ -347,6 +347,24 @@ class AssistantTaskIntentParserTest {
         assertTrue(parser.looksLikeMaterialAmbiguityChallenge(userMessage));
     }
 
+    @Test
+    void shouldNotTreatReadingSelectionQuestionContainingNegationAsMaterialChallenge() {
+        String selectionPrompt = """
+                请解释下面选文的含义和关键概念，必要时举例说明。
+                来源：《Python 沉思录：像计算机专家一样思考》，第 25 页
+
+                引用原文：
+                >>> 84 / 2
+                42.0
+                你可能想知道为什么结果是 42.0，而不是 42，
+                为什么这里的结果是42.0?
+                """;
+
+        assertTrue(parser.isReadingSelectionQuestion(selectionPrompt));
+        assertFalse(parser.looksLikeMaterialAmbiguityChallenge(selectionPrompt));
+        assertFalse(parser.looksLikeMaterialAmbiguityChallenge("《高等数学》里这个函数是连续还是可导？"));
+    }
+
     /**
      * 构造一个等待用户确认题型数量的出题任务。
      */

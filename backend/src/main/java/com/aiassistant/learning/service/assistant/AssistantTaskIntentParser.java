@@ -766,10 +766,21 @@ public class AssistantTaskIntentParser {
     }
 
     /**
+     * 判断消息是否来自阅读界面的划词引用提问（已附带选文正文与出处）。
+     */
+    public boolean isReadingSelectionQuestion(String userMessage) {
+        if (!StringUtils.hasText(userMessage)) {
+            return false;
+        }
+        String text = userMessage.trim();
+        return text.contains("引用原文：") || text.contains("引用原文:") || text.startsWith("请解释下面选文");
+    }
+
+    /**
      * 判断用户是否在质疑资料定位结果。
      */
     public boolean looksLikeMaterialAmbiguityChallenge(String userMessage) {
-        if (!StringUtils.hasText(userMessage)) {
+        if (!StringUtils.hasText(userMessage) || isReadingSelectionQuestion(userMessage)) {
             return false;
         }
         String text = userMessage.trim();
@@ -777,7 +788,9 @@ public class AssistantTaskIntentParser {
                 || containsAny(text, "资料", "定位", "id", "#", "哪一份", "哪份");
         boolean hasChallengeSignal = containsAny(
                 text,
-                "怎么定位", "定位到", "哪一份", "哪份", "还是", "没说", "没选", "没指定", "不对", "不是"
+                "怎么定位", "定位到", "定位错", "定位不对", "哪一份", "哪份",
+                "没说", "没选", "没指定", "选错", "找错",
+                "不是这份", "不是那份", "不是这个", "资料不对"
         );
         return mentionsMaterial && hasChallengeSignal;
     }

@@ -55,33 +55,40 @@ public class AssistantStudyQaWorkflowHandler {
             materialId = sessionState.resolveMaterialIdFromQuestionSetContext(userId, session);
         }
 
+        boolean selectionQuestion = taskIntentParser.isReadingSelectionQuestion(userMessage);
         String materialQuery = taskIntentParser.extractMaterialQueryText(userMessage, structuredIntent);
         if (StringUtils.hasText(materialQuery)) {
             AssistantTool.ToolExecutionResult searchExecution = materialSearchAssistantTool.search(userId, materialQuery);
             executions.add(searchExecution);
             planSnapshot.add(Map.of("toolName", "material.search", "reason", "学习问答前先定位资料"));
             if ("FAILED".equalsIgnoreCase(searchExecution.status())) {
-                return new AssistantWorkflowResolution(true, false, executions, searchExecution.errorMessage(), planSnapshot);
-            }
-
-            AssistantMaterialSearchResult searchResult = sessionState.readMaterialSearchResult(searchExecution.toolResultJson());
-            if (searchResult != null && searchResult.getSelectedMaterialId() != null) {
-                materialId = searchResult.getSelectedMaterialId();
-                sessionState.bindMaterialContext(session, materialId);
+                if (!selectionQuestion) {
+                    return new AssistantWorkflowResolution(true, false, executions, searchExecution.errorMessage(), planSnapshot);
+                }
             } else {
-                sessionState.savePendingAction(session, "MATERIAL_SELECTION", AssistantPendingActionPayload.builder()
-                        .promptText(searchExecution.summaryText())
-                        .materialQuery(materialQuery)
-                        .followUpActionType("STUDY_QA")
-                        .followUpUserMessage(userMessage)
-                        .studyQuery(structuredIntent == null ? null : structuredIntent.getStudyQuery())
-                        .materialCandidates(searchResult == null ? List.of() : searchResult.getCandidates())
-                        .build());
-                return new AssistantWorkflowResolution(true, false, executions, searchExecution.summaryText(), planSnapshot);
+                AssistantMaterialSearchResult searchResult = sessionState.readMaterialSearchResult(searchExecution.toolResultJson());
+                if (searchResult != null && searchResult.getSelectedMaterialId() != null) {
+                    materialId = searchResult.getSelectedMaterialId();
+                    sessionState.bindMaterialContext(session, materialId);
+                } else if (!selectionQuestion) {
+                    sessionState.savePendingAction(session, "MATERIAL_SELECTION", AssistantPendingActionPayload.builder()
+                            .promptText(searchExecution.summaryText())
+                            .materialQuery(materialQuery)
+                            .followUpActionType("STUDY_QA")
+                            .followUpUserMessage(userMessage)
+                            .studyQuery(structuredIntent == null ? null : structuredIntent.getStudyQuery())
+                            .materialCandidates(searchResult == null ? List.of() : searchResult.getCandidates())
+                            .build());
+                    return new AssistantWorkflowResolution(true, false, executions, searchExecution.summaryText(), planSnapshot);
+                }
             }
         }
 
         if (materialId == null) {
+            if (selectionQuestion) {
+                // 划词提问已携带完整引用原文，即使原书尚未导入资料库也直接交由模型围绕选文讲解。
+                return new AssistantWorkflowResolution(true, modelPolicy.shouldUseAiModel(), executions, null, planSnapshot);
+            }
             String replyText = "我可以先带你学，不过还需要先知道你想基于哪份资料。你可以直接告诉我资料标题，或者从某份资料页进入后再继续问我。";
             executions.add(sessionState.waitingExecution(
                     "material.search",
