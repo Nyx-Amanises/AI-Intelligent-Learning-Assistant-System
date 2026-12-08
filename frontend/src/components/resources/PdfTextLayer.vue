@@ -70,6 +70,7 @@ onBeforeUnmount(() => {
 .pdf-selectable-text :deep(:is(span, br)) {
   position: absolute;
   color: transparent;
+  -webkit-text-fill-color: transparent;
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
@@ -86,10 +87,15 @@ onBeforeUnmount(() => {
   user-select: none;
   cursor: default;
 }
+/* 显式覆写全局 ::selection 的文字色，避免选中时透明文字层显现与 Canvas 字形叠加成重影 */
 .pdf-selectable-text :deep(::selection) {
-  background: rgb(74 111 255 / 30%);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background: rgb(59 130 246 / 24%);
 }
 .pdf-selectable-text :deep(br::selection) {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
   background: transparent;
 }
 .pdf-selectable-text[data-main-rotation='90'] {
