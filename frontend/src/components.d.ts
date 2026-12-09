@@ -127,6 +127,7 @@ declare module 'vue' {
     SourceSegmentList: typeof import('./components/SourceSegmentList.vue')['default']
     StatTiles: typeof import('./components/StatTiles.vue')['default']
     StatusPill: typeof import('./components/StatusPill.vue')['default']
+    StudyCalendarDates: typeof import('./components/StudyCalendarDates.vue')['default']
     StudyLandscape: typeof import('./components/dashboard/StudyLandscape.vue')['default']
     StudyPlanGenerateDialog: typeof import('./components/plan/StudyPlanGenerateDialog.vue')['default']
     TrendLineChart: typeof import('./components/charts/TrendLineChart.vue')['default']

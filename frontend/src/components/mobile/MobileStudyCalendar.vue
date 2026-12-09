@@ -24,32 +24,14 @@
         <MobileIcon name="next" :size="22" />
       </button>
     </div>
-    <div class="mobile-study-calendar__weekdays" aria-hidden="true">
-      <span v-for="day in weekdays" :key="day">{{ day }}</span>
-    </div>
-    <div class="mobile-study-calendar__dates">
-      <template v-for="(date, index) in displayedDates" :key="date || `empty-${index}`">
-        <span v-if="!date" />
-        <button
-          v-else
-          type="button"
-          :class="{
-            'is-today': date === today,
-            'is-future': date > today,
-            'has-practice': countForDate(date) > 0 || isPlanCheckedIn(date),
-            'is-selected': !compact && selectedDate === date
-          }"
-          :aria-label="`${date}${date === today ? '，今天' : ''}${loading || error ? '' : `，${countForDate(date)} 次练习，计划打卡 ${planCompletedForDate(date)}/${planPlannedForDate(date)}`}`"
-          :aria-current="date === today ? 'date' : undefined"
-          :aria-pressed="compact ? undefined : selectedDate === date"
-          :disabled="date > today || loading || Boolean(error)"
-          @click="selectDate(date)"
-        >
-          <span>{{ date === today ? '今' : Number(date.slice(-2)) }}</span
-          ><i v-if="countForDate(date) > 0 || isPlanCheckedIn(date)" aria-hidden="true" />
-        </button>
-      </template>
-    </div>
+    <StudyCalendarDates
+      :today="today"
+      :cells="calendarCells"
+      :compact="compact"
+      :selected-date="compact ? undefined : selectedDate"
+      :disabled="loading || error"
+      @select="selectDate"
+    />
     <div v-if="error" class="mobile-study-calendar__error" role="alert">
       <span>学习日历暂时无法加载</span><button type="button" @click="loadCalendar">重试</button>
     </div>
@@ -82,12 +64,13 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import MobileIcon from '@/components/MobileIcon.vue'
+import StudyCalendarDates from '@/components/StudyCalendarDates.vue'
+import { calendarWeekDates } from '@/utils/studyCalendar'
 import { getLearningAnalyticsOverviewApi, type PracticeCountTrend } from '@/api/modules/learningAnalytics'
 import { getStudyPlanTodayApi, type StudyPlanCalendarDay } from '@/api/modules/studyPlan'
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const router = useRouter()
-const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 const dateParts = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -105,15 +88,9 @@ const planDays = ref<StudyPlanCalendarDay[]>([])
 let requestId = 0
 const dateFromIso = (value: string) => new Date(`${value}T00:00:00Z`)
 const isoFromDate = (value: Date) => value.toISOString().slice(0, 10)
-const addDays = (value: string, amount: number) => {
-  const date = dateFromIso(value)
-  date.setUTCDate(date.getUTCDate() + amount)
-  return isoFromDate(date)
-}
-const weekStart = computed(() => addDays(today, -((dateFromIso(today).getUTCDay() + 6) % 7)))
 const monthLabel = computed(() => `${Number(month.value.slice(0, 4))}年${Number(month.value.slice(5, 7))}月`)
 const displayedDates = computed(() => {
-  if (props.compact) return Array.from({ length: 7 }, (_, index) => addDays(weekStart.value, index))
+  if (props.compact) return calendarWeekDates(today)
   const firstDate = `${month.value}-01`
   const daysInMonth = new Date(
     Date.UTC(Number(month.value.slice(0, 4)), Number(month.value.slice(5, 7)), 0)
@@ -136,6 +113,20 @@ const planDayMap = computed(() => new Map(planDays.value.map((day) => [day.date,
 const planPlannedForDate = (date: string) => planDayMap.value.get(date)?.plannedCount || 0
 const planCompletedForDate = (date: string) => planDayMap.value.get(date)?.completedCount || 0
 const isPlanCheckedIn = (date: string) => Boolean(planDayMap.value.get(date)?.checkedIn)
+const calendarCells = computed(() =>
+  displayedDates.value.map((date) => {
+    const count = countForDate(date)
+    const summary =
+      loading.value || error.value
+        ? ''
+        : `，${count} 次练习，计划打卡 ${planCompletedForDate(date)}/${planPlannedForDate(date)}`
+    return {
+      date,
+      label: `${date}${date === today ? '，今天' : ''}${summary}`,
+      marked: count > 0 || isPlanCheckedIn(date)
+    }
+  })
+)
 const activeDays = computed(
   () =>
     displayedDates.value.filter(
@@ -149,8 +140,8 @@ const loadCalendar = async () => {
   error.value = false
   trend.value = null
   planDays.value = []
-  const startDate = props.compact ? weekStart.value : `${month.value}-01`
   const dates = displayedDates.value.filter(Boolean)
+  const startDate = dates[0]
   const lastDate = dates[dates.length - 1]
   const endDate = lastDate > today ? today : lastDate
   try {
@@ -260,64 +251,6 @@ onUnmounted(() => {
 .mobile-study-calendar__previous {
   transform: rotate(180deg);
 }
-.mobile-study-calendar__weekdays,
-.mobile-study-calendar__dates {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-.mobile-study-calendar__weekdays {
-  margin-top: 20px;
-  color: var(--muted);
-  font-size: 10px;
-  text-align: center;
-}
-.mobile-study-calendar__dates {
-  grid-auto-rows: 60px;
-  margin-top: 8px;
-}
-.mobile-study-calendar__dates button {
-  display: flex;
-  position: relative;
-  justify-content: center;
-  align-items: center;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 500;
-}
-.mobile-study-calendar__dates button > span {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid transparent;
-  border-radius: 50%;
-}
-.mobile-study-calendar__dates button.is-selected:not(.is-today) > span {
-  border-color: #f4b082;
-  background: var(--brand-light);
-}
-.mobile-study-calendar__dates button.is-today > span {
-  color: #fff;
-  background: #ff791f;
-}
-.mobile-study-calendar__dates button.is-future {
-  color: var(--line-strong);
-}
-.mobile-study-calendar__dates button i {
-  position: absolute;
-  bottom: 6px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #ff791f;
-}
 .mobile-study-calendar__selection {
   min-height: 36px;
   margin: 14px 0 0;
@@ -385,23 +318,6 @@ onUnmounted(() => {
   padding-top: 12px;
   padding-bottom: 12px;
 }
-.mobile-study-calendar--compact .mobile-study-calendar__weekdays {
-  margin-top: 15px;
-}
-.mobile-study-calendar--compact .mobile-study-calendar__dates {
-  grid-auto-rows: 44px;
-  margin-top: 4px;
-}
-.mobile-study-calendar--compact .mobile-study-calendar__dates button {
-  font-size: 12px;
-}
-.mobile-study-calendar--compact .mobile-study-calendar__dates button > span {
-  width: 26px;
-  height: 26px;
-}
-.mobile-study-calendar--compact .mobile-study-calendar__dates button i {
-  bottom: 1px;
-}
 .mobile-study-calendar button:focus-visible,
 .mobile-study-calendar a:focus-visible {
   outline: 2px solid #df6411;
@@ -419,7 +335,6 @@ onUnmounted(() => {
     font-size: 16px;
   }
   .mobile-study-calendar__heading > span,
-  .mobile-study-calendar__weekdays,
   .mobile-study-calendar__selection,
   .mobile-study-calendar__note {
     font-size: 12px;
@@ -428,25 +343,8 @@ onUnmounted(() => {
     width: 44px;
     height: 44px;
   }
-  .mobile-study-calendar__dates {
-    grid-auto-rows: 66px;
-  }
-  .mobile-study-calendar__dates button > span {
-    width: 38px;
-    height: 38px;
-  }
   .mobile-study-calendar--compact {
     padding: 12px 20px 20px;
-  }
-  .mobile-study-calendar--compact .mobile-study-calendar__dates {
-    grid-auto-rows: 52px;
-  }
-  .mobile-study-calendar--compact .mobile-study-calendar__dates button {
-    font-size: 14px;
-  }
-  .mobile-study-calendar--compact .mobile-study-calendar__dates button > span {
-    width: 32px;
-    height: 32px;
   }
 }
 </style>
