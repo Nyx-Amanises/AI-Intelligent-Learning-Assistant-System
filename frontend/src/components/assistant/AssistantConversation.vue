@@ -15,11 +15,13 @@
       :action-loading="actionLoading"
       :action-error="actionError"
       :action-busy="actionBusy"
+      :restore-anchor="restoreAnchor"
       @pick-prompt="emit('pick-prompt', $event)"
-      @open-practice="emit('openPractice')"
+      @open-practice="emit('openPractice', $event)"
       @submit-clarification="emit('submitClarification', $event)"
       @decide-action="emit('decideAction', $event)"
       @refresh-action="emit('refreshAction')"
+      @anchor-restored="emit('anchorRestored')"
     />
 
     <AssistantComposer
@@ -48,7 +50,7 @@ import type {
   AssistantToolCall
 } from '@/api/modules/assistant'
 import AssistantComposer from '@/components/assistant/AssistantComposer.vue'
-import AssistantThread from '@/components/assistant/AssistantThread.vue'
+import AssistantThread, { type AssistantThreadAnchor } from '@/components/assistant/AssistantThread.vue'
 
 defineProps<{
   session: AssistantSessionDetail
@@ -66,6 +68,7 @@ defineProps<{
   actionLoading: boolean
   actionError: string
   actionBusy: AssistantActionDecision | null
+  restoreAnchor?: AssistantThreadAnchor | null
 }>()
 
 const emit = defineEmits<{
@@ -76,16 +79,18 @@ const emit = defineEmits<{
   (event: 'stop'): void
   (event: 'delete'): void
   (event: 'pick-prompt', prompt: string): void
-  (event: 'openPractice'): void
+  (event: 'openPractice', messageId?: number): void
   (event: 'submitClarification', answerText: string): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
+  (event: 'anchorRestored'): void
 }>()
 
 const threadRef = ref<InstanceType<typeof AssistantThread> | null>(null)
 
 defineExpose({
-  scrollToBottom: (force?: boolean) => threadRef.value?.scrollToBottom(force)
+  scrollToBottom: (force?: boolean) => threadRef.value?.scrollToBottom(force),
+  getScrollTop: () => threadRef.value?.getScrollTop() ?? 0
 })
 </script>
 

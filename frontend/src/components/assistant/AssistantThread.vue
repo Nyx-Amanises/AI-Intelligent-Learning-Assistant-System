@@ -24,18 +24,24 @@
         </div>
       </div>
 
-      <AssistantMessageTurn
+      <div
         v-for="(message, index) in messages"
         :key="message.id"
-        :message="message"
-        :streaming="streamingMessageId === message.id"
-        :tool-calls="relatedToolCalls.get(message.id) || EMPTY_TOOL_CALLS"
-        :memories="memoryMap[message.id] || EMPTY_MEMORIES"
-        :clarification-answered="hasLaterUserMessage(index)"
-        :busy="busy"
-        @open-practice="emit('openPractice')"
-        @submit-clarification="emit('submitClarification', $event)"
-      />
+        :data-message-id="message.id"
+        class="assistant-thread__turn-wrap"
+        :class="{ 'is-restored-anchor': highlightedMessageId === message.id }"
+      >
+        <AssistantMessageTurn
+          :message="message"
+          :streaming="streamingMessageId === message.id"
+          :tool-calls="relatedToolCalls.get(message.id) || EMPTY_TOOL_CALLS"
+          :memories="memoryMap[message.id] || EMPTY_MEMORIES"
+          :clarification-answered="hasLaterUserMessage(index)"
+          :busy="busy"
+          @open-practice="emit('openPractice', message.id)"
+          @submit-clarification="emit('submitClarification', $event)"
+        />
+      </div>
       <AssistantActionCard
         v-if="action"
         :action="action"
@@ -79,6 +85,12 @@ import AppIcon from '@/components/AppIcon.vue'
 import AssistantMessageTurn from '@/components/assistant/AssistantMessageTurn.vue'
 import AssistantActionCard from '@/components/assistant/AssistantActionCard.vue'
 
+export interface AssistantThreadAnchor {
+  sessionId: number
+  scrollTop: number
+  messageId?: number
+}
+
 const props = defineProps<{
   messages: AssistantMessage[]
   /** 当前会话 id；切换会话时重置滚动状态并回到底部。 */
@@ -94,14 +106,17 @@ const props = defineProps<{
   actionLoading: boolean
   actionError: string
   actionBusy: AssistantActionDecision | null
+  /** 从卡片跳转到其他页面后再次返回时恢复到的滚动/卡片锚点。 */
+  restoreAnchor?: AssistantThreadAnchor | null
 }>()
 
 const emit = defineEmits<{
   (event: 'pick-prompt', prompt: string): void
-  (event: 'openPractice'): void
+  (event: 'openPractice', messageId?: number): void
   (event: 'submitClarification', answerText: string): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
+  (event: 'anchorRestored'): void
 }>()
 
 const hasLaterUserMessage = (index: number) =>
@@ -116,7 +131,10 @@ const threadRef = ref<HTMLElement | null>(null)
 const stickToBottom = ref(true)
 /** 用户上翻期间是否有新内容到达。 */
 const hasUnreadBelow = ref(false)
+/** 返回到之前点击的卡片所在消息时短暂高亮，帮助视线立刻定位。 */
+const highlightedMessageId = ref<number | null>(null)
 let scrollFrame: number | undefined
+let highlightTimer: number | undefined
 
 const isNearBottom = (element: HTMLElement) =>
   element.scrollHeight - element.scrollTop - element.clientHeight <= THREAD_BOTTOM_THRESHOLD
@@ -182,12 +200,51 @@ watch(
   }
 )
 
+const getScrollTop = () => threadRef.value?.scrollTop ?? 0
+
+const applyRestoreAnchor = (anchor: AssistantThreadAnchor) => {
+  const applyScroll = () => {
+    const element = threadRef.value
+    if (!element) return
+    if (anchor.messageId) {
+      const targetNode = element.querySelector<HTMLElement>(`[data-message-id="${anchor.messageId}"]`)
+      if (targetNode) {
+        const targetOffset = Math.max(0, targetNode.offsetTop - Math.max(16, (element.clientHeight - targetNode.offsetHeight) / 3))
+        element.scrollTop = Number.isFinite(anchor.scrollTop) && anchor.scrollTop > 0 ? anchor.scrollTop : targetOffset
+      } else {
+        element.scrollTop = Math.max(0, anchor.scrollTop)
+      }
+    } else {
+      element.scrollTop = Math.max(0, anchor.scrollTop)
+    }
+    stickToBottom.value = isNearBottom(element)
+    hasUnreadBelow.value = false
+  }
+  applyScroll()
+  if (anchor.messageId) {
+    highlightedMessageId.value = anchor.messageId
+    window.clearTimeout(highlightTimer)
+    highlightTimer = window.setTimeout(() => {
+      highlightedMessageId.value = null
+    }, 1800)
+  }
+  window.requestAnimationFrame(() => {
+    applyScroll()
+    emit('anchorRestored')
+  })
+  return true
+}
+
 watch(
   () => props.sessionId,
   async () => {
-    stickToBottom.value = true
     hasUnreadBelow.value = false
     await nextTick()
+    if (props.restoreAnchor && props.restoreAnchor.sessionId === props.sessionId) {
+      applyRestoreAnchor(props.restoreAnchor)
+      return
+    }
+    stickToBottom.value = true
     scrollToBottom(true)
   },
   { immediate: true }
@@ -197,9 +254,10 @@ onBeforeUnmount(() => {
   if (scrollFrame !== undefined) {
     window.cancelAnimationFrame(scrollFrame)
   }
+  window.clearTimeout(highlightTimer)
 })
 
-defineExpose({ scrollToBottom, jumpToLatest })
+defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
 </script>
 
 <style scoped>
@@ -237,6 +295,16 @@ defineExpose({ scrollToBottom, jumpToLatest })
 
 .assistant-thread::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
+}
+
+.assistant-thread__turn-wrap {
+  border-radius: 16px;
+  transition: box-shadow 0.25s ease, background-color 0.25s ease;
+}
+
+.assistant-thread__turn-wrap.is-restored-anchor {
+  background: color-mix(in srgb, #4d6bfe 7%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, #4d6bfe 28%, transparent);
 }
 
 .assistant-thread__empty {

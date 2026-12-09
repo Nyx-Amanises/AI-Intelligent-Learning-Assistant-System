@@ -174,14 +174,16 @@
                 :action-loading="actionLoading"
                 :action-error="actionError"
                 :action-busy="actionBusy"
-                @send="sendMessage"
+                :restore-anchor="savedReturnAnchor"
+                @send="handleSendMessage"
                 @stop="stopStreaming"
                 @delete="removeSession(sessionDetail.id)"
                 @pick-prompt="fillPrompt"
-                @open-practice="closePanel"
+                @open-practice="handleNavigateFromCard"
                 @submit-clarification="handleClarificationSubmit"
                 @decide-action="decideAction"
                 @refresh-action="refreshAction"
+                @anchor-restored="savedReturnAnchor = null"
               />
             </main>
           </div>
@@ -212,6 +214,7 @@ import AssistantSessionSidebar from '@/components/assistant/AssistantSessionSide
 import AssistantTopbar from '@/components/assistant/AssistantTopbar.vue'
 import AssistantHome from '@/components/assistant/AssistantHome.vue'
 import AssistantConversation from '@/components/assistant/AssistantConversation.vue'
+import type { AssistantThreadAnchor } from '@/components/assistant/AssistantThread.vue'
 import AssistantDeleteDialog from '@/components/assistant/AssistantDeleteDialog.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { useAssistantPageBinding } from '@/composables/useAssistantPageBinding'
@@ -254,6 +257,7 @@ const mobileMenuRef = computed(() => topbarRef.value?.menuButtonRef ?? null)
 const aiMockMode = ref(false)
 const aiConfigChecking = ref(false)
 const desktopSidebarCollapsed = ref(false)
+const savedReturnAnchor = ref<AssistantThreadAnchor | null>(null)
 const { nextZIndex } = useZIndex()
 const overlayZIndex = ref(0)
 const viewport = reactive({ height: 0, width: 0, top: 0, left: 0 })
@@ -613,8 +617,25 @@ const fillPrompt = (prompt: string) => {
 
 const handleClarificationSubmit = (answerText: string) => {
   if (sendingMessage.value || !answerText.trim()) return
+  savedReturnAnchor.value = null
   draftMessage.value = answerText
   void sendMessage()
+}
+
+const handleSendMessage = () => {
+  savedReturnAnchor.value = null
+  void sendMessage()
+}
+
+const handleNavigateFromCard = (messageId?: number) => {
+  if (sessionDetail.value?.id) {
+    savedReturnAnchor.value = {
+      sessionId: sessionDetail.value.id,
+      scrollTop: conversationRef.value?.getScrollTop() ?? 0,
+      messageId
+    }
+  }
+  closePanel()
 }
 
 const handleExpandAndSearch = async () => {

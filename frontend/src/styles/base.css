@@ -52,8 +52,13 @@ button {
 }
 
 ::selection {
-  color: var(--brand-ink);
-  background: color-mix(in srgb, var(--brand) 18%, var(--panel));
+  color: inherit;
+  background: rgb(59 130 246 / 24%);
+}
+
+[data-theme='dark'] ::selection {
+  color: inherit;
+  background: rgb(96 165 250 / 34%);
 }
 
 .visually-hidden {

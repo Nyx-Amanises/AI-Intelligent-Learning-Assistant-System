@@ -61,11 +61,17 @@ onBeforeUnmount(() => {
   overflow: clip;
   text-align: initial;
   line-height: 1;
+  opacity: 0.28;
+  mix-blend-mode: multiply;
   -webkit-text-size-adjust: none;
   text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
   user-select: text;
+}
+:global([data-theme='dark']) .pdf-selectable-text {
+  opacity: 0.36;
+  mix-blend-mode: screen;
 }
 .pdf-selectable-text :deep(:is(span, br)) {
   position: absolute;
@@ -74,6 +80,11 @@ onBeforeUnmount(() => {
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+}
+/* 轻微向右与向下扩展透明 span 选区盒，弥合 PDF.js 相邻字块间的白色细缝；
+   因为 transform-origin 锚定在左上角 (0%, 0%)，字形定位不偏移，且整层统一 opacity 下重叠区无色差。 */
+.pdf-selectable-text :deep(span:not(.markedContent):not([role='img'])) {
+  padding: 0 0.18em 0.08em 0;
 }
 .pdf-selectable-text :deep(span.markedContent) {
   top: 0;
@@ -87,11 +98,12 @@ onBeforeUnmount(() => {
   user-select: none;
   cursor: default;
 }
-/* 显式覆写全局 ::selection 的文字色，避免选中时透明文字层显现与 Canvas 字形叠加成重影 */
+/* 在整层 opacity 合成组内使用 100% 不透明纯蓝选区：
+   重叠 span 不再产生双重透明度叠深色条，且文字保持透明不出现重影。 */
 .pdf-selectable-text :deep(::selection) {
   color: transparent;
   -webkit-text-fill-color: transparent;
-  background: rgb(59 130 246 / 24%);
+  background: rgb(37 118 255);
 }
 .pdf-selectable-text :deep(br::selection) {
   color: transparent;

@@ -1,8 +1,12 @@
 <template>
   <nav class="subpage-bar" aria-label="返回上一级">
-    <RouterLink :to="backTarget.to" class="subpage-bar__back">
-      <AppIcon name="arrow-left" :size="15" />
-      <span>{{ backTarget.label }}</span>
+    <RouterLink
+      :to="backTarget.to"
+      class="subpage-bar__back"
+      :aria-label="backTarget.label"
+      :title="backTarget.label"
+    >
+      <AppIcon name="arrow-left" :size="16" />
     </RouterLink>
     <span class="subpage-bar__sep" aria-hidden="true">/</span>
     <span class="subpage-bar__current" aria-current="page">{{ currentTitle }}</span>
@@ -65,16 +69,15 @@ const backTarget = computed<{ to: RouteLocationRaw; label: string }>(() => {
 }
 
 .subpage-bar__back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
   height: 32px;
-  padding: 0 12px 0 9px;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
   color: var(--text-secondary);
-  font-weight: 500;
   text-decoration: none;
   transition:
     border-color var(--duration-fast) ease,
