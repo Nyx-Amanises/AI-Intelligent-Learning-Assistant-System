@@ -18,12 +18,21 @@ export const RESOURCE_BROWSE_KINDS: { value: ResourceKind; label: string }[] = [
 
 export const RESOURCE_SUBJECTS = [
   { value: '', label: '全部' },
+  { value: '计算机', label: '计算机' },
+  { value: '人工智能', label: '人工智能' },
+  { value: '操作系统', label: '操作系统' },
+  { value: '计算机网络', label: '计网' },
+  { value: '数据库', label: '数据库' },
+  { value: '计算机组成原理', label: '计组' },
+  { value: '软件工程', label: '软件工程' },
+  { value: '离散数学', label: '离散数学' },
   { value: '高等数学', label: '高数' },
   { value: '线性代数', label: '线代' },
   { value: '概率论与数理统计', label: '概率' },
   { value: '大学物理', label: '物理' },
+  { value: '信号与系统', label: '信号' },
+  { value: '电子信息', label: '电子电路' },
   { value: '大学英语', label: '英语' },
-  { value: '计算机', label: '计算机' },
   { value: '经济学', label: '经济' },
   { value: '心理学', label: '心理' }
 ]
