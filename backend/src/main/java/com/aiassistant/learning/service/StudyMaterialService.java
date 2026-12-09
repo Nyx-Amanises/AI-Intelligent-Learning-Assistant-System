@@ -93,6 +93,8 @@ public interface StudyMaterialService extends IService<StudyMaterial> {
      */
     MaterialDetailVO getMaterialDetail(Long userId, Long materialId);
 
+    MaterialDetailVO getMaterialDetail(Long userId, Long materialId, boolean readingView);
+
     /**
      * 修改资料标题。
      *

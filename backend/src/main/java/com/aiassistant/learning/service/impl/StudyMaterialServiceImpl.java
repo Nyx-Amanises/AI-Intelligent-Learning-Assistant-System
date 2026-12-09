@@ -396,30 +396,25 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
      */
     @Override
     public MaterialDetailVO getMaterialDetail(Long userId, Long materialId) {
+        return getMaterialDetail(userId, materialId, false);
+    }
+
+    @Override
+    public MaterialDetailVO getMaterialDetail(Long userId, Long materialId, boolean readingView) {
         StudyMaterial material = getUserOwnedMaterial(userId, materialId);
         StudyResource sourceDocument = getBaseMapper().findPublishedSourceDocument(userId, materialId);
-        SourceResourceMeta sourceMeta = buildSourceResourceMetaMap(List.of(materialId)).get(materialId);
+        SourceResourceMeta sourceMeta = sourceDocument == null ? buildSourceResourceMetaMap(List.of(materialId)).get(materialId)
+                : new SourceResourceMeta(sourceDocument.getCoverUrl(), sourceDocument.getDocumentUrl());
         String contentText = sourceDocument == null ? getBaseMapper().findOwnedSourceText(userId, materialId) : null;
-        String resolvedCoverUrl = resolveEffectiveCoverUrl(material, sourceDocument != null ? sourceDocument.getCoverUrl() : (sourceMeta == null ? null : sourceMeta.coverUrl()));
-        String resolvedMaterialType = resolveEffectiveMaterialType(
-                material.getMaterialType(),
-                sourceDocument != null ? sourceDocument.getDocumentUrl() : (sourceMeta == null ? null : sourceMeta.documentUrl())
-        );
+        String resolvedCoverUrl = resolveEffectiveCoverUrl(material, sourceMeta == null ? null : sourceMeta.coverUrl());
+        String resolvedMaterialType = resolveEffectiveMaterialType(material.getMaterialType(), sourceMeta == null ? null : sourceMeta.documentUrl());
         EmbeddingStats embeddingStats = buildEmbeddingStatsMap(List.of(materialId))
                 .getOrDefault(materialId, EmbeddingStats.empty());
-        List<MaterialSegmentVO> segments = materialSegmentMapper.selectList(
-                        new LambdaQueryWrapper<MaterialSegment>()
-                                .eq(MaterialSegment::getMaterialId, materialId)
-                                .orderByAsc(MaterialSegment::getSegmentNo))
-                .stream()
-                .map(segment -> MaterialSegmentVO.builder()
-                        .id(segment.getId())
-                        .segmentNo(segment.getSegmentNo())
-                        .pageNo(segment.getPageNo())
-                        .sectionTitle(segment.getSectionTitle())
-                        .contentText(segment.getContentText())
-                        .build())
-                .toList();
+        // 阅读已有 PDF 或完整原文时不用下载检索分段；旧资料只有分段时仍用它们显示正文。
+        boolean readablePdf = sourceDocument != null && sourceDocument.getDocumentUrl() != null
+                && sourceDocument.getDocumentUrl().matches("/open-books/[a-z0-9-]+/book\\.pdf");
+        List<MaterialSegmentVO> segments = readingView && (readablePdf || StringUtils.hasText(contentText))
+                ? List.of() : loadDetailSegments(materialId);
         return MaterialDetailVO.builder()
                 .id(material.getId())
                 .coverUrl(resolvedCoverUrl)
@@ -451,6 +446,18 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 .createdAt(material.getCreatedAt())
                 .segments(segments)
                 .build();
+    }
+
+    private List<MaterialSegmentVO> loadDetailSegments(Long materialId) {
+        return materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                        .select(MaterialSegment::getId, MaterialSegment::getSegmentNo, MaterialSegment::getPageNo,
+                                MaterialSegment::getSectionTitle, MaterialSegment::getContentText)
+                        .eq(MaterialSegment::getMaterialId, materialId)
+                        .orderByAsc(MaterialSegment::getSegmentNo))
+                .stream().map(segment -> MaterialSegmentVO.builder()
+                        .id(segment.getId()).segmentNo(segment.getSegmentNo()).pageNo(segment.getPageNo())
+                        .sectionTitle(segment.getSectionTitle()).contentText(segment.getContentText()).build())
+                .toList();
     }
 
     /**

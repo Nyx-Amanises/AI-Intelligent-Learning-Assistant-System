@@ -10,6 +10,7 @@ import java.util.List;
 public interface StudyResourceService {
     PageVO<ResourceVO> page(Long userId, ResourcePageQuery query);
     ResourceVO detail(Long userId, Long resourceId);
+    ResourceVO detail(Long userId, Long resourceId, boolean includeContent);
     void bookmark(Long userId, Long resourceId, boolean bookmarked);
     Long importMaterial(Long userId, Long resourceId);
     List<ResourceVO> recommendations(Long userId, String knowledgePoint, int limit);

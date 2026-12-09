@@ -62,10 +62,16 @@ public class StudyResourceServiceImpl implements StudyResourceService {
 
     @Override
     public ResourceVO detail(Long userId, Long resourceId) {
+        return detail(userId, resourceId, true);
+    }
+
+    @Override
+    public ResourceVO detail(Long userId, Long resourceId, boolean includeContent) {
         requireUser(userId);
         requireId(resourceId);
-        StudyResource resource = requirePublished(resourceMapper.findPublishedById(resourceId));
-        return toVO(resource, visibleLinks(userId, List.of(resource)).get(resourceId), true, null);
+        StudyResource resource = requirePublished(includeContent ? resourceMapper.findPublishedById(resourceId)
+                : resourceMapper.findPublishedMetadata(resourceId));
+        return toVO(resource, visibleLinks(userId, List.of(resource)).get(resourceId), includeContent, null);
     }
 
     @Override

@@ -112,6 +112,11 @@ public class StudyMaterialController {
         return ApiResponse.success(studyMaterialService.getMaterialDetail(userId, id));
     }
 
+    @GetMapping("/{id}/reader")
+    public ApiResponse<MaterialDetailVO> reader(@PathVariable Long id) {
+        return ApiResponse.success(studyMaterialService.getMaterialDetail(UserContext.getCurrentUserId(), id, true));
+    }
+
     /**
      * 修改资料标题。
      *

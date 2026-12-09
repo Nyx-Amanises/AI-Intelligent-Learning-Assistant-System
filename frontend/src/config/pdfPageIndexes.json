@@ -1,0 +1,37 @@
+{
+  "/open-books/hello-algo-zh-complete/book.pdf": {
+    "length": 16176086,
+    "headHash": 2894768238,
+    "indexHash": 45935209
+  },
+  "/open-books/openstax-economics-3e/book.pdf": {
+    "length": 49444584,
+    "headHash": 4100225471,
+    "indexHash": 3614620552
+  },
+  "/open-books/openstax-psychology-2e/book.pdf": {
+    "length": 57739919,
+    "headHash": 3334509375,
+    "indexHash": 1601489469
+  },
+  "/open-books/openstax-writing-guide/book.pdf": {
+    "length": 63546834,
+    "headHash": 1921102044,
+    "indexHash": 163595711
+  },
+  "/open-books/university-physics-volume-1/book.pdf": {
+    "length": 81497906,
+    "headHash": 3794032049,
+    "indexHash": 3657143634
+  },
+  "/open-books/university-physics-volume-2/book.pdf": {
+    "length": 63815745,
+    "headHash": 2734798874,
+    "indexHash": 4250017699
+  },
+  "/open-books/university-physics-volume-3/book.pdf": {
+    "length": 53457236,
+    "headHash": 717668525,
+    "indexHash": 3607174529
+  }
+}

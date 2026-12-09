@@ -56,6 +56,9 @@ public interface StudyResourceMapper {
     @Select("SELECT * FROM study_resource WHERE id = #{id} AND status = 'PUBLISHED'")
     StudyResource findPublishedById(@Param("id") Long id);
 
+    @Select(COLUMNS + "WHERE r.id = #{id} AND r.status = 'PUBLISHED'")
+    StudyResource findPublishedMetadata(@Param("id") Long id);
+
     @Select("SELECT * FROM study_resource WHERE id = #{id}")
     StudyResource findById(@Param("id") Long id);
 

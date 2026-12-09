@@ -181,7 +181,7 @@ import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import {
   getResourceAdminDetailApi,
   getResourceAdminPageApi,
-  getResourceDetailApi,
+  getResourceMetadataApi,
   getResourcePageApi,
   getResourceRecommendationsApi,
   importResourceApi,
@@ -504,7 +504,7 @@ const loadDetail = async (id: number) => {
     const response =
       activeTab.value === 'admin' && userStore.isAdmin
         ? await getResourceAdminDetailApi(id)
-        : await getResourceDetailApi(id)
+        : await getResourceMetadataApi(id)
     if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
     detail.value = hydrateResource(response.data.data, requestVersion)
   } catch {

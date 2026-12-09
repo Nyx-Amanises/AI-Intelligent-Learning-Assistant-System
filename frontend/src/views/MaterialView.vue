@@ -328,7 +328,7 @@ import { formatMaterialType } from '@/utils/labels'
 import { submitEmbeddingTaskApi } from '@/api/modules/ai'
 import {
   deleteMaterialApi,
-  getMaterialDetailApi,
+  getMaterialReaderApi,
   getMaterialPageApi,
   type MaterialPageItem
 } from '@/api/modules/material'
@@ -467,7 +467,7 @@ const viewDetail = async (id: number) => {
   drawerVisible.value = true
   detailLoading.value = true
   try {
-    const res = await getMaterialDetailApi(id)
+    const res = await getMaterialReaderApi(id)
     if (requestVersion !== detailRequestVersion) return
     detail.value = res.data.data
     if (!detail.value) detailError.value = '这份资料不存在或已经删除了。'

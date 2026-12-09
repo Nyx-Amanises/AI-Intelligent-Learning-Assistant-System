@@ -44,6 +44,11 @@ public class StudyResourceController {
         return ApiResponse.success(resourceService.detail(UserContext.getCurrentUserId(), id));
     }
 
+    @GetMapping("/{id}/metadata")
+    public ApiResponse<ResourceVO> metadata(@PathVariable @Min(1) Long id) {
+        return ApiResponse.success(resourceService.detail(UserContext.getCurrentUserId(), id, false));
+    }
+
     @PutMapping("/{id}/bookmark")
     public ApiResponse<Void> bookmark(@PathVariable @Min(1) Long id, @Valid @RequestBody ResourceBookmarkRequest request) {
         resourceService.bookmark(UserContext.getCurrentUserId(), id, request.getBookmarked());

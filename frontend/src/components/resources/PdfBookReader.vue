@@ -231,7 +231,7 @@
       <div v-if="error" class="book-reader__state" role="alert">
         <p>书页加载失败</p>
         <p v-if="errorDetail" class="book-reader__error-detail">{{ errorDetail }}</p>
-        <button type="button" class="book-reader__retry-btn" @click="loadBook">重试</button>
+        <button type="button" class="book-reader__retry-btn" @click="loadBook()">重试</button>
       </div>
 
       <div v-else-if="loading" class="book-reader__state" role="status">
@@ -320,6 +320,7 @@
           :style="continuousSlotStyle"
         >
           <canvas
+            v-if="Math.abs(p - pageNumber) <= 4"
             :ref="(el) => setContinuousCanvasRef(p, el as HTMLCanvasElement | null)"
             class="book-reader__page"
             role="img"
@@ -367,7 +368,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
-import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url'
 import {
   detectFigureRegions,
   mergeFiguresIntoReadingBlocks,
@@ -375,6 +376,7 @@ import {
   type ReadingBlock
 } from '@/utils/pdfReadingLayout'
 import { createPdfReadingSource } from '@/utils/pdfReadingSource'
+import { indexedPdfSource, PDF_RANGE_SIZE } from '@/utils/pdfPageIndex'
 import BookTextRuns from './BookTextRuns.vue'
 import PdfTextLayer from './PdfTextLayer.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
@@ -457,7 +459,7 @@ let pdfDoc: PDFDocumentProxy | undefined
 let readingSource: ReturnType<typeof createPdfReadingSource> | undefined
 let loadingTask: PDFDocumentLoadingTask | undefined
 let singleRenderTask: RenderTask | undefined
-let sharedPdfWorkerPort: Worker | undefined
+let bookRequest: AbortController | undefined
 let observer: ResizeObserver | undefined
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let scrollSyncFrame = 0
@@ -725,6 +727,8 @@ const renderContinuousWindow = async (centerPage: number) => {
   const book = pdfDoc
   if (!book || loading.value || textMode.value || !scrollMode.value || disposed) return
   const version = continuousVersion
+  await nextTick()
+  if (version !== continuousVersion || book !== pdfDoc || centerPage !== pageNumber.value || disposed) return
   const keepMin = Math.max(1, centerPage - 4)
   const keepMax = Math.min(book.numPages, centerPage + 4)
 
@@ -749,13 +753,14 @@ const renderContinuousWindow = async (centerPage: number) => {
   )
 
   for (const p of renderOrder) {
-    if (version !== continuousVersion || disposed || book !== pdfDoc) return
+    if (version !== continuousVersion || disposed || book !== pdfDoc || centerPage !== pageNumber.value) return
     if (renderedContinuousPages.has(p) || activeContinuousTasks.has(p)) continue
     const targetCanvas = continuousCanvasRefs.get(p)
     if (!targetCanvas) continue
     try {
       const page = await book.getPage(p)
-      if (version !== continuousVersion || disposed || book !== pdfDoc) return
+      if (version !== continuousVersion || disposed || book !== pdfDoc || targetCanvas !== continuousCanvasRefs.get(p)) return
+      if (renderedContinuousPages.has(p) || activeContinuousTasks.has(p)) continue
       const base = page.getViewport({ scale: 1 })
       const scale = computeScale(base.width, base.height)
       const view = page.getViewport({ scale })
@@ -780,13 +785,13 @@ const renderContinuousWindow = async (centerPage: number) => {
       })
       activeContinuousTasks.set(p, task)
       await task.promise
-      activeContinuousTasks.delete(p)
-      if (version === continuousVersion && !disposed) {
+      if (activeContinuousTasks.get(p) === task) activeContinuousTasks.delete(p)
+      if (version === continuousVersion && !disposed && targetCanvas === continuousCanvasRefs.get(p)) {
         renderedContinuousPages.add(p)
         selectablePages.set(p, { page, scale })
       }
     } catch (exception) {
-      activeContinuousTasks.delete(p)
+      if (version === continuousVersion) activeContinuousTasks.delete(p)
       if (!(exception instanceof Error && exception.name === 'RenderingCancelledException')) {
         // 单页偶发失败不中断其他页面滚动阅读。
       }
@@ -1079,8 +1084,11 @@ const selectChapter = async (index: number) => {
   }
 }
 
-const loadBook = async () => {
+const loadBook = async (usePageIndex = true) => {
   const version = ++loadVersion
+  bookRequest?.abort()
+  const controller = new AbortController()
+  bookRequest = controller
   ++chapterVersion
   ++renderVersion
   singleRenderTask?.cancel()
@@ -1105,20 +1113,28 @@ const loadBook = async () => {
     const pdf = await import('pdfjs-dist')
     if (version !== loadVersion || disposed) return
     if (!/^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(props.url)) throw new Error('Invalid document path')
-    if (!sharedPdfWorkerPort) {
-      sharedPdfWorkerPort = new PdfWorker()
+    pdf.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+    const fallback = () => {
+      if (version === loadVersion && !disposed) void loadBook(false)
     }
-    pdf.GlobalWorkerOptions.workerPort = sharedPdfWorkerPort
-    // 启用按需 Range 分片拉取（disableAutoFetch），避免首次打开下载整本 16MB PDF 导致长时间卡白屏。
+    const source = usePageIndex
+      ? await indexedPdfSource(props.url, pdf.PDFDataRangeTransport, controller.signal, fallback)
+      : { url: props.url }
+    if (version !== loadVersion || disposed) return
+    // PDF.js requires streaming to be disabled as well, otherwise the full GET
+    // keeps downloading alongside on-demand byte ranges.
     loadingTask = pdf.getDocument({
-      url: props.url,
-      rangeChunkSize: 65536 * 4,
+      ...source,
+      rangeChunkSize: PDF_RANGE_SIZE,
       disableAutoFetch: true,
-      disableStream: false,
+      disableStream: true,
       useSystemFonts: true,
       isEvalSupported: false
     })
-    const book = await loadingTask.promise
+    const book = await loadingTask.promise.catch((exception: unknown) => {
+      if ('range' in source) fallback()
+      throw exception
+    })
     if (version !== loadVersion || disposed) return
     pdfDoc = book
     readingSource = createPdfReadingSource(props.url, book.numPages)
@@ -1181,6 +1197,7 @@ const handleDocumentPointerDown = (event: PointerEvent) => {
 watch(pageNumber, (value) => {
   emit('pageChange', value)
   pageInput.value = String(value)
+  if (pdfDoc && !loading.value) saveReadingPosition(value)
   if (!scrollMode.value) {
     readingBlocks.value = []
     viewport.value?.scrollTo(0, 0)
@@ -1288,9 +1305,8 @@ onBeforeUnmount(() => {
   for (const key of Object.keys(textPageBlocks)) delete textPageBlocks[Number(key)]
   loadingTextPages.clear()
   readingSource?.dispose()
+  bookRequest?.abort()
   void loadingTask?.destroy()
-  sharedPdfWorkerPort?.terminate()
-  sharedPdfWorkerPort = undefined
 })
 </script>
 

@@ -753,10 +753,29 @@ class StudyMaterialServiceImplTest {
     }
 
     @Test
+    void readerSkipsDuplicateSegmentsButKeepsTheLegacySegmentOnlyBody() {
+        doReturn(material(MATERIAL_ID, "教材", "SUCCESS")).when(service).getOne(any());
+        StudyResource source = new StudyResource();
+        source.setDocumentUrl("/open-books/example/book.pdf");
+        when(materials.findPublishedSourceDocument(USER_ID, MATERIAL_ID)).thenReturn(source, null, null);
+        when(materials.findOwnedSourceText(USER_ID, MATERIAL_ID)).thenReturn("纯文本全文", null);
+
+        assertTrue(service.getMaterialDetail(USER_ID, MATERIAL_ID, true).getSegments().isEmpty());
+        assertEquals("纯文本全文", service.getMaterialDetail(USER_ID, MATERIAL_ID, true).getContentText());
+        verify(segments, never()).selectList(any());
+
+        MaterialSegment segment = new MaterialSegment();
+        segment.setContentText("仅有分段的旧资料");
+        when(segments.selectList(any())).thenReturn(List.of(segment));
+        assertEquals("仅有分段的旧资料", service.getMaterialDetail(USER_ID, MATERIAL_ID, true).getSegments().get(0).getContentText());
+    }
+
+    @Test
     void detailRejectsUnownedMaterialBeforeLookingUpItsSource() {
         doReturn(null).when(service).getOne(any());
 
         assertThrows(BusinessException.class, () -> service.getMaterialDetail(USER_ID, MATERIAL_ID));
+        assertThrows(BusinessException.class, () -> service.getMaterialDetail(USER_ID, MATERIAL_ID, true));
 
         verify(materials, never()).findPublishedSourceDocument(any(), any());
         verify(materials, never()).findOwnedSourceText(any(), any());

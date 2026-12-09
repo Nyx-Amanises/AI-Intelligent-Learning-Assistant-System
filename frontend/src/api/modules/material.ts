@@ -61,6 +61,8 @@ export const getMaterialPageApi = (params: Record<string, unknown>) => http.get(
 
 export const getMaterialDetailApi = (id: number) => http.get(`/material/${id}`)
 
+export const getMaterialReaderApi = (id: number) => http.get(`/material/${id}/reader`)
+
 export const getMaterialCoverApi = (id: number, signal?: AbortSignal) =>
   http.get<Blob>(`/material/${id}/cover`, { responseType: 'blob', signal })
 

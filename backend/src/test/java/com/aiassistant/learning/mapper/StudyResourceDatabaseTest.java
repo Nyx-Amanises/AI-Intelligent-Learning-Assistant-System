@@ -135,6 +135,19 @@ class StudyResourceDatabaseTest {
     }
 
     @Test
+    void readerMetadataIncludesTheUsersBookmarkButNeverRetrievesTheBodyOrUnpublishedResource() {
+        links.ensureLink(7L, 1L);
+        links.setBookmarked(7L, 1L, true);
+        assertNotNull(service.detail(7L, 1L).getContentText());
+        var metadata = service.detail(7L, 1L, false);
+        assertNull(metadata.getContentText());
+        assertEquals("链表基础", metadata.getTitle());
+        assertTrue(metadata.isBookmarked());
+        assertFalse(service.detail(8L, 1L, false).isBookmarked());
+        assertThrows(BusinessException.class, () -> service.detail(7L, 3L, false));
+    }
+
+    @Test
     void hostedDocumentMetadataSurvivesActualMapperAndApiResponses() {
         jdbc.update("UPDATE study_resource SET document_url=?,page_count=? WHERE id=1", "/open-books/test-book/book.pdf", 248);
         var detail = service.detail(7L, 1L);
