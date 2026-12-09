@@ -15,6 +15,11 @@ import com.aiassistant.learning.common.exception.AiStreamAbortedException;
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.OutboundUrlGuard;
 import com.aiassistant.learning.service.AiChatService.ChatMessage;
+import com.aiassistant.learning.service.AiChatService.NativeWebSearchTrace;
+import com.aiassistant.learning.service.AiChatService.NativeWebSearchUnsupportedException;
+import com.aiassistant.learning.service.AiChatService.StreamChatOptions;
+import com.aiassistant.learning.service.AiChatService.ToolChatResult;
+import com.aiassistant.learning.service.AiChatService.ToolDefinition;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiConfigService.ResolvedAiConfig;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -298,6 +303,82 @@ class AiChatConversationHttpTest {
         JsonNode body = takeRequest().body();
         if (responses) assertEquals(thinking ? "high" : "none", body.path("reasoning").path("effort").asText());
         else assertEquals(thinking ? "enabled" : "disabled", body.path("thinking").path("type").asText());
+    }
+
+    @Test
+    void declaresDeepSeekNativeWebToolsAndParsesServerToolEvents() throws Exception {
+        AiChatServiceImpl service = service(false);
+        response.set(new StubResponse(200, "text/event-stream; charset=utf-8",
+                "data: {\"choices\":[{\"delta\":{},\"server_tool_event\":{\"type\":\"call_started\",\"step\":0,\"call\":{\"type\":\"deepseek_web_search\",\"action\":{\"type\":\"search\",\"queries\":[\"DeepSeek API 联网搜索\"]}}}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{},\"server_tool_event\":{\"type\":\"call_completed\",\"step\":0,\"call\":{\"type\":\"deepseek_web_search\",\"status\":\"completed\",\"sources\":[{\"url\":\"https://api-docs.deepseek.com/guides/web_tools/\",\"title\":\"Web Tools | DeepSeek API Docs\",\"snippet\":\"Declare deepseek_web_search in tools\",\"site_name\":\"DeepSeek Docs\"}]}}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{},\"server_tool_event\":{\"type\":\"call_completed\",\"step\":0,\"call\":{\"type\":\"deepseek_read_url\",\"status\":\"completed\",\"page\":{\"url\":\"https://api-docs.deepseek.com/guides/web_tools/\",\"title\":\"Web Tools | DeepSeek API Docs\"}}}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"DeepSeek 已开放原生联网搜索工具。\"}}]}\n\n"
+                        + "data: [DONE]\n\n"));
+
+        List<NativeWebSearchTrace> liveUpdates = new ArrayList<>();
+        StringBuilder answer = new StringBuilder();
+        NativeWebSearchTrace finalTrace = service.streamChatWithOptions(
+                SYSTEM,
+                HISTORY,
+                "deepseek-flash",
+                0.3,
+                answer::append,
+                delta -> {},
+                new StreamChatOptions(true, true, liveUpdates::add)
+        );
+
+        JsonNode requestBody = takeRequest().body();
+        assertEquals("deepseek_web_search", requestBody.path("tools").get(0).path("type").asText());
+        assertEquals("deepseek_read_url", requestBody.path("tools").get(1).path("type").asText());
+        assertEquals("enabled", requestBody.path("thinking").path("type").asText());
+        assertEquals("DeepSeek 已开放原生联网搜索工具。", answer.toString());
+        assertNotNull(finalTrace);
+        assertEquals("deepseek_native", finalTrace.provider());
+        assertEquals(List.of("DeepSeek API 联网搜索"), finalTrace.queries());
+        assertEquals(1, finalTrace.items().size());
+        assertTrue(finalTrace.items().get(0).pageRead());
+        assertEquals(1, finalTrace.pagesRead());
+        assertFalse(liveUpdates.isEmpty());
+    }
+
+    @Test
+    void throwsNativeWebSearchUnsupportedExceptionOnHttp400ForFallback() {
+        AiChatServiceImpl service = service(false);
+        response.set(new StubResponse(400, "application/json", "{\"error\":{\"message\":\"unknown tool type deepseek_web_search\"}}"));
+
+        assertThrows(NativeWebSearchUnsupportedException.class, () -> service.streamChatWithOptions(
+                SYSTEM,
+                HISTORY,
+                "deepseek-chat",
+                0.3,
+                delta -> {},
+                delta -> {},
+                new StreamChatOptions(false, true, null)
+        ));
+    }
+
+    @Test
+    void supportsFunctionCallingToolsAndParsesToolCalls() throws Exception {
+        AiChatServiceImpl service = service(false);
+        response.set(new StubResponse(200, "application/json",
+                "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":null,"
+                        + "\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ask_user_clarification\","
+                        + "\"arguments\":\"{\\\"question\\\":\\\"你想先复习哪一章？\\\",\\\"selectionMode\\\":\\\"multiple\\\"}\"}}]}}]}"));
+
+        ToolDefinition def = new ToolDefinition(
+                "ask_user_clarification",
+                "向用户发起结构化反问并提供单选或多选选项",
+                java.util.Map.of("type", "object", "properties", java.util.Map.of("question", java.util.Map.of("type", "string")))
+        );
+        ToolChatResult result = service.chatWithTools(SYSTEM, HISTORY, List.of(def), "test-model", 0.1);
+
+        JsonNode reqBody = takeRequest().body();
+        assertEquals("auto", reqBody.path("tool_choice").asText());
+        assertEquals("ask_user_clarification", reqBody.path("tools").get(0).path("function").path("name").asText());
+        assertTrue(result.hasToolCalls());
+        assertEquals(1, result.toolCalls().size());
+        assertEquals("ask_user_clarification", result.toolCalls().get(0).name());
+        assertTrue(result.toolCalls().get(0).argumentsJson().contains("你想先复习哪一章"));
     }
 
     private AiChatServiceImpl service(boolean responses) {

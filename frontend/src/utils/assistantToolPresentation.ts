@@ -162,6 +162,8 @@ export interface ToolWebSearchSummary {
   searchedCount: number
   relevantCount: number
   readPages: ToolExternalLink[]
+  nativeProvider?: boolean
+  queries?: string[]
 }
 export const toolWebLinks = (tool: AssistantToolCall): ToolExternalLink[] => {
   if (tool.toolName !== 'web.search' || String(tool.status || '').toUpperCase() !== 'SUCCESS') return []
@@ -193,9 +195,19 @@ export const summarizeWebSearch = (tools: AssistantToolCall[]): ToolWebSearchSum
   if (!webTools.length) return null
   let searchedCount = 0
   let relevantCount = 0
+  let nativeProvider = false
+  const querySet = new Set<string>()
   const readMap = new Map<string, ToolExternalLink>()
   for (const tool of webTools) {
     const result = parseObject(tool.toolResultJson)
+    if (result.provider === 'deepseek_native') {
+      nativeProvider = true
+    }
+    if (Array.isArray(result.queries)) {
+      for (const q of result.queries) {
+        if (typeof q === 'string' && q.trim()) querySet.add(q.trim())
+      }
+    }
     const totalCandidates = Number(result.totalCandidates)
     const count = Number(result.count)
     if (Number.isFinite(totalCandidates) && totalCandidates > 0) {
@@ -217,11 +229,13 @@ export const summarizeWebSearch = (tools: AssistantToolCall[]): ToolWebSearchSum
       }
     }
   }
-  if (!searchedCount && !relevantCount) return null
+  if (!searchedCount && !relevantCount && !querySet.size) return null
   return {
     searchedCount: Math.max(searchedCount, relevantCount),
     relevantCount,
-    readPages: [...readMap.values()]
+    readPages: [...readMap.values()],
+    nativeProvider,
+    queries: [...querySet]
   }
 }
 export const toolPracticeRecords = (tool: AssistantToolCall): ToolPracticeRecord[] => {

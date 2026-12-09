@@ -632,7 +632,7 @@ const chatPresets: Record<string, ProviderPreset> = {
     baseUrl: 'https://api.deepseek.com',
     path: '/chat/completions',
     model: 'deepseek-chat',
-    placeholder: '例如：deepseek-chat'
+    placeholder: '例如：deepseek-chat 或 deepseek-flash（支持官方服务端联网搜索）'
   },
   DOUBAO_ARK: {
     baseUrl: 'https://ark.cn-beijing.volces.com',

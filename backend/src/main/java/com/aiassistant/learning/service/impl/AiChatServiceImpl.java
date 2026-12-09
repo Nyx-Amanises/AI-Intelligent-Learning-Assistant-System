@@ -137,28 +137,175 @@ public class AiChatServiceImpl implements AiChatService {
     @Override
     public void streamChat(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature,
                            Consumer<String> onDelta, Consumer<String> onReasoningDelta, boolean deepThinking) {
-        streamChatWithMode(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta, deepThinking);
+        streamChatWithMode(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta,
+                new StreamChatOptions(deepThinking, false, null));
     }
 
-    private void streamChatWithMode(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature,
-                                    Consumer<String> onDelta, Consumer<String> onReasoningDelta, Boolean deepThinking) {
+    @Override
+    public boolean supportsNativeWebSearch(String modelName) {
+        AiConfigService.ResolvedAiConfig config = aiConfigService.getResolvedConfig();
+        if (config == null || !Boolean.TRUE.equals(config.enabled()) || Boolean.TRUE.equals(config.mockMode())
+                || !StringUtils.hasText(config.apiKey())) {
+            return false;
+        }
+        String effectiveModel = StringUtils.hasText(modelName) ? modelName.trim() : config.defaultModel();
+        if (StringUtils.hasText(effectiveModel)
+                && effectiveModel.toLowerCase(java.util.Locale.ROOT).startsWith("deepseek")) {
+            return true;
+        }
+        return isDeepSeekHost(config.baseUrl());
+    }
+
+    @Override
+    public NativeWebSearchTrace streamChatWithOptions(
+            String systemPrompt,
+            List<ChatMessage> messages,
+            String modelName,
+            Double temperature,
+            Consumer<String> onDelta,
+            Consumer<String> onReasoningDelta,
+            StreamChatOptions options
+    ) {
+        return streamChatWithMode(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta, options);
+    }
+
+    @Override
+    public ToolChatResult chatWithTools(
+            String systemPrompt,
+            List<ChatMessage> messages,
+            List<ToolDefinition> tools,
+            String modelName,
+            Double temperature
+    ) {
         AiConfigService.ResolvedAiConfig config = validateConfig();
         URI target = resolveTargetUri(config);
+        Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, false);
+        if (tools != null && !tools.isEmpty()) {
+            if (isResponsesApi(target)) {
+                List<Map<String, Object>> responsesTools = new ArrayList<>();
+                for (ToolDefinition tool : tools) {
+                    Map<String, Object> spec = new LinkedHashMap<>();
+                    spec.put("type", "function");
+                    spec.put("name", tool.name());
+                    spec.put("description", tool.description());
+                    spec.put("parameters", tool.parametersSchema());
+                    responsesTools.add(spec);
+                }
+                requestBody.put("tools", responsesTools);
+                requestBody.put("tool_choice", "auto");
+            } else {
+                List<Map<String, Object>> openAiTools = new ArrayList<>();
+                for (ToolDefinition tool : tools) {
+                    Map<String, Object> fn = new LinkedHashMap<>();
+                    fn.put("name", tool.name());
+                    fn.put("description", tool.description());
+                    fn.put("parameters", tool.parametersSchema());
+                    openAiTools.add(Map.of("type", "function", "function", fn));
+                }
+                requestBody.put("tools", openAiTools);
+                requestBody.put("tool_choice", "auto");
+            }
+        }
+        HttpRequest request = buildHttpRequest(target, config, requestBody);
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            ensureSuccessStatus(response.statusCode(), response.body(), target);
+            JsonNode root = objectMapper.readTree(response.body());
+            return extractToolChatResult(root);
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (java.net.http.HttpTimeoutException exception) {
+            throw new BusinessException(500, "调用 AI 接口失败: 请求超时，请稍后重试");
+        } catch (java.io.IOException exception) {
+            log.error("调用 AI Function Calling 接口失败: {}", exception.getMessage(), exception);
+            throw new BusinessException(500, "调用 AI 接口失败: 无法连接到 AI 服务" + buildCauseSuffix(exception));
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(500, "调用 AI 接口失败: 请求被中断");
+        } catch (Exception exception) {
+            log.error("调用 AI Function Calling 接口失败: {}", exception.getMessage(), exception);
+            throw new BusinessException(500, "调用 AI 接口失败: " + extractBestMessage(exception));
+        }
+    }
+
+    private NativeWebSearchTrace streamChatWithMode(
+            String systemPrompt,
+            List<ChatMessage> messages,
+            String modelName,
+            Double temperature,
+            Consumer<String> onDelta,
+            Consumer<String> onReasoningDelta,
+            StreamChatOptions options
+    ) {
+        Boolean deepThinking = options == null ? null : options.deepThinking();
+        boolean useNativeWebSearch = options != null && options.enableNativeWebSearch();
+        Consumer<NativeWebSearchTrace> onWebUpdate = options == null ? null : options.onNativeWebSearchUpdate();
+
+        AiConfigService.ResolvedAiConfig config = validateConfig();
+        URI target = resolveTargetUri(config);
+        String activeModel = modelName;
+
+        try {
+            return executeStreamRequest(target, config, systemPrompt, messages, activeModel, temperature,
+                    deepThinking, useNativeWebSearch, onDelta, onReasoningDelta, onWebUpdate);
+        } catch (NativeWebSearchUnsupportedException firstReject) {
+            // 若在 DeepSeek 官方域名下配置了 deepseek-chat / deepseek-reasoner，官方 Web Tools 要求使用 deepseek-flash，自动重试一次。
+            if (useNativeWebSearch
+                    && isDeepSeekHost(config.baseUrl())
+                    && activeModel != null
+                    && !"deepseek-flash".equalsIgnoreCase(activeModel.trim())) {
+                log.info("DeepSeek 原生搜索在模型 {} 上不被支持，自动切换为 deepseek-flash 重试", activeModel);
+                return executeStreamRequest(target, config, systemPrompt, messages, "deepseek-flash", temperature,
+                        deepThinking, true, onDelta, onReasoningDelta, onWebUpdate);
+            }
+            throw firstReject;
+        }
+    }
+
+    private NativeWebSearchTrace executeStreamRequest(
+            URI target,
+            AiConfigService.ResolvedAiConfig config,
+            String systemPrompt,
+            List<ChatMessage> messages,
+            String modelName,
+            Double temperature,
+            Boolean deepThinking,
+            boolean enableNativeWebSearch,
+            Consumer<String> onDelta,
+            Consumer<String> onReasoningDelta,
+            Consumer<NativeWebSearchTrace> onWebUpdate
+    ) {
         Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, true);
+        boolean isDeepSeekModel = modelName != null && modelName.toLowerCase(java.util.Locale.ROOT).startsWith("deepseek");
         // DeepSeek 官方及兼容代理采用显式模式开关；其他模型保留其原生协议，不能靠提示词伪造推理。
-        if (deepThinking != null && modelName.toLowerCase(java.util.Locale.ROOT).startsWith("deepseek")) {
+        if (deepThinking != null && (isDeepSeekModel || enableNativeWebSearch)) {
             if (isResponsesApi(target)) {
                 requestBody.put("reasoning", Map.of("effort", deepThinking ? "high" : "none"));
             } else {
                 requestBody.put("thinking", Map.of("type", deepThinking ? "enabled" : "disabled"));
             }
         }
+        if (enableNativeWebSearch) {
+            // DeepSeek 官方应用级 Web Tools：在 tools 声明 deepseek_web_search 与 deepseek_read_url，
+            // 搜索与网页抓取完全在 DeepSeek 服务端完成（不可同时传 web_search_options 或指定 tool_choice）。
+            requestBody.put("tools", List.of(
+                    Map.of("type", "deepseek_web_search"),
+                    Map.of("type", "deepseek_read_url")
+            ));
+        }
         HttpRequest request = buildHttpRequest(target, config, requestBody);
+        NativeWebSearchAccumulator webAccumulator = enableNativeWebSearch ? new NativeWebSearchAccumulator(onWebUpdate) : null;
 
         try {
             HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 String responseBody = readStreamBody(response.body());
+                if (enableNativeWebSearch && (response.statusCode() == 400 || response.statusCode() == 404 || response.statusCode() == 422)) {
+                    log.info("上游模型接口暂不支持 DeepSeek 原生联网搜索工具 (HTTP {} model={}): {}",
+                            response.statusCode(), modelName, AiProviderErrorMessages.forLog(responseBody));
+                    throw new NativeWebSearchUnsupportedException("HTTP " + response.statusCode() + ": "
+                            + AiProviderErrorMessages.describe(response.statusCode(), responseBody, target));
+                }
                 log.warn(
                         "AI 流式接口返回错误 HTTP {} (target={}): {}",
                         response.statusCode(),
@@ -177,7 +324,7 @@ public class AiChatServiceImpl implements AiChatService {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.isEmpty()) {
-                        consumeEventPayload(dataLines, onDelta, onReasoningDelta);
+                        consumeEventPayload(dataLines, onDelta, onReasoningDelta, webAccumulator);
                         dataLines.clear();
                         continue;
                     }
@@ -188,11 +335,10 @@ public class AiChatServiceImpl implements AiChatService {
                         dataLines.add(line.substring(5).trim());
                     }
                 }
-                consumeEventPayload(dataLines, onDelta, onReasoningDelta);
+                consumeEventPayload(dataLines, onDelta, onReasoningDelta, webAccumulator);
             }
-        } catch (AiStreamAbortedException exception) {
-            throw exception;
-        } catch (BusinessException exception) {
+            return webAccumulator == null ? null : webAccumulator.snapshot();
+        } catch (NativeWebSearchUnsupportedException | AiStreamAbortedException | BusinessException exception) {
             throw exception;
         } catch (java.net.http.HttpTimeoutException exception) {
             throw new BusinessException(500, "调用 AI 接口失败: 请求超时，请稍后重试");
@@ -209,6 +355,19 @@ public class AiChatServiceImpl implements AiChatService {
         } catch (Exception exception) {
             log.error("调用 AI 接口失败: {}", exception.getMessage(), exception);
             throw new BusinessException(500, "调用 AI 接口失败: " + extractBestMessage(exception));
+        }
+    }
+
+    private boolean isDeepSeekHost(String baseUrl) {
+        if (!StringUtils.hasText(baseUrl)) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(baseUrl.trim());
+            String host = uri.getHost();
+            return host != null && host.toLowerCase(java.util.Locale.ROOT).contains("deepseek");
+        } catch (Exception ignored) {
+            return baseUrl.toLowerCase(java.util.Locale.ROOT).contains("deepseek");
         }
     }
 
@@ -346,12 +505,13 @@ public class AiChatServiceImpl implements AiChatService {
     }
 
     /**
-     * 消费 SSE 的 data 行，并分别提取思考增量与正文增量。
+     * 消费 SSE 的 data 行，并分别提取思考增量、DeepSeek 服务端搜索事件与正文增量。
      */
     private void consumeEventPayload(
             List<String> dataLines,
             Consumer<String> onDelta,
-            Consumer<String> onReasoningDelta
+            Consumer<String> onReasoningDelta,
+            NativeWebSearchAccumulator webAccumulator
     ) {
         if (dataLines == null || dataLines.isEmpty()) {
             return;
@@ -362,6 +522,9 @@ public class AiChatServiceImpl implements AiChatService {
         }
         try {
             JsonNode root = objectMapper.readTree(payload);
+            if (webAccumulator != null) {
+                webAccumulator.ingestChunk(root);
+            }
             if (onReasoningDelta != null) {
                 String reasoningDelta = extractReasoningDelta(root);
                 if (reasoningDelta != null && !reasoningDelta.isEmpty()) {
@@ -378,6 +541,59 @@ public class AiChatServiceImpl implements AiChatService {
         } catch (Exception ignored) {
             // 某些中转站会插入非标准事件，这里忽略无法解析的分片，避免中断整条流。
         }
+    }
+
+    /**
+     * 解析 OpenAI Chat Completions 与 Responses API 的 Function Calling 响应。
+     */
+    private ToolChatResult extractToolChatResult(JsonNode root) {
+        if (root == null || root.isMissingNode() || root.isNull()) {
+            return new ToolChatResult(null, List.of(), "empty");
+        }
+        List<ToolCallRequest> toolCalls = new ArrayList<>();
+        String content = null;
+        String finishReason = null;
+
+        JsonNode choices = root.path("choices");
+        if (choices.isArray() && !choices.isEmpty()) {
+            JsonNode first = choices.get(0);
+            finishReason = first.path("finish_reason").asText(null);
+            JsonNode messageNode = first.path("message");
+            content = extractContentNode(messageNode.path("content"));
+            JsonNode calls = messageNode.path("tool_calls");
+            if (calls.isArray()) {
+                for (JsonNode call : calls) {
+                    String id = call.path("id").asText("");
+                    JsonNode fn = call.path("function");
+                    String name = fn.path("name").asText("");
+                    JsonNode argsNode = fn.path("arguments");
+                    String argsJson = argsNode.isTextual() ? argsNode.asText() : argsNode.toString();
+                    if (StringUtils.hasText(name)) {
+                        toolCalls.add(new ToolCallRequest(id, name.trim(), argsJson));
+                    }
+                }
+            }
+            return new ToolChatResult(content, List.copyOf(toolCalls), finishReason);
+        }
+
+        // Responses API 兼容：output 数组里的 function_call 项与文本输出。
+        JsonNode output = root.path("output");
+        if (output.isArray()) {
+            for (JsonNode item : output) {
+                if ("function_call".equals(item.path("type").asText())) {
+                    String id = item.path("call_id").asText(item.path("id").asText(""));
+                    String name = item.path("name").asText("");
+                    JsonNode argsNode = item.path("arguments");
+                    String argsJson = argsNode.isTextual() ? argsNode.asText() : argsNode.toString();
+                    if (StringUtils.hasText(name)) {
+                        toolCalls.add(new ToolCallRequest(id, name.trim(), argsJson));
+                    }
+                }
+            }
+        }
+        content = extractResponsesContent(root);
+        finishReason = toolCalls.isEmpty() ? "stop" : "tool_calls";
+        return new ToolChatResult(content, List.copyOf(toolCalls), finishReason);
     }
 
     /**
@@ -605,6 +821,206 @@ public class AiChatServiceImpl implements AiChatService {
         }
         String normalized = message.trim();
         return normalized.length() > maxLength ? normalized.substring(0, maxLength) : normalized;
+    }
+
+    /**
+     * 聚合 DeepSeek 原生服务端搜索工具（deepseek_web_search / deepseek_read_url）在流式 SSE 中的轨迹与来源。
+     */
+    static final class NativeWebSearchAccumulator {
+        private final Consumer<NativeWebSearchTrace> onUpdate;
+        private final java.util.LinkedHashSet<String> queries = new java.util.LinkedHashSet<>();
+        private final Map<String, NativeWebSearchItem> itemsByUrl = new LinkedHashMap<>();
+
+        NativeWebSearchAccumulator(Consumer<NativeWebSearchTrace> onUpdate) {
+            this.onUpdate = onUpdate;
+        }
+
+        void ingestChunk(JsonNode root) {
+            if (root == null || root.isMissingNode() || root.isNull()) {
+                return;
+            }
+            boolean changed = false;
+
+            // 1. Chat Completions SSE 扩展字段：choices[0].server_tool_event + choices[0].delta.server_tool_calls / annotations
+            JsonNode choices = root.path("choices");
+            if (choices.isArray() && !choices.isEmpty()) {
+                JsonNode first = choices.get(0);
+                JsonNode serverEvent = first.path("server_tool_event");
+                if (serverEvent.isObject()) {
+                    changed |= ingestServerCall(serverEvent.path("call"));
+                }
+                JsonNode delta = first.path("delta");
+                if (delta.isObject()) {
+                    changed |= ingestServerToolSteps(delta.path("server_tool_calls"));
+                    changed |= ingestAnnotations(delta.path("annotations"));
+                }
+                JsonNode message = first.path("message");
+                if (message.isObject()) {
+                    changed |= ingestServerToolSteps(message.path("server_tool_calls"));
+                    changed |= ingestAnnotations(message.path("annotations"));
+                }
+            }
+
+            // 2. Responses API 事件：response.output_item.added / done 与 response.output_text.annotation.added
+            String eventType = root.path("type").asText("");
+            if ("response.output_item.added".equals(eventType) || "response.output_item.done".equals(eventType)) {
+                changed |= ingestServerCall(root.path("item"));
+            } else if ("response.output_text.annotation.added".equals(eventType)) {
+                changed |= ingestAnnotation(root.path("annotation"));
+            }
+
+            if (changed && onUpdate != null) {
+                NativeWebSearchTrace trace = snapshot();
+                if (trace != null) {
+                    onUpdate.accept(trace);
+                }
+            }
+        }
+
+        private boolean ingestServerToolSteps(JsonNode steps) {
+            if (!steps.isArray()) {
+                return false;
+            }
+            boolean changed = false;
+            for (JsonNode step : steps) {
+                JsonNode calls = step.path("calls");
+                if (calls.isArray()) {
+                    for (JsonNode call : calls) {
+                        changed |= ingestServerCall(call);
+                    }
+                }
+            }
+            return changed;
+        }
+
+        private boolean ingestServerCall(JsonNode call) {
+            if (call == null || !call.isObject()) {
+                return false;
+            }
+            boolean changed = false;
+            JsonNode action = call.path("action");
+            if (action.isObject()) {
+                JsonNode queriesNode = action.path("queries");
+                if (queriesNode.isArray()) {
+                    for (JsonNode q : queriesNode) {
+                        if (q.isTextual() && StringUtils.hasText(q.asText())) {
+                            changed |= queries.add(q.asText().trim());
+                        }
+                    }
+                }
+                String actionType = action.path("type").asText("");
+                String actionUrl = action.path("url").asText("");
+                if (StringUtils.hasText(actionUrl)
+                        && ("open_page".equals(actionType) || "read_link".equals(actionType) || "find_in_page".equals(actionType))) {
+                    changed |= upsertItem(actionUrl, null, null, null, null, true);
+                }
+            }
+
+            JsonNode sources = call.path("sources");
+            if (sources.isArray()) {
+                for (JsonNode src : sources) {
+                    String url = src.path("url").asText("");
+                    if (!StringUtils.hasText(url)) {
+                        continue;
+                    }
+                    changed |= upsertItem(
+                            url,
+                            src.path("title").asText(""),
+                            src.path("snippet").asText(""),
+                            src.path("site_name").asText(""),
+                            src.path("published_at").asText(""),
+                            false
+                    );
+                }
+            }
+
+            JsonNode page = call.path("page");
+            if (page.isObject()) {
+                String pageUrl = page.path("url").asText("");
+                if (StringUtils.hasText(pageUrl)) {
+                    changed |= upsertItem(
+                            pageUrl,
+                            page.path("title").asText(""),
+                            null,
+                            null,
+                            page.path("published_at").asText(""),
+                            true
+                    );
+                }
+            }
+            return changed;
+        }
+
+        private boolean ingestAnnotations(JsonNode annotations) {
+            if (!annotations.isArray()) {
+                return false;
+            }
+            boolean changed = false;
+            for (JsonNode ann : annotations) {
+                changed |= ingestAnnotation(ann);
+            }
+            return changed;
+        }
+
+        private boolean ingestAnnotation(JsonNode ann) {
+            if (ann == null || !ann.isObject()) {
+                return false;
+            }
+            JsonNode citation = ann.has("url_citation") ? ann.path("url_citation") : ann;
+            String url = citation.path("url").asText("");
+            if (!StringUtils.hasText(url)) {
+                return false;
+            }
+            return upsertItem(url, citation.path("title").asText(""), null, null, null, false);
+        }
+
+        private boolean upsertItem(
+                String rawUrl,
+                String title,
+                String snippet,
+                String source,
+                String publishedAt,
+                boolean pageRead
+        ) {
+            String url = rawUrl == null ? "" : rawUrl.trim();
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                return false;
+            }
+            NativeWebSearchItem existing = itemsByUrl.get(url);
+            String nextTitle = StringUtils.hasText(title) ? title.trim()
+                    : (existing != null && StringUtils.hasText(existing.title()) ? existing.title() : url);
+            String nextSnippet = StringUtils.hasText(snippet) ? snippet.trim()
+                    : (existing != null ? existing.snippet() : "");
+            String nextSource = StringUtils.hasText(source) ? source.trim()
+                    : (existing != null && StringUtils.hasText(existing.source()) ? existing.source() : extractHost(url));
+            String nextPublished = StringUtils.hasText(publishedAt) ? publishedAt.trim()
+                    : (existing != null ? existing.publishedAt() : "");
+            boolean nextRead = pageRead || (existing != null && existing.pageRead());
+            NativeWebSearchItem next = new NativeWebSearchItem(nextTitle, url, nextSnippet, nextSource, nextPublished, nextRead);
+            if (next.equals(existing)) {
+                return false;
+            }
+            itemsByUrl.put(url, next);
+            return true;
+        }
+
+        private String extractHost(String url) {
+            try {
+                String host = URI.create(url).getHost();
+                return host == null ? "" : host;
+            } catch (Exception ignored) {
+                return "";
+            }
+        }
+
+        NativeWebSearchTrace snapshot() {
+            if (queries.isEmpty() && itemsByUrl.isEmpty()) {
+                return null;
+            }
+            List<NativeWebSearchItem> items = List.copyOf(itemsByUrl.values());
+            int pagesRead = (int) items.stream().filter(NativeWebSearchItem::pageRead).count();
+            return new NativeWebSearchTrace(List.copyOf(queries), items, items.size(), pagesRead, "deepseek_native");
+        }
     }
 
     /**

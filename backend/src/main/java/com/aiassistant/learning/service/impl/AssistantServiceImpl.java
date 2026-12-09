@@ -278,24 +278,58 @@ public class AssistantServiceImpl implements AssistantService {
     /** 同步接口与 SSE 使用相同的按需搜索及真实推理选项。 */
     private AssistantAgentOrchestrator.AssistantAgentResult respondWithOptions(Long userId, AssistantSession session,
             AssistantMessageSendRequest request, List<AiChatService.ChatMessage> history) {
-        var prepared = prepareWebSearch(assistantAgentOrchestrator.prepare(userId, session,
-                request.getContentText().trim(), request.getModelName(), history), request);
+        var basePrepared = assistantAgentOrchestrator.prepare(userId, session,
+                request.getContentText().trim(), request.getModelName(), history);
+        var prepared = basePrepared;
         StringBuilder answer = new StringBuilder();
         StringBuilder thinking = new StringBuilder();
         long[] times = {0L, 0L};
-        if (prepared.useModel()) {
-            boolean deepThinking = !Boolean.FALSE.equals(request.getDeepThinking());
-            aiChatService.streamChat(prepared.systemPrompt(), prepared.messages(), prepared.modelName(), 0.3,
-                    delta -> {
-                        if (times[0] > 0L && times[1] == 0L) times[1] = System.currentTimeMillis();
-                        if (delta != null) answer.append(delta);
-                    }, deepThinking ? delta -> {
-                        if (delta == null || delta.isEmpty()) return;
-                        if (times[0] == 0L) times[0] = System.currentTimeMillis();
-                        thinking.append(delta);
-                    } : null, deepThinking);
-        } else if (StringUtils.hasText(prepared.fallbackReply())) {
-            answer.append(prepared.fallbackReply());
+        boolean deepThinking = !Boolean.FALSE.equals(request.getDeepThinking());
+        boolean tryNativeWeb = Boolean.TRUE.equals(request.getWebSearch())
+                && basePrepared.useModel()
+                && aiChatService.supportsNativeWebSearch(basePrepared.modelName());
+        boolean handledByNative = false;
+
+        if (tryNativeWeb) {
+            try {
+                AiChatService.NativeWebSearchTrace trace = aiChatService.streamChatWithOptions(
+                        basePrepared.systemPrompt(),
+                        basePrepared.messages(),
+                        basePrepared.modelName(),
+                        0.3,
+                        delta -> {
+                            if (times[0] > 0L && times[1] == 0L) times[1] = System.currentTimeMillis();
+                            if (delta != null) answer.append(delta);
+                        },
+                        deepThinking ? delta -> {
+                            if (delta == null || delta.isEmpty()) return;
+                            if (times[0] == 0L) times[0] = System.currentTimeMillis();
+                            thinking.append(delta);
+                        } : null,
+                        new AiChatService.StreamChatOptions(deepThinking, true, null)
+                );
+                prepared = enrichPreparedWithNativeWebSearch(basePrepared, trace);
+                handledByNative = true;
+            } catch (AiChatService.NativeWebSearchUnsupportedException unsupported) {
+                log.info("同步对话回退到本地联网搜索: {}", unsupported.getMessage());
+            }
+        }
+
+        if (!handledByNative) {
+            prepared = prepareWebSearch(basePrepared, request);
+            if (prepared.useModel()) {
+                aiChatService.streamChat(prepared.systemPrompt(), prepared.messages(), prepared.modelName(), 0.3,
+                        delta -> {
+                            if (times[0] > 0L && times[1] == 0L) times[1] = System.currentTimeMillis();
+                            if (delta != null) answer.append(delta);
+                        }, deepThinking ? delta -> {
+                            if (delta == null || delta.isEmpty()) return;
+                            if (times[0] == 0L) times[0] = System.currentTimeMillis();
+                            thinking.append(delta);
+                        } : null, deepThinking);
+            } else if (StringUtils.hasText(prepared.fallbackReply())) {
+                answer.append(prepared.fallbackReply());
+            }
         }
         if (times[0] > 0L && times[1] == 0L) times[1] = System.currentTimeMillis();
         if (!StringUtils.hasText(answer)) throw new BusinessException("AI 返回内容为空");
@@ -408,34 +442,82 @@ public class AssistantServiceImpl implements AssistantService {
         try {
             sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
 
-            effectivePrepared = prepareWebSearch(preparedResult, request);
+            boolean tryNativeWebSearch = Boolean.TRUE.equals(request.getWebSearch())
+                    && preparedResult.useModel()
+                    && aiChatService.supportsNativeWebSearch(preparedResult.modelName());
+            boolean handledByNativeWebSearch = false;
 
-            sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
-
-            if (effectivePrepared.useModel()) {
-                aiChatService.streamChat(
-                        effectivePrepared.systemPrompt(),
-                        effectivePrepared.messages(),
-                        effectivePrepared.modelName(),
-                        0.3,
-                        delta -> {
-                            if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
-                                thinkingEndMs[0] = System.currentTimeMillis();
-                            }
-                            appendAssistantDelta(emitter, assistantReplyBuilder, delta);
-                        },
-                        deepThinkingEnabled
-                                ? reasoningDelta -> {
-                                    if (thinkingStartMs[0] == 0L) {
-                                        thinkingStartMs[0] = System.currentTimeMillis();
-                                    }
-                                    appendReasoningDelta(emitter, reasoningBuilder, reasoningDelta);
+            if (tryNativeWebSearch) {
+                sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
+                try {
+                    AiChatService.NativeWebSearchTrace nativeTrace = aiChatService.streamChatWithOptions(
+                            effectivePrepared.systemPrompt(),
+                            effectivePrepared.messages(),
+                            effectivePrepared.modelName(),
+                            0.3,
+                            delta -> {
+                                if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
+                                    thinkingEndMs[0] = System.currentTimeMillis();
                                 }
-                                : null,
-                        deepThinkingEnabled
-                );
-            } else {
-                emitFallbackReply(emitter, assistantReplyBuilder, effectivePrepared.fallbackReply());
+                                appendAssistantDelta(emitter, assistantReplyBuilder, delta);
+                            },
+                            deepThinkingEnabled
+                                    ? reasoningDelta -> {
+                                        if (thinkingStartMs[0] == 0L) {
+                                            thinkingStartMs[0] = System.currentTimeMillis();
+                                        }
+                                        appendReasoningDelta(emitter, reasoningBuilder, reasoningDelta);
+                                    }
+                                    : null,
+                            new AiChatService.StreamChatOptions(
+                                    deepThinkingEnabled,
+                                    true,
+                                    liveTrace -> {
+                                        var updated = enrichPreparedWithNativeWebSearch(preparedResult, liveTrace);
+                                        sendStreamEvent(emitter, buildTraceEventPayload(updated));
+                                    }
+                            )
+                    );
+                    if (nativeTrace != null) {
+                        effectivePrepared = enrichPreparedWithNativeWebSearch(preparedResult, nativeTrace);
+                        sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
+                    }
+                    handledByNativeWebSearch = true;
+                } catch (AiChatService.NativeWebSearchUnsupportedException unsupported) {
+                    log.info("流式对话不支持 DeepSeek 原生联网搜索，自动回退到本地搜索: {}", unsupported.getMessage());
+                }
+            }
+
+            if (!handledByNativeWebSearch) {
+                effectivePrepared = prepareWebSearch(preparedResult, request);
+
+                sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
+
+                if (effectivePrepared.useModel()) {
+                    aiChatService.streamChat(
+                            effectivePrepared.systemPrompt(),
+                            effectivePrepared.messages(),
+                            effectivePrepared.modelName(),
+                            0.3,
+                            delta -> {
+                                if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
+                                    thinkingEndMs[0] = System.currentTimeMillis();
+                                }
+                                appendAssistantDelta(emitter, assistantReplyBuilder, delta);
+                            },
+                            deepThinkingEnabled
+                                    ? reasoningDelta -> {
+                                        if (thinkingStartMs[0] == 0L) {
+                                            thinkingStartMs[0] = System.currentTimeMillis();
+                                        }
+                                        appendReasoningDelta(emitter, reasoningBuilder, reasoningDelta);
+                                    }
+                                    : null,
+                            deepThinkingEnabled
+                    );
+                } else {
+                    emitFallbackReply(emitter, assistantReplyBuilder, effectivePrepared.fallbackReply());
+                }
             }
 
             if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
@@ -612,6 +694,83 @@ public class AssistantServiceImpl implements AssistantService {
                 base.usedMemories(),
                 base.messages()
         );
+    }
+
+    private AssistantAgentOrchestrator.AssistantPreparedResult enrichPreparedWithNativeWebSearch(
+            AssistantAgentOrchestrator.AssistantPreparedResult base,
+            AiChatService.NativeWebSearchTrace trace
+    ) {
+        if (trace == null || (trace.items().isEmpty() && trace.queries().isEmpty())) {
+            return base;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        List<Map<String, Object>> serializedItems = new ArrayList<>();
+        for (AiChatService.NativeWebSearchItem item : trace.items()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("title", item.title());
+            row.put("url", item.url());
+            row.put("snippet", item.snippet());
+            row.put("source", item.source());
+            row.put("publishedAt", item.publishedAt());
+            row.put("pageRead", item.pageRead());
+            serializedItems.add(row);
+        }
+        Map<String, Object> resultPayload = new LinkedHashMap<>();
+        resultPayload.put("provider", trace.provider());
+        resultPayload.put("queries", trace.queries());
+        resultPayload.put("totalCandidates", trace.totalCandidates());
+        resultPayload.put("count", trace.items().size());
+        resultPayload.put("pagesRead", trace.pagesRead());
+        resultPayload.put("items", serializedItems);
+
+        Map<String, Object> argsPayload = new LinkedHashMap<>();
+        argsPayload.put("provider", trace.provider());
+        if (!trace.queries().isEmpty()) {
+            argsPayload.put("query", String.join("；", trace.queries()));
+        }
+
+        String summary = "DeepSeek 原生联网搜索命中 " + trace.items().size() + " 条网页来源"
+                + (trace.pagesRead() > 0 ? "，并阅读了 " + trace.pagesRead() + " 个页面" : "") + "。";
+
+        AssistantTool.ToolExecutionResult webTool = new AssistantTool.ToolExecutionResult(
+                "web.search",
+                "SUCCESS",
+                toSafeJson(argsPayload),
+                toSafeJson(resultPayload),
+                summary,
+                null,
+                now,
+                now
+        );
+
+        List<AssistantTool.ToolExecutionResult> mergedTools = new ArrayList<>();
+        if (base.toolExecutions() != null) {
+            base.toolExecutions().stream()
+                    .filter(existing -> !"web.search".equals(existing.toolName()))
+                    .forEach(mergedTools::add);
+        }
+        mergedTools.add(webTool);
+
+        return new AssistantAgentOrchestrator.AssistantPreparedResult(
+                base.useModel(),
+                base.systemPrompt(),
+                base.userPrompt(),
+                base.fallbackReply(),
+                base.reasoningJson(),
+                base.toolPlanJson(),
+                base.modelName(),
+                mergedTools,
+                base.usedMemories(),
+                base.messages()
+        );
+    }
+
+    private String toSafeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception ignored) {
+            return "{}";
+        }
     }
 
     private AssistantAgentOrchestrator.AssistantPreparedResult prepareWebSearch(

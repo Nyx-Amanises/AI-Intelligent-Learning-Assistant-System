@@ -2,6 +2,7 @@ package com.aiassistant.learning.service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -64,9 +65,102 @@ public interface AiChatService {
         streamChat(systemPrompt, messages, modelName, temperature, onDelta);
     }
 
+    /** DeepSeek 原生服务端联网搜索返回的单条网页来源。 */
+    record NativeWebSearchItem(
+            String title,
+            String url,
+            String snippet,
+            String source,
+            String publishedAt,
+            boolean pageRead
+    ) {}
+
+    /** DeepSeek 原生服务端联网搜索（deepseek_web_search / deepseek_read_url）轨迹汇总。 */
+    record NativeWebSearchTrace(
+            List<String> queries,
+            List<NativeWebSearchItem> items,
+            int totalCandidates,
+            int pagesRead,
+            String provider
+    ) {}
+
+    /** 流式调用的高级选项：深度思考 + DeepSeek 原生服务端联网搜索回调。 */
+    record StreamChatOptions(
+            Boolean deepThinking,
+            boolean enableNativeWebSearch,
+            Consumer<NativeWebSearchTrace> onNativeWebSearchUpdate
+    ) {
+        public static StreamChatOptions of(Boolean deepThinking) {
+            return new StreamChatOptions(deepThinking, false, null);
+        }
+    }
+
+    /** Function Calling 工具定义（OpenAI 兼容 JSON Schema）。 */
+    record ToolDefinition(
+            String name,
+            String description,
+            Map<String, Object> parametersSchema
+    ) {}
+
+    /** 大模型在 Function Calling 中发起的单次工具调用请求。 */
+    record ToolCallRequest(
+            String id,
+            String name,
+            String argumentsJson
+    ) {}
+
+    /** 带 Function Calling 能力的对话调用结果。 */
+    record ToolChatResult(
+            String content,
+            List<ToolCallRequest> toolCalls,
+            String finishReason
+    ) {
+        public boolean hasToolCalls() {
+            return toolCalls != null && !toolCalls.isEmpty();
+        }
+    }
+
+    /** 当上游接口或所选模型不支持 DeepSeek 原生服务端搜索工具时抛出，供调用方透明回退到本地搜索。 */
+    class NativeWebSearchUnsupportedException extends RuntimeException {
+        public NativeWebSearchUnsupportedException(String message) {
+            super(message);
+        }
+    }
+
     /** 深度思考开关独立传递；仅支持该参数的提供商会收到模式配置。 */
     default void streamChat(String systemPrompt, List<ChatMessage> messages, String modelName, Double temperature,
                             Consumer<String> onDelta, Consumer<String> onReasoningDelta, boolean deepThinking) {
         streamChat(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta);
+    }
+
+    /** 判断当前配置与模型是否适合尝试 DeepSeek 原生服务端联网搜索（deepseek_web_search / deepseek_read_url）。 */
+    default boolean supportsNativeWebSearch(String modelName) {
+        return false;
+    }
+
+    /** 支持高级选项（含 DeepSeek 原生服务端联网搜索与轨迹回调）的流式对话接口。 */
+    default NativeWebSearchTrace streamChatWithOptions(
+            String systemPrompt,
+            List<ChatMessage> messages,
+            String modelName,
+            Double temperature,
+            Consumer<String> onDelta,
+            Consumer<String> onReasoningDelta,
+            StreamChatOptions options
+    ) {
+        boolean deepThinking = options == null || !Boolean.FALSE.equals(options.deepThinking());
+        streamChat(systemPrompt, messages, modelName, temperature, onDelta, onReasoningDelta, deepThinking);
+        return null;
+    }
+
+    /** 带 OpenAI 兼容 Function Calling 工具声明的一次性对话调用。 */
+    default ToolChatResult chatWithTools(
+            String systemPrompt,
+            List<ChatMessage> messages,
+            List<ToolDefinition> tools,
+            String modelName,
+            Double temperature
+    ) {
+        return new ToolChatResult(null, List.of(), "unsupported");
     }
 }

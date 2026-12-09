@@ -18,8 +18,10 @@
     <div v-if="!isUser && webSearchSummary" class="assistant-web-trace">
       <div class="assistant-web-trace__row">
         <AppIcon name="search" :size="14" class="assistant-web-trace__icon" />
+        <span v-if="webSearchSummary.nativeProvider" class="assistant-web-trace__provider">DeepSeek 服务端搜索</span>
         <span>
-          已搜索到 <strong>{{ webSearchSummary.searchedCount }}</strong> 个网页（采纳 {{ webSearchSummary.relevantCount }} 条有效证据）
+          已搜索到 <strong>{{ webSearchSummary.searchedCount }}</strong> 个网页
+          <template v-if="!webSearchSummary.nativeProvider">（采纳 {{ webSearchSummary.relevantCount }} 条有效证据）</template>
         </span>
       </div>
       <div v-if="webSearchSummary.readPages.length" class="assistant-web-trace__row assistant-web-trace__pages">
@@ -363,6 +365,15 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 
 .assistant-web-trace__row strong {
   color: var(--text);
+  font-weight: 600;
+}
+
+.assistant-web-trace__provider {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #4d6bfe 12%, var(--panel));
+  color: #365be0;
+  font-size: 11px;
   font-weight: 600;
 }
 
