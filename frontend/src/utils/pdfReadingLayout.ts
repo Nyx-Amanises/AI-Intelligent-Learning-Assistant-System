@@ -30,6 +30,7 @@ export interface ReadingBlock {
   imageUrl?: string
   imageWidth?: number
   imageHeight?: number
+  imageRegion?: FigureRegion
 }
 interface ReadingLine {
   text: string
@@ -424,7 +425,14 @@ export function detectFigureRegions(
 /** 将提取出的插图按页面纵向位置合并进重排文字块，并剔除落在插图内部已被截图包含的零碎图注文字。 */
 export function mergeFiguresIntoReadingBlocks(
   blocks: ReadingBlock[],
-  figures: { topRatio: number; bottomRatio: number; imageUrl: string; width: number; height: number }[]
+  figures: {
+    topRatio: number
+    bottomRatio: number
+    imageUrl: string
+    width: number
+    height: number
+    region?: FigureRegion
+  }[]
 ): ReadingBlock[] {
   if (!figures.length) return blocks
   const filteredText = blocks.filter((block) => {
@@ -443,7 +451,8 @@ export function mergeFiguresIntoReadingBlocks(
       bottomRatio: fig.bottomRatio,
       imageUrl: fig.imageUrl,
       imageWidth: fig.width,
-      imageHeight: fig.height
+      imageHeight: fig.height,
+      imageRegion: fig.region
     }))
   ]
   return combined.sort((a, b) => (a.topRatio ?? 0.5) - (b.topRatio ?? 0.5))

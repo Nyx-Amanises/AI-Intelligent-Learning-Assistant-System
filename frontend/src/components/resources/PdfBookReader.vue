@@ -264,9 +264,12 @@
           </p>
           <template v-else-if="textPageBlocks[p]?.length">
             <template v-for="(block, index) in textPageBlocks[p]" :key="index">
-              <figure v-if="block.type === 'figure' && block.imageUrl" class="book-reader__figure">
-                <img :src="block.imageUrl" :alt="`第 ${p} 页图解`" loading="lazy" />
-              </figure>
+              <ReflowFigure
+                v-if="block.type === 'figure' && block.imageUrl"
+                :block="block"
+                :page-number="p"
+                :get-page="getFigurePage"
+              />
               <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
               <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
               <p v-else :class="{ 'book-reader__caption': block.type === 'caption' }">
@@ -296,9 +299,12 @@
         <p v-if="rendering" class="book-reader__inline-loading" role="status">正在排版图文…</p>
         <template v-else>
           <template v-for="(block, index) in readingBlocks" :key="index">
-            <figure v-if="block.type === 'figure' && block.imageUrl" class="book-reader__figure">
-              <img :src="block.imageUrl" :alt="`第 ${pageNumber} 页图解`" loading="lazy" />
-            </figure>
+            <ReflowFigure
+              v-if="block.type === 'figure' && block.imageUrl"
+              :block="block"
+              :page-number="pageNumber"
+              :get-page="getFigurePage"
+            />
             <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
             <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
             <p v-else :class="{ 'book-reader__caption': block.type === 'caption' }">
@@ -378,6 +384,7 @@ import {
 import { createPdfReadingSource } from '@/utils/pdfReadingSource'
 import { indexedPdfSource, PDF_RANGE_SIZE } from '@/utils/pdfPageIndex'
 import BookTextRuns from './BookTextRuns.vue'
+import ReflowFigure from './ReflowFigure.vue'
 import PdfTextLayer from './PdfTextLayer.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
@@ -882,6 +889,8 @@ const saveReadingPosition = (pageIdx: number) => {
   }
 }
 
+const getFigurePage = (pageIndex: number) => pdfDoc?.getPage(pageIndex)
+
 const extractReflowFigures = async (
   page: PDFPageProxy,
   blocks: ReadingBlock[],
@@ -916,7 +925,7 @@ const extractReflowFigures = async (
     const regions = detectFigureRegions(pixels, blocks, hasEmbeddedImage)
     if (!regions.length) return blocks
 
-    const extracted: { topRatio: number; bottomRatio: number; imageUrl: string; width: number; height: number }[] = []
+    const extracted = []
     for (const region of regions.slice(0, 4)) {
       const sx = Math.max(0, Math.floor(region.leftRatio * offscreen.width))
       const sy = Math.max(0, Math.floor(region.topRatio * offscreen.height))
@@ -932,6 +941,7 @@ const extractReflowFigures = async (
       cropCtx.fillRect(0, 0, sw, sh)
       cropCtx.drawImage(offscreen, sx, sy, sw, sh, 0, 0, sw, sh)
       extracted.push({
+        region,
         topRatio: region.topRatio,
         bottomRatio: region.bottomRatio,
         imageUrl: crop.toDataURL('image/png'),
@@ -1689,21 +1699,6 @@ onBeforeUnmount(() => {
   line-height: 1.65;
   font-size: 0.84em;
   white-space: pre;
-}
-.book-reader__figure {
-  margin: 18px auto;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #ffffff;
-  text-align: center;
-}
-.book-reader__figure img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto;
-  border-radius: 6px;
 }
 .book-reader__caption {
   color: #697078;

@@ -116,6 +116,7 @@ declare module 'vue' {
     RagSampleDialog: typeof import('./components/rag/RagSampleDialog.vue')['default']
     RagSamplePanel: typeof import('./components/rag/RagSamplePanel.vue')['default']
     RagSegmentDrawer: typeof import('./components/rag/RagSegmentDrawer.vue')['default']
+    ReflowFigure: typeof import('./components/resources/ReflowFigure.vue')['default']
     RenameDialog: typeof import('./components/RenameDialog.vue')['default']
     ResourceCard: typeof import('./components/resources/ResourceCard.vue')['default']
     ResourceCover: typeof import('./components/resources/ResourceCover.vue')['default']
