@@ -127,6 +127,20 @@
       </RouterLink>
     </div>
 
+    <AssistantClarificationCard
+      v-if="!isUser && clarificationSpec"
+      :spec="clarificationSpec"
+      :answered="clarificationAnswered"
+      :busy="busy"
+      @submit="emit('submitClarification', $event)"
+    />
+
+    <AssistantGenerativeCards
+      v-if="!isUser && !streaming && toolCalls.length"
+      :tools="toolCalls"
+      @navigate="emit('openPractice')"
+    />
+
     <AssistantCitations v-if="!isUser && evidence" :evidence="evidence" />
 
     <AssistantToolActivity
@@ -156,11 +170,13 @@ import { createNoteApi } from '@/api/modules/note'
 import AppIcon from '@/components/AppIcon.vue'
 import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import AssistantCitations from '@/components/assistant/AssistantCitations.vue'
+import AssistantClarificationCard from '@/components/assistant/AssistantClarificationCard.vue'
+import AssistantGenerativeCards from '@/components/assistant/AssistantGenerativeCards.vue'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
-import { summarizeWebSearch } from '@/utils/assistantToolPresentation'
+import { extractClarificationSpec, summarizeWebSearch } from '@/utils/assistantToolPresentation'
 import { extractMessageThinking } from '@/utils/assistantTypewriter'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { safeRandomUuid } from '@/utils/uuid'
@@ -172,8 +188,12 @@ const props = defineProps<{
   /** 本轮回复对应的工具调用（挂在对应的用户消息上）。 */
   toolCalls: AssistantToolCall[]
   memories: AssistantRelevantMemory[]
+  /** 此轮结构化反问是否已有后续用户回复。 */
+  clarificationAnswered?: boolean
+  /** 当前会话是否正在发送回复。 */
+  busy?: boolean
 }>()
-const emit = defineEmits<{ openPractice: [] }>()
+const emit = defineEmits<{ openPractice: []; submitClarification: [answerText: string] }>()
 
 const isUser = computed(() => isUserMessage(props.message.role))
 const hasCopyableContent = computed(() => Boolean((props.message.contentText || '').trim()))
@@ -218,6 +238,7 @@ const reasoningLabel = computed(() => {
 })
 
 const webSearchSummary = computed(() => (isUser.value ? null : summarizeWebSearch(props.toolCalls)))
+const clarificationSpec = computed(() => (isUser.value ? null : extractClarificationSpec(props.toolCalls)))
 
 const copyReply = async () => {
   const text = (props.message.contentText || '').trim()

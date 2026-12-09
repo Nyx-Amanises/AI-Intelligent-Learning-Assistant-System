@@ -1,19 +1,86 @@
 <template>
-  <!-- eslint-disable vue/no-v-html -->
-  <div ref="containerRef" class="learning-note" @click="handleContainerClick" v-html="renderedHtml" />
-  <!-- eslint-enable vue/no-v-html -->
+  <div ref="containerRef" class="learning-note" @click="handleContainerClick">
+    <template v-for="(segment, sIdx) in segments" :key="sIdx">
+      <GenerativeUiBlock v-if="segment.kind === 'ui'" :ui-type="segment.uiType" :data="segment.data" />
+      <!-- eslint-disable vue/no-v-html -->
+      <div v-else class="learning-note__md" v-html="segment.html" />
+      <!-- eslint-enable vue/no-v-html -->
+    </template>
+
+    <Teleport to="body">
+      <div
+        v-if="lightboxImage"
+        class="learning-note-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label="图片大图预览"
+        @click.self="lightboxImage = null"
+      >
+        <div class="learning-note-lightbox__inner">
+          <button
+            type="button"
+            class="learning-note-lightbox__close"
+            aria-label="关闭预览"
+            @click="lightboxImage = null"
+          >
+            ✕
+          </button>
+          <img :src="lightboxImage.src" :alt="lightboxImage.alt" />
+          <p v-if="lightboxImage.alt">{{ lightboxImage.alt }}</p>
+        </div>
+      </div>
+    </Teleport>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
+import GenerativeUiBlock, { type GenerativeUiType } from '@/components/assistant/GenerativeUiBlock.vue'
 
 const props = defineProps<{ text?: string | null }>()
 
 const containerRef = ref<HTMLElement | null>(null)
+const lightboxImage = ref<{ src: string; alt: string } | null>(null)
 let codeBlocks: string[] = []
 let copiedTimer: number | undefined
+
+const EMOJI_SHORTCODES: Record<string, string> = {
+  sparkles: '✨',
+  books: '📚',
+  book: '📖',
+  bulb: '💡',
+  fire: '🔥',
+  rocket: '🚀',
+  check: '✅',
+  white_check_mark: '✅',
+  x: '❌',
+  warning: '⚠️',
+  memo: '📝',
+  pencil: '✏️',
+  target: '🎯',
+  tada: '🎉',
+  star: '⭐',
+  brain: '🧠',
+  pin: '📌',
+  pushpin: '📌',
+  chart: '📊',
+  bar_chart: '📊',
+  thumbsup: '👍',
+  '+1': '👍',
+  clap: '👏',
+  clock: '⏱️',
+  question: '❓',
+  info: 'ℹ️',
+  zap: '⚡',
+  trophy: '🏆',
+  graduation_cap: '🎓',
+  mag: '🔍',
+  link: '🔗'
+}
+
+const GENERATIVE_UI_TYPES = new Set<GenerativeUiType>(['quiz', 'steps', 'cards', 'progress', 'callout'])
 
 const isSafeHttpUrl = (rawUrl: string) => {
   try {
@@ -24,6 +91,35 @@ const isSafeHttpUrl = (rawUrl: string) => {
   }
 }
 
+const isSafeMediaUrl = (rawUrl: string) => {
+  const trimmed = rawUrl.trim()
+  if (!trimmed || trimmed.startsWith('//')) return false
+  if (/^\/(?:open-books|api|icons)\//i.test(trimmed)) return true
+  return isSafeHttpUrl(trimmed)
+}
+
+/** 仅在非代码块与非行内代码区域替换常用 Emoji 短码，避免误改代码内容。 */
+const expandEmojiShortcodes = (markdown: string): string => {
+  const parts = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part
+      return part.replace(/:([a-z0-9_+]+):/gi, (match, code: string) => {
+        const hit = EMOJI_SHORTCODES[code.toLowerCase()]
+        return hit || match
+      })
+    })
+    .join('')
+}
+
+/** 将 GitHub/Obsidian 风格引用块（> [!TIP] / [!NOTE] / [!WARNING] / [!IMPORTANT]）做轻量语义标记。 */
+const CALLOUT_LABELS: Record<string, { label: string; icon: string; tone: string }> = {
+  TIP: { label: '学习提示', icon: '💡', tone: 'tip' },
+  NOTE: { label: '补充说明', icon: 'ℹ️', tone: 'info' },
+  WARNING: { label: '注意事项', icon: '⚠️', tone: 'warning' },
+  IMPORTANT: { label: '核心重点', icon: '📌', tone: 'important' }
+}
+
 const createMarkdownRenderer = () => {
   const md = new MarkdownIt({
     html: false,
@@ -32,7 +128,7 @@ const createMarkdownRenderer = () => {
     typographer: false
   })
 
-  md.validateLink = (url: string) => isSafeHttpUrl(url)
+  md.validateLink = (url: string) => isSafeMediaUrl(url)
 
   md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx]
@@ -65,7 +161,20 @@ const createMarkdownRenderer = () => {
   }
 
   md.renderer.rules.blockquote_open = (tokens, idx, options, env, self) => {
-    tokens[idx].attrJoin('class', 'learning-note__quote')
+    const nextInline = tokens[idx + 2]
+    let toneClass = ''
+    if (nextInline?.type === 'inline' && nextInline.children?.length) {
+      const firstText = nextInline.children[0]
+      const match = firstText?.type === 'text' ? firstText.content.match(/^\[!(TIP|NOTE|WARNING|IMPORTANT)\]\s*/i) : null
+      if (match) {
+        const meta = CALLOUT_LABELS[match[1].toUpperCase()]
+        if (meta) {
+          toneClass = ` learning-note__quote--${meta.tone}`
+          firstText.content = `${meta.icon} ${meta.label}：${firstText.content.slice(match[0].length)}`
+        }
+      }
+    }
+    tokens[idx].attrJoin('class', `learning-note__quote${toneClass}`)
     return self.renderToken(tokens, idx, options)
   }
 
@@ -76,12 +185,41 @@ const createMarkdownRenderer = () => {
 
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx]
+    const href = String(token.attrGet('href') ?? '')
+    if (!isSafeHttpUrl(href)) {
+      token.attrSet('href', '#')
+    }
     const nextText = tokens[idx + 1]?.type === 'text' ? tokens[idx + 1].content.trim() : ''
     const isCitationNum = /^\[?\d{1,2}\]?$/.test(nextText)
     token.attrSet('target', '_blank')
     token.attrSet('rel', 'noopener noreferrer')
     token.attrJoin('class', isCitationNum ? 'learning-note__citation' : 'learning-note__link')
     return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules.image = (tokens, idx) => {
+    const token = tokens[idx]
+    const src = String(token.attrGet('src') ?? '')
+    if (!isSafeMediaUrl(src)) return ''
+    const alt = String(token.content || token.attrGet('alt') || '')
+    const safeSrc = md.utils.escapeHtml(src)
+    const safeAlt = md.utils.escapeHtml(alt)
+    return (
+      `<figure class="learning-note__figure">` +
+      `<img class="learning-note__image" src="${safeSrc}" alt="${safeAlt}" loading="lazy" data-preview-src="${safeSrc}" data-preview-alt="${safeAlt}" />` +
+      (safeAlt ? `<figcaption class="learning-note__figcaption">${safeAlt}</figcaption>` : '') +
+      `</figure>`
+    )
+  }
+
+  md.renderer.rules.text = (tokens, idx) => {
+    const raw = tokens[idx].content
+    if (/^\[[ xX]\]\s+/.test(raw) && tokens[idx - 1] === undefined) {
+      const checked = raw[1].toLowerCase() === 'x'
+      const rest = md.utils.escapeHtml(raw.slice(4))
+      return `<span class="learning-note__task-box ${checked ? 'is-checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>${rest}`
+    }
+    return md.utils.escapeHtml(raw)
   }
 
   md.renderer.rules.fence = (tokens, idx, _options, env) => {
@@ -108,16 +246,59 @@ const createMarkdownRenderer = () => {
 
 const mdRenderer = createMarkdownRenderer()
 
-const renderedHtml = computed(() => {
+type ContentSegment =
+  | { kind: 'markdown'; html: string }
+  | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown> }
+
+const UI_FENCE_REGEX = /```ui:(quiz|steps|cards|progress|callout)\s*\r?\n([\s\S]*?)```/g
+
+const segments = computed<ContentSegment[]>(() => {
   const source = props.text || ''
   if (!source) {
     codeBlocks = []
-    return ''
+    return []
   }
+
+  const expanded = expandEmojiShortcodes(source)
   const env: { codeBlocks: string[] } = { codeBlocks: [] }
-  const html = mdRenderer.render(source, env)
+  const result: ContentSegment[] = []
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  UI_FENCE_REGEX.lastIndex = 0
+
+  while ((match = UI_FENCE_REGEX.exec(expanded)) !== null) {
+    const before = expanded.slice(lastIndex, match.index)
+    if (before.trim()) {
+      result.push({ kind: 'markdown', html: mdRenderer.render(before, env) })
+    }
+    const uiType = match[1].toLowerCase() as GenerativeUiType
+    const rawJson = match[2].trim()
+    let parsed: Record<string, unknown> | null = null
+    if (GENERATIVE_UI_TYPES.has(uiType)) {
+      try {
+        const candidate: unknown = JSON.parse(rawJson)
+        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+          parsed = candidate as Record<string, unknown>
+        }
+      } catch {
+        parsed = null
+      }
+    }
+    if (parsed) {
+      result.push({ kind: 'ui', uiType, data: parsed })
+    } else {
+      result.push({ kind: 'markdown', html: mdRenderer.render(match[0], env) })
+    }
+    lastIndex = match.index + match[0].length
+  }
+
+  const tail = expanded.slice(lastIndex)
+  if (tail.trim() || !result.length) {
+    result.push({ kind: 'markdown', html: mdRenderer.render(tail, env) })
+  }
+
   codeBlocks = env.codeBlocks
-  return html
+  return result
 })
 
 const writeClipboard = async (text: string) => {
@@ -138,7 +319,17 @@ const writeClipboard = async (text: string) => {
 }
 
 const handleContainerClick = async (event: MouseEvent) => {
-  const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('.learning-note__copy')
+  const target = event.target as HTMLElement | null
+  const img = target?.closest<HTMLImageElement>('.learning-note__image')
+  if (img?.dataset.previewSrc) {
+    lightboxImage.value = {
+      src: img.dataset.previewSrc,
+      alt: img.dataset.previewAlt || ''
+    }
+    return
+  }
+
+  const button = target?.closest<HTMLButtonElement>('.learning-note__copy')
   if (!button) return
   const index = Number(button.dataset.codeIndex)
   const rawCode = Number.isInteger(index) ? codeBlocks[index] : undefined
@@ -175,10 +366,10 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   line-height: 1.88;
   overflow-wrap: anywhere;
 }
-.learning-note :deep(> :first-child) {
+.learning-note :deep(.learning-note__md > :first-child) {
   margin-top: 0;
 }
-.learning-note :deep(> :last-child) {
+.learning-note :deep(.learning-note__md > :last-child) {
   margin-bottom: 0;
 }
 .learning-note :deep(.learning-note__heading) {
@@ -225,8 +416,44 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   color: var(--text-secondary);
   font-weight: 600;
 }
+.learning-note :deep(.learning-note__task-box) {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 4px;
+  font-size: 10px;
+  vertical-align: -2px;
+}
+.learning-note :deep(.learning-note__task-box.is-checked) {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
 .learning-note :deep(strong) {
   font-weight: 650;
+}
+.learning-note :deep(.learning-note__figure) {
+  margin: 14px 0 18px;
+  text-align: center;
+}
+.learning-note :deep(.learning-note__image) {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg-secondary);
+  cursor: zoom-in;
+  object-fit: contain;
+}
+.learning-note :deep(.learning-note__figcaption) {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .learning-note :deep(.learning-note__link) {
   display: inline;
@@ -359,6 +586,18 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   background: var(--brand-light);
   color: var(--text-secondary);
 }
+.learning-note :deep(.learning-note__quote--warning) {
+  border-left-color: #d97706;
+  background: color-mix(in srgb, #d97706 9%, var(--panel));
+}
+.learning-note :deep(.learning-note__quote--info) {
+  border-left-color: #4d6bfe;
+  background: color-mix(in srgb, #4d6bfe 9%, var(--panel));
+}
+.learning-note :deep(.learning-note__quote--important) {
+  border-left-color: #b45309;
+  background: color-mix(in srgb, #b45309 8%, var(--panel));
+}
 .learning-note :deep(.learning-note__quote p) {
   margin: 0;
 }
@@ -386,6 +625,48 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
 }
 .learning-note :deep(.learning-note__table tbody tr:nth-child(even) td) {
   background: color-mix(in srgb, var(--bg-secondary) 50%, transparent);
+}
+.learning-note-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(15 23 42 / 76%);
+  backdrop-filter: blur(4px);
+}
+.learning-note-lightbox__inner {
+  position: relative;
+  max-width: min(92vw, 960px);
+  max-height: 88vh;
+  text-align: center;
+}
+.learning-note-lightbox__inner img {
+  display: block;
+  max-width: 100%;
+  max-height: 80vh;
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 45%);
+}
+.learning-note-lightbox__inner p {
+  margin: 10px 0 0;
+  color: #f8fafc;
+  font-size: 13px;
+}
+.learning-note-lightbox__close {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 15px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 28%);
 }
 @media (max-width: 640px) {
   .learning-note {

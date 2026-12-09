@@ -14,10 +14,12 @@ declare module 'vue' {
     AppIcon: typeof import('./components/AppIcon.vue')['default']
     AssistantActionCard: typeof import('./components/assistant/AssistantActionCard.vue')['default']
     AssistantCitations: typeof import('./components/assistant/AssistantCitations.vue')['default']
+    AssistantClarificationCard: typeof import('./components/assistant/AssistantClarificationCard.vue')['default']
     AssistantComposer: typeof import('./components/assistant/AssistantComposer.vue')['default']
     AssistantConversation: typeof import('./components/assistant/AssistantConversation.vue')['default']
     AssistantDeleteDialog: typeof import('./components/assistant/AssistantDeleteDialog.vue')['default']
     AssistantDrawer: typeof import('./components/AssistantDrawer.vue')['default']
+    AssistantGenerativeCards: typeof import('./components/assistant/AssistantGenerativeCards.vue')['default']
     AssistantHome: typeof import('./components/assistant/AssistantHome.vue')['default']
     AssistantMark: typeof import('./components/assistant/AssistantMark.vue')['default']
     AssistantMessageTurn: typeof import('./components/assistant/AssistantMessageTurn.vue')['default']
@@ -67,6 +69,7 @@ declare module 'vue' {
     EmptyState: typeof import('./components/EmptyState.vue')['default']
     FloatingAssistant: typeof import('./components/FloatingAssistant.vue')['default']
     GenerationModeBadge: typeof import('./components/GenerationModeBadge.vue')['default']
+    GenerativeUiBlock: typeof import('./components/assistant/GenerativeUiBlock.vue')['default']
     IconMenuButton: typeof import('./components/IconMenuButton.vue')['default']
     LearningNoteContent: typeof import('./components/LearningNoteContent.vue')['default']
     ListSectionHeading: typeof import('./components/ListSectionHeading.vue')['default']
@@ -131,6 +134,7 @@ declare module 'vue' {
     WorkspaceBottomNav: typeof import('./components/layout/WorkspaceBottomNav.vue')['default']
     WorkspaceSearchDialog: typeof import('./components/layout/WorkspaceSearchDialog.vue')['default']
     WorkspaceSectionNav: typeof import('./components/layout/WorkspaceSectionNav.vue')['default']
+    WorkspaceSubpageBar: typeof import('./components/layout/WorkspaceSubpageBar.vue')['default']
     WorkspaceTopbar: typeof import('./components/layout/WorkspaceTopbar.vue')['default']
   }
 }

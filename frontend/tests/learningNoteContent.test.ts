@@ -31,4 +31,49 @@ describe('LearningNoteContent Markdown 渲染与安全校验', () => {
     expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.find('a').exists()).toBe(false)
   })
+
+  it('支持安全 Markdown 图片渲染、Emoji 短码展开与提示引用块', () => {
+    const md = [
+      ':sparkles: **重点梳理** :books:',
+      '',
+      '![二叉树结构图](/open-books/algo/cover.webp)',
+      '![拦截危险图片](javascript:alert(1))',
+      '',
+      '> [!TIP] 建议先手画一遍遍历顺序。'
+    ].join('\n')
+
+    const wrapper = mount(LearningNoteContent, { props: { text: md } })
+
+    expect(wrapper.text()).toContain('✨')
+    expect(wrapper.text()).toContain('📚')
+    const imgs = wrapper.findAll('img.learning-note__image')
+    expect(imgs).toHaveLength(1)
+    expect(imgs[0].attributes('src')).toBe('/open-books/algo/cover.webp')
+    expect(wrapper.find('.learning-note__quote--tip').exists()).toBe(true)
+  })
+
+  it('支持动态组件注入（Generative UI）：渲染可交互随堂小测验与步骤条', async () => {
+    const md = [
+      '先做一道小测验检验理解：',
+      '```ui:quiz',
+      '{"title":"随堂小测","question":"二分查找的时间复杂度是？","options":["A. O(n)","B. O(log n)","C. O(n^2)"],"answerIndex":1,"explanation":"每次都将区间折半。"}',
+      '```',
+      '```ui:steps',
+      '{"title":"复习步骤","steps":[{"title":"通读概念","duration":"10分钟"},{"title":"手写代码","duration":"15分钟"}]}',
+      '```'
+    ].join('\n')
+
+    const wrapper = mount(LearningNoteContent, { props: { text: md } })
+
+    const quizOpts = wrapper.findAll('.gen-ui__quiz-opt')
+    expect(quizOpts).toHaveLength(3)
+    await quizOpts[1].trigger('click')
+    expect(wrapper.text()).toContain('回答正确')
+    expect(wrapper.text()).toContain('每次都将区间折半')
+
+    const stepBtns = wrapper.findAll('.gen-ui__step-check')
+    expect(stepBtns).toHaveLength(2)
+    await stepBtns[0].trigger('click')
+    expect(wrapper.text()).toContain('1 / 2 已完成')
+  })
 })

@@ -17,6 +17,7 @@
       :action-busy="actionBusy"
       @pick-prompt="emit('pick-prompt', $event)"
       @open-practice="emit('openPractice')"
+      @submit-clarification="emit('submitClarification', $event)"
       @decide-action="emit('decideAction', $event)"
       @refresh-action="emit('refreshAction')"
     />
@@ -76,6 +77,7 @@ const emit = defineEmits<{
   (event: 'delete'): void
   (event: 'pick-prompt', prompt: string): void
   (event: 'openPractice'): void
+  (event: 'submitClarification', answerText: string): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
 }>()

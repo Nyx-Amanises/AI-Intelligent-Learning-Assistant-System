@@ -16,6 +16,12 @@ const TOOL_LABELS: Record<string, string> = {
   'note.personal': '个人笔记联动',
   'wrong_question.analyze': '错题本错因分析',
   'study_resource.recommend': '学习资源库推荐',
+  'study_resource.action': '导入或收藏公共资源',
+  'study_checkin.manage': '每日学习打卡',
+  'study_plan.manage': '学习计划联动',
+  'learning_analytics.overview': '学习统计与掌握度诊断',
+  'app.navigate': '安全页面快捷导航',
+  'ui.ask_clarification': '向用户发起求证选择',
   'task.list': '查询学习任务',
   'task.get_status': '查询任务进度',
   'task.submit_summary': '提交总结任务',
@@ -278,6 +284,48 @@ export const toolSummary = (tool: AssistantToolCall) => {
     ? '正在处理，请稍候。'
     : '展开详情可查看操作记录。'
 }
+export interface ClarificationOptionPayload {
+  id: string
+  label: string
+  description?: string | null
+  badge?: string | null
+}
+
+export interface ClarificationSpecPayload {
+  question: string
+  description?: string | null
+  selectionMode: 'single' | 'multiple'
+  allowCustomInput: boolean
+  confirmLabel: string
+  options: ClarificationOptionPayload[]
+}
+
+export const extractClarificationSpec = (tools: AssistantToolCall[]): ClarificationSpecPayload | null => {
+  const tool = tools.find((item) => item.toolName === 'ui.ask_clarification')
+  if (!tool) return null
+  const parsed = parseObject(tool.toolResultJson)
+  const question = readableValue(parsed.question).trim()
+  const rawOptions = Array.isArray(parsed.options) ? parsed.options : []
+  const options: ClarificationOptionPayload[] = rawOptions
+    .filter((opt): opt is Record<string, unknown> => Boolean(opt && typeof opt === 'object'))
+    .map((opt, index) => ({
+      id: readableValue(opt.id).trim() || `opt_${index + 1}`,
+      label: readableValue(opt.label).trim(),
+      description: readableValue(opt.description).trim() || null,
+      badge: readableValue(opt.badge).trim() || null
+    }))
+    .filter((opt) => Boolean(opt.label))
+  if (!question || options.length < 2) return null
+  return {
+    question,
+    description: readableValue(parsed.description).trim() || null,
+    selectionMode: String(parsed.selectionMode || '').toLowerCase() === 'multiple' ? 'multiple' : 'single',
+    allowCustomInput: parsed.allowCustomInput !== false,
+    confirmLabel: readableValue(parsed.confirmLabel).trim() || '确认并继续',
+    options
+  }
+}
+
 export const toolDetailText = (value?: string) => {
   if (!value) return '未记录'
   const limit = 12000

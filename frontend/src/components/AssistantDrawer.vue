@@ -179,6 +179,7 @@
                 @delete="removeSession(sessionDetail.id)"
                 @pick-prompt="fillPrompt"
                 @open-practice="closePanel"
+                @submit-clarification="handleClarificationSubmit"
                 @decide-action="decideAction"
                 @refresh-action="refreshAction"
               />
@@ -583,10 +584,10 @@ const quickPrompts = computed(() => {
   }
 
   return [
+    '帮我找一份 Python 或数据结构教材资料',
+    '帮我完成今日学习打卡并看看今天的学习计划',
     '分析我的错题本高频错因并推荐对应课程资源',
-    '按我的薄弱知识点从学习资源库推荐教材与章节',
-    '帮我查找并引用我的个人笔记',
-    '帮我找到最近上传的学习资料'
+    '看看我近 7 天的学习统计与薄弱知识点'
   ]
 })
 
@@ -608,6 +609,12 @@ const loadAiConfigNotice = async () => {
 const fillPrompt = (prompt: string) => {
   draftMessage.value = prompt
   panelRef.value?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+}
+
+const handleClarificationSubmit = (answerText: string) => {
+  if (sendingMessage.value || !answerText.trim()) return
+  draftMessage.value = answerText
+  void sendMessage()
 }
 
 const handleExpandAndSearch = async () => {

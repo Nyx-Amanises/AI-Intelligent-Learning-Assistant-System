@@ -25,13 +25,16 @@
       </div>
 
       <AssistantMessageTurn
-        v-for="message in messages"
+        v-for="(message, index) in messages"
         :key="message.id"
         :message="message"
         :streaming="streamingMessageId === message.id"
         :tool-calls="relatedToolCalls.get(message.id) || EMPTY_TOOL_CALLS"
         :memories="memoryMap[message.id] || EMPTY_MEMORIES"
+        :clarification-answered="hasLaterUserMessage(index)"
+        :busy="busy"
         @open-practice="emit('openPractice')"
+        @submit-clarification="emit('submitClarification', $event)"
       />
       <AssistantActionCard
         v-if="action"
@@ -96,9 +99,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'pick-prompt', prompt: string): void
   (event: 'openPractice'): void
+  (event: 'submitClarification', answerText: string): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
 }>()
+
+const hasLaterUserMessage = (index: number) =>
+  props.messages.slice(index + 1).some((msg) => String(msg.role || '').toUpperCase() === 'USER')
 
 const EMPTY_TOOL_CALLS: AssistantToolCall[] = []
 const EMPTY_MEMORIES: AssistantRelevantMemory[] = []
