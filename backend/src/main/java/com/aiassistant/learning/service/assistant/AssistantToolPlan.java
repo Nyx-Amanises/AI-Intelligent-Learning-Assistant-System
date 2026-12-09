@@ -36,6 +36,9 @@ public class AssistantToolPlan {
     /** 需要补充信息时的追问文本。 */
     private String clarificationPrompt;
 
+    /** 通过 Function Calling（ask_user_clarification）生成的结构化反问与单选/多选卡片。 */
+    private ClarificationRequest clarification;
+
     /** 当前系统暂不支持的功能描述。 */
     private String unsupportedFeature;
 
@@ -61,7 +64,42 @@ public class AssistantToolPlan {
      */
     public boolean hasUsablePlan() {
         return Boolean.TRUE.equals(planned)
-                && (interactionMode != null || replyStrategy != null || !toolCalls.isEmpty() || !missingSlots.isEmpty());
+                && (interactionMode != null || replyStrategy != null || clarification != null
+                || !toolCalls.isEmpty() || !missingSlots.isEmpty());
+    }
+
+    /**
+     * 结构化反问求证请求（支持单选、多选与自由补充输入）。
+     */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ClarificationRequest {
+        private String question;
+        private String description;
+        /** single 或 multiple。 */
+        @Builder.Default
+        private String selectionMode = "single";
+        @Builder.Default
+        private Boolean allowCustomInput = true;
+        private String confirmLabel;
+        @Builder.Default
+        private List<ClarificationOption> options = new ArrayList<>();
+    }
+
+    /**
+     * 结构化反问中的单个可选项。
+     */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ClarificationOption {
+        private String id;
+        private String label;
+        private String description;
+        private String badge;
     }
 
     /**

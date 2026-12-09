@@ -259,7 +259,27 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
             return new AssistantWorkflowResolution(true, false, List.of(), replyText, toolPlan);
         }
         if ("ASK_CLARIFICATION".equals(replyStrategy)
+                || toolPlan.getClarification() != null
                 || (toolPlan.getMissingSlots() != null && !toolPlan.getMissingSlots().isEmpty())) {
+            AssistantToolPlan.ClarificationRequest clarification = toolPlan.getClarification();
+            if (clarification != null && StringUtils.hasText(clarification.getQuestion())) {
+                java.time.LocalDateTime now = java.time.LocalDateTime.now();
+                String resultJson = sessionState.toJson(clarification);
+                AssistantTool.ToolExecutionResult clarificationTool = new AssistantTool.ToolExecutionResult(
+                        "ui.ask_clarification",
+                        "WAITING",
+                        "{}",
+                        resultJson,
+                        clarification.getQuestion(),
+                        null,
+                        now,
+                        now
+                );
+                String replyText = StringUtils.hasText(toolPlan.getClarificationPrompt())
+                        ? toolPlan.getClarificationPrompt()
+                        : clarification.getQuestion();
+                return new AssistantWorkflowResolution(true, false, List.of(clarificationTool), replyText, toolPlan);
+            }
             String replyText = StringUtils.hasText(toolPlan.getClarificationPrompt())
                     ? toolPlan.getClarificationPrompt()
                     : "我还需要你补充这些信息：" + String.join("、", toolPlan.getMissingSlots());

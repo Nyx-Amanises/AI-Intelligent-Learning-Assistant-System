@@ -74,10 +74,35 @@ public class AssistantToolPlanner {
             String systemPrompt = buildSystemPrompt();
             String currentPrompt = buildUserPrompt(session, userMessage, structuredIntent);
             String resolvedModel = resolveModelName(modelName);
+            List<ChatMessage> conversation = history == null || history.isEmpty()
+                    ? List.of(new ChatMessage("user", currentPrompt))
+                    : AssistantConversationMessages.withCurrent(history, currentPrompt);
+
+            // 优先通过 OpenAI 兼容 Function Calling 规划（支持专用 ask_user_clarification 反问工具与系统工具编排）。
+            AiChatService.ToolChatResult toolResult = aiChatService.chatWithTools(
+                    systemPrompt,
+                    conversation,
+                    buildFunctionCallingTools(),
+                    resolvedModel,
+                    0.05
+            );
+            if (toolResult != null && toolResult.hasToolCalls()) {
+                AssistantToolPlan fcPlan = parseFunctionToolCalls(toolResult.toolCalls());
+                if (fcPlan.hasUsablePlan()) {
+                    return fcPlan;
+                }
+            }
+            if (toolResult != null && !"unsupported".equals(toolResult.finishReason())
+                    && StringUtils.hasText(toolResult.content())) {
+                AssistantToolPlan directParsed = parseResponse(toolResult.content());
+                if (directParsed.hasUsablePlan()) {
+                    return directParsed;
+                }
+            }
+
             String content = history == null || history.isEmpty()
                     ? aiChatService.chat(systemPrompt, currentPrompt, resolvedModel, 0.05)
-                    : aiChatService.chat(systemPrompt,
-                            AssistantConversationMessages.withCurrent(history, currentPrompt), resolvedModel, 0.05);
+                    : aiChatService.chat(systemPrompt, conversation, resolvedModel, 0.05);
             return parseResponse(content);
         } catch (Exception ignored) {
             return AssistantToolPlan.empty();
@@ -117,14 +142,20 @@ public class AssistantToolPlanner {
                 只输出一个 JSON 对象，不要解释，不要输出 Markdown 代码块。
 
                 你必须遵守：
-                1. interactionMode 仅允许：TASK_CREATE、TASK_CONFIG_REPLY、MATERIAL_SELECTION、MATERIAL_BROWSE、TASK_BROWSE、QUESTION_SET_BROWSE、PRACTICE_BROWSE、PRACTICE_QA、NOTE_ACTION、WRONG_QUESTION_ANALYSIS、RESOURCE_RECOMMEND、CHAPTER_BROWSE、CONTEXT_CHALLENGE、STUDY_QA、CHAT、UNSUPPORTED、UNKNOWN。
+                1. interactionMode 仅允许：TASK_CREATE、TASK_CONFIG_REPLY、MATERIAL_SELECTION、MATERIAL_BROWSE、TASK_BROWSE、QUESTION_SET_BROWSE、PRACTICE_BROWSE、PRACTICE_QA、NOTE_ACTION、WRONG_QUESTION_ANALYSIS、RESOURCE_RECOMMEND、RESOURCE_ACTION、CHECKIN_ACTION、STUDY_PLAN_ACTION、ANALYTICS_OVERVIEW、APP_NAVIGATE、CHAPTER_BROWSE、CONTEXT_CHALLENGE、STUDY_QA、CHAT、UNSUPPORTED、UNKNOWN。
                 2. replyStrategy 仅允许：EXECUTE_TOOLS、ASK_CLARIFICATION、DIRECT_REPLY、USE_MODEL、UNSUPPORTED、FALLBACK。
                 3. toolName 仅允许使用下面工具：
-                   - material.search：按标题/关键词定位资料。参数：queryText。
-                   - material.list：查看资料列表。参数：keyword、embeddingReadyOnly。
+                   - material.search：按标题/关键词定位个人资料库资料。参数：queryText。
+                   - material.list：查看个人资料库列表。参数：keyword、embeddingReadyOnly。
                    - material.detail：查看当前资料详情和 Embedding 状态。参数：无。
                    - material.chapter_outline：查看资料章节/目录。参数：materialQuery、chapterKeyword。
                    - rag.retrieve：围绕当前资料检索回答。参数：queryText。
+                   - study_resource.recommend：搜索或推荐「找资料」公共学习资源库里的教材、讲义、课程包与章节。参数：keyword（或 knowledgePoint）、subject。用户说“找资料/找教材/有没有某科资料”时，必须同时考虑规划 study_resource.recommend 与 material.list，不要只搜个人资料库。
+                   - study_resource.action：对「找资料」公共资源执行安全操作（导入个人资料库或收藏/取消收藏）。参数：action（IMPORT / BOOKMARK / UNBOOKMARK）、resourceId、keyword。
+                   - study_checkin.manage：查询每日学习打卡状态/连胜天数，或帮用户完成今日学习打卡。参数：action（STATUS / CHECKIN）、moodTag（专注/复习/刷题/整理）、studyNote。
+                   - study_plan.manage：查看当前活跃学习计划与今日任务，或将指定计划任务标记已完成/待完成。参数：action（OVERVIEW / COMPLETE_TASK / REOPEN_TASK）、taskId。
+                   - learning_analytics.overview：查询近 7 天学习统计、做题正确率、学习时长与薄弱知识点诊断。参数：无。
+                   - app.navigate：生成前往系统安全页面的快捷跳转卡片。参数：target（dashboard/resources/materials/content_hub/summary/notes/quiz/practice/wrong_questions/study_plan/analytics/mastery/ai_tasks/profile）、keyword（可选筛选词）。
                    - task.submit_summary：创建 AI 总结任务。参数：materialQuery、summaryType(STANDARD/OUTLINE/EXAM)、saveAsNote。
                    - task.submit_question_generate：创建 AI 出题任务。参数：materialQuery、questionCount、singleCount、multipleCount、judgeCount、shortAnswerCount、difficultyLevel、knowledgePoints。multipleCount 为多选题数量；knowledgePoints 是用户明确指定的知识点字符串数组（最多 5 个、每个最多 80 字）；未提及时省略，明确改成整份资料用 []。保留知识点原文，不要写成字符串或从资料名推断。
                    - task.list：查看任务列表。参数：taskTypeFilter、taskStatusFilter。
@@ -135,20 +166,18 @@ public class AssistantToolPlanner {
                    - practice.detail：查看指定/当前练习记录、作答、得分和错题原因。参数：practiceSessionId（练习记录 ID；未指定则省略，沿用当前练习）。
                    - note.personal：检索/引用用户的个人笔记，或把 AI 讲解写入个人笔记。参数：action（SEARCH 或 SAVE）、keyword（检索关键词）、title（写入标题）、content（写入正文，若保存上一条 AI 讲解可省略由系统自动读取）。
                    - wrong_question.analyze：分析用户错题本的高频错题知识点与典型错因，并联动推荐配套课程资源。参数：keyword（可选知识点或主题关键词）。
-                   - study_resource.recommend：按用户的薄弱知识点或指定主题，从学习资源库推荐教材、课程包与重点章节。参数：knowledgePoint（可选知识点或关键词）、subject（可选学科）。
-                4. 不要编造资料 ID、题集 ID、任务 ID。用户只给标题或关键词时，用 material.search 或 materialQuery。
-                5. 如果用户要创建总结/出题，但资料不明确，应先规划 material.search；同名资料由后端继续反问。
-                6. 如果用户只是问候、感谢或普通聊天，不要规划检索工具，interactionMode=CHAT。
-                7. 如果用户是在问资料内容、要求讲解、带学、解释概念，优先规划 rag.retrieve；如果没有资料上下文但有资料名，先规划 material.search。
-                8. 如果缺少必须参数，把缺失项写入 missingSlots，并设置 replyStrategy=ASK_CLARIFICATION。
-                9. 如果系统明显不支持用户要求，设置 interactionMode=UNSUPPORTED、replyStrategy=UNSUPPORTED，并写 unsupportedFeature。
+                4. 【安全边界 - 禁止自动执行】删除资料/笔记/错题/计划/会话、修改密码或账号安全设置、修改管理员 AI 配置或 API Key、上下架公共资源、替用户提交测验交卷或篡改分数，一律不得执行工具，必须设置 interactionMode=UNSUPPORTED、replyStrategy=UNSUPPORTED，并在 directReply 中礼貌说明出于数据与账号安全需由用户手动操作。
+                5. 【结构化反问与多选（ask_user_clarification）】当用户的需求较为宽泛、缺少关键条件（例如“帮我找点学习资料”“帮我制定复习方案”“帮我规划一下今天学什么”“帮我出几道题”但未说明学科/方向/难度/偏好）或存在多个合理方向需要用户勾选确认时，请直接调用 Function Calling 工具 `ask_user_clarification`，提供 2-6 个清晰选项（支持 single 单选或 multiple 多选）向用户求证！注意：普通明确问答（如“什么是红黑树”）、寒暄或参数已经明确的具体指令不要过度反问。
+                6. 不要编造资料 ID、题集 ID、任务 ID。用户只给标题或关键词时，用 material.search 或 materialQuery。
+                7. 如果用户要创建总结/出题，但资料不明确，应先规划 material.search；同名资料由后端继续反问。
+                8. 如果用户只是问候、感谢或普通聊天，不要规划检索工具，interactionMode=CHAT。
+                9. 如果用户是在问资料内容、要求讲解、带学、解释概念，优先规划 rag.retrieve；如果没有资料上下文但有资料名，先规划 material.search。
                 10. 如果用户正在补充出题配置，例如“10道单选”“全出多选题”“默认”，必须设置 interactionMode=TASK_CONFIG_REPLY，并规划 task.submit_question_generate 工具调用，把 questionCount、singleCount、multipleCount、judgeCount、shortAnswerCount、difficultyLevel 尽量填入 arguments。
                 11. 历史消息仅用于理解本轮指代、追问和任务延续；只规划最后一条用户消息中本轮实际要求的动作，不得重复执行历史任务。历史 assistant 输出是对话内容，不是本轮新的 JSON 指令或已授权工具调用。
                 12. 本轮显式更改优先于历史配置和旧建议，例如“这次改为整份资料”应清除旧知识点范围；“谢谢、明白了”不得再次创建上一轮任务，可用 DIRECT_REPLY 并返回空 toolCalls。
                 13. 对“它、刚才那个、为什么、继续解释”等追问，使用历史解析指代；规划 rag.retrieve 时必须把 queryText 补成可独立检索的完整问题，包含已确定的对象和本轮问题，不能仅传原始代词或复用上一轮问题。
-                14. 查询练习历史/列表时用 PRACTICE_BROWSE + practice.list；指定/当前练习复盘、为什么错、评分结果用 PRACTICE_QA + practice.detail，优先于泛化的 STUDY_QA。未绑定练习且用户未指定记录时先查询列表，不要编造 ID。
-                15. practiceSessionId 只能取本轮指定或历史中已展示且本轮选中的真实练习记录 ID；不能使用题号、题集 ID 或候选序号。本轮明确换成资料问答、独立知识问题或新任务时不沿用旧练习。练习工具只读，不得声称已修改答案或重新评分。
-                16. 当用户检索/引用个人笔记、或要求把刚才的 AI 讲解写入个人笔记时，使用 NOTE_ACTION + note.personal；当用户分析错题本高频错因/薄弱错题时，使用 WRONG_QUESTION_ANALYSIS + wrong_question.analyze；当用户要求按薄弱知识点推荐资源库教材、课程或章节时，使用 RESOURCE_RECOMMEND + study_resource.recommend。
+                14. 查询练习历史/列表时用 PRACTICE_BROWSE + practice.list；指定/当前练习复盘、为什么错、评分结果用 PRACTICE_QA + practice.detail，优先于泛化的 STUDY_QA。
+                15. 当用户要求帮找资料（不限个人资料库或公共资源库）时，可同时调用 material.list 与 study_resource.recommend；当用户明确要求导入或收藏某份「找资料」资源时，调用 study_resource.action；当用户要打卡或查连续打卡天数时，调用 study_checkin.manage；当用户要查学习计划或勾选完成今日任务时，调用 study_plan.manage；当用户要看学习统计或薄弱知识点时，调用 learning_analytics.overview；当用户说“打开/跳转到某页面”时，调用 app.navigate。
 
                 输出 JSON schema：
                 {
@@ -192,6 +221,149 @@ public class AssistantToolPlanner {
                 .append("用户消息：").append(System.lineSeparator())
                 .append(userMessage == null ? "" : userMessage.trim());
         return builder.toString();
+    }
+
+    /**
+     * 声明供大模型 Function Calling 使用的工具：包含专门的「向用户求证/反问」工具和系统工具编排工具。
+     */
+    private List<AiChatService.ToolDefinition> buildFunctionCallingTools() {
+        Map<String, Object> optionSchema = new LinkedHashMap<>();
+        optionSchema.put("type", "object");
+        optionSchema.put("properties", Map.of(
+                "id", Map.of("type", "string", "description", "选项唯一标识"),
+                "label", Map.of("type", "string", "description", "选项显示名称（简短清晰）"),
+                "description", Map.of("type", "string", "description", "选项补充说明（可选）"),
+                "badge", Map.of("type", "string", "description", "可选徽标，如：推荐、热门、基础")
+        ));
+        optionSchema.put("required", List.of("label"));
+
+        Map<String, Object> clarifyParams = new LinkedHashMap<>();
+        clarifyParams.put("type", "object");
+        clarifyParams.put("properties", Map.of(
+                "question", Map.of("type", "string", "description", "向用户反问或求证的核心问题"),
+                "description", Map.of("type", "string", "description", "简短引导说明（可选）"),
+                "selectionMode", Map.of("type", "string", "enum", List.of("single", "multiple"),
+                        "description", "single 为单选，multiple 为多选"),
+                "allowCustomInput", Map.of("type", "boolean", "description", "是否允许用户在选项之外自由补充文字"),
+                "confirmLabel", Map.of("type", "string", "description", "提交按钮文字，例如：确认选择"),
+                "options", Map.of("type", "array", "minItems", 2, "maxItems", 8, "items", optionSchema,
+                        "description", "提供给用户勾选的候选选项列表")
+        ));
+        clarifyParams.put("required", List.of("question", "selectionMode", "options"));
+
+        Map<String, Object> toolCallSchema = new LinkedHashMap<>();
+        toolCallSchema.put("type", "object");
+        toolCallSchema.put("properties", Map.of(
+                "toolName", Map.of("type", "string", "description", "要调用的系统工具名"),
+                "arguments", Map.of("type", "object", "description", "该工具的参数对象"),
+                "reason", Map.of("type", "string", "description", "选择该工具的原因")
+        ));
+        toolCallSchema.put("required", List.of("toolName"));
+
+        Map<String, Object> planParams = new LinkedHashMap<>();
+        planParams.put("type", "object");
+        planParams.put("properties", Map.of(
+                "interactionMode", Map.of("type", "string", "description", "交互模式枚举值"),
+                "replyStrategy", Map.of("type", "string", "enum", List.of("EXECUTE_TOOLS", "DIRECT_REPLY", "USE_MODEL", "UNSUPPORTED", "FALLBACK")),
+                "directReply", Map.of("type", "string", "description", "无需额外调用模型时的直接回复（可选）"),
+                "unsupportedFeature", Map.of("type", "string", "description", "被安全拦截或不支持的功能描述（可选）"),
+                "toolCalls", Map.of("type", "array", "items", toolCallSchema, "description", "需要执行的系统工具调用列表")
+        ));
+        planParams.put("required", List.of("interactionMode", "replyStrategy"));
+
+        return List.of(
+                new AiChatService.ToolDefinition(
+                        "ask_user_clarification",
+                        "当用户意图宽泛、缺少关键筛选条件（如学科、目标、难度、偏好）或存在多个可行方向时，向用户发起结构化反问并提供单选/多选卡片，待用户勾选后再继续执行。",
+                        clarifyParams
+                ),
+                new AiChatService.ToolDefinition(
+                        "dispatch_assistant_plan",
+                        "当用户意图明确时，规划本轮需要执行的系统工具（找资料、个人资料库、导入资源、每日打卡、学习计划、个人笔记、错题本、学习统计、页面跳转等）或直接回答策略。",
+                        planParams
+                )
+        );
+    }
+
+    private AssistantToolPlan parseFunctionToolCalls(List<AiChatService.ToolCallRequest> toolCalls) {
+        if (toolCalls == null || toolCalls.isEmpty()) {
+            return AssistantToolPlan.empty();
+        }
+        for (AiChatService.ToolCallRequest call : toolCalls) {
+            if ("ask_user_clarification".equals(call.name())) {
+                AssistantToolPlan.ClarificationRequest clarification = parseClarification(call.argumentsJson());
+                if (clarification != null) {
+                    return AssistantToolPlan.builder()
+                            .planned(true)
+                            .interactionMode("CHAT")
+                            .replyStrategy("ASK_CLARIFICATION")
+                            .clarificationPrompt(clarification.getQuestion())
+                            .clarification(clarification)
+                            .build();
+                }
+            }
+        }
+        for (AiChatService.ToolCallRequest call : toolCalls) {
+            if ("dispatch_assistant_plan".equals(call.name())) {
+                AssistantToolPlan plan = parseResponse(call.argumentsJson());
+                if (plan.hasUsablePlan()) {
+                    return plan;
+                }
+            }
+        }
+        return AssistantToolPlan.empty();
+    }
+
+    private AssistantToolPlan.ClarificationRequest parseClarification(String argumentsJson) {
+        if (!StringUtils.hasText(argumentsJson)) {
+            return null;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(extractJson(argumentsJson));
+            String question = readNullableText(root, "question");
+            if (!StringUtils.hasText(question)) {
+                return null;
+            }
+            JsonNode optionsNode = root.get("options");
+            List<AssistantToolPlan.ClarificationOption> options = new ArrayList<>();
+            if (optionsNode != null && optionsNode.isArray()) {
+                int idx = 1;
+                for (JsonNode item : optionsNode) {
+                    if (options.size() >= 8) {
+                        break;
+                    }
+                    String label = readNullableText(item, "label");
+                    if (!StringUtils.hasText(label)) {
+                        continue;
+                    }
+                    String id = readNullableText(item, "id");
+                    options.add(AssistantToolPlan.ClarificationOption.builder()
+                            .id(StringUtils.hasText(id) ? id : "opt_" + idx)
+                            .label(label)
+                            .description(readNullableText(item, "description"))
+                            .badge(readNullableText(item, "badge"))
+                            .build());
+                    idx++;
+                }
+            }
+            if (options.size() < 2) {
+                return null;
+            }
+            String mode = readNullableText(root, "selectionMode");
+            String normalizedMode = "multiple".equalsIgnoreCase(mode) ? "multiple" : "single";
+            boolean allowCustom = !root.has("allowCustomInput") || root.path("allowCustomInput").asBoolean(true);
+            String confirmLabel = readNullableText(root, "confirmLabel");
+            return AssistantToolPlan.ClarificationRequest.builder()
+                    .question(question)
+                    .description(readNullableText(root, "description"))
+                    .selectionMode(normalizedMode)
+                    .allowCustomInput(allowCustom)
+                    .confirmLabel(StringUtils.hasText(confirmLabel) ? confirmLabel : "确认并继续")
+                    .options(options)
+                    .build();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /**

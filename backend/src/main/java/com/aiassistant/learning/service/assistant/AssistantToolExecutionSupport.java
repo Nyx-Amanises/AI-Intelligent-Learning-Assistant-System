@@ -73,7 +73,11 @@ public class AssistantToolExecutionSupport {
         String normalizedMessage = userMessage == null ? "" : userMessage.trim();
 
         if (interactionMode == AssistantInteractionMode.MATERIAL_BROWSE) {
-            addPlan(plan, toolNames, "material.list", "用户想查看当前资料列表或按关键词找资料");
+            addPlan(plan, toolNames, "material.list", "查找个人资料库中的学习资料");
+            // 只要用户不是限定“只看我的资料库”，同时搜索「找资料」公共资源库，帮用户发现更多教材与讲义。
+            if (!normalizedMessage.contains("我的资料库") && !normalizedMessage.contains("个人资料库")) {
+                addPlan(plan, toolNames, "study_resource.recommend", "同步检索「找资料」公共资源库中的教材与讲义");
+            }
         }
         if (interactionMode == AssistantInteractionMode.TASK_BROWSE) {
             if (AssistantToolSupport.resolveTaskId(session, normalizedMessage) != null
@@ -102,7 +106,23 @@ public class AssistantToolExecutionSupport {
             addPlan(plan, toolNames, "wrong_question.analyze", "分析错题本高频错因并推荐配套课程资源");
         }
         if (interactionMode == AssistantInteractionMode.RESOURCE_RECOMMEND) {
-            addPlan(plan, toolNames, "study_resource.recommend", "按薄弱知识点或主题推荐学习资源库教材与章节");
+            addPlan(plan, toolNames, "study_resource.recommend", "按薄弱知识点或主题推荐「找资料」公共资源库教材与章节");
+            addPlan(plan, toolNames, "material.list", "同步核对个人资料库中已有的相关资料");
+        }
+        if (interactionMode == AssistantInteractionMode.RESOURCE_ACTION) {
+            addPlan(plan, toolNames, "study_resource.action", "对「找资料」公共资源执行安全导入或收藏操作");
+        }
+        if (interactionMode == AssistantInteractionMode.CHECKIN_ACTION) {
+            addPlan(plan, toolNames, "study_checkin.manage", "查询学习打卡记录或完成今日学习打卡");
+        }
+        if (interactionMode == AssistantInteractionMode.STUDY_PLAN_ACTION) {
+            addPlan(plan, toolNames, "study_plan.manage", "查看活跃学习计划与今日任务或更新任务打卡状态");
+        }
+        if (interactionMode == AssistantInteractionMode.ANALYTICS_OVERVIEW) {
+            addPlan(plan, toolNames, "learning_analytics.overview", "汇总近 7 天学习统计与薄弱知识点掌握度");
+        }
+        if (interactionMode == AssistantInteractionMode.APP_NAVIGATE) {
+            addPlan(plan, toolNames, "app.navigate", "生成直达系统页面的安全快捷导航卡片");
         }
         if (interactionMode != AssistantInteractionMode.QUESTION_SET_BROWSE
                 && AssistantToolSupport.resolveQuestionSetId(session) != null
@@ -290,6 +310,34 @@ public class AssistantToolExecutionSupport {
             setIfPresent(args, "subject", intent::setResourceSubject);
             return;
         }
+        if ("study_resource.action".equals(toolName)) {
+            setIfPresent(args, "action", intent::setResourceAction);
+            setIfPresent(args, "keyword", intent::setResourceKeyword);
+            Long resId = AssistantToolSupport.readPracticeId(args.get("resourceId"));
+            if (resId != null && resId > 0) {
+                intent.setResourceId(resId);
+            }
+            return;
+        }
+        if ("study_checkin.manage".equals(toolName)) {
+            setIfPresent(args, "action", intent::setCheckinAction);
+            setIfPresent(args, "moodTag", intent::setCheckinMoodTag);
+            setIfPresent(args, "studyNote", intent::setCheckinNote);
+            return;
+        }
+        if ("study_plan.manage".equals(toolName)) {
+            setIfPresent(args, "action", intent::setStudyPlanAction);
+            Long taskId = AssistantToolSupport.readPracticeId(args.get("taskId"));
+            if (taskId != null && taskId > 0) {
+                intent.setStudyPlanTaskId(taskId);
+            }
+            return;
+        }
+        if ("app.navigate".equals(toolName)) {
+            setIfPresent(args, "target", intent::setNavigateTarget);
+            setIfPresent(args, "keyword", intent::setNavigateKeyword);
+            return;
+        }
         if ("material.search".equals(toolName)) {
             setMaterialQueryIfPresent(intent, readTextArg(args, "queryText"));
             return;
@@ -379,6 +427,15 @@ public class AssistantToolExecutionSupport {
                 .wrongQuestionKeyword(structuredIntent == null ? null : structuredIntent.getWrongQuestionKeyword())
                 .resourceKeyword(structuredIntent == null ? null : structuredIntent.getResourceKeyword())
                 .resourceSubject(structuredIntent == null ? null : structuredIntent.getResourceSubject())
+                .resourceAction(structuredIntent == null ? null : structuredIntent.getResourceAction())
+                .resourceId(structuredIntent == null ? null : structuredIntent.getResourceId())
+                .checkinAction(structuredIntent == null ? null : structuredIntent.getCheckinAction())
+                .checkinMoodTag(structuredIntent == null ? null : structuredIntent.getCheckinMoodTag())
+                .checkinNote(structuredIntent == null ? null : structuredIntent.getCheckinNote())
+                .studyPlanAction(structuredIntent == null ? null : structuredIntent.getStudyPlanAction())
+                .studyPlanTaskId(structuredIntent == null ? null : structuredIntent.getStudyPlanTaskId())
+                .navigateTarget(structuredIntent == null ? null : structuredIntent.getNavigateTarget())
+                .navigateKeyword(structuredIntent == null ? null : structuredIntent.getNavigateKeyword())
                 .chapterBrowse(structuredIntent == null ? null : structuredIntent.getChapterBrowse())
                 .chapterKeyword(structuredIntent == null ? null : structuredIntent.getChapterKeyword())
                 .studyQuery(structuredIntent == null ? null : structuredIntent.getStudyQuery())

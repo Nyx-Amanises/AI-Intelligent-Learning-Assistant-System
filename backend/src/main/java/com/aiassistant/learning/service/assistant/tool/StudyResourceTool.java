@@ -79,27 +79,34 @@ public class StudyResourceTool extends AbstractAssistantTool {
             List<ResourceVO> resources = new ArrayList<>();
 
             if (StringUtils.hasText(topic) || StringUtils.hasText(subject)) {
-                if (StringUtils.hasText(topic) && !StringUtils.hasText(subject)) {
+                ResourcePageQuery query = new ResourcePageQuery();
+                query.setKeyword(topic);
+                query.setSubject(subject);
+                query.setCurrent(1L);
+                query.setSize(6L);
+                PageVO<ResourceVO> page = studyResourceService.page(context.userId(), query);
+                if (page != null && page.getRecords() != null) {
+                    resources.addAll(page.getRecords());
+                }
+                if (resources.isEmpty() && StringUtils.hasText(topic)) {
                     List<ResourceVO> rec = studyResourceService.recommendations(context.userId(), topic, 6);
                     if (rec != null) {
                         resources.addAll(rec);
-                    }
-                }
-                if (resources.isEmpty()) {
-                    ResourcePageQuery query = new ResourcePageQuery();
-                    query.setKeyword(topic);
-                    query.setSubject(subject);
-                    query.setCurrent(1L);
-                    query.setSize(6L);
-                    PageVO<ResourceVO> page = studyResourceService.page(context.userId(), query);
-                    if (page != null && page.getRecords() != null) {
-                        resources.addAll(page.getRecords());
                     }
                 }
             } else {
                 List<ResourceVO> rec = studyResourceService.recommendations(context.userId(), null, 6);
                 if (rec != null) {
                     resources.addAll(rec);
+                }
+                if (resources.isEmpty()) {
+                    ResourcePageQuery query = new ResourcePageQuery();
+                    query.setCurrent(1L);
+                    query.setSize(6L);
+                    PageVO<ResourceVO> page = studyResourceService.page(context.userId(), query);
+                    if (page != null && page.getRecords() != null) {
+                        resources.addAll(page.getRecords());
+                    }
                 }
             }
 
@@ -141,8 +148,14 @@ public class StudyResourceTool extends AbstractAssistantTool {
                     row.put("id", item.getId());
                     row.put("title", item.getTitle());
                     row.put("subject", item.getSubject());
+                    row.put("author", item.getAuthor());
+                    row.put("summary", AssistantToolSupport.abbreviate(item.getSummary(), 140));
+                    row.put("coverUrl", item.getCoverUrl());
+                    row.put("documentUrl", item.getDocumentUrl());
+                    row.put("pageCount", item.getPageCount());
                     row.put("resourceKind", item.getResourceKind());
                     row.put("accessMode", item.getAccessMode());
+                    row.put("bookmarked", item.isBookmarked());
                     row.put("recommendationReason", item.getRecommendationReason());
                     row.put("knowledgePoints", item.getKnowledgePoints());
                     row.put("suggestedChapters", chapters);

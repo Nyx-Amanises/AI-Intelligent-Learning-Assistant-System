@@ -91,6 +91,33 @@ public class AssistantStructuredIntent {
     /** 学习资源库学科筛选条件。 */
     private String resourceSubject;
 
+    /** 公共资源库安全操作：IMPORT / BOOKMARK / UNBOOKMARK。 */
+    private String resourceAction;
+
+    /** 公共资源 ID。 */
+    private Long resourceId;
+
+    /** 每日打卡操作：STATUS / CHECKIN。 */
+    private String checkinAction;
+
+    /** 打卡状态标签（专注 / 复习 / 刷题 / 整理）。 */
+    private String checkinMoodTag;
+
+    /** 打卡心得文本。 */
+    private String checkinNote;
+
+    /** 学习计划操作：OVERVIEW / COMPLETE_TASK / REOPEN_TASK。 */
+    private String studyPlanAction;
+
+    /** 学习计划任务 ID。 */
+    private Long studyPlanTaskId;
+
+    /** 页面安全导航目标 key。 */
+    private String navigateTarget;
+
+    /** 页面导航附带筛选词。 */
+    private String navigateKeyword;
+
     /** 是否要查看章节目录。 */
     private Boolean chapterBrowse;
 
