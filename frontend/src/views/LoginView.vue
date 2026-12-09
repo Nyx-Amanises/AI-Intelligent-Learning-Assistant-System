@@ -435,10 +435,10 @@
           </div>
 
           <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="layers" :size="24" /></span>
+            <span class="visual-card__icon"><RichIcon name="wrong" :size="24" /></span>
             <div class="visual-card__body">
-              <strong>SM-2 遗忘曲线闪卡</strong>
-              <p>自动评估知识点留存率，在即将遗忘前提醒巩固，减少重复刷题。</p>
+              <strong>错题本与薄弱点复盘</strong>
+              <p>自动归集高频错题与错因解析，按知识点定向重做，高效查漏补缺。</p>
             </div>
           </div>
 

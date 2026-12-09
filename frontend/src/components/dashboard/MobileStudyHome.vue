@@ -17,10 +17,10 @@
         <span v-else-if="!material" class="mobile-study-home__count mobile-study-home__start">发现学习资料</span>
         <span v-else class="mobile-study-home__count">{{ materialCount ?? '—' }} <small>份资料</small></span>
       </button>
-      <RouterLink :to="{ path: '/review', query: { from: 'home' } }" class="mobile-study-home__action">
-        <strong>今日复习</strong>
+      <RouterLink :to="{ path: '/wrong-questions', query: { from: 'home' } }" class="mobile-study-home__action">
+        <strong>错题复盘</strong>
         <span class="mobile-study-home__count">
-          {{ dueReviewCount ?? wrongCount ?? '—' }} <small>{{ dueReviewCount !== null ? '项待复习' : '道错题' }}</small>
+          {{ wrongCount ?? '—' }} <small>道错题</small>
         </span>
       </RouterLink>
     </div>

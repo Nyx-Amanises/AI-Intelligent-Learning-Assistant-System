@@ -13,13 +13,13 @@
             距「{{ planOverview.activePlan.title }}」目标日还有
             <strong class="num-amber">{{ planOverview.activePlan.daysRemaining }} 天</strong>，今日余
             <strong class="num-teal">{{ remainingPlanTasks }}</strong> 项学习计划与
-            <span :class="dueReviewCount > 0 ? 'num-warn' : 'num-mint'">{{ dueReviewCount }}</span> 项待复习。
+            <span :class="wrongCount > 0 ? 'num-warn' : 'num-mint'">{{ wrongCount }}</span> 道待复盘错题。
           </template>
-          <template v-else-if="dueReviewCount > 0 || materialTotal > 0">
-            资料库当前共有 <strong class="num-mint">{{ materialTotal }}</strong> 份资料，今日有
-            <span :class="dueReviewCount > 0 ? 'num-warn' : 'num-mint'">{{ dueReviewCount }}</span> 项待复习内容等待巩固。
+          <template v-else-if="wrongCount > 0 || materialTotal > 0">
+            资料库当前共有 <strong class="num-mint">{{ materialTotal }}</strong> 份资料，错题本有
+            <span :class="wrongCount > 0 ? 'num-warn' : 'num-mint'">{{ wrongCount }}</span> 道待复盘错题等待巩固。
           </template>
-          <template v-else>导入学习资料，即可开始 RAG 溯源问答、智能出题与艾宾浩斯复习。</template>
+          <template v-else>导入学习资料，即可开始 RAG 溯源问答、智能出题与错题复盘。</template>
         </p>
       </div>
 
@@ -30,11 +30,11 @@
             <span>{{ primaryActionTitle }}</span>
             <span v-if="primaryActionMeta" class="btn-primary__meta">{{ primaryActionMeta }}</span>
           </button>
-          <RouterLink :to="{ path: '/review', query: { from: 'home' } }" class="btn-quiet">
-            <RichIcon name="layers" :size="17" tone="inherit" class="btn-quiet__icon" />
-            <span>今日复习</span>
-            <span class="badge-count" :class="{ 'is-warn': dueReviewCount > 0 }">
-              {{ reviewState.loaded && !reviewState.error ? dueReviewCount : wrongState.loaded ? wrongCount : '—' }}
+          <RouterLink :to="{ path: '/wrong-questions', query: { from: 'home' } }" class="btn-quiet">
+            <RichIcon name="wrong" :size="17" tone="inherit" class="btn-quiet__icon" />
+            <span>错题复盘</span>
+            <span class="badge-count" :class="{ 'is-warn': wrongCount > 0 }">
+              {{ wrongState.loaded && !wrongState.error ? wrongCount : '—' }}
             </span>
           </RouterLink>
         </div>
@@ -93,14 +93,6 @@
           :toggling-task-id="togglingPlanTaskId"
           @reload="loadPlanOverview"
           @toggle-task="handleTogglePlanTask"
-        />
-        <DashboardTodayReviewCard
-          class="reveal"
-          style="--i: 2"
-          :loading="reviewState.loading"
-          :error="reviewState.error"
-          :overview="reviewOverview"
-          @reload="loadReviewOverview"
         />
       </div>
 
@@ -176,7 +168,6 @@ import { getKnowledgeMasteryOverviewApi, type KnowledgeMasteryItem } from '@/api
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
 import { getLearningAnalyticsOverviewApi, type LearningAnalyticsOverviewPayload } from '@/api/modules/learningAnalytics'
 import { getPracticeDetailApi } from '@/api/modules/practice'
-import { getReviewTodayApi, type ReviewTodayOverview } from '@/api/modules/review'
 import {
   getStudyPlanTodayApi,
   updateStudyPlanTaskStatusApi,
@@ -192,7 +183,6 @@ import type { ContinuePractice } from '@/components/dashboard/DashboardContinueC
 import DashboardCheckinCard from '@/components/dashboard/DashboardCheckinCard.vue'
 import DashboardRecentCard from '@/components/dashboard/DashboardRecentCard.vue'
 import DashboardTodayPlanCard from '@/components/dashboard/DashboardTodayPlanCard.vue'
-import DashboardTodayReviewCard from '@/components/dashboard/DashboardTodayReviewCard.vue'
 import DashboardWeekCard from '@/components/dashboard/DashboardWeekCard.vue'
 import { materialRoute, practiceRoute } from '@/components/dashboard/routes'
 import { groupAnswers, type PracticeDetail } from '@/components/practice/practiceHelpers'
@@ -324,17 +314,6 @@ const loadWrongCount = () =>
     }
   )
 
-const reviewOverview = ref<ReviewTodayOverview | null>(null)
-const reviewState = useSection()
-const loadReviewOverview = () =>
-  run(
-    reviewState,
-    () => getReviewTodayApi(4),
-    (res) => {
-      reviewOverview.value = res.data.data
-    }
-  )
-
 const checkinOverview = ref<DailyCheckinOverview | null>(null)
 const checkinState = useSection()
 const checkinSubmitting = ref(false)
@@ -437,7 +416,6 @@ const continueMaterial = computed(
 )
 const continueLoading = computed(() => draftState.loading || (materialsState.loading && !materials.value.length))
 const answeredDraftCount = computed(() => draft.value?.answered.filter(Boolean).length || 0)
-const dueReviewCount = computed(() => reviewOverview.value?.dueCount ?? 0)
 const remainingPlanTasks = computed(() => {
   const total = planOverview.value?.todayTotalTasks ?? 0
   const done = planOverview.value?.todayCompletedTasks ?? 0
@@ -483,7 +461,6 @@ const reloadAll = () =>
     loadDraft(),
     loadWeek(),
     loadWrongCount(),
-    loadReviewOverview(),
     loadPlanOverview(),
     loadWeakPoints()
   ])

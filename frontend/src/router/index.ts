@@ -42,7 +42,7 @@ const router = createRouter({
         { path: '/quiz', name: 'quiz', component: () => import('@/views/QuizView.vue') },
         { path: '/practice', name: 'practice', component: () => import('@/views/PracticeView.vue') },
         { path: '/wrong-questions', name: 'wrong-questions', component: () => import('@/views/WrongQuestionView.vue') },
-        { path: '/review', name: 'review', component: () => import('@/views/SpacedReviewView.vue') },
+        { path: '/review', redirect: '/wrong-questions' },
         { path: '/study-plan', name: 'study-plan', component: () => import('@/views/StudyPlanView.vue') },
         { path: '/mastery', name: 'mastery', component: () => import('@/views/KnowledgeMasteryView.vue') },
         { path: '/analytics', name: 'analytics', component: () => import('@/views/LearningAnalyticsView.vue') },

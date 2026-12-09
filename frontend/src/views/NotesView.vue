@@ -195,13 +195,13 @@
               </span>
             </RouterLink>
 
-            <RouterLink to="/review" class="yuque-action-card">
+            <RouterLink to="/summary" class="yuque-action-card">
               <span class="yuque-action-card__icon yuque-action-card__icon--teal">
-                <AppIcon name="spark" :size="18" />
+                <AppIcon name="summary" :size="18" />
               </span>
               <span class="yuque-action-card__body">
-                <strong>知识转闪卡</strong>
-                <small>把文档要点加入艾宾浩斯间隔复习</small>
+                <strong>学习总结</strong>
+                <small>查看 AI 提炼的资料重点与提纲</small>
               </span>
             </RouterLink>
           </div>
@@ -330,7 +330,6 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="open">打开文档</el-dropdown-item>
-                    <el-dropdown-item command="flashcards">转成记忆闪卡</el-dropdown-item>
                     <el-dropdown-item command="favorite">{{ note.favorite ? '取消置顶' : '置顶' }}</el-dropdown-item>
                     <el-dropdown-item command="delete" divided class="menu-item--danger">删除文档</el-dropdown-item>
                   </el-dropdown-menu>
@@ -407,7 +406,6 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
-import { generateFlashcardsFromNoteApi } from '@/api/modules/review'
 import {
   createNotebookApi,
   deleteNotebookApi,
@@ -666,21 +664,6 @@ async function startNote() {
 async function handleNoteCommand(command: string, note: PersonalNote) {
   if (command === 'open') return openExistingNote(note.id)
   if (noteBusyIds.has(note.id)) return
-  if (command === 'flashcards') {
-    noteBusyIds.add(note.id)
-    actionError.value = ''
-    try {
-      const res = await generateFlashcardsFromNoteApi(note.id, 6)
-      const count = res.data.data?.createdCount ?? 0
-      ElMessage.success(count > 0 ? `已从文档生成 ${count} 张闪卡，可在间隔复习中刷背` : '该文档要点已转过闪卡')
-      void router.push('/review')
-    } catch (error) {
-      actionError.value = getErrorMessage(error, '生成闪卡失败，请稍后重试')
-    } finally {
-      noteBusyIds.delete(note.id)
-    }
-    return
-  }
   if (command === 'delete' && !(await confirmDanger(`删除“${noteTitle(note)}”？`, { title: '删除文档' }))) return
   if (!['favorite', 'delete'].includes(command)) return
   noteBusyIds.add(note.id)

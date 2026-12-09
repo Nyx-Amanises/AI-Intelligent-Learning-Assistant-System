@@ -3,7 +3,7 @@ import type { StudyPlanStatus, StudyPlanTaskType } from '@/api/modules/studyPlan
 export const TASK_TYPE_META: Record<StudyPlanTaskType, { label: string; actionLabel: string; tone: string }> = {
   READ_CHAPTER: { label: '章节精读', actionLabel: '去阅读', tone: 'blue' },
   WRONG_REVIEW: { label: '错题复盘', actionLabel: '去复盘', tone: 'danger' },
-  FLASHCARD_REVIEW: { label: '闪卡刷背', actionLabel: '去刷卡', tone: 'brand' },
+  FLASHCARD_REVIEW: { label: '错题巩固', actionLabel: '去错题本', tone: 'brand' },
   TOPIC_QUIZ: { label: '专项小测', actionLabel: '去做题', tone: 'warning' },
   SUMMARY_REVIEW: { label: '考前总结', actionLabel: '看总结', tone: 'brand' }
 }

@@ -403,7 +403,7 @@ public class StudyPlanServiceImpl implements StudyPlanService {
                               "dayOffset": 0,
                               "tasks": [
                                 {
-                                  "taskType": "READ_CHAPTER | WRONG_REVIEW | FLASHCARD_REVIEW | TOPIC_QUIZ | SUMMARY_REVIEW",
+                                  "taskType": "READ_CHAPTER | WRONG_REVIEW | TOPIC_QUIZ | SUMMARY_REVIEW",
                                   "title": "具体可执行任务标题（不超过60字）",
                                   "detail": "具体步骤与检验标准（不超过150字）",
                                   "estimatedMinutes": 20,
@@ -413,7 +413,7 @@ public class StudyPlanServiceImpl implements StudyPlanService {
                             }
                           ]
                         }
-                        要求：每天安排 3 个循序渐进的任务（读章节/精读要点 -> 复盘错题或刷闪卡 -> 专项小测检验），
+                        要求：每天安排 3 个循序渐进的任务（读章节/精读要点 -> 复盘错题或巩固薄弱点 -> 专项小测检验），
                         总时长接近用户每日目标时长；dayOffset 覆盖 0 到 planDays-1（最多 14 天重点拆解，剩余天数自动沿用冲刺节奏）。
                         """;
                 int aiDays = Math.min(scheduledDays, 14);
@@ -569,20 +569,21 @@ public class StudyPlanServiceImpl implements StudyPlanService {
                 ));
             }
 
-            // 任务 2：错题复盘 / 艾宾浩斯闪卡刷背
+            // 任务 2：错题复盘 / 核心考点梳理
             if (wrongQuestionCount > 0 && day % 2 == 0) {
                 String kpNote = weakPoint != null ? "优先聚焦「" + weakPoint + "」相关错题，" : "";
                 tasks.add(new TaskDraft(
                         weekNo, date, 2, TASK_WRONG_REVIEW,
                         "复盘 " + wrongBatch + " 道高频错题并口述错因",
-                        kpNote + "打开错题本重做历史错题，核对解析后将关键易错点沉淀到间隔复习闪卡。",
+                        kpNote + "打开错题本重做历史错题，核对解析并把关键易错点补充到个人笔记。",
                         reviewMins, weakPoint
                 ));
             } else {
+                String kpTitle = weakPoint != null ? "梳理「" + weakPoint + "」核心考点与易错点" : "回顾资料学习总结并整理知识框架";
                 tasks.add(new TaskDraft(
-                        weekNo, date, 2, TASK_FLASHCARD_REVIEW,
-                        "完成今日艾宾浩斯闪卡刷背队列",
-                        "进入「间隔复习」清空今日到期卡片，按真实回忆流畅度点击 1-4 档自评，稳固长期记忆。",
+                        weekNo, date, 2, TASK_SUMMARY_REVIEW,
+                        kpTitle,
+                        "打开「学习总结」对照提纲复述核心概念，结合个人笔记补全薄弱环节。",
                         reviewMins, weakPoint
                 ));
             }
@@ -852,7 +853,7 @@ public class StudyPlanServiceImpl implements StudyPlanService {
             return "/wrong-questions";
         }
         if (TASK_FLASHCARD_REVIEW.equals(taskType)) {
-            return "/review";
+            return "/wrong-questions";
         }
         if (TASK_TOPIC_QUIZ.equals(taskType)) {
             if (materialId != null && StringUtils.hasText(knowledgePoint)) {
@@ -923,7 +924,7 @@ public class StudyPlanServiceImpl implements StudyPlanService {
         StringBuilder sb = new StringBuilder();
         sb.append("距离目标日期（").append(examDate).append("）规划 ").append(scheduledDays)
                 .append(" 天、每日 ").append(dailyMinutes).append(" 分钟的学习节奏。");
-        sb.append("每日遵循「精读章节（40%）→ 错题/闪卡复盘（30%）→ 专项小测验收（30%）」三步闭环");
+        sb.append("每日遵循「精读章节（40%）→ 错题与考点复盘（30%）→ 专项小测验收（30%）」三步闭环");
         if (chapterCount > 0) {
             sb.append("，已结合资料中的 ").append(chapterCount).append(" 个章节大纲均匀拆解");
         }
