@@ -1,6 +1,6 @@
 <template>
   <div ref="containerRef" class="learning-note" @click="handleContainerClick">
-    <template v-for="(segment, sIdx) in segments" :key="sIdx">
+    <template v-for="(segment, sIdx) in rendered.segments" :key="sIdx">
       <GenerativeUiBlock v-if="segment.kind === 'ui'" :ui-type="segment.uiType" :data="segment.data" />
       <!-- eslint-disable vue/no-v-html -->
       <div v-else class="learning-note__md" v-html="segment.html" />
@@ -43,7 +43,6 @@ const props = defineProps<{ text?: string | null }>()
 
 const containerRef = ref<HTMLElement | null>(null)
 const lightboxImage = ref<{ src: string; alt: string } | null>(null)
-let codeBlocks: string[] = []
 let copiedTimer: number | undefined
 
 const EMOJI_SHORTCODES: Record<string, string> = {
@@ -165,7 +164,8 @@ const createMarkdownRenderer = () => {
     let toneClass = ''
     if (nextInline?.type === 'inline' && nextInline.children?.length) {
       const firstText = nextInline.children[0]
-      const match = firstText?.type === 'text' ? firstText.content.match(/^\[!(TIP|NOTE|WARNING|IMPORTANT)\]\s*/i) : null
+      const match =
+        firstText?.type === 'text' ? firstText.content.match(/^\[!(TIP|NOTE|WARNING|IMPORTANT)\]\s*/i) : null
       if (match) {
         const meta = CALLOUT_LABELS[match[1].toUpperCase()]
         if (meta) {
@@ -247,26 +247,19 @@ const createMarkdownRenderer = () => {
 const mdRenderer = createMarkdownRenderer()
 
 type ContentSegment =
-  | { kind: 'markdown'; html: string }
-  | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown> }
+  { kind: 'markdown'; html: string } | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown> }
 
 const UI_FENCE_REGEX = /```ui:(quiz|steps|cards|progress|callout)\s*\r?\n([\s\S]*?)```/g
 
-const segments = computed<ContentSegment[]>(() => {
+const rendered = computed(() => {
   const source = props.text || ''
-  if (!source) {
-    codeBlocks = []
-    return []
-  }
-
-  const expanded = expandEmojiShortcodes(source)
   const env: { codeBlocks: string[] } = { codeBlocks: [] }
   const result: ContentSegment[] = []
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-  UI_FENCE_REGEX.lastIndex = 0
+  if (!source) return { segments: result, codeBlocks: env.codeBlocks }
 
-  while ((match = UI_FENCE_REGEX.exec(expanded)) !== null) {
+  const expanded = expandEmojiShortcodes(source)
+  let lastIndex = 0
+  for (const match of expanded.matchAll(UI_FENCE_REGEX)) {
     const before = expanded.slice(lastIndex, match.index)
     if (before.trim()) {
       result.push({ kind: 'markdown', html: mdRenderer.render(before, env) })
@@ -297,8 +290,7 @@ const segments = computed<ContentSegment[]>(() => {
     result.push({ kind: 'markdown', html: mdRenderer.render(tail, env) })
   }
 
-  codeBlocks = env.codeBlocks
-  return result
+  return { segments: result, codeBlocks: env.codeBlocks }
 })
 
 const writeClipboard = async (text: string) => {
@@ -332,7 +324,7 @@ const handleContainerClick = async (event: MouseEvent) => {
   const button = target?.closest<HTMLButtonElement>('.learning-note__copy')
   if (!button) return
   const index = Number(button.dataset.codeIndex)
-  const rawCode = Number.isInteger(index) ? codeBlocks[index] : undefined
+  const rawCode = Number.isInteger(index) ? rendered.value.codeBlocks[index] : undefined
   if (rawCode === undefined) return
   try {
     await writeClipboard(rawCode.replace(/\n$/, ''))

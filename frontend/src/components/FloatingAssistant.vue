@@ -40,6 +40,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
+import { isSurfaceVisible as isVisible, topVisibleDialog } from '@/utils/dialogSurface'
 
 const props = defineProps<{ open: boolean; suppressed?: boolean }>()
 const emit = defineEmits<{ (event: 'open'): void }>()
@@ -70,10 +71,6 @@ let resizeObserver: ResizeObserver | null = null
 let frame = 0
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
-const isVisible = (element: HTMLElement) => {
-  const style = getComputedStyle(element)
-  return element.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none'
-}
 
 function bounds() {
   const viewport = window.visualViewport
@@ -136,14 +133,7 @@ async function syncSurface() {
     cancelDrag()
     return
   }
-  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('.el-drawer, .el-dialog')).filter(
-    (dialog) => !dialog.classList.contains('search-palette') && isVisible(dialog)
-  )
-  const zIndex = (element: HTMLElement) =>
-    Number(getComputedStyle(element.closest('.el-overlay') || element).zIndex) || 0
-  dialogs.sort((first, second) => zIndex(first) - zIndex(second))
-  const topDialog = dialogs.at(-1)
-  const topZ = topDialog ? zIndex(topDialog) : 0
+  const { element: topDialog, zIndex: topZ } = topVisibleDialog()
   floatingZIndex.value = topZ > 0 ? Math.max(100, topZ + 10) : 100
   const readingSlot =
     topDialog?.classList.contains('resource-source-dialog--reading') ||

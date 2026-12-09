@@ -14,18 +14,22 @@
     <span class="assistant-fab__label">{{ ASSISTANT_NAME }}</span>
   </button>
 
-  <Teleport to="body">
+  <Teleport :to="readerHost || 'body'">
     <transition name="assistant-overlay">
       <div
         v-if="visible"
         class="assistant-overlay"
-        :class="{ 'assistant-overlay--short': viewport.height < 540, 'assistant-overlay--maximized': panelMaximized }"
+        :class="{
+          'assistant-overlay--short': viewport.height < 540,
+          'assistant-overlay--maximized': panelMaximized,
+          'assistant-overlay--reader': readerHost
+        }"
         :style="overlayStyle"
         @click.self="closePanel"
       >
         <AssistantFocusTrap
-          :trapped="visible && !deleteConfirmationOpen"
-          :loop="true"
+          :trapped="visible && trapPanelFocus && !deleteConfirmationOpen"
+          :loop="trapPanelFocus"
           :focus-trap-el="(isCompactLayout && mobileSidebarOpen ? sidebarRef : panelRef) || undefined"
           focus-start-el="container"
           @focus-after-released.prevent
@@ -42,7 +46,7 @@
             }"
             :style="panelStyle"
             role="dialog"
-            aria-modal="true"
+            :aria-modal="readerHost ? undefined : true"
             :aria-label="ASSISTANT_NAME"
             tabindex="-1"
             @keydown="handleAssistantEscape"
@@ -204,7 +208,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { ElMessage, useZIndex } from 'element-plus'
 import AssistantFocusTrap from 'element-plus/es/components/focus-trap/index.mjs'
 import { getAiConfigApi } from '@/api/modules/ai'
@@ -222,6 +226,7 @@ import { useAssistantSessions } from '@/composables/useAssistantSessions'
 import { useAssistantStream } from '@/composables/useAssistantStream'
 import { useAssistantActions } from '@/composables/useAssistantActions'
 import { useModalShell } from '@/composables/useModalShell'
+import { isSurfaceVisible, topVisibleDialog } from '@/utils/dialogSurface'
 
 const props = withDefaults(
   defineProps<{
@@ -256,7 +261,17 @@ const mobileMenuRef = computed(() => topbarRef.value?.menuButtonRef ?? null)
 
 const aiMockMode = ref(false)
 const aiConfigChecking = ref(false)
-const desktopSidebarCollapsed = ref(false)
+const readerHost = shallowRef<HTMLElement | null>(null)
+const readerSidebarCollapsed = ref(true)
+const modalSidebarCollapsed = ref(false)
+const desktopSidebarCollapsed = computed({
+  get: () => (readerHost.value ? readerSidebarCollapsed.value : modalSidebarCollapsed.value),
+  set: (value) => {
+    if (readerHost.value) readerSidebarCollapsed.value = value
+    else modalSidebarCollapsed.value = value
+  }
+})
+let readerObserver: MutationObserver | undefined
 const savedReturnAnchor = ref<AssistantThreadAnchor | null>(null)
 const { nextZIndex } = useZIndex()
 const overlayZIndex = ref(0)
@@ -307,11 +322,13 @@ const clampPanelOffset = (nextX: number, nextY: number, widthOverride?: number, 
   const ph = heightOverride ?? panel?.offsetHeight ?? 760
   const vw = viewport.width || window.innerWidth
   const vh = viewport.height || window.innerHeight
-  // 面板默认居中展示，拖动位移相对于视口中心，允许向四个方向对称移动并限制在视口内。
+  // 阅读浮窗以右侧为原点，普通弹窗以视口中心为原点。
   const maxShiftX = Math.max(0, (vw - pw) / 2 - PANEL_PAD)
   const maxShiftY = Math.max(0, (vh - ph) / 2 - PANEL_PAD)
   return {
-    x: Math.min(maxShiftX, Math.max(-maxShiftX, nextX)),
+    x: readerHost.value
+      ? Math.min(0, Math.max(-2 * maxShiftX, nextX))
+      : Math.min(maxShiftX, Math.max(-maxShiftX, nextX)),
     y: Math.min(maxShiftY, Math.max(-maxShiftY, nextY))
   }
 }
@@ -369,11 +386,11 @@ const onPanelResizeMove = (event: PointerEvent) => {
 
   if (dir.includes('e')) {
     const rawW = Math.min(maxW, Math.max(minW, panelResizeOrigin.originWidth + dx))
-    nextX = panelResizeOrigin.originX + (rawW - panelResizeOrigin.originWidth) / 2
+    nextX = panelResizeOrigin.originX + (rawW - panelResizeOrigin.originWidth) * (readerHost.value ? 1 : 0.5)
     nextWidth = rawW
   } else if (dir.includes('w')) {
     const rawW = Math.min(maxW, Math.max(minW, panelResizeOrigin.originWidth - dx))
-    nextX = panelResizeOrigin.originX - (rawW - panelResizeOrigin.originWidth) / 2
+    nextX = panelResizeOrigin.originX - (rawW - panelResizeOrigin.originWidth) * (readerHost.value ? 0 : 0.5)
     nextWidth = rawW
   }
 
@@ -463,6 +480,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  readerObserver?.disconnect()
   stopPanelDrag()
   stopPanelResize()
   window.removeEventListener('resize', syncViewport)
@@ -489,7 +507,34 @@ const {
   launcherRef: focusLauncherRef,
   mobileMenuRef,
   externalFocusTrap: true,
+  isModal: () => !readerHost.value,
   onOpen: () => {
+    const { element } = topVisibleDialog()
+    const reader = element?.matches('.resource-source-dialog, .material-detail-dialog') ? element : null
+    if (reader || readerHost.value) {
+      panelSize.width = null
+      panelSize.height = null
+      panelMaximized.value = false
+    }
+    readerHost.value = reader
+    if (reader) {
+      readerSidebarCollapsed.value = true
+      // Element Plus hides dialogs after their leave transition and can keep their content mounted.
+      readerObserver = new MutationObserver(() => {
+        if (!reader.isConnected || !isSurfaceVisible(reader)) closePanel()
+      })
+      for (
+        let ancestor: HTMLElement | null = reader;
+        ancestor && ancestor !== document.documentElement;
+        ancestor = ancestor.parentElement
+      ) {
+        readerObserver.observe(ancestor, {
+          childList: true,
+          attributes: true,
+          attributeFilter: ['style', 'class', 'hidden']
+        })
+      }
+    }
     overlayZIndex.value = nextZIndex()
     panelOffset.x = 0
     panelOffset.y = 0
@@ -499,6 +544,15 @@ const {
     void loadAiConfigNotice()
     if (!sessionPageLoading.value) void loadSessionPage(false)
   }
+})
+
+const trapPanelFocus = computed(() => !readerHost.value || panelMaximized.value || mobileSidebarOpen.value)
+watch(visible, (open) => {
+  if (open) return
+  readerObserver?.disconnect()
+  readerObserver = undefined
+  stopPanelDrag()
+  stopPanelResize()
 })
 
 const {
@@ -652,6 +706,8 @@ const handleAssistantEscape = (event?: KeyboardEvent) => {
     return
   }
   if (selectionMode.value && event?.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
     setSelectionMode(false)
     return
   }
@@ -747,6 +803,28 @@ defineExpose({ openPracticeAnalysis, openWithPrompt })
   box-sizing: border-box;
   padding: 16px;
   background: rgb(27 42 32 / 14%);
+}
+
+.assistant-overlay--reader {
+  justify-content: flex-end;
+  background: transparent;
+  pointer-events: none;
+}
+.assistant-overlay--reader .assistant-panel {
+  pointer-events: auto;
+}
+.assistant-overlay--reader:not(.assistant-overlay--maximized) .assistant-panel {
+  width: min(572px, 100%);
+  height: min(596px, 100%);
+}
+@media (max-width: 900px) {
+  .assistant-overlay--reader:not(.assistant-overlay--maximized) {
+    align-items: flex-end;
+  }
+  .assistant-overlay--reader:not(.assistant-overlay--maximized) .assistant-panel {
+    height: min(596px, 68%, calc(100% - 48px));
+    min-height: min(260px, calc(100% - 48px));
+  }
 }
 
 .assistant-overlay-enter-active,

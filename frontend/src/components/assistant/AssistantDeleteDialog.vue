@@ -7,47 +7,56 @@
         :style="zIndex ? { zIndex } : undefined"
         @click.self="handleCancel"
       >
-        <div
-          ref="dialogRef"
-          class="assistant-delete-card"
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="assistant-delete-title"
-          aria-describedby="assistant-delete-desc"
-          tabindex="-1"
-          @keydown.esc.stop.prevent="handleCancel"
+        <ElFocusTrap
+          :trapped="open"
+          loop
+          :focus-trap-el="dialogRef || undefined"
+          :focus-start-el="cancelButtonRef || 'container'"
+          @release-requested="handleCancel"
         >
-          <h3 id="assistant-delete-title" class="assistant-delete-card__title">{{ titleText }}</h3>
-          <p id="assistant-delete-desc" class="assistant-delete-card__desc">确定继续吗？</p>
-          <p v-if="error" class="assistant-delete-card__error" role="alert">{{ error }}</p>
+          <div
+            ref="dialogRef"
+            class="assistant-delete-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="assistant-delete-title"
+            aria-describedby="assistant-delete-desc"
+            tabindex="-1"
+            @keydown.esc.stop.prevent="handleCancel"
+          >
+            <h3 id="assistant-delete-title" class="assistant-delete-card__title">{{ titleText }}</h3>
+            <p id="assistant-delete-desc" class="assistant-delete-card__desc">确定继续吗？</p>
+            <p v-if="error" class="assistant-delete-card__error" role="alert">{{ error }}</p>
 
-          <div class="assistant-delete-card__actions">
-            <button
-              ref="cancelButtonRef"
-              type="button"
-              class="assistant-delete-btn assistant-delete-btn--cancel"
-              :disabled="deleting"
-              @click="handleCancel"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="assistant-delete-btn assistant-delete-btn--confirm"
-              :disabled="deleting"
-              @click="emit('confirm')"
-            >
-              {{ confirmLabel }}
-            </button>
+            <div class="assistant-delete-card__actions">
+              <button
+                ref="cancelButtonRef"
+                type="button"
+                class="assistant-delete-btn assistant-delete-btn--cancel"
+                :disabled="deleting"
+                @click="handleCancel"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="assistant-delete-btn assistant-delete-btn--confirm"
+                :disabled="deleting"
+                @click="emit('confirm')"
+              >
+                {{ confirmLabel }}
+              </button>
+            </div>
           </div>
-        </div>
+        </ElFocusTrap>
       </div>
     </transition>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import ElFocusTrap from 'element-plus/es/components/focus-trap/index.mjs'
 
 const props = withDefaults(
   defineProps<{
@@ -85,15 +94,6 @@ const handleCancel = () => {
   if (props.deleting) return
   emit('cancel')
 }
-
-watch(
-  () => props.open,
-  async (visible) => {
-    if (!visible) return
-    await nextTick()
-    cancelButtonRef.value?.focus({ preventScroll: true })
-  }
-)
 </script>
 
 <style scoped>

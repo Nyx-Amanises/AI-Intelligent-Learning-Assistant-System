@@ -15,7 +15,8 @@ export interface ModalShellOptions {
   compactMediaQuery?: string
   /** 使用组件库的焦点栈，允许与已有弹层和确认框正确嵌套。 */
   externalFocusTrap?: boolean
-  /** 面板打开时（锁定滚动之后、聚焦之前）执行的业务逻辑。 */
+  /** Reading windows share the reader's scroll lock and focus scope. */
+  isModal?: () => boolean
   onOpen?: () => void
 }
 
@@ -50,14 +51,18 @@ export const useModalShell = (options: ModalShellOptions) => {
   const syncPanelVisibility = async (value: boolean) => {
     if (value) {
       previousFocusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      lockBodyScroll()
       options.onOpen?.()
+      const modal = options.isModal?.() !== false
+      if (modal) lockBodyScroll()
       await nextTick()
-      if (visible.value && !options.externalFocusTrap) panelRef.value?.focus({ preventScroll: true })
+      if (visible.value && (!options.externalFocusTrap || !modal)) panelRef.value?.focus({ preventScroll: true })
     } else {
+      const focus = document.activeElement
+      const restoreFocus =
+        options.isModal?.() !== false || !focus || focus === document.body || panelRef.value?.contains(focus)
       restoreBodyScroll()
       await nextTick()
-      if (!visible.value) {
+      if (!visible.value && restoreFocus) {
         const target = previousFocusedElement?.isConnected ? previousFocusedElement : launcherRef.value
         target?.focus({ preventScroll: true })
       }

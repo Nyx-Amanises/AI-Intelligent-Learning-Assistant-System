@@ -332,11 +332,7 @@ const readableParagraphs = computed(() => {
 
 const allowNoteFocus = (event: Event) => {
   // ElDrawer keeps an internal focus trap even without trap-focus; allow both split panes to receive focus.
-  if (
-    document.querySelector('.assistant-panel') ||
-    (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches)
-  )
-    event.stopImmediatePropagation()
+  if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
 }
 
 const recordMaterialNote = () => {

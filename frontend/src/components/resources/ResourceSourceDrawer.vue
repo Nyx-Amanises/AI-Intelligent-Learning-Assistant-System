@@ -365,11 +365,7 @@ const readingProgress = ref(0)
 const { visible: noteVisible } = useNoteWorkspace()
 
 const allowNoteFocus = (event: Event) => {
-  if (
-    document.querySelector('.assistant-panel') ||
-    (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches)
-  )
-    event.stopImmediatePropagation()
+  if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
 }
 
 const documentUrl = computed(() => resolveOpenBookPdfUrl(props.detail?.documentUrl))
