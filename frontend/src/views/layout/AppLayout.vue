@@ -18,7 +18,8 @@
       @touchstart.passive="handleTouchStart"
       @touchend.passive="handleTouchEnd"
     >
-      <WorkspaceSectionNav v-if="currentSection" :section="currentSection" />
+      <WorkspaceSubpageBar v-if="subpageSection" :section="subpageSection" />
+      <WorkspaceSectionNav v-else-if="currentSection" :section="currentSection" />
       <PwaStatusBanner />
       <div class="workspace-view-container">
         <RouterView v-slot="{ Component, route: currentRoute }">
@@ -60,6 +61,7 @@ import SelectionAssistant from '@/components/SelectionAssistant.vue'
 import WorkspaceBottomNav from '@/components/layout/WorkspaceBottomNav.vue'
 import WorkspaceSearchDialog from '@/components/layout/WorkspaceSearchDialog.vue'
 import WorkspaceSectionNav from '@/components/layout/WorkspaceSectionNav.vue'
+import WorkspaceSubpageBar from '@/components/layout/WorkspaceSubpageBar.vue'
 import WorkspaceTopbar from '@/components/layout/WorkspaceTopbar.vue'
 import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
@@ -81,10 +83,25 @@ const floatingAssistantRef = ref<InstanceType<typeof FloatingAssistant> | null>(
 const searchVisible = ref(false)
 const scrollSentinel = ref<HTMLElement | null>(null)
 const scrolled = ref(false)
-const currentSection = computed(() => {
-  const isHub = ['/materials', '/analytics', '/profile'].includes(route.path) && !route.query.view
-  return isHub ? undefined : findSection(route.path)
+const HUB_SECTIONS = new Set(['library', 'insight', 'account'])
+const isHubLanding = computed(() => {
+  if (route.path === '/materials') {
+    return (
+      !route.query.view &&
+      route.query.keyword === undefined &&
+      route.query.materialId === undefined &&
+      route.query.action !== 'upload'
+    )
+  }
+  return ['/analytics', '/profile'].includes(route.path) && !route.query.view
 })
+const activeSection = computed(() => (isHubLanding.value ? undefined : findSection(route.path)))
+const subpageSection = computed(() =>
+  activeSection.value && HUB_SECTIONS.has(activeSection.value.key) ? activeSection.value : undefined
+)
+const currentSection = computed(() =>
+  activeSection.value && !HUB_SECTIONS.has(activeSection.value.key) ? activeSection.value : undefined
+)
 let sentinelObserver: IntersectionObserver | null = null
 
 function openAssistant(request?: { practiceSessionId?: number; prompt?: string } | Event) {
