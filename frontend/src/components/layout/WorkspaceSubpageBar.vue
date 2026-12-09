@@ -8,8 +8,10 @@
     >
       <AppIcon name="arrow-left" :size="16" />
     </RouterLink>
-    <span class="subpage-bar__sep" aria-hidden="true">/</span>
-    <span class="subpage-bar__current" aria-current="page">{{ currentTitle }}</span>
+    <template v-if="currentTitle">
+      <span class="subpage-bar__sep" aria-hidden="true">/</span>
+      <span class="subpage-bar__current" aria-current="page">{{ currentTitle }}</span>
+    </template>
   </nav>
 </template>
 
@@ -27,7 +29,7 @@ const props = defineProps<{
 const route = useRoute()
 
 const currentTitle = computed(() => {
-  if (route.path === '/materials') return '资料库'
+  if (route.path === '/materials' || route.path === '/resources') return ''
   if (route.path === '/analytics') {
     const map: Record<string, string> = { overview: '学习统计', calendar: '学习日历', details: '详细统计' }
     return map[String(route.query.view || '')] || '学习统计'
