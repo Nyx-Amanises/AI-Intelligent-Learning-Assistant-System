@@ -19,7 +19,7 @@
 import { computed } from 'vue'
 import { RouterLink, useRoute, type RouteLocationRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import { findNavigationItem, type NavigationSection } from '@/config/navigation'
+import { findNavigationItem, isPracticePath, type NavigationSection } from '@/config/navigation'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 
 const props = defineProps<{
@@ -29,7 +29,7 @@ const props = defineProps<{
 const route = useRoute()
 
 const currentTitle = computed(() => {
-  if (route.path === '/materials' || route.path === '/resources') return ''
+  if (route.path === '/materials' || route.path === '/resources' || isPracticePath(route.path)) return ''
   if (route.path === '/analytics') {
     const map: Record<string, string> = { overview: '学习统计', calendar: '学习日历', details: '详细统计' }
     return map[String(route.query.view || '')] || '学习统计'

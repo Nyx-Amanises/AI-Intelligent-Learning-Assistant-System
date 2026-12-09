@@ -19,14 +19,12 @@
       <section class="content-feature content-feature--practice">
         <h2><MobileIcon name="pencil" :size="21" />练习复习</h2>
         <div class="content-feature__tiles">
-          <RouterLink to="/practice">
-            <strong>练习记录</strong>
-            <span>{{ countText(counts.practices, '次') }}</span>
+          <RouterLink to="/quiz">
+            <strong>题集</strong>
             <MobileIcon name="next" :size="17" />
           </RouterLink>
-          <RouterLink to="/wrong-questions">
-            <strong>错题本</strong>
-            <span>{{ countText(counts.wrong, '道') }}</span>
+          <RouterLink to="/study-plan">
+            <strong>学习计划</strong>
             <MobileIcon name="next" :size="17" />
           </RouterLink>
         </div>

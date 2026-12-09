@@ -401,8 +401,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
@@ -437,7 +436,6 @@ const notebookColor = (value?: string | null) =>
   NOTEBOOK_COLORS.find((color) => color.value === value) || NOTEBOOK_COLORS[0]!
 
 const route = useRoute()
-const router = useRouter()
 const noteWorkspace = useNoteWorkspace()
 const notes = ref<PersonalNote[]>([])
 const total = ref(0)

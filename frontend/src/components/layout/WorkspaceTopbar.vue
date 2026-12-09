@@ -48,7 +48,7 @@
     <div class="mobile-topbar" :class="{ 'mobile-topbar--home': isHome }">
       <WorkspaceAccountMenu v-if="isHome" class="mobile-topbar__account" />
       <RouterLink v-else :to="mobileBack.path" class="mobile-topbar__button" :aria-label="mobileBack.label">
-        <MobileIcon :name="mobileBack.path === '/dashboard' ? 'down' : 'back'" :size="24" />
+        <MobileIcon :name="mobileBack.path === '/dashboard' && !isPracticePath(route.path) ? 'down' : 'back'" :size="24" />
       </RouterLink>
       <span v-if="isHome" class="mobile-topbar__title">{{ APP_NAME }}</span>
       <template v-else>
@@ -96,7 +96,7 @@ import MobileIcon from '@/components/MobileIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import WorkspaceAccountMenu from '@/components/layout/WorkspaceAccountMenu.vue'
 import { APP_NAME } from '@/config/brand'
-import { activeNavigationKey, findNavigationItem, primaryLinks } from '@/config/navigation'
+import { activeNavigationKey, findNavigationItem, isPracticePath, primaryLinks } from '@/config/navigation'
 import { useSlidingIndicator } from '@/composables/useSlidingIndicator'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
@@ -137,10 +137,10 @@ const mobileBack = computed(() => {
     if (route.query.from === 'home') return { path: '/dashboard', label: '返回首页' }
     return { path: '/materials', label: '返回我的内容' }
   }
-  if (route.query.from === 'home' && ['/materials', '/practice', '/wrong-questions'].includes(route.path)) {
+  if (route.query.from === 'home' && (route.path === '/materials' || isPracticePath(route.path))) {
     return { path: '/dashboard', label: '返回首页' }
   }
-  if (isMaterialLibrary.value || ['/summary', '/notes'].includes(route.path))
+  if (isMaterialLibrary.value || ['/summary', '/notes'].includes(route.path) || isPracticePath(route.path))
     return { path: '/materials', label: '返回我的内容' }
   if (route.path === '/analytics' && !showLearningTabs.value) return { path: '/analytics', label: '返回我的学习' }
   if (route.path === '/mastery') return { path: '/analytics', label: '返回我的学习' }
@@ -150,13 +150,11 @@ const mobileBack = computed(() => {
   ) {
     return { path: '/profile', label: '返回学习偏好' }
   }
-  if (route.path === '/practice' || route.path === '/wrong-questions') return { path: '/quiz', label: '返回题集' }
   return { path: '/dashboard', label: '返回首页' }
 })
 const navRef = ref<HTMLElement | null>(null)
 const desktopLabels: Record<string, { label: string; icon: string }> = {
   library: { label: '我的内容', icon: 'archive' },
-  practice: { label: '题集练习', icon: 'study' },
   insight: { label: '我的学习', icon: 'chart-settings' }
 }
 const desktopLinks = primaryLinks.map((item) => ({ ...item, ...desktopLabels[item.key] }))

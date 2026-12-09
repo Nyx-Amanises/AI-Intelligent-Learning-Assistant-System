@@ -27,10 +27,19 @@ export interface NavigationSection {
 
 export const homeItem: NavigationItem = { path: '/dashboard', label: '首页', icon: 'home', keywords: '主页 概览' }
 
+const practiceItems: NavigationItem[] = [
+  { path: '/quiz', label: '题集', icon: 'quiz', keywords: '题集 出题 生成 练习题' },
+  { path: '/practice', label: '练习记录', icon: 'practice', keywords: '练习 作答 成绩 交卷' },
+  { path: '/wrong-questions', label: '错题本', icon: 'wrong', keywords: '错题 复习 重做' },
+  { path: '/study-plan', label: '学习计划', icon: 'calendar', keywords: '备考 计划 打卡 考试 日历 每日任务 study plan' }
+]
+
+export const isPracticePath = (path: string) => practiceItems.some((item) => item.path === path)
+
 export const navigationSections: NavigationSection[] = [
   {
     key: 'library',
-    label: '资料',
+    label: '我的内容',
     icon: 'book-open',
     path: '/materials',
     items: [
@@ -48,24 +57,8 @@ export const navigationSections: NavigationSection[] = [
         keywords: '资料 文档 上传 pdf word 文本'
       },
       { path: '/summary', label: '学习总结', icon: 'summary', keywords: '总结 摘要 提纲 考试重点' },
-      { path: '/notes', label: '我的笔记', icon: 'edit', keywords: '笔记 随手记 小记 笔记本 摘录 错因 思路' }
-    ]
-  },
-  {
-    key: 'practice',
-    label: '练习',
-    icon: 'practice',
-    path: '/quiz',
-    items: [
-      { path: '/quiz', label: '题集', icon: 'quiz', keywords: '题集 出题 生成 练习题' },
-      { path: '/practice', label: '练习记录', icon: 'practice', keywords: '练习 作答 成绩 交卷' },
-      { path: '/wrong-questions', label: '错题本', icon: 'wrong', keywords: '错题 复习 重做' },
-      {
-        path: '/study-plan',
-        label: '学习计划',
-        icon: 'calendar',
-        keywords: '备考 计划 打卡 考试 日历 每日任务 study plan'
-      }
+      { path: '/notes', label: '我的笔记', icon: 'edit', keywords: '笔记 随手记 小记 笔记本 摘录 错因 思路' },
+      ...practiceItems
     ]
   },
   {

@@ -16,10 +16,9 @@
 import { RouterLink, useRoute } from 'vue-router'
 import MobileIcon from '@/components/MobileIcon.vue'
 
-/** 首页的三个手机入口，进入子页后使用顶栏返回。 */
+/** 首页的手机入口，进入子页后使用顶栏返回。 */
 const route = useRoute()
 const homeLinks = [
-  { path: '/quiz', label: '题集与练习', icon: 'study' },
   { path: '/materials', label: '我的内容', icon: 'archive' },
   { path: '/analytics', label: '我的学习与偏好', icon: 'chart-settings' }
 ]
