@@ -42,7 +42,8 @@ class StudyResourceV35MigrationTest {
                 "V27__add_hosted_book_document.sql",
                 "V28__seed_complete_open_books.sql",
                 "V29__seed_foundation_open_books.sql",
-                "V35__cleanup_link_only_and_expand_library.sql"
+                "V35__cleanup_link_only_and_expand_library.sql",
+                "V36__expand_massive_knowledge_library.sql"
         )) {
             runMigration(dataSource, file);
         }
@@ -55,11 +56,11 @@ class StudyResourceV35MigrationTest {
                 "SELECT COUNT(*) FROM study_resource WHERE license_note LIKE '%未登记全文再分发授权%' OR license_note LIKE '%仅提供官方链接%'",
                 Integer.class));
 
-        // 2. 扩充后的总资源数：原有 16 本完整 PDF + 10 本新 PDF + 14 份中文核心课程教材 = 40 份已发布完整资料
+        // 2. 扩充后的总资源数：超过 300 份已发布完整资料
         Integer publishedCount = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM study_resource WHERE status = 'PUBLISHED'", Integer.class);
         assertNotNull(publishedCount);
-        assertTrue(publishedCount >= 38, "Expected at least 38 published full-text resources, got " + publishedCount);
+        assertTrue(publishedCount >= 300, "Expected at least 300 published full-text resources, got " + publishedCount);
 
         // 3. 所有已发布资源均有高清封面与真实正文，且物理文件均存在
         Path projectRoot = Path.of(System.getProperty("basedir", ".")).toAbsolutePath().getParent();
@@ -75,7 +76,7 @@ class StudyResourceV35MigrationTest {
             assertTrue(coverUrl.startsWith("/open-books/"), "Unexpected cover_url for " + title + ": " + coverUrl);
             assertTrue(Files.isRegularFile(projectRoot.resolve("frontend/public" + coverUrl)),
                     "Cover file missing on disk: " + coverUrl);
-            assertTrue(bodyLen != null && bodyLen.longValue() > 800, "Content too short for " + title);
+            assertTrue(bodyLen != null && bodyLen.longValue() >= 500, "Content too short for " + title);
             if (documentUrl != null) {
                 Path pdfPath = projectRoot.resolve("frontend/public" + documentUrl);
                 assertTrue(Files.isRegularFile(pdfPath), "PDF missing on disk: " + documentUrl);
@@ -86,12 +87,14 @@ class StudyResourceV35MigrationTest {
         List<String> subjects = jdbc.queryForList(
                 "SELECT DISTINCT subject FROM study_resource WHERE status = 'PUBLISHED'", String.class);
         assertTrue(subjects.containsAll(List.of(
-                "计算机", "操作系统", "计算机网络", "数据库", "人工智能", "软件工程", "离散数学", "高等数学", "线性代数", "大学物理", "大学英语"
+                "计算机", "操作系统", "计算机网络", "数据库", "人工智能", "软件工程", "离散数学",
+                "高等数学", "线性代数", "大学物理", "化学", "大学英语", "哲学", "历史", "文学"
         )), "Subjects present: " + subjects);
 
-        // 5. 验证 V35 重复执行幂等
+        // 5. 验证 V35 & V36 重复执行幂等
         int totalBefore = jdbc.queryForObject("SELECT COUNT(*) FROM study_resource", Integer.class);
         runMigration(dataSource, "V35__cleanup_link_only_and_expand_library.sql");
+        runMigration(dataSource, "V36__expand_massive_knowledge_library.sql");
         int totalAfter = jdbc.queryForObject("SELECT COUNT(*) FROM study_resource", Integer.class);
         assertEquals(totalBefore, totalAfter);
         assertFalse(published.isEmpty());

@@ -30,11 +30,18 @@ export const RESOURCE_SUBJECTS = [
   { value: '线性代数', label: '线代' },
   { value: '概率论与数理统计', label: '概率' },
   { value: '大学物理', label: '物理' },
+  { value: '化学', label: '化学' },
   { value: '信号与系统', label: '信号' },
   { value: '电子信息', label: '电子电路' },
   { value: '大学英语', label: '英语' },
   { value: '经济学', label: '经济' },
-  { value: '心理学', label: '心理' }
+  { value: '管理学', label: '管理' },
+  { value: '心理学', label: '心理' },
+  { value: '哲学', label: '哲学' },
+  { value: '历史', label: '历史' },
+  { value: '文学', label: '文学' },
+  { value: '地理', label: '地理' },
+  { value: '国学与传统科技', label: '国学科技' }
 ]
 
 export const RESOURCE_STATUS_OPTIONS: { value: ResourceStatus; label: string }[] = [
