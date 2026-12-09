@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from pdf_cover import render_first_page
 import tempfile
 import urllib.parse
 import urllib.request
@@ -658,7 +659,10 @@ def main():
     for idx, item in enumerate(resources, 1):
         slug = item['slug']
         cover_path = OPEN_BOOKS / slug / 'cover.webp'
-        generate_cover(cover_path, item['subject'], item['title'], item['subtitle'], item['author'], item['tag'])
+        if item.get('document_url'):
+            render_first_page(cover_path.with_name('book.pdf'), cover_path)
+        else:
+            generate_cover(cover_path, item['subject'], item['title'], item['subtitle'], item['author'], item['tag'])
         cov_url = f'/open-books/{slug}/cover.webp'
         doc_url = item.get('document_url')
         coverage = f"{item['subtitle']}。{item['summary']}"

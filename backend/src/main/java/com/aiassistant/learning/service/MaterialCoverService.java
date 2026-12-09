@@ -53,15 +53,21 @@ public class MaterialCoverService {
     /** 读取期间也持有同一资料锁，避免替换提交后清理旧文件与读取相互竞态。 */
     @Transactional(rollbackFor = Exception.class)
     public byte[] read(Long userId, Long materialId) {
-        return files.read(lockOwned(userId, materialId).getCoverUrl());
+        StudyMaterial material = lockOwned(userId, materialId);
+        if (material.getCoverUrl() == null && MaterialCoverFiles.defaultPdfUrl(material) != null) {
+            return files.readPdfFirstPage(material.getFileUrl());
+        }
+        return files.read(material.getCoverUrl());
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void restoreDefault(Long userId, Long materialId) {
+    public String restoreDefault(Long userId, Long materialId) {
         StudyMaterial material = lockOwned(userId, materialId);
-        if (material.getCoverUrl() == null) return;
-        if (mapper.updateCover(userId, materialId, null) != 1) throw new BusinessException(409, "资料已变更，请重试");
-        files.deleteAfterCommit(material.getCoverUrl());
+        if (material.getCoverUrl() != null) {
+            if (mapper.updateCover(userId, materialId, null) != 1) throw new BusinessException(409, "资料已变更，请重试");
+            files.deleteAfterCommit(material.getCoverUrl());
+        }
+        return MaterialCoverFiles.defaultPdfUrl(material);
     }
 
     private StudyMaterial lockOwned(Long userId, Long materialId) {

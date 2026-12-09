@@ -34,7 +34,7 @@
         <el-button :disabled="busy" :loading="validating" @click="fileInput?.click()"
           ><AppIcon name="upload" :size="16" />选择图片</el-button
         >
-        <el-button v-if="material.coverUrl || previewUrl" text :disabled="busy || useDefault" @click="chooseDefault"
+        <el-button v-if="hasCustomCover || previewUrl" text :disabled="busy || useDefault" @click="chooseDefault"
           >恢复默认</el-button
         >
       </div>
@@ -72,7 +72,8 @@ const validating = ref(false)
 const saving = ref(false)
 const error = ref('')
 const busy = computed(() => saving.value || validating.value)
-const changed = computed(() => Boolean(file.value || (useDefault.value && props.material?.coverUrl)))
+const hasCustomCover = computed(() => /^\/api\/material\/\d+\/cover\?v=[a-f0-9]{32}$/.test(props.material?.coverUrl || ''))
+const changed = computed(() => Boolean(file.value || (useDefault.value && hasCustomCover.value)))
 let selectionVersion = 0
 
 function clearPreview() {

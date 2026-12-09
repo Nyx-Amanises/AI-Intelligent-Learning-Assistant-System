@@ -807,7 +807,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         if (StringUtils.hasText(privateCover)) {
             return privateCover;
         }
-        return trimToNull(sourceCoverUrl);
+        return StringUtils.hasText(sourceCoverUrl) ? sourceCoverUrl.trim() : MaterialCoverFiles.defaultPdfUrl(material);
     }
 
     private String resolveEffectiveMaterialType(String storedType, String sourceDocumentUrl) {
@@ -1262,6 +1262,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 return;
             }
             Files.deleteIfExists(filePath);
+            Files.deleteIfExists(MaterialCoverFiles.pdfThumbnail(filePath));
         } catch (Exception exception) {
             log.warn("删除资料原始文件失败: {}", exception.getMessage());
         }

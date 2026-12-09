@@ -44,7 +44,7 @@ public interface StudyMaterialMapper extends BaseMapper<StudyMaterial> {
     @Select("SELECT source_text FROM study_material WHERE id = #{materialId} AND user_id = #{userId} AND deleted = 0")
     String findOwnedSourceText(@Param("userId") Long userId, @Param("materialId") Long materialId);
 
-    @Select("SELECT id, user_id, cover_url FROM study_material WHERE id = #{id} AND user_id = #{userId} AND deleted = 0 FOR UPDATE")
+    @Select("SELECT id, user_id, cover_url, material_type, file_url FROM study_material WHERE id = #{id} AND user_id = #{userId} AND deleted = 0 FOR UPDATE")
     StudyMaterial lockOwnedCover(@Param("userId") Long userId, @Param("id") Long id);
 
     @Update("UPDATE study_material SET cover_url = #{coverKey}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id} AND user_id = #{userId} AND deleted = 0")

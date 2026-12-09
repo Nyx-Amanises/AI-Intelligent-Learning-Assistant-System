@@ -11,10 +11,7 @@
       </header>
       <div class="gen-resource-grid">
         <article v-for="item in publicResources" :key="item.id" class="gen-resource-item">
-          <div class="gen-resource-item__cover">
-            <img v-if="safeImageUrl(item.coverUrl)" :src="item.coverUrl!" :alt="item.title" loading="lazy" />
-            <span v-else class="gen-resource-item__placeholder">{{ (item.subject || '资料').slice(0, 2) }}</span>
-          </div>
+          <ResourceCover class="gen-resource-item__cover" :title="item.title" :subject="item.subject || ''" :cover-url="item.coverUrl" />
           <div class="gen-resource-item__body">
             <h5 :title="item.title">{{ item.title }}</h5>
             <p class="gen-resource-item__meta">
@@ -204,6 +201,7 @@ import { submitDailyCheckinApi } from '@/api/modules/checkin'
 import { importResourceApi } from '@/api/modules/resource'
 import { updateStudyPlanTaskStatusApi } from '@/api/modules/studyPlan'
 import AppIcon from '@/components/AppIcon.vue'
+import ResourceCover from '@/components/resources/ResourceCover.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 const props = defineProps<{
@@ -222,12 +220,6 @@ const parseJson = (raw?: string): Record<string, unknown> => {
   } catch {
     return {}
   }
-}
-
-const safeImageUrl = (url?: string | null) => {
-  if (!url) return false
-  const trimmed = url.trim()
-  return /^https?:\/\//i.test(trimmed) || /^\/(?:open-books|api|icons)\//i.test(trimmed)
 }
 
 interface PublicResourceItem {
@@ -552,30 +544,11 @@ const handleTogglePlanTask = async (task: PlanTaskRow) => {
 }
 
 .gen-resource-item__cover {
+  --resource-cover-width: 56px;
   flex: none;
-  width: 56px;
-  height: 76px;
-  overflow: hidden;
   border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--bg-secondary);
-}
-
-.gen-resource-item__cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.gen-resource-item__placeholder {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .gen-resource-item__body {

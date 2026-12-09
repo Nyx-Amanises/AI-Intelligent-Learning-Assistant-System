@@ -49,38 +49,26 @@ jobs:
             exit 0
           fi
 
+          # Reconcile the asset directory even when an earlier deployment stopped before rsync.
+          echo "open_books=true" >> "$GITHUB_OUTPUT"
           BEFORE="${{ github.event.before }}"
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
-            echo "open_books=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
-          echo "Changed files:"
-          echo "$CHANGED"
-
           BACKEND=false
           FRONTEND=false
-          OPEN_BOOKS=false
-
-          if echo "$CHANGED" | grep -qE '^(backend/|\.github/workflows/deploy-ecs\.yml$)'; then
+          if ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- backend .github/workflows/deploy-ecs.yml; then
             BACKEND=true
           fi
-          if echo "$CHANGED" | grep -qE '^frontend/' && echo "$CHANGED" | grep -v '^frontend/public/open-books/' | grep -qE '^frontend/'; then
+          if ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- frontend ':(exclude)frontend/public/open-books/**' .github/workflows/deploy-ecs.yml; then
             FRONTEND=true
-          fi
-          if echo "$CHANGED" | grep -qE '^\.github/workflows/deploy-ecs\.yml$'; then
-            FRONTEND=true
-          fi
-          if echo "$CHANGED" | grep -qE '^frontend/public/open-books/'; then
-            OPEN_BOOKS=true
           fi
 
           echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
           echo "frontend=$FRONTEND" >> "$GITHUB_OUTPUT"
-          echo "open_books=$OPEN_BOOKS" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         if: steps.changes.outputs.backend == 'true'
@@ -185,7 +173,7 @@ jobs:
         if: steps.changes.outputs.open_books == 'true'
         shell: bash
         run: |
-          rsync -az --delete frontend/public/open-books/ ecs:/opt/ai-learning-assistant/frontend/open-books/
+          rsync -az --checksum --delete frontend/public/open-books/ ecs:/opt/ai-learning-assistant/frontend/open-books/
           ssh ecs 'chmod -R a+rX /opt/ai-learning-assistant/frontend/open-books'
 
       - name: Verify public endpoint

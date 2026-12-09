@@ -10,6 +10,7 @@ import re
 import subprocess
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
+from pdf_cover import render_first_page
 
 ROOT = Path(__file__).resolve().parents[2]
 OPEN_BOOKS = ROOT / 'frontend/public/open-books'
@@ -1118,7 +1119,7 @@ def main():
         assert pdf_path.is_file(), f'Missing PDF: {pdf_path}'
         page_count, body = extract_pdf(pdf_path)
         (folder / 'body.txt').write_text(body, encoding='utf-8')
-        generate_cover(folder / 'cover.webp', book['subject'], book['title'], book['subtitle'], book['author'], f'{page_count}页 PDF')
+        render_first_page(pdf_path, folder / 'cover.webp')
 
         doc_url = f'/open-books/{slug}/book.pdf'
         cov_url = f'/open-books/{slug}/cover.webp'

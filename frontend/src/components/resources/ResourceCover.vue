@@ -1,7 +1,7 @@
 <template>
   <span class="resource-cover" :class="`resource-cover--${artwork.key}`" aria-hidden="true">
     <img
-      v-if="coverSrc && !imageFailed"
+      v-if="coverSrc"
       :key="coverSrc"
       :src="coverSrc"
       class="resource-cover__image"
@@ -13,10 +13,10 @@
       decoding="async"
       referrerpolicy="no-referrer"
       @load="imageLoaded = true"
-      @error="imageFailed = true"
+      @error="tryLocalCover"
     />
     <svg
-      v-show="!imageLoaded || imageFailed"
+      v-show="!imageLoaded"
       class="resource-cover__fallback"
       width="72"
       height="96"
@@ -113,9 +113,23 @@ const props = defineProps<{
   coverUrl?: string | null
 }>()
 
-const imageLoaded = ref(false)
-const imageFailed = ref(false)
-const coverSrc = computed(() => {
+// OpenStax's print distributor identifies editions by ISBN. Green Tea Press links
+// the other covers from each edition's book page. Keep the local image as a fallback.
+const printCovers = 'https://he.kendallhunt.com/sites/default/files/product_images_small/'
+const publisherCovers: Record<string, string> = {
+  '/open-books/university-physics-volume-1/cover.webp': printCovers + 'University_Physics.jpg', // 9781506698175
+  '/open-books/university-physics-volume-2/cover.webp': printCovers + 'University_Physics2.jpg', // 9781506698168
+  '/open-books/university-physics-volume-3/cover.webp': printCovers + '1501697.jpg', // 9781506698250
+  '/open-books/openstax-writing-guide/cover.webp': printCovers + '1501337.jpg', // 9781711494869
+  '/open-books/openstax-psychology-2e/cover.webp': printCovers + '1501719.jpg', // 9781975076443
+  '/open-books/openstax-economics-3e/cover.webp': printCovers + '1509380.jpg', // 9781711471464
+  '/open-books/think-java-2e/cover.webp': 'https://greenteapress.com/wp/wp-content/uploads/2020/06/think_java_covr_large-229x300.png',
+  '/open-books/think-complexity-2e/cover.webp': 'https://greenteapress.com/wp/wp-content/uploads/2018/09/think_complexity_2e.jpg',
+  '/open-books/think-dsp/cover.webp': 'https://greenteapress.com/wp/wp-content/uploads/2016/01/think_dsp_cover-229x300.jpg',
+  '/open-books/thinkstats2/cover.webp': 'https://greenteapress.com/thinkstats2/thinkstats2cover.jpg'
+}
+
+const storedCover = computed(() => {
   if (!props.coverUrl?.trim()) return ''
   if (/^\/open-books\/[a-z0-9-]+\/cover\.webp$/.test(props.coverUrl)) return props.coverUrl
   try {
@@ -126,14 +140,21 @@ const coverSrc = computed(() => {
   }
 })
 
+const coverSrc = ref('')
+const imageLoaded = ref(false)
 watch(
-  coverSrc,
-  () => {
+  storedCover,
+  (url) => {
     imageLoaded.value = false
-    imageFailed.value = false
+    coverSrc.value = publisherCovers[url] ?? url
   },
-  { flush: 'sync' }
+  { immediate: true, flush: 'sync' }
 )
+
+function tryLocalCover() {
+  imageLoaded.value = false
+  coverSrc.value = coverSrc.value === storedCover.value ? '' : storedCover.value
+}
 
 const subjectArtworks = [
   { key: 'calculus', label: '高等数学', match: /高等数学|高数|微积分|calculus/i },

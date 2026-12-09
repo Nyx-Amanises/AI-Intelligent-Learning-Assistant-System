@@ -28,6 +28,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,7 +64,7 @@ class MaterialCoverServiceTest {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:covers_" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000");
         jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("CREATE TABLE study_material(id BIGINT PRIMARY KEY,user_id BIGINT,cover_url VARCHAR(1000),deleted INT DEFAULT 0,updated_at TIMESTAMP)");
+        jdbc.execute("CREATE TABLE study_material(id BIGINT PRIMARY KEY,user_id BIGINT,cover_url VARCHAR(1000),material_type VARCHAR(20),file_url VARCHAR(1000),deleted INT DEFAULT 0,updated_at TIMESTAMP)");
         jdbc.update("INSERT INTO study_material(id,user_id) VALUES (42,7),(43,8)");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
@@ -72,6 +76,41 @@ class MaterialCoverServiceTest {
         mapper = new SqlSessionTemplate(Objects.requireNonNull(factory.getObject())).getMapper(StudyMaterialMapper.class);
         transactionManager = new DataSourceTransactionManager(dataSource);
         service = transactional(mapper);
+    }
+
+    @Test
+    void existingPdfUsesItsFirstPageAndRestoresItAfterACustomCover() throws Exception {
+        Path root = Files.createDirectories(Path.of(storage.getUploadDir()));
+        Path pdf = root.resolve("legacy.pdf");
+        try (var book = new PDDocument()) {
+            var page = new PDPage(new PDRectangle(200, 300));
+            book.addPage(page);
+            try (var content = new PDPageContentStream(book, page)) {
+                content.setNonStrokingColor(Color.RED);
+                content.addRect(0, 0, 200, 300);
+                content.fill();
+            }
+            book.addPage(new PDPage());
+            book.save(pdf.toFile());
+        }
+        jdbc.update("UPDATE study_material SET material_type='PDF', file_url=? WHERE id=42", pdf.toString());
+        assertEquals(404, assertThrows(BusinessException.class, () -> service.read(8L, 42L)).getCode());
+        byte[] first = service.read(7L, 42L);
+        var preview = ImageIO.read(new ByteArrayInputStream(first));
+        assertTrue(preview.getHeight() >= 639 && preview.getHeight() <= 640);
+        assertTrue(new Color(preview.getRGB(50, 50)).getRed() > 245);
+        assertTrue(new Color(preview.getRGB(50, 50)).getGreen() < 10);
+        Path cached = MaterialCoverFiles.pdfThumbnail(pdf);
+        assertArrayEquals(first, Files.readAllBytes(cached));
+        var created = Files.getLastModifiedTime(cached);
+        service.upload(7L, 42L, file(image("png", 8, 8)));
+        assertEquals(8, ImageIO.read(new ByteArrayInputStream(service.read(7L, 42L))).getWidth());
+        assertEquals("/api/material/42/cover?v=pdf-page", service.restoreDefault(7L, 42L));
+        assertArrayEquals(first, service.read(7L, 42L));
+        assertEquals(created, Files.getLastModifiedTime(cached));
+        jdbc.update("UPDATE study_material SET file_url=? WHERE id=42", temporaryDirectory.resolve("other.pdf").toString());
+        Files.copy(pdf, temporaryDirectory.resolve("other.pdf"));
+        assertEquals(404, assertThrows(BusinessException.class, () -> service.read(7L, 42L)).getCode());
     }
 
     @ParameterizedTest

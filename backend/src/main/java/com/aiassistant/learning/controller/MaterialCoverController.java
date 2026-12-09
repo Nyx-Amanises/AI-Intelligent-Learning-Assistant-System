@@ -36,8 +36,7 @@ public class MaterialCoverController {
 
     @DeleteMapping
     public ApiResponse<CoverResult> restoreDefault(@PathVariable Long id) {
-        service.restoreDefault(UserContext.getCurrentUserId(), id);
-        return ApiResponse.success("已恢复默认封面", new CoverResult(null));
+        return ApiResponse.success("已恢复默认封面", new CoverResult(service.restoreDefault(UserContext.getCurrentUserId(), id)));
     }
 
     @ExceptionHandler(BusinessException.class)
