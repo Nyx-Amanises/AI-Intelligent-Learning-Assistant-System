@@ -58,6 +58,8 @@ class StudyCheckinServiceImplTest {
         assertEquals(3, before.getLongestStreak());
         assertEquals(3, before.getTotalDays());
         assertEquals(14, before.getRecentDays().size());
+        assertEquals(3, before.getCheckinDays().size());
+        assertEquals(LocalDate.of(2026, 12, 5), before.getCheckinDays().get(0).getDate());
 
         DailyCheckinRequest req = new DailyCheckinRequest();
         req.setMoodTag("专注");

@@ -36,4 +36,7 @@ public class DailyCheckinOverviewVO {
     private String milestoneLabel;
 
     private List<DailyCheckinDayVO> recentDays;
+
+    /** 用户全部已打卡日期明细（按日期升序），供首页月视图学习日历展示完整月份记录。 */
+    private List<DailyCheckinDayVO> checkinDays;
 }

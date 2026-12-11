@@ -1,22 +1,58 @@
 <template>
   <section class="checkin-card surface" aria-labelledby="checkin-card-title" :aria-busy="loading">
     <header class="checkin-card__head">
-      <h2 id="checkin-card-title">学习日历</h2>
-      <button
-        v-if="overview"
-        type="button"
-        class="checkin-week-summary"
-        aria-controls="home-checkin-details"
-        :aria-expanded="Boolean(selectedDate)"
-        :aria-label="`本周打卡 ${weekCount} 天，${selectedDate ? '收起' : '展开'}打卡详情`"
-        @click="selectedDate = selectedDate ? null : overview.today"
-      >
-        本周打卡 {{ weekCount }} 天
-        <MobileIcon name="next" :size="17" aria-hidden="true" />
-      </button>
+      <div class="checkin-card__title-wrap">
+        <span class="card-icon" aria-hidden="true">
+          <RichIcon name="checkin" :size="20" tone="inherit" />
+        </span>
+        <div>
+          <h2 id="checkin-card-title">学习日历</h2>
+          <p v-if="overview" class="checkin-card__sub">
+            本月已打卡 <strong>{{ monthCount }}</strong> 天 · 连续 <strong>{{ overview.currentStreak }}</strong> 天
+          </p>
+          <p v-else class="checkin-card__sub">每日学习打卡与专注足迹</p>
+        </div>
+      </div>
+
+      <div v-if="overview" class="checkin-card__controls">
+        <div class="checkin-month-nav" aria-label="切换月份">
+          <button
+            type="button"
+            class="checkin-month-btn"
+            aria-label="上个月"
+            :disabled="activeMonth <= '2000-01'"
+            @click="changeMonth(-1)"
+          >
+            <AppIcon name="chevron-right" :size="14" class="is-flipped" />
+          </button>
+          <span class="checkin-month-label">{{ monthLabel }}</span>
+          <button
+            type="button"
+            class="checkin-month-btn"
+            aria-label="下个月"
+            :disabled="activeMonth >= currentMonth"
+            @click="changeMonth(1)"
+          >
+            <AppIcon name="chevron-right" :size="14" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="checkin-cta-btn"
+          :class="{ 'is-done': overview.checkedInToday }"
+          aria-controls="home-checkin-details"
+          :aria-expanded="Boolean(selectedDate)"
+          @click="toggleTodayCheckin"
+        >
+          <RichIcon name="checkin" :size="15" tone="inherit" />
+          <span>{{ overview.checkedInToday ? '已打卡' : '今日打卡' }}</span>
+        </button>
+      </div>
     </header>
 
     <div v-if="loading && !overview" class="checkin-card__skeleton" aria-hidden="true">
+      <span class="skeleton" />
       <span class="skeleton" />
       <span class="skeleton" />
     </div>
@@ -27,22 +63,26 @@
     </div>
 
     <template v-else-if="overview">
-      <StudyCalendarDates
-        compact
-        :today="overview.today"
-        :cells="weekCells"
-        :selected-date="selectedDate || undefined"
-        @select="selectedDate = $event"
-      />
+      <div class="checkin-card__calendar">
+        <StudyCalendarDates
+          density="month"
+          :today="overview.today"
+          :cells="monthCells"
+          :selected-date="selectedDate || undefined"
+          @select="selectedDate = $event"
+        />
+      </div>
+
       <div v-show="selectedDate" id="home-checkin-details" class="checkin-details">
-        <section v-if="selectedDate !== overview.today && selectedDay" class="checkin-history-day" aria-live="polite">
-          <p>{{ dayTooltip(selectedDay) }}</p>
-          <button type="button" class="text-link" @click="selectedDate = overview.today">查看今日打卡</button>
+        <section v-if="selectedDate && selectedDate !== overview.today" class="checkin-history-day" aria-live="polite">
+          <p>{{ selectedDay ? dayTooltip(selectedDay) : `${selectedDate} · 未打卡` }}</p>
+          <button type="button" class="text-link" @click="jumpToToday">查看今日打卡</button>
         </section>
+
         <div v-else-if="overview.checkedInToday && !editing" class="checkin-done-bar">
           <div class="checkin-done-bar__info">
             <span class="checkin-done-bar__badge">
-              <AppIcon name="check" :size="13" />
+              <RichIcon name="checkin" :size="13" tone="inherit" />
               今日已打卡
             </span>
             <span v-if="overview.todayMoodTag" class="checkin-done-bar__mood">{{ overview.todayMoodTag }}</span>
@@ -87,11 +127,12 @@
               取消
             </button>
             <button type="submit" class="checkin-submit-btn" :disabled="submitting">
-              <AppIcon :name="overview.checkedInToday ? 'check' : 'flame'" :size="15" />
+              <RichIcon name="checkin" :size="15" tone="inherit" />
               <span>{{ submitting ? '打卡中…' : overview.checkedInToday ? '保存心得' : '立即打卡' }}</span>
             </button>
           </div>
         </form>
+
         <details class="checkin-history">
           <summary>打卡记录与统计</summary>
           <dl class="checkin-card__metrics" aria-label="打卡统计">
@@ -125,6 +166,21 @@
           </ol>
         </details>
       </div>
+
+      <footer v-if="!selectedDate" class="checkin-card__footer">
+        <div class="checkin-footer-stats" aria-label="打卡统计概览">
+          <span>累计 <strong>{{ overview.totalDays }}</strong> 天</span>
+          <i aria-hidden="true" />
+          <span>最长 <strong>{{ overview.longestStreak }}</strong> 天</span>
+          <template v-if="overview.milestoneLabel">
+            <i aria-hidden="true" />
+            <span class="checkin-footer-milestone">{{ overview.milestoneLabel }}</span>
+          </template>
+        </div>
+        <button type="button" class="checkin-footer-trigger" @click="toggleTodayCheckin">
+          {{ overview.checkedInToday ? '查看心得' : '写今日心得' }}
+        </button>
+      </footer>
     </template>
   </section>
 </template>
@@ -133,9 +189,9 @@
 import { computed, ref, watch } from 'vue'
 import type { DailyCheckinDay, DailyCheckinOverview, DailyCheckinPayload } from '@/api/modules/checkin'
 import AppIcon from '@/components/AppIcon.vue'
-import MobileIcon from '@/components/MobileIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import StudyCalendarDates from '@/components/StudyCalendarDates.vue'
-import { calendarWeekDates } from '@/utils/studyCalendar'
+import { calendarMonthDates, shiftYearMonth } from '@/utils/studyCalendar'
 
 const MOOD_OPTIONS = ['专注', '复习', '刷题', '整理'] as const
 
@@ -155,18 +211,31 @@ const selectedMood = ref<string>('专注')
 const noteDraft = ref('')
 const editing = ref(false)
 const selectedDate = ref<string | null>(null)
+const activeMonth = ref('')
 
 watch(
   () => props.overview,
   (next, previous) => {
     if (!next) return
-    if (next.today !== previous?.today) selectedDate.value = null
+    if (next.today !== previous?.today) {
+      selectedDate.value = null
+      activeMonth.value = next.today.slice(0, 7)
+    } else if (!activeMonth.value) {
+      activeMonth.value = next.today.slice(0, 7)
+    }
     selectedMood.value = next.todayMoodTag || '专注'
     noteDraft.value = next.todayStudyNote || ''
     editing.value = false
   },
   { immediate: true }
 )
+
+const currentMonth = computed(() => props.overview?.today.slice(0, 7) || '')
+const monthLabel = computed(() => {
+  if (!activeMonth.value) return ''
+  const [y, m] = activeMonth.value.split('-')
+  return `${Number(y)}年${Number(m)}月`
+})
 
 const todayTimeText = computed(() => {
   const raw = props.overview?.todayCheckinTime
@@ -183,18 +252,53 @@ const dayTooltip = (day: DailyCheckinDay) => {
   return parts.join(' · ')
 }
 
-const recordsByDate = computed(() => new Map(props.overview?.recentDays.map((day) => [day.date, day])))
+const recordsByDate = computed(() => {
+  const map = new Map<string, DailyCheckinDay>()
+  for (const day of props.overview?.checkinDays || []) {
+    map.set(day.date, day)
+  }
+  for (const day of props.overview?.recentDays || []) {
+    map.set(day.date, day)
+  }
+  return map
+})
+
 const selectedDay = computed(() => recordsByDate.value.get(selectedDate.value || ''))
-const weekCells = computed(() => {
+
+const monthCells = computed(() => {
   const today = props.overview?.today
-  if (!today) return []
-  return calendarWeekDates(today).map((date) => {
+  if (!today || !activeMonth.value) return []
+  return calendarMonthDates(activeMonth.value).map((date) => {
+    if (!date) return { date: '', label: '', marked: false }
     const day = recordsByDate.value.get(date)
-    const label = day ? dayTooltip(day) : date
+    const label = day ? dayTooltip(day) : `${date} · 未打卡`
     return { date, marked: Boolean(day?.checkedIn), label: date === today ? `今日打卡 · ${label}` : label }
   })
 })
-const weekCount = computed(() => weekCells.value.filter((cell) => cell.marked).length)
+
+const monthCount = computed(() => monthCells.value.filter((cell) => cell.marked).length)
+
+const changeMonth = (delta: number) => {
+  if (!activeMonth.value || !currentMonth.value) return
+  const next = shiftYearMonth(activeMonth.value, delta)
+  if (next > currentMonth.value || next < '2000-01') return
+  activeMonth.value = next
+}
+
+const jumpToToday = () => {
+  if (!props.overview) return
+  activeMonth.value = props.overview.today.slice(0, 7)
+  selectedDate.value = props.overview.today
+}
+
+const toggleTodayCheckin = () => {
+  if (!props.overview) return
+  if (selectedDate.value === props.overview.today) {
+    selectedDate.value = null
+    return
+  }
+  jumpToToday()
+}
 
 const startEdit = () => {
   selectedMood.value = props.overview?.todayMoodTag || '专注'
@@ -213,49 +317,214 @@ const submit = () => {
 
 <style scoped>
 .checkin-card {
-  padding: 12px 20px 20px;
+  --calendar-accent: #208b78;
+  --calendar-accent-soft: color-mix(in srgb, #208b78 12%, var(--panel));
+  --calendar-accent-ring: color-mix(in srgb, #208b78 46%, var(--line));
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 22px 24px 20px;
   border-radius: 16px;
   background: var(--panel);
-}
-
-.checkin-card__head,
-.checkin-week-summary {
-  display: flex;
-  align-items: center;
+  box-shadow: var(--shadow);
 }
 
 .checkin-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 40px;
+  gap: 10px 12px;
+}
+
+.checkin-card__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.card-icon {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: color-mix(in srgb, #208b78 12%, var(--panel));
+  color: #208b78;
 }
 
 .checkin-card__head h2 {
   margin: 0;
   color: var(--text);
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
-.checkin-week-summary {
+.checkin-card__sub {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkin-card__sub strong {
+  color: #208b78;
+  font-weight: 600;
+}
+
+.checkin-card__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.checkin-month-nav {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
-  min-height: 34px;
+  height: 32px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.checkin-month-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
-.checkin-week-summary[aria-expanded='true'] svg {
-  transform: rotate(90deg);
+.checkin-month-btn:hover:not(:disabled) {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.checkin-month-btn:disabled {
+  color: var(--line-strong);
+  cursor: default;
+}
+
+.checkin-month-btn .is-flipped {
+  transform: rotate(180deg);
+}
+
+.checkin-month-label {
+  min-width: 74px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkin-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, #208b78 36%, var(--line));
+  border-radius: 9px;
+  background: color-mix(in srgb, #208b78 10%, var(--panel));
+  color: #1c7c6b;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.checkin-cta-btn:hover {
+  border-color: #208b78;
+  background: color-mix(in srgb, #208b78 16%, var(--panel));
+}
+
+.checkin-cta-btn.is-done {
+  border-color: var(--line);
+  background: var(--bg);
+  color: var(--text-secondary);
+}
+
+.checkin-cta-btn.is-done:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.checkin-card__calendar {
+  flex: 1 0 auto;
+}
+
+.checkin-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.checkin-footer-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkin-footer-stats strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.checkin-footer-stats i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.checkin-footer-milestone {
+  color: #208b78;
+  font-weight: 500;
+}
+
+.checkin-footer-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #208b78;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.checkin-footer-trigger:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .checkin-details {
-  margin-top: 14px;
-  padding-top: 14px;
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 
@@ -274,7 +543,7 @@ const submit = () => {
 }
 
 .checkin-history {
-  margin-top: 14px;
+  margin-top: 12px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -294,7 +563,7 @@ const submit = () => {
 
 .checkin-card__metrics {
   gap: 8px 18px;
-  margin: 12px 0 0;
+  margin: 10px 0 0;
 }
 
 .checkin-card__metrics dd {
@@ -309,7 +578,7 @@ const submit = () => {
 .checkin-history ol {
   display: grid;
   gap: 6px;
-  max-height: 220px;
+  max-height: 180px;
   overflow: auto;
   padding: 0;
   list-style: none;
@@ -336,7 +605,7 @@ const submit = () => {
 }
 
 .checkin-mood-pill {
-  height: 28px;
+  height: 27px;
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -357,9 +626,9 @@ const submit = () => {
 }
 
 .checkin-mood-pill.is-active {
-  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
-  background: var(--brand-light);
-  color: var(--brand);
+  border-color: color-mix(in srgb, #208b78 45%, var(--line));
+  background: color-mix(in srgb, #208b78 10%, var(--panel));
+  color: #1c7c6b;
   font-weight: 600;
 }
 
@@ -372,7 +641,7 @@ const submit = () => {
 .checkin-form__row input {
   flex: 1;
   min-width: 0;
-  height: 38px;
+  height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -384,8 +653,8 @@ const submit = () => {
 }
 
 .checkin-form__row input:focus {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 3px var(--brand-soft);
+  border-color: #208b78;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #208b78 14%, transparent);
 }
 
 .checkin-submit-btn {
@@ -393,12 +662,12 @@ const submit = () => {
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 15px;
-  border: 1px solid color-mix(in srgb, var(--brand) 44%, var(--line-strong));
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, #208b78 44%, var(--line-strong));
   border-radius: 10px;
-  background: var(--brand-light);
-  color: var(--brand);
+  background: color-mix(in srgb, #208b78 10%, var(--panel));
+  color: #1c7c6b;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -407,8 +676,8 @@ const submit = () => {
 }
 
 .checkin-submit-btn:hover:not(:disabled) {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+  border-color: #208b78;
+  background: color-mix(in srgb, #208b78 16%, var(--panel));
 }
 
 .checkin-submit-btn:disabled {
@@ -417,7 +686,7 @@ const submit = () => {
 }
 
 .checkin-cancel-btn {
-  height: 38px;
+  height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -454,8 +723,8 @@ const submit = () => {
   gap: 4px;
   padding: 2px 9px;
   border-radius: 999px;
-  background: var(--brand-light);
-  color: var(--brand);
+  background: color-mix(in srgb, #208b78 12%, var(--panel));
+  color: #1c7c6b;
   font-size: 12px;
   font-weight: 600;
 }
@@ -504,10 +773,11 @@ const submit = () => {
 .checkin-card__skeleton {
   display: grid;
   gap: 10px;
+  margin-top: 16px;
 }
 
 .checkin-card__skeleton span {
-  height: 44px;
+  height: 52px;
   border-radius: 10px;
 }
 
@@ -515,20 +785,18 @@ const submit = () => {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-top: 16px;
   color: var(--muted);
   font-size: 13px;
 }
 
 @media (max-width: 760px) {
   .checkin-card {
-    padding: 12px 16px;
-    border-radius: 14px;
+    padding: 18px 16px;
   }
-  .checkin-card__head {
-    min-height: 32px;
-  }
-  .checkin-card__head h2 {
-    font-size: 15px;
+  .checkin-card__controls {
+    width: 100%;
+    justify-content: space-between;
   }
   .checkin-form__row {
     flex-wrap: wrap;

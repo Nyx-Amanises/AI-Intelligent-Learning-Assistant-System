@@ -4,7 +4,7 @@
       <div class="today-plan-card__title-wrap">
         <span class="card-icon"><RichIcon name="calendar" :size="20" tone="inherit" /></span>
         <div>
-          <h2 id="today-plan-title">今日学习计划 · 日历打卡</h2>
+          <h2 id="today-plan-title">今日学习计划</h2>
           <p class="today-plan-card__sub">
             <template v-if="overview?.activePlan">
               {{ overview.activePlan.title }} · 距目标日 {{ overview.activePlan.daysRemaining }} 天
@@ -28,22 +28,6 @@
       <button type="button" class="text-link" @click="emit('reload')">重新加载</button>
     </div>
     <template v-else-if="overview?.activePlan">
-      <div class="today-plan-calendar" role="list" aria-label="近 7 天学习计划打卡日历">
-        <div
-          v-for="day in recentCalendarDays"
-          :key="day.date"
-          class="today-plan-calendar__day"
-          :class="{ 'is-today': day.date === todayDate, 'is-checked': day.checkedIn }"
-          role="listitem"
-          :title="`${day.date}：完成 ${day.completedCount}/${day.plannedCount} 项`"
-        >
-          <small>{{ day.date === todayDate ? '今' : formatWeekdayShort(day.date).replace('周', '') }}</small>
-          <span>{{ Number(day.date.slice(-2)) }}</span>
-          <i v-if="day.checkedIn" aria-hidden="true" />
-          <em v-else-if="day.plannedCount > 0" aria-hidden="true" />
-        </div>
-      </div>
-
       <div class="today-plan-progress">
         <div class="today-plan-card__bar">
           <span>
@@ -51,7 +35,7 @@
           </span>
           <span class="today-plan-card__bar-meta">
             <span class="meta-inline"><RichIcon name="clock" :size="14" tone="muted" />预计 {{ overview.todayEstimatedMinutes }} 分钟</span>
-            <span class="meta-inline meta-inline--brand"><RichIcon name="streak" :size="14" />连续打卡 {{ overview.streakDays }} 天</span>
+            <span class="meta-inline meta-inline--brand"><RichIcon name="checkin" :size="14" tone="inherit" />连续打卡 {{ overview.streakDays }} 天</span>
           </span>
         </div>
         <div class="today-plan-progress__track" aria-hidden="true">
@@ -91,8 +75,36 @@
       <p v-else class="today-plan-card__hint">今天暂无排期任务，可在学习计划页查看本周安排。</p>
     </template>
     <div v-else class="today-plan-card__empty">
-      <p>设定考试日期和每日学习时长，系统将自动拆解「读章节 → 复盘错题 → 刷专项小测」每日计划。</p>
-      <RouterLink to="/study-plan" class="text-link">去创建学习计划<AppIcon name="arrow-right" :size="14" /></RouterLink>
+      <p class="today-plan-card__lead">设定目标日期与每日学习时长，AI 自动排期并追踪完成进度：</p>
+      <ol class="today-plan-steps" aria-label="每日备考闭环">
+        <li>
+          <span class="today-plan-steps__num">01</span>
+          <div>
+            <strong>精读核心章节</strong>
+            <small>按资料目录分天推进重点内容</small>
+          </div>
+        </li>
+        <li>
+          <span class="today-plan-steps__num">02</span>
+          <div>
+            <strong>复盘高频错题</strong>
+            <small>结合间隔复习巩固薄弱知识点</small>
+          </div>
+        </li>
+        <li>
+          <span class="today-plan-steps__num">03</span>
+          <div>
+            <strong>完成专项小测</strong>
+            <small>及时检验掌握度并同步打卡记录</small>
+          </div>
+        </li>
+      </ol>
+      <div class="today-plan-card__empty-foot">
+        <RouterLink to="/study-plan" class="today-plan-create-btn">
+          <span>去创建学习计划</span>
+          <AppIcon name="arrow-right" :size="14" />
+        </RouterLink>
+      </div>
     </div>
   </section>
 </template>
@@ -103,12 +115,7 @@ import { RouterLink } from 'vue-router'
 import type { StudyPlanTaskItem, StudyPlanTodayOverview } from '@/api/modules/studyPlan'
 import AppIcon from '@/components/AppIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
-import {
-  formatTaskActionLabel,
-  formatTaskTypeLabel,
-  formatWeekdayShort,
-  localIsoDate
-} from '@/components/plan/studyPlanHelpers'
+import { formatTaskActionLabel, formatTaskTypeLabel } from '@/components/plan/studyPlanHelpers'
 
 const props = defineProps<{
   loading: boolean
@@ -122,17 +129,6 @@ const emit = defineEmits<{
   'toggle-task': [task: StudyPlanTaskItem]
 }>()
 
-const todayDate = localIsoDate(0)
-
-const recentCalendarDays = computed(() => {
-  const days = props.overview?.calendarDays || []
-  if (days.length <= 7) return days
-  const todayIndex = days.findIndex((item) => item.date === todayDate)
-  if (todayIndex === -1) return days.slice(0, 7)
-  const start = Math.max(0, Math.min(days.length - 7, todayIndex - 3))
-  return days.slice(start, start + 7)
-})
-
 const progressPercent = computed(() => {
   const total = props.overview?.todayTotalTasks || 0
   if (!total) return 0
@@ -144,6 +140,7 @@ const progressPercent = computed(() => {
 .today-plan-card {
   display: flex;
   flex-direction: column;
+  height: 100%;
   padding: 22px 24px 20px;
   border-radius: 16px;
   box-shadow: var(--shadow);
@@ -188,54 +185,6 @@ const progressPercent = computed(() => {
   min-height: 32px;
   color: #238697;
   font-size: 13px;
-}
-.today-plan-calendar {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 16px;
-  padding: 10px;
-  border: 1px solid color-mix(in srgb, #238697 16%, var(--line));
-  border-radius: 12px;
-  background: color-mix(in srgb, #238697 6%, var(--panel));
-}
-.today-plan-calendar__day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 7px 2px;
-  border-radius: 9px;
-}
-.today-plan-calendar__day small {
-  color: var(--muted);
-  font-size: 11px;
-}
-.today-plan-calendar__day span {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.today-plan-calendar__day.is-today {
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px #238697;
-}
-.today-plan-calendar__day.is-today small,
-.today-plan-calendar__day.is-today span {
-  color: #238697;
-}
-.today-plan-calendar__day i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #238697;
-}
-.today-plan-calendar__day em {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--line-strong);
 }
 .today-plan-progress {
   margin-top: 16px;
@@ -284,6 +233,7 @@ const progressPercent = computed(() => {
   transition: width 0.35s var(--ease-out);
 }
 .today-plan-card__list {
+  flex: 1 0 auto;
   margin: 14px 0 0;
   padding: 0;
   list-style: none;
@@ -371,29 +321,95 @@ const progressPercent = computed(() => {
   border-color: var(--brand);
   background: var(--brand-light);
 }
-.today-plan-card__empty,
+.today-plan-card__empty {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  margin-top: 16px;
+}
+.today-plan-card__lead {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.today-plan-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.today-plan-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg);
+}
+.today-plan-steps__num {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #238697 12%, var(--panel));
+  color: #238697;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.today-plan-steps strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.today-plan-steps small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.today-plan-card__empty-foot {
+  margin-top: auto;
+  padding-top: 14px;
+}
+.today-plan-create-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid color-mix(in srgb, #238697 30%, var(--line));
+  border-radius: 11px;
+  background: color-mix(in srgb, #238697 7%, var(--panel));
+  color: #1f7888;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+.today-plan-create-btn:hover {
+  border-color: color-mix(in srgb, #238697 56%, var(--line));
+  background: color-mix(in srgb, #238697 13%, var(--panel));
+}
 .today-plan-card__hint {
   margin-top: 14px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: color-mix(in srgb, #238697 6.5%, var(--panel));
+  background: var(--bg);
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.7;
-}
-.today-plan-card__empty p {
-  margin: 0 0 10px;
-}
-.today-plan-card__empty .text-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--panel);
-  color: #238697;
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
 }
 .today-plan-card__loading {
   display: grid;

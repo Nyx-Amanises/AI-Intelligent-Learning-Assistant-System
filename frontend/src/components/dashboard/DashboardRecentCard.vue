@@ -28,7 +28,14 @@
       <ul class="recent-card__list">
         <li v-for="item in materials" :key="item.id">
           <RouterLink :to="materialRoute(item.id)" class="recent-card__row">
-            <MaterialTypeBadge :type="item.materialType" :filename="item.title" :size="38" />
+            <MaterialCover
+              v-if="item.coverUrl"
+              class="recent-card__cover"
+              :material-id="item.id"
+              :title="item.title"
+              :cover-url="item.coverUrl"
+            />
+            <MaterialTypeBadge v-else :type="item.materialType" :filename="item.title" :size="38" />
             <span class="recent-card__text">
               <strong :title="item.title">{{ item.title }}</strong>
               <small>{{ rowMeta(item) }}</small>
@@ -42,10 +49,12 @@
           </RouterLink>
         </li>
       </ul>
-      <RouterLink :to="uploadRoute" class="recent-card__add">
-        <RichIcon name="upload" :size="18" tone="inherit" class="recent-card__add-icon" />
-        <span><strong>添加学习资料</strong><small>PDF、Word、TXT 或粘贴文字</small></span>
-      </RouterLink>
+      <div class="recent-card__foot">
+        <RouterLink :to="uploadRoute" class="recent-card__add">
+          <RichIcon name="upload" :size="17" tone="inherit" class="recent-card__add-icon" />
+          <span><strong>添加学习资料</strong><small>PDF、Word、TXT 或粘贴文字</small></span>
+        </RouterLink>
+      </div>
     </template>
     <p v-if="error && materials.length" class="recent-card__stale" role="status">
       刷新失败，显示的是上次加载的内容。<button type="button" @click="emit('reload')">重试</button>
@@ -57,6 +66,7 @@
 import { RouterLink } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
+import MaterialCover from '@/components/resources/MaterialCover.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import type { MaterialPageItem } from '@/api/modules/material'
@@ -76,6 +86,9 @@ const rowMeta = (item: MaterialPageItem) =>
 
 <style scoped>
 .recent-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   padding: 22px 24px 20px;
   border-radius: 16px;
   box-shadow: var(--shadow);
@@ -121,6 +134,7 @@ const rowMeta = (item: MaterialPageItem) =>
   font-size: 13px;
 }
 .recent-card__list {
+  flex: 1 0 auto;
   margin: 0 -8px;
   padding: 0;
   list-style: none;
@@ -129,12 +143,17 @@ const rowMeta = (item: MaterialPageItem) =>
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 56px;
-  padding: 9px 8px;
+  min-height: 58px;
+  padding: 8px;
   border-radius: 10px;
+  transition: background-color var(--duration-fast) ease;
 }
 a.recent-card__row:hover {
   background: var(--panel-hover);
+}
+.recent-card__cover {
+  --resource-cover-width: 34px;
+  border-radius: 4px;
 }
 .recent-card__text {
   display: grid;
@@ -164,15 +183,20 @@ a.recent-card__row:hover strong {
 a.recent-card__row:hover .recent-card__go {
   transform: translateX(2px);
 }
+.recent-card__foot {
+  margin-top: auto;
+  padding-top: 12px;
+}
 .recent-card__add {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 11px 13px;
-  border: 1px dashed color-mix(in srgb, #ad691d 32%, var(--line-strong));
-  border-radius: 12px;
-  background: color-mix(in srgb, #ad691d 6.5%, var(--panel));
+  justify-content: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 11px;
+  background: var(--bg);
   color: var(--text-secondary);
   font-size: 13px;
   transition:
@@ -181,7 +205,7 @@ a.recent-card__row:hover .recent-card__go {
     color var(--duration-fast) ease;
 }
 .recent-card__add-icon {
-  color: #ad691d;
+  color: var(--brand);
 }
 .recent-card__add span {
   display: flex;
@@ -198,12 +222,12 @@ a.recent-card__row:hover .recent-card__go {
   font-size: 12px;
 }
 .recent-card__add:hover {
-  border-color: #ad691d;
-  background: color-mix(in srgb, #ad691d 12%, var(--panel));
-  color: #ad691d;
+  border-color: var(--brand);
+  background: var(--brand-light);
+  color: var(--brand);
 }
 .recent-card__add:hover strong {
-  color: #ad691d;
+  color: var(--brand);
 }
 .recent-card__skeleton-badge {
   flex: 0 0 36px;

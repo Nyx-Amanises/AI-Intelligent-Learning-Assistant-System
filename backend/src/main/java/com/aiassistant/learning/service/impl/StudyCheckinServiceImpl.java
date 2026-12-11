@@ -126,6 +126,21 @@ public class StudyCheckinServiceImpl implements StudyCheckinService {
                     .build());
         }
 
+        List<DailyCheckinDayVO> checkinDays = new ArrayList<>(byDate.size());
+        Set<LocalDate> seen = new HashSet<>();
+        for (StudyCheckin item : records) {
+            if (item == null || item.getCheckinDate() == null || !seen.add(item.getCheckinDate())) {
+                continue;
+            }
+            checkinDays.add(DailyCheckinDayVO.builder()
+                    .date(item.getCheckinDate())
+                    .checkedIn(true)
+                    .today(item.getCheckinDate().equals(today))
+                    .moodTag(item.getMoodTag())
+                    .studyNote(item.getStudyNote())
+                    .build());
+        }
+
         return DailyCheckinOverviewVO.builder()
                 .today(today)
                 .checkedInToday(checkedInToday)
@@ -137,6 +152,7 @@ public class StudyCheckinServiceImpl implements StudyCheckinService {
                 .totalDays(dateSet.size())
                 .milestoneLabel(resolveMilestone(currentStreak, dateSet.size()))
                 .recentDays(recentDays)
+                .checkinDays(checkinDays)
                 .build();
     }
 

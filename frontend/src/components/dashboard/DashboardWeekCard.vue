@@ -57,7 +57,9 @@
           <dd>{{ attempts }} 题</dd>
         </div>
       </dl>
-      <p v-if="!totalCount" class="week-card__hint">完成练习后，这里会显示学习趋势。</p>
+      <p class="week-card__hint">
+        {{ totalCount ? `近 7 天累计完成 ${totalCount} 次练习，继续保持每日节奏。` : '完成一次练习后，这里会自动绘制 7 天学习趋势。' }}
+      </p>
     </template>
   </section>
 </template>
@@ -122,6 +124,7 @@ const chartLabel = computed(
 .week-card {
   display: flex;
   flex-direction: column;
+  height: 100%;
   padding: 22px 24px 20px;
   border-radius: 16px;
   box-shadow: var(--shadow);
@@ -187,6 +190,8 @@ const chartLabel = computed(
 }
 .week-card__chart {
   display: grid;
+  flex: 1 0 auto;
+  align-items: end;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
   margin-top: 18px;
@@ -218,7 +223,7 @@ const chartLabel = computed(
   align-items: flex-end;
   justify-content: center;
   width: 100%;
-  height: 82px;
+  height: 98px;
   padding-bottom: 2px;
   border-bottom: 1px solid var(--line);
 }
@@ -285,9 +290,11 @@ const chartLabel = computed(
 }
 .week-card__hint {
   margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 12.5px;
+  line-height: 1.6;
 }
 .week-card__loading {
   display: grid;

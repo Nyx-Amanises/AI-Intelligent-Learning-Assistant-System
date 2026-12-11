@@ -19,6 +19,7 @@ export interface DailyCheckinOverview {
   totalDays: number
   milestoneLabel: string
   recentDays: DailyCheckinDay[]
+  checkinDays?: DailyCheckinDay[]
 }
 
 export interface DailyCheckinPayload {

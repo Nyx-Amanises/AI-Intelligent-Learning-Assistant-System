@@ -8,3 +8,22 @@ export function calendarWeekDates(today: string): string[] {
     return date
   })
 }
+
+/** Monday-aligned full calendar month cells ('' for leading blank slots) for YYYY-MM. */
+export function calendarMonthDates(yearMonth: string): string[] {
+  const [year, month] = yearMonth.split('-').map(Number)
+  const firstDay = new Date(Date.UTC(year, month - 1, 1))
+  const leadingBlanks = (firstDay.getUTCDay() + 6) % 7
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return [
+    ...Array<string>(leadingBlanks).fill(''),
+    ...Array.from({ length: daysInMonth }, (_, index) => `${yearMonth}-${String(index + 1).padStart(2, '0')}`)
+  ]
+}
+
+/** Shift a YYYY-MM string by delta months using UTC math. */
+export function shiftYearMonth(yearMonth: string, delta: number): string {
+  const [year, month] = yearMonth.split('-').map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1 + delta, 1))
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`
+}

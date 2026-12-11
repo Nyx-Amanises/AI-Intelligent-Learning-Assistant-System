@@ -55,11 +55,17 @@
       </div>
     </section>
 
-    <!-- 清爽素雅快捷入口（无花哨底色） -->
+    <!-- 清爽素雅快捷入口 -->
     <nav class="quick-strip" aria-label="高频学习入口">
-      <RouterLink v-for="entry in quickEntries" :key="entry.path" :to="entry.to" class="quick-pill surface">
+      <RouterLink
+        v-for="entry in quickEntries"
+        :key="entry.path"
+        :to="entry.to"
+        class="quick-pill surface"
+        :class="`quick-pill--${entry.palette}`"
+      >
         <span class="quick-pill__icon">
-          <RichIcon :name="entry.icon" :size="20" tone="muted" />
+          <RichIcon :name="entry.icon" :size="20" tone="inherit" />
         </span>
         <span class="quick-pill__text">
           <strong>{{ entry.label }}</strong>
@@ -71,85 +77,84 @@
       </RouterLink>
     </nav>
 
-    <!-- 非对称双栏学习工作台 -->
+    <!-- 严格对齐的双栏学习工作台（按行等高对齐） -->
     <div class="desk-grid">
-      <div class="desk-col">
-        <DashboardCheckinCard
-          class="reveal"
-          style="--i: 0"
-          :loading="checkinState.loading"
-          :error="checkinState.error"
-          :submitting="checkinSubmitting"
-          :overview="checkinOverview"
-          @reload="loadCheckinOverview"
-          @checkin="handleDailyCheckin"
-        />
-        <DashboardTodayPlanCard
-          class="reveal"
-          style="--i: 1"
-          :loading="planState.loading"
-          :error="planState.error"
-          :overview="planOverview"
-          :toggling-task-id="togglingPlanTaskId"
-          @reload="loadPlanOverview"
-          @toggle-task="handleTogglePlanTask"
-        />
-      </div>
+      <DashboardCheckinCard
+        class="desk-card reveal"
+        style="--i: 0"
+        :loading="checkinState.loading"
+        :error="checkinState.error"
+        :submitting="checkinSubmitting"
+        :overview="checkinOverview"
+        @reload="loadCheckinOverview"
+        @checkin="handleDailyCheckin"
+      />
 
-      <div class="desk-col">
-        <DashboardWeekCard
-          class="reveal"
-          style="--i: 1"
-          :loading="weekState.loading"
-          :error="weekState.error"
-          :points="weekPoints"
-          :accuracy-rate="week?.averageAccuracyRate || 0"
-          :study-seconds="week?.totalStudySeconds || 0"
-          :attempts="week?.totalQuestionAttempts || 0"
-          @reload="loadWeek"
-        />
-        <DashboardRecentCard
-          class="reveal"
-          style="--i: 2"
-          :loading="materialsState.loading"
-          :error="materialsState.error"
-          :materials="materials"
-          :total="materialTotal"
-          @reload="loadMaterials"
-        />
-        <section
-          v-if="weakPoints.length"
-          class="weak-mini surface reveal"
-          style="--i: 3"
-          aria-labelledby="weak-mini-title"
-        >
-          <header class="weak-mini__head">
-            <div class="weak-mini__title-wrap">
-              <span class="card-icon-badge card-icon-badge--coral"><RichIcon name="target" :size="20" tone="inherit" /></span>
-              <div>
-                <h2 id="weak-mini-title">近期薄弱知识点</h2>
-                <p>根据练习作答掌握度自动排序</p>
-              </div>
+      <DashboardWeekCard
+        class="desk-card reveal"
+        style="--i: 1"
+        :loading="weekState.loading"
+        :error="weekState.error"
+        :points="weekPoints"
+        :accuracy-rate="week?.averageAccuracyRate || 0"
+        :study-seconds="week?.totalStudySeconds || 0"
+        :attempts="week?.totalQuestionAttempts || 0"
+        @reload="loadWeek"
+      />
+
+      <DashboardTodayPlanCard
+        class="desk-card reveal"
+        style="--i: 2"
+        :loading="planState.loading"
+        :error="planState.error"
+        :overview="planOverview"
+        :toggling-task-id="togglingPlanTaskId"
+        @reload="loadPlanOverview"
+        @toggle-task="handleTogglePlanTask"
+      />
+
+      <DashboardRecentCard
+        class="desk-card reveal"
+        style="--i: 3"
+        :loading="materialsState.loading"
+        :error="materialsState.error"
+        :materials="materials"
+        :total="materialTotal"
+        @reload="loadMaterials"
+      />
+
+      <section
+        v-if="weakPoints.length"
+        class="weak-mini surface reveal"
+        style="--i: 4"
+        aria-labelledby="weak-mini-title"
+      >
+        <header class="weak-mini__head">
+          <div class="weak-mini__title-wrap">
+            <span class="card-icon-badge card-icon-badge--coral"><RichIcon name="target" :size="20" tone="inherit" /></span>
+            <div>
+              <h2 id="weak-mini-title">近期薄弱知识点</h2>
+              <p>根据练习作答掌握度自动排序</p>
             </div>
-            <RouterLink to="/mastery" class="text-link">去强化<AppIcon name="arrow-right" :size="14" /></RouterLink>
-          </header>
-          <ul class="weak-mini__list">
-            <li
-              v-for="item in weakPoints"
-              :key="String(item.materialId || 0) + '-' + item.knowledgePoint"
-              class="weak-mini__item"
-            >
-              <div class="weak-mini__top">
-                <strong :title="item.knowledgePoint">{{ item.knowledgePoint }}</strong>
-                <span>掌握 {{ item.masteryPercent }}%</span>
-              </div>
-              <div class="weak-mini__track" aria-hidden="true">
-                <i :class="{ 'is-warn': item.masteryPercent < 60 }" :style="{ width: `${item.masteryPercent}%` }" />
-              </div>
-            </li>
-          </ul>
-        </section>
-      </div>
+          </div>
+          <RouterLink to="/mastery" class="text-link">去强化<AppIcon name="arrow-right" :size="14" /></RouterLink>
+        </header>
+        <ul class="weak-mini__list">
+          <li
+            v-for="item in weakPoints"
+            :key="String(item.materialId || 0) + '-' + item.knowledgePoint"
+            class="weak-mini__item"
+          >
+            <div class="weak-mini__top">
+              <strong :title="item.knowledgePoint">{{ item.knowledgePoint }}</strong>
+              <span>掌握 {{ item.masteryPercent }}%</span>
+            </div>
+            <div class="weak-mini__track" aria-hidden="true">
+              <i :class="{ 'is-warn': item.masteryPercent < 60 }" :style="{ width: `${item.masteryPercent}%` }" />
+            </div>
+          </li>
+        </ul>
+      </section>
     </div>
   </div>
 </template>
@@ -760,10 +765,29 @@ onUnmounted(() => {
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--bg);
   color: var(--text-secondary);
+}
+
+.quick-pill--blue .quick-pill__icon {
+  background: color-mix(in srgb, #4075d6 11%, var(--panel));
+  color: #4075d6;
+}
+
+.quick-pill--mint .quick-pill__icon {
+  background: color-mix(in srgb, #208b78 11%, var(--panel));
+  color: #208b78;
+}
+
+.quick-pill--amber .quick-pill__icon {
+  background: color-mix(in srgb, #ad691d 11%, var(--panel));
+  color: #ad691d;
+}
+
+.quick-pill--teal .quick-pill__icon {
+  background: color-mix(in srgb, #238697 11%, var(--panel));
+  color: #238697;
 }
 
 .quick-pill__text {
@@ -808,23 +832,21 @@ onUnmounted(() => {
   transform: translateX(2px);
 }
 
-/* 非对称双栏 */
+/* 按行等高对齐的双栏工作台 */
 .desk-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
-  align-items: start;
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  align-items: stretch;
+  gap: 20px;
 }
 
-.desk-col {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
+.desk-card {
   min-width: 0;
 }
 
-/* 右侧紧凑薄弱知识点卡片 */
+/* 底部通栏薄弱知识点卡片（3 列均衡排布） */
 .weak-mini {
+  grid-column: 1 / -1;
   padding: 20px 24px 20px;
   border-radius: 16px;
   box-shadow: var(--shadow);
@@ -870,9 +892,9 @@ onUnmounted(() => {
 }
 
 .weak-mini__list {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -881,7 +903,11 @@ onUnmounted(() => {
 .weak-mini__item {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
 }
 
 .weak-mini__top {
@@ -951,12 +977,15 @@ onUnmounted(() => {
   .quick-pill__arrow {
     display: none;
   }
-  .desk-grid,
-  .desk-col {
+  .desk-grid {
     gap: 16px;
   }
   .weak-mini {
     padding: 18px 16px;
+  }
+  .weak-mini__list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
   }
 }
 </style>
