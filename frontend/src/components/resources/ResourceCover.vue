@@ -113,16 +113,9 @@ const props = defineProps<{
   coverUrl?: string | null
 }>()
 
-// OpenStax's print distributor identifies editions by ISBN. Green Tea Press links
-// the other covers from each edition's book page. Keep the local image as a fallback.
-const printCovers = 'https://he.kendallhunt.com/sites/default/files/product_images_small/'
+// OpenStax 教材封面已直接从原书 PDF 第 1 页生成并托管于本地 /open-books/*/cover.webp。
+// Green Tea Press 的 LaTeX 版 PDF 首页为素白扉页，优先尝试彩色官方封面，失败时自动回退本地 PDF 首页。
 const publisherCovers: Record<string, string> = {
-  '/open-books/university-physics-volume-1/cover.webp': printCovers + 'University_Physics.jpg', // 9781506698175
-  '/open-books/university-physics-volume-2/cover.webp': printCovers + 'University_Physics2.jpg', // 9781506698168
-  '/open-books/university-physics-volume-3/cover.webp': printCovers + '1501697.jpg', // 9781506698250
-  '/open-books/openstax-writing-guide/cover.webp': printCovers + '1501337.jpg', // 9781711494869
-  '/open-books/openstax-psychology-2e/cover.webp': printCovers + '1501719.jpg', // 9781975076443
-  '/open-books/openstax-economics-3e/cover.webp': printCovers + '1509380.jpg', // 9781711471464
   '/open-books/think-java-2e/cover.webp': 'https://greenteapress.com/wp/wp-content/uploads/2020/06/think_java_covr_large-229x300.png',
   '/open-books/think-complexity-2e/cover.webp': 'https://greenteapress.com/wp/wp-content/uploads/2018/09/think_complexity_2e.jpg',
   '/open-books/think-dsp/cover.webp': 'https://greenteapress.com/wp/wp-content/uploads/2016/01/think_dsp_cover-229x300.jpg',
@@ -192,6 +185,7 @@ const kindLabel = computed(() => kindLabels[props.resourceKind ?? ''] ?? '学习
   aspect-ratio: 3 / 4;
   overflow: hidden;
   border-radius: 5px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 85%, transparent);
   font-family: var(--font-sans, sans-serif);
 }
 
@@ -205,7 +199,8 @@ const kindLabel = computed(() => kindLabels[props.resourceKind ?? ''] ?? '学习
 }
 
 .resource-cover__image {
-  object-fit: contain;
+  object-fit: cover;
+  background: #fff;
   opacity: 0;
 }
 

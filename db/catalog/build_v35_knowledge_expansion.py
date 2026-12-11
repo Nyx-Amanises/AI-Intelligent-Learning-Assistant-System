@@ -1103,8 +1103,9 @@ def main():
     ]
 
     for slug, subject, title, subtitle, author, tag in EXISTING_OPENSTAX_COVERS:
+        pdf_path = OPEN_BOOKS / slug / 'book.pdf'
         cover_path = OPEN_BOOKS / slug / 'cover.webp'
-        generate_cover(cover_path, subject, title, subtitle, author, tag)
+        render_first_page(pdf_path, cover_path)
         doc_url = f'/open-books/{slug}/book.pdf'
         cov_url = f'/open-books/{slug}/cover.webp'
         statements.append(
