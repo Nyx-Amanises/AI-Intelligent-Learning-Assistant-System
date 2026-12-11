@@ -26,6 +26,7 @@ export interface ResourceVO {
   coverUrl?: string | null
   documentUrl?: string | null
   pageCount?: number | null
+  contentLength?: number | null
   sourceName: string
   sourceUrl?: string
   author: string

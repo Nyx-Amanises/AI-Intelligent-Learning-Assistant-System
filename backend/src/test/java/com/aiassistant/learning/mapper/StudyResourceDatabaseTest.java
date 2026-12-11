@@ -87,6 +87,11 @@ class StudyResourceDatabaseTest {
                         "/db/migration/V27__add_hosted_book_document.sql")), StandardCharsets.UTF_8)) {
             RunScript.execute(connection, migration);
         }
+        try (Connection connection = dataSource.getConnection();
+                var migration = new InputStreamReader(Objects.requireNonNull(getClass().getResourceAsStream(
+                        "/db/migration/V37__add_resource_full_char_count.sql")), StandardCharsets.UTF_8)) {
+            RunScript.execute(connection, migration);
+        }
         configuration.addMapper(StudyResourceMapper.class);
         configuration.addMapper(StudyResourceUserMapper.class);
         configuration.addMapper(StudyMaterialMapper.class);

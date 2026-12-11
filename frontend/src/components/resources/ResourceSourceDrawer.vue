@@ -142,7 +142,7 @@
       </template>
     </PdfBookReader>
 
-    <!-- 站内全文/Markdown 沉浸式阅读器（不跳外链） -->
+    <!-- 站内全文/Markdown 沉浸式阅读器（支持大体积完整典籍按章节流畅翻阅，不跳外链） -->
     <div v-else-if="isReadingView && hasInlineText" ref="textReaderRef" class="resource-text-reader">
       <header class="resource-text-reader__bar">
         <div class="resource-text-reader__left">
@@ -155,11 +155,45 @@
           >
             <MobileIcon name="back" :size="22" />
           </button>
+          <button
+            v-if="chapters.length > 1"
+            type="button"
+            class="reader-toc-btn"
+            :class="{ 'is-active': tocOpen }"
+            aria-label="展开目录"
+            @click="tocOpen = !tocOpen"
+          >
+            <span>目录</span>
+            <small>{{ currentChapterIndex + 1 }}/{{ chapters.length }}</small>
+          </button>
           <h2 class="resource-text-reader__title" :title="detail.title">{{ detail.title }}</h2>
           <span v-if="detail.subject" class="resource-text-reader__badge">{{ detail.subject }}</span>
         </div>
 
         <div class="resource-text-reader__actions">
+          <a
+            v-if="fullTextUrl"
+            class="reader-action-btn"
+            aria-label="下载完整文本"
+            title="下载完整文本"
+            :href="fullTextUrl"
+            :download="`${detail.title}.txt`"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5" />
+            </svg>
+          </a>
+
           <button
             v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
             type="button"
@@ -232,39 +266,99 @@
         </div>
       </header>
 
-      <div class="resource-text-reader__scroll">
-        <article
-          class="resource-text-reader__sheet"
-          :data-ai-source-title="detail.title"
-          :data-ai-source-id="detail.id"
-          data-ai-source-type="resource"
-        >
-          <header class="resource-text-reader__hero">
-            <ResourceCover
-              class="resource-text-reader__cover"
-              :subject="detail.subject"
-              :title="detail.title"
-              :resource-kind="detail.resourceKind"
-              :cover-url="detail.coverUrl"
-            />
-            <div class="resource-text-reader__meta">
-              <h1>{{ detail.title }}</h1>
-              <p class="resource-text-reader__byline">
-                <span v-if="detail.author">{{ detail.author }}</span>
-                <span v-if="detail.publisher">{{ detail.publisher }}</span>
-                <span v-if="detail.estimatedMinutes">{{ `约 ${detail.estimatedMinutes} 分钟` }}</span>
-              </p>
-              <p v-if="detail.summary" class="resource-text-reader__summary">{{ detail.summary }}</p>
-              <ul v-if="detail.knowledgePoints?.length" class="resource-text-reader__tags" aria-label="核心知识点">
-                <li v-for="point in detail.knowledgePoints.slice(0, 8)" :key="point">{{ point }}</li>
-              </ul>
-            </div>
-          </header>
-
-          <div class="resource-text-reader__content">
-            <LearningNoteContent :text="detail.contentText" />
+      <div class="resource-text-reader__workspace">
+        <aside v-if="tocOpen && chapters.length > 1" class="resource-text-reader__toc" aria-label="章节目录">
+          <div class="resource-text-reader__toc-head">
+            <strong>目录（共 {{ chapters.length }} 节）</strong>
+            <button type="button" class="reader-action-btn" aria-label="关闭目录" @click="tocOpen = false">
+              <AppIcon name="close" :size="15" />
+            </button>
           </div>
-        </article>
+          <ol class="resource-text-reader__toc-list">
+            <li v-for="(chapter, idx) in chapters" :key="`${idx}-${chapter.title}`">
+              <button
+                type="button"
+                :class="{ 'is-active': idx === currentChapterIndex }"
+                @click="selectChapter(idx)"
+              >
+                <span>{{ idx + 1 }}.</span>
+                <em>{{ chapter.title }}</em>
+              </button>
+            </li>
+          </ol>
+        </aside>
+
+        <div ref="textScrollRef" class="resource-text-reader__scroll">
+          <div v-if="fullTextLoading" class="resource-text-reader__loading" role="status">
+            <span class="skeleton resource-skeleton-title" />
+            <span class="skeleton resource-skeleton-line" />
+            <span class="skeleton resource-skeleton-line" />
+            <p>正在加载完整全文…</p>
+          </div>
+
+          <EmptyState v-else-if="fullTextError" class="resource-empty" variant="error" title="完整全文加载失败">
+            <el-button class="resource-soft-button" @click="loadFullText">重新加载</el-button>
+          </EmptyState>
+
+          <article
+            v-else
+            class="resource-text-reader__sheet"
+            :data-ai-source-title="detail.title"
+            :data-ai-source-id="detail.id"
+            data-ai-source-type="resource"
+          >
+            <header v-if="currentChapterIndex === 0" class="resource-text-reader__hero">
+              <ResourceCover
+                class="resource-text-reader__cover"
+                :subject="detail.subject"
+                :title="detail.title"
+                :resource-kind="detail.resourceKind"
+                :cover-url="detail.coverUrl"
+              />
+              <div class="resource-text-reader__meta">
+                <h1>{{ detail.title }}</h1>
+                <p class="resource-text-reader__byline">
+                  <span v-if="detail.author">{{ detail.author }}</span>
+                  <span v-if="detail.publisher">{{ detail.publisher }}</span>
+                  <span v-if="volumeLabel">{{ volumeLabel }}</span>
+                </p>
+                <p v-if="detail.summary" class="resource-text-reader__summary">{{ detail.summary }}</p>
+                <ul v-if="detail.knowledgePoints?.length" class="resource-text-reader__tags" aria-label="核心知识点">
+                  <li v-for="point in detail.knowledgePoints.slice(0, 8)" :key="point">{{ point }}</li>
+                </ul>
+              </div>
+            </header>
+
+            <div v-if="chapters.length > 1" class="resource-text-reader__chapter-bar">
+              <span>当前：<strong>{{ activeChapter?.title }}</strong></span>
+              <small>第 {{ currentChapterIndex + 1 }} / {{ chapters.length }} 节</small>
+            </div>
+
+            <div class="resource-text-reader__content">
+              <LearningNoteContent :text="activeChapter?.content || ''" />
+            </div>
+
+            <nav v-if="chapters.length > 1" class="resource-text-reader__pager" aria-label="章节切换">
+              <button
+                type="button"
+                class="reader-pager-btn"
+                :disabled="currentChapterIndex <= 0"
+                @click="selectChapter(currentChapterIndex - 1)"
+              >
+                ← 上一节
+              </button>
+              <span class="reader-pager-info">{{ currentChapterIndex + 1 }} / {{ chapters.length }}</span>
+              <button
+                type="button"
+                class="reader-pager-btn"
+                :disabled="currentChapterIndex >= chapters.length - 1"
+                @click="selectChapter(currentChapterIndex + 1)"
+              >
+                下一节 →
+              </button>
+            </nav>
+          </article>
+        </div>
       </div>
     </div>
 
@@ -458,8 +552,11 @@ import {
   allowHttpsUrl,
   formatLicenseLabel,
   formatReadingLabel,
+  formatResourceVolume,
   isOpenStaxSourceUrl,
-  resolveOpenBookPdfUrl
+  resolveOpenBookPdfUrl,
+  resolveOpenBookTextUrl,
+  splitTextIntoChapters
 } from './resourceHelpers'
 
 const ROOT_SCROLL_LOCK_CLASS = 'resource-reader-scroll-lock'
@@ -501,6 +598,13 @@ const readerPage = computed({
 const bookInfoVisible = ref(false)
 const readingProgress = ref(0)
 const textReaderRef = ref<HTMLElement>()
+const textScrollRef = ref<HTMLElement>()
+const fullTextBody = ref('')
+const fullTextLoading = ref(false)
+const fullTextError = ref(false)
+const currentChapterIndex = ref(0)
+const tocOpen = ref(false)
+let fullTextAbort: AbortController | null = null
 const { createNote, visible: noteVisible } = useNoteWorkspace()
 
 const allowNoteFocus = (event: Event) => {
@@ -508,13 +612,81 @@ const allowNoteFocus = (event: Event) => {
 }
 
 const documentUrl = computed(() => resolveOpenBookPdfUrl(props.detail?.documentUrl))
+const fullTextUrl = computed(() => resolveOpenBookTextUrl(props.detail?.documentUrl))
 const hasInlineText = computed(() =>
-  Boolean(!documentUrl.value && props.detail?.resourceType === 'INTERNAL' && props.detail?.contentText?.trim())
+  Boolean(
+    !documentUrl.value &&
+      props.detail?.resourceType === 'INTERNAL' &&
+      (fullTextUrl.value || props.detail?.contentText?.trim())
+  )
 )
 const canReadInline = computed(() => Boolean(documentUrl.value || hasInlineText.value))
 const isOpenStaxBook = computed(() => isOpenStaxSourceUrl(props.detail?.sourceUrl))
 const isReadingView = computed(() =>
   Boolean(!props.loading && !props.error && props.detail && canReadInline.value && !bookInfoVisible.value)
+)
+const volumeLabel = computed(() => (props.detail ? formatResourceVolume(props.detail)?.label || '' : ''))
+const activeTextSource = computed(() => (fullTextUrl.value ? fullTextBody.value : props.detail?.contentText || ''))
+const chapters = computed(() => splitTextIntoChapters(activeTextSource.value))
+const activeChapter = computed(() => chapters.value[currentChapterIndex.value] ?? chapters.value[0])
+
+const selectChapter = (index: number) => {
+  if (index < 0 || index >= chapters.value.length) return
+  currentChapterIndex.value = index
+  if (window.innerWidth <= 960) tocOpen.value = false
+  if (textScrollRef.value) textScrollRef.value.scrollTop = 0
+}
+
+const loadFullText = async () => {
+  fullTextAbort?.abort()
+  fullTextAbort = null
+  const url = fullTextUrl.value
+  if (!url || !props.modelValue) {
+    fullTextBody.value = ''
+    fullTextLoading.value = false
+    fullTextError.value = false
+    return
+  }
+  const controller = new AbortController()
+  fullTextAbort = controller
+  fullTextLoading.value = true
+  fullTextError.value = false
+  fullTextBody.value = ''
+  currentChapterIndex.value = 0
+  try {
+    const resp = await fetch(url, { signal: controller.signal })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    const text = await resp.text()
+    if (controller.signal.aborted) return
+    fullTextBody.value = text
+  } catch {
+    if (!controller.signal.aborted) {
+      if (props.detail?.contentText?.trim()) {
+        fullTextBody.value = props.detail.contentText
+      } else {
+        fullTextError.value = true
+      }
+    }
+  } finally {
+    if (!controller.signal.aborted) fullTextLoading.value = false
+  }
+}
+
+watch(
+  () => [props.modelValue, fullTextUrl.value, props.detail?.id] as const,
+  ([open, url]) => {
+    currentChapterIndex.value = 0
+    tocOpen.value = false
+    if (open && url) {
+      void loadFullText()
+    } else {
+      fullTextAbort?.abort()
+      fullTextBody.value = ''
+      fullTextLoading.value = false
+      fullTextError.value = false
+    }
+  },
+  { immediate: true }
 )
 
 const recordResourceNote = () => {
@@ -550,6 +722,7 @@ watch([visible, isReadingView], ([isOpen, reading]) => {
 })
 
 onUnmounted(() => {
+  fullTextAbort?.abort()
   document.documentElement.classList.remove(ROOT_SCROLL_LOCK_CLASS)
 })
 </script>
@@ -652,12 +825,175 @@ onUnmounted(() => {
   flex: none;
   gap: 4px;
 }
+.resource-text-reader__workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.resource-text-reader__toc {
+  display: flex;
+  flex: 0 0 264px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.resource-text-reader__toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 13px;
+}
+.resource-text-reader__toc-list {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+.resource-text-reader__toc-list button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.resource-text-reader__toc-list button:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.resource-text-reader__toc-list button.is-active {
+  background: var(--brand-light);
+  color: var(--brand);
+  font-weight: 600;
+}
+.resource-text-reader__toc-list button span {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.resource-text-reader__toc-list button em {
+  overflow: hidden;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader-toc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.reader-toc-btn:hover,
+.reader-toc-btn.is-active {
+  border-color: var(--brand);
+  background: var(--brand-light);
+  color: var(--brand);
+}
+.reader-toc-btn small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
 .resource-text-reader__scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   padding: 28px 20px 64px;
   overscroll-behavior: contain;
+}
+.resource-text-reader__loading {
+  display: grid;
+  gap: 14px;
+  max-width: 720px;
+  margin: 40px auto;
+  padding: 28px 32px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.resource-text-reader__loading p {
+  margin: 4px 0 0;
+}
+.resource-text-reader__chapter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.resource-text-reader__chapter-bar strong {
+  color: var(--text);
+}
+.resource-text-reader__chapter-bar small {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.resource-text-reader__pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.reader-pager-btn {
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.reader-pager-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-light);
+  color: var(--brand);
+}
+.reader-pager-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.reader-pager-info {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .resource-text-reader__sheet {
   max-width: 820px;
@@ -897,6 +1233,15 @@ onUnmounted(() => {
   }
   .resource-text-reader__badge {
     display: none;
+  }
+  .resource-text-reader__toc {
+    position: fixed;
+    top: 52px;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    width: min(290px, 82vw);
+    box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / 18%));
   }
   .resource-text-reader__scroll {
     padding: 12px 12px 48px;

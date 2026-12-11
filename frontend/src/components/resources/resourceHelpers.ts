@@ -91,4 +91,125 @@ export const formatReadingLabel = (item: Pick<ResourceVO, 'accessMode' | 'resour
 export const resolveOpenBookPdfUrl = (url?: string | null) =>
   url && /^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
 
+export const resolveOpenBookTextUrl = (url?: string | null) =>
+  url && /^\/open-books\/[a-z0-9-]+\/full\.txt$/.test(url) ? url : undefined
+
 export const isOpenStaxSourceUrl = (url?: string | null) => /^https:\/\/github\.com\/openstax\//i.test(url || '')
+
+export interface ResourceVolumeBadge {
+  label: string
+  tone: 'pdf' | 'full' | 'medium' | 'brief'
+}
+
+const formatCompactChars = (chars: number) => {
+  if (chars >= 10000) return `${(chars / 10000).toFixed(1).replace(/\.0$/, '')} 万字`
+  if (chars >= 1000) return `${(chars / 1000).toFixed(1).replace(/\.0$/, '')} 千字`
+  return `${chars} 字`
+}
+
+/** 列表卡片体量标签：让用户在点击前就能一眼区分完整 PDF、长篇全文与速查提纲。 */
+export const formatResourceVolume = (
+  item: Pick<ResourceVO, 'documentUrl' | 'pageCount' | 'contentLength' | 'resourceKind'>
+): ResourceVolumeBadge | null => {
+  if (resolveOpenBookPdfUrl(item.documentUrl)) {
+    return {
+      label: item.pageCount && item.pageCount > 0 ? `${item.pageCount} 页 PDF` : '完整 PDF',
+      tone: 'pdf'
+    }
+  }
+  const chars = typeof item.contentLength === 'number' && item.contentLength > 0 ? item.contentLength : 0
+  if (resolveOpenBookTextUrl(item.documentUrl)) {
+    return {
+      label: chars > 0 ? `完整版 · 约 ${formatCompactChars(chars)}` : '完整全文',
+      tone: 'full'
+    }
+  }
+  if (!chars) return null
+  if (chars >= 10000) {
+    return { label: `约 ${formatCompactChars(chars)}`, tone: 'full' }
+  }
+  if (chars >= 3000) {
+    return { label: `约 ${formatCompactChars(chars)}`, tone: 'medium' }
+  }
+  return {
+    label: item.resourceKind === 'KNOWLEDGE_CARD' ? `速查卡 · ${formatCompactChars(chars)}` : `速查提纲 · ${formatCompactChars(chars)}`,
+    tone: 'brief'
+  }
+}
+
+export interface TextChapter {
+  title: string
+  content: string
+}
+
+const CHAPTER_HEADING_RE =
+  /^(?:#{1,2}\s+\S.*|第[一二三四五六七八九十百千万零〇0-9]+[章回卷节篇部].*|卷[一二三四五六七八九十百千万零〇0-9]+(?:\s+.*)?)$/
+
+/** 将长篇完整文本按章节或合理字数分段，保证百万字典籍也能毫秒级渲染与顺畅翻章。 */
+export const splitTextIntoChapters = (raw: string, maxChunkChars = 15000): TextChapter[] => {
+  const normalized = raw.replace(/\r\n/g, '\n').trim()
+  if (!normalized) return []
+  if (normalized.length <= maxChunkChars) {
+    return [{ title: '全文', content: normalized }]
+  }
+
+  const lines = normalized.split('\n')
+  const rawSections: TextChapter[] = []
+  let currentTitle = '序言 / 开篇'
+  let buffer: string[] = []
+
+  const flush = () => {
+    const body = buffer.join('\n').trim()
+    if (body) rawSections.push({ title: currentTitle, content: body })
+    buffer = []
+  }
+
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (trimmed.length > 0 && trimmed.length <= 60 && CHAPTER_HEADING_RE.test(trimmed)) {
+      if (buffer.some((l) => l.trim())) flush()
+      currentTitle = trimmed.replace(/^#+\s*/, '')
+      buffer.push(line)
+    } else {
+      buffer.push(line)
+    }
+  }
+  flush()
+
+  // 若未识别到明显章节标题，或单章超过 2.5 倍上限，再按段落边界平滑分页。
+  const result: TextChapter[] = []
+  const targetSections = rawSections.length >= 2 ? rawSections : [{ title: '正文', content: normalized }]
+  for (const sec of targetSections) {
+    if (sec.content.length <= maxChunkChars * 1.8) {
+      result.push(sec)
+      continue
+    }
+    const paragraphs = sec.content.split(/\n{2,}/)
+    let partIdx = 1
+    let acc = ''
+    for (const para of paragraphs) {
+      if (acc && acc.length + para.length + 2 > maxChunkChars) {
+        result.push({ title: partIdx === 1 ? sec.title : `${sec.title}（续 ${partIdx}）`, content: acc.trim() })
+        partIdx++
+        acc = para
+      } else {
+        acc = acc ? `${acc}\n\n${para}` : para
+      }
+    }
+    if (acc.trim()) {
+      result.push({ title: partIdx === 1 ? sec.title : `${sec.title}（续 ${partIdx}）`, content: acc.trim() })
+    }
+  }
+
+  // 合并过短的相邻碎章（如仅标题或目录行），保持阅读连贯。
+  const merged: TextChapter[] = []
+  for (const item of result) {
+    const prev = merged.at(-1)
+    if (prev && prev.content.length < 1800 && prev.content.length + item.content.length <= maxChunkChars) {
+      prev.content = `${prev.content}\n\n${item.content}`
+    } else {
+      merged.push({ ...item })
+    }
+  }
+  return merged
+}

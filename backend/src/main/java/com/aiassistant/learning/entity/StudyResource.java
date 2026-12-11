@@ -1,6 +1,7 @@
 package com.aiassistant.learning.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import java.time.LocalDateTime;
@@ -30,6 +31,9 @@ public class StudyResource {
     private String coverUrl;
     private String documentUrl;
     private Integer pageCount;
+    private Integer fullCharCount;
+    @TableField(exist = false)
+    private Integer contentLength;
     private String sourceName;
     private String sourceUrl;
     private String author;

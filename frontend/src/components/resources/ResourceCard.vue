@@ -67,6 +67,11 @@
       >
         {{ item.publisher || item.sourceName }}
       </p>
+      <div v-if="volumeBadge" class="resource-card__badges">
+        <span class="resource-card__volume" :class="`resource-card__volume--${volumeBadge.tone}`">
+          {{ volumeBadge.label }}
+        </span>
+      </div>
       <el-button
         v-if="isAdminTab && isAdmin"
         class="resource-soft-button resource-card__status"
@@ -81,16 +86,20 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ResourceStatus, ResourceVO } from '@/api/modules/resource'
 import ResourceCover from './ResourceCover.vue'
+import { formatResourceVolume } from './resourceHelpers'
 
-defineProps<{
+const props = defineProps<{
   item: ResourceVO
   isAdminTab: boolean
   isAdmin: boolean
   bookmarkLoading: boolean
   statusLoading: boolean
 }>()
+
+const volumeBadge = computed(() => formatResourceVolume(props.item))
 
 const emit = defineEmits<{
   open: [item: ResourceVO]
@@ -228,6 +237,48 @@ const emit = defineEmits<{
 .resource-card__publisher {
   margin-top: 2px;
   color: var(--muted);
+}
+.resource-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+.resource-card__volume {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.resource-card__volume--pdf {
+  background: color-mix(in srgb, #2b6cb0 12%, var(--panel));
+  color: #2b6cb0;
+}
+.resource-card__volume--full {
+  background: color-mix(in srgb, #208b78 12%, var(--panel));
+  color: #1c7c6b;
+}
+.resource-card__volume--medium {
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+.resource-card__volume--brief {
+  background: color-mix(in srgb, #b7791f 13%, var(--panel));
+  color: #9c6213;
+}
+:global([data-theme='dark']) .resource-card__volume--pdf {
+  color: #7cc0ff;
+}
+:global([data-theme='dark']) .resource-card__volume--full {
+  color: #6ee7c8;
+}
+:global([data-theme='dark']) .resource-card__volume--brief {
+  color: #f6c478;
 }
 .resource-card__status {
   position: relative;

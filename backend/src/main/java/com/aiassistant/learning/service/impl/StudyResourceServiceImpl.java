@@ -250,6 +250,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 .educationLevel(resource.getEducationLevel()).publicationYear(resource.getPublicationYear())
                 .coverageNote(resource.getCoverageNote()).downloadUrl(resource.getDownloadUrl()).coverUrl(resource.getCoverUrl())
                 .documentUrl(resource.getDocumentUrl()).pageCount(resource.getPageCount())
+                .contentLength(resolveContentLength(resource))
                 .author(resource.getAuthor()).licenseCode(resource.getLicenseCode()).licenseUrl(resource.getLicenseUrl())
                 .licenseNote(resource.getLicenseNote()).status(resource.getStatus())
                 .contentText(detail && "INTERNAL".equals(resource.getResourceType()) ? resource.getContentText() : null)
@@ -419,6 +420,20 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 && HOSTED_LICENSES.contains(resource.getLicenseCode());
     }
 
+    private static Integer resolveContentLength(StudyResource resource) {
+        if (resource == null) return null;
+        if (resource.getFullCharCount() != null && resource.getFullCharCount() > 0) {
+            return resource.getFullCharCount();
+        }
+        if (resource.getContentLength() != null && resource.getContentLength() > 0) {
+            return resource.getContentLength();
+        }
+        if (resource.getContentText() != null && !resource.getContentText().isEmpty()) {
+            return resource.getContentText().length();
+        }
+        return null;
+    }
+
     private static void validateHostedDocument(StudyResource resource) {
         if (resource.getPageCount() != null && resource.getPageCount() < 1) {
             throw new BusinessException("教材页数必须为正数，未知时请留空");
@@ -427,8 +442,8 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         if (documentUrl == null) return;
         if (!isImportable(resource) || !OPEN_RESOURCE.equals(accessMode(resource))
                 || !documentUrl.equals(resource.getDocumentUrl())
-                || !documentUrl.matches("^/open-books/[a-z0-9-]+/book\\.pdf$")) {
-            throw new BusinessException("本站教材仅支持已核验许可的完整 PDF 路径");
+                || !documentUrl.matches("^/open-books/[a-z0-9-]+/(?:book\\.pdf|full\\.txt)$")) {
+            throw new BusinessException("本站教材仅支持已核验许可的完整 PDF 或全文文件路径");
         }
     }
 

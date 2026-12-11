@@ -171,6 +171,7 @@ import {
   RESOURCE_STATUS_OPTIONS,
   RESOURCE_SUBJECTS,
   resolveOpenBookPdfUrl,
+  resolveOpenBookTextUrl,
   stringQuery,
   type MutationOverride,
   type ResourceTab
@@ -512,10 +513,11 @@ const loadDetail = async (id: number, knownItem?: ResourceVO) => {
 
     const candidate = knownItem ?? resources.value.find((item) => item.id === id)
     if (candidate) {
-      // PDF 教材直接由 PdfBookReader 按页流式加载，只请求轻量元数据；其余站内教材一次性拉取全文以直接预览。
-      const response = resolveOpenBookPdfUrl(candidate.documentUrl)
-        ? await getResourceMetadataApi(id)
-        : await getResourceDetailApi(id)
+      // PDF 与独立托管完整文本文件直接按静态资源流式加载，只请求轻量元数据；其余站内教材拉取全文。
+      const hasStaticDoc = Boolean(
+        resolveOpenBookPdfUrl(candidate.documentUrl) || resolveOpenBookTextUrl(candidate.documentUrl)
+      )
+      const response = hasStaticDoc ? await getResourceMetadataApi(id) : await getResourceDetailApi(id)
       if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
       detail.value = hydrateResource(response.data.data, requestVersion)
       return
@@ -524,7 +526,8 @@ const loadDetail = async (id: number, knownItem?: ResourceVO) => {
     const metaResponse = await getResourceMetadataApi(id)
     if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
     const meta = hydrateResource(metaResponse.data.data, requestVersion)
-    if (!resolveOpenBookPdfUrl(meta.documentUrl) && meta.resourceType === 'INTERNAL') {
+    const metaHasStaticDoc = Boolean(resolveOpenBookPdfUrl(meta.documentUrl) || resolveOpenBookTextUrl(meta.documentUrl))
+    if (!metaHasStaticDoc && meta.resourceType === 'INTERNAL') {
       const fullResponse = await getResourceDetailApi(id)
       if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
       detail.value = hydrateResource(fullResponse.data.data, requestVersion)

@@ -1,6 +1,8 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ResourceCard from '@/components/resources/ResourceCard.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
+import { formatResourceVolume, splitTextIntoChapters } from '@/components/resources/resourceHelpers'
 import type { ResourceVO } from '@/api/modules/resource'
 
 const d2lResource: ResourceVO = {
@@ -93,4 +95,84 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     expect(wrapper.find('.resource-text-reader').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('按页数与字数在卡片上准确展示 PDF、完整版全文与速查提纲体量标签', () => {
+    expect(
+      formatResourceVolume({
+        documentUrl: '/open-books/hello-algo-zh-complete/book.pdf',
+        pageCount: 348,
+        contentLength: 180000,
+        resourceKind: 'TEXTBOOK'
+      })
+    ).toEqual({ label: '348 页 PDF', tone: 'pdf' })
+
+    expect(
+      formatResourceVolume({
+        documentUrl: '/open-books/classic-shiji/full.txt',
+        pageCount: null,
+        contentLength: 526000,
+        resourceKind: 'TEXTBOOK'
+      })
+    ).toEqual({ label: '完整版 · 约 52.6 万字', tone: 'full' })
+
+    expect(
+      formatResourceVolume({
+        documentUrl: null,
+        pageCount: null,
+        contentLength: 1039,
+        resourceKind: 'COURSE_PACK'
+      })
+    ).toEqual({ label: '速查提纲 · 1 千字', tone: 'brief' })
+
+    const card = mount(ResourceCard, {
+      props: {
+        item: { ...d2lResource, documentUrl: '/open-books/classic-shiji/full.txt', contentLength: 526000 },
+        isAdminTab: false,
+        isAdmin: false,
+        bookmarkLoading: false,
+        statusLoading: false
+      },
+      global: { stubs: { ResourceCover: true, ElButton: true } }
+    })
+    expect(card.get('.resource-card__volume').text()).toBe('完整版 · 约 52.6 万字')
+    card.unmount()
+  })
+
+  it('带 /full.txt 托管路径的百万字完整典籍支持流式加载与按章节翻页', async () => {
+    const longChapter1 = `第一回 甄士隐梦幻识通灵\n\n${'满纸荒唐言，一把辛酸泪。'.repeat(700)}`
+    const longChapter2 = `第二回 贾夫人仙逝扬州城\n\n${'都云作者痴，谁解其中味。'.repeat(700)}`
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      text: async () => `${longChapter1}\n\n${longChapter2}`
+    } as Response)
+
+    expect(splitTextIntoChapters(`${longChapter1}\n\n${longChapter2}`).length).toBe(2)
+
+    const fullTextResource: ResourceVO = {
+      ...d2lResource,
+      id: 108,
+      title: '《红楼梦》（小说典籍）',
+      documentUrl: '/open-books/classic-hongloumeng/full.txt',
+      contentText: undefined,
+      contentLength: 730000
+    }
+    const wrapper = mountDrawer(fullTextResource)
+    await flushPromises()
+
+    expect(fetchSpy).toHaveBeenCalledWith('/open-books/classic-hongloumeng/full.txt', expect.any(Object))
+    expect(wrapper.find('.resource-text-reader').exists()).toBe(true)
+    expect(wrapper.get('.reader-toc-btn').text()).toContain('1/2')
+    expect(wrapper.text()).toContain('甄士隐梦幻识通灵')
+
+    await wrapper.get('.resource-text-reader__pager button:last-child').trigger('click')
+    expect(wrapper.get('.reader-toc-btn').text()).toContain('2/2')
+    expect(wrapper.text()).toContain('贾夫人仙逝扬州城')
+
+    wrapper.unmount()
+    fetchSpy.mockRestore()
+  })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
 })

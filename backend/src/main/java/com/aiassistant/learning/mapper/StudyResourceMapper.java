@@ -10,7 +10,8 @@ public interface StudyResourceMapper {
     String COLUMNS = "SELECT r.id, r.title, r.summary, r.subject, r.knowledge_points, r.difficulty_level, "
             + "r.estimated_minutes, r.resource_type, r.source_name, r.source_url, r.author, "
             + "r.resource_kind, r.language_code, r.coverage_note, r.download_url, r.cover_url, "
-            + "r.document_url, r.page_count, "
+            + "r.document_url, r.page_count, r.full_char_count, "
+            + "COALESCE(r.full_char_count, CHAR_LENGTH(r.content_text)) AS content_length, "
             + "r.access_mode, r.isbn, r.publisher, r.education_level, r.publication_year, "
             + "r.license_code, r.license_url, r.license_note, r.status FROM study_resource r ";
     String FILTERS = """
@@ -36,7 +37,8 @@ public interface StudyResourceMapper {
 
     @Select("<script>" + COLUMNS + FILTERS + """
              ORDER BY <choose><when test="admin">r.id DESC</when>
-               <otherwise>CASE WHEN r.document_url IS NOT NULL AND r.document_url &lt;&gt; '' THEN 0 ELSE 1 END ASC,
+               <otherwise>CASE WHEN r.document_url LIKE '%/book.pdf' THEN 0
+                 WHEN r.document_url LIKE '%/full.txt' THEN 1 ELSE 2 END ASC,
                  CASE WHEN r.resource_kind = 'KNOWLEDGE_CARD' THEN 1 ELSE 0 END ASC,
                  CASE WHEN LOWER(r.language_code) LIKE 'zh%' THEN 0 ELSE 1 END ASC, r.id ASC</otherwise></choose>
              LIMIT #{size} OFFSET #{offset}</script>

@@ -28,6 +28,7 @@ public class ResourceVO {
     private String coverUrl;
     private String documentUrl;
     private Integer pageCount;
+    private Integer contentLength;
     private String sourceName;
     private String sourceUrl;
     private String author;
