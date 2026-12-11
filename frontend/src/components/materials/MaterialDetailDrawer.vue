@@ -157,14 +157,14 @@
             </div>
           </div>
           <article
-            v-if="readableParagraphs.length"
+            v-if="readableText"
             class="material-library-detail__body"
             aria-label="资料正文"
             :data-ai-source-title="detail.title"
             :data-ai-source-id="detail.id"
             data-ai-source-type="material"
           >
-            <p v-for="(paragraph, index) in readableParagraphs" :key="index">{{ paragraph }}</p>
+            <LearningNoteContent :text="readableText" />
           </article>
           <div v-else class="material-library-detail__empty">解析后可以在这里阅读原文。</div>
           <details v-if="!isMobileViewport" :key="detail.id" class="material-library-detail__tools">
@@ -261,6 +261,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
+import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
 import MaterialCover from '@/components/resources/MaterialCover.vue'
 import PdfBookReader from '@/components/resources/PdfBookReader.vue'
@@ -323,11 +324,14 @@ const documentUrl = computed(() => {
   return url && /^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
 })
 
-const readableParagraphs = computed(() => {
-  if (documentUrl.value) return []
+const readableText = computed(() => {
+  if (documentUrl.value) return ''
   const original = props.detail?.contentText
-  if (original?.trim()) return [original]
-  return (props.detail?.segments || []).map((segment) => segment.contentText?.trim() || '').filter(Boolean)
+  if (original?.trim()) return original
+  return (props.detail?.segments || [])
+    .map((segment) => segment.contentText?.trim() || '')
+    .filter(Boolean)
+    .join('\n\n')
 })
 
 const allowNoteFocus = (event: Event) => {

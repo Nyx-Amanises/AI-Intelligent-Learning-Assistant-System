@@ -21,11 +21,11 @@
         </button>
         <h2 :id="titleId">资料详情</h2>
         <button
-          v-if="documentUrl"
+          v-if="canReadInline"
           type="button"
           class="resource-icon-button"
-          aria-label="返回教材阅读"
-          title="返回教材阅读"
+          aria-label="返回阅读"
+          title="返回阅读"
           @click="bookInfoVisible = false"
         >
           <AppIcon name="book-open" :size="20" />
@@ -34,13 +34,13 @@
       </div>
     </template>
 
-    <div v-if="loading" class="resource-detail-loading" role="status" aria-label="正在加载来源">
+    <div v-if="loading" class="resource-detail-loading" role="status" aria-label="正在加载资料">
       <span class="skeleton resource-skeleton-title" /><span class="skeleton resource-skeleton-line" /><span
         class="skeleton resource-skeleton-line"
       />
     </div>
 
-    <EmptyState v-else-if="error || !detail" class="resource-empty" variant="error" title="暂时无法加载来源">
+    <EmptyState v-else-if="error || !detail" class="resource-empty" variant="error" title="暂时无法加载资料">
       <el-button v-if="targetId" class="resource-soft-button" @click="emit('reload', targetId)">重新加载</el-button>
     </EmptyState>
 
@@ -142,6 +142,132 @@
       </template>
     </PdfBookReader>
 
+    <!-- 站内全文/Markdown 沉浸式阅读器（不跳外链） -->
+    <div v-else-if="isReadingView && hasInlineText" ref="textReaderRef" class="resource-text-reader">
+      <header class="resource-text-reader__bar">
+        <div class="resource-text-reader__left">
+          <button
+            type="button"
+            class="reader-action-btn"
+            aria-label="返回资源列表"
+            title="返回资源列表"
+            @click="visible = false"
+          >
+            <MobileIcon name="back" :size="22" />
+          </button>
+          <h2 class="resource-text-reader__title" :title="detail.title">{{ detail.title }}</h2>
+          <span v-if="detail.subject" class="resource-text-reader__badge">{{ detail.subject }}</span>
+        </div>
+
+        <div class="resource-text-reader__actions">
+          <button
+            v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
+            type="button"
+            class="reader-import-btn"
+            :disabled="importingId !== null"
+            @click="emit('start-learning', detail)"
+          >
+            {{ importingId === detail.id ? '导入中…' : detail.materialId ? '打开我的资料' : '加入我的资料' }}
+          </button>
+
+          <button
+            type="button"
+            class="reader-action-btn"
+            aria-label="记笔记"
+            title="记笔记（可先选中正文摘录）"
+            @mousedown.prevent
+            @click="recordResourceNote"
+          >
+            <MobileIcon name="pencil" :size="18" />
+          </button>
+
+          <button
+            v-if="!isAdminTab"
+            type="button"
+            class="reader-action-btn resource-bookmark"
+            :class="{ 'is-active': detail.bookmarked }"
+            :aria-label="detail.bookmarked ? '取消收藏' : '收藏并加入资料库'"
+            :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏并加入资料库'"
+            :aria-pressed="detail.bookmarked"
+            :aria-busy="bookmarkLoading"
+            :disabled="bookmarkLoading"
+            @click="emit('toggle-bookmark', detail)"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              :fill="detail.bookmarked ? 'currentColor' : 'none'"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
+            </svg>
+          </button>
+
+          <span class="resource-reader-assistant-slot" />
+
+          <button
+            type="button"
+            class="reader-action-btn"
+            aria-label="查看作者与来源"
+            title="查看作者与来源"
+            @click="bookInfoVisible = true"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 10v7M12 6.5v1" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="resource-text-reader__scroll">
+        <article
+          class="resource-text-reader__sheet"
+          :data-ai-source-title="detail.title"
+          :data-ai-source-id="detail.id"
+          data-ai-source-type="resource"
+        >
+          <header class="resource-text-reader__hero">
+            <ResourceCover
+              class="resource-text-reader__cover"
+              :subject="detail.subject"
+              :title="detail.title"
+              :resource-kind="detail.resourceKind"
+              :cover-url="detail.coverUrl"
+            />
+            <div class="resource-text-reader__meta">
+              <h1>{{ detail.title }}</h1>
+              <p class="resource-text-reader__byline">
+                <span v-if="detail.author">{{ detail.author }}</span>
+                <span v-if="detail.publisher">{{ detail.publisher }}</span>
+                <span v-if="detail.estimatedMinutes">{{ `约 ${detail.estimatedMinutes} 分钟` }}</span>
+              </p>
+              <p v-if="detail.summary" class="resource-text-reader__summary">{{ detail.summary }}</p>
+              <ul v-if="detail.knowledgePoints?.length" class="resource-text-reader__tags" aria-label="核心知识点">
+                <li v-for="point in detail.knowledgePoints.slice(0, 8)" :key="point">{{ point }}</li>
+              </ul>
+            </div>
+          </header>
+
+          <div class="resource-text-reader__content">
+            <LearningNoteContent :text="detail.contentText" />
+          </div>
+        </article>
+      </div>
+    </div>
+
     <div
       v-else-if="detail"
       class="resource-detail"
@@ -174,7 +300,7 @@
           <dt>来源</dt>
           <dd>
             <a
-              v-if="allowHttpsUrl(detail.sourceUrl)"
+              v-if="detail.resourceType === 'EXTERNAL' && allowHttpsUrl(detail.sourceUrl)"
               :href="allowHttpsUrl(detail.sourceUrl)"
               target="_blank"
               rel="noopener noreferrer"
@@ -199,7 +325,7 @@
       </dl>
       <div class="resource-license-note">
         <p v-if="detail.licenseNote">{{ detail.licenseNote }}</p>
-        <p v-else>{{ detail.resourceType === 'INTERNAL' ? 'AI 辅助编写，可结合来源核对。' : '仅在原站阅读。' }}</p>
+        <p v-else>{{ detail.resourceType === 'INTERNAL' ? '站内托管教材，支持直接在线阅读与知识库检索。' : '仅在原站阅读。' }}</p>
         <a
           v-if="allowHttpsUrl(detail.licenseUrl)"
           :href="allowHttpsUrl(detail.licenseUrl)"
@@ -227,17 +353,19 @@
           @click="emit('change-status', detail, detail.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
           >{{ detail.status === 'PUBLISHED' ? '下架' : '上架' }}</el-button
         >
-        <el-button v-else-if="documentUrl" class="resource-soft-button" @click="bookInfoVisible = false">
-          返回阅读教材
-        </el-button>
-        <a
-          v-else-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
-          class="resource-link-button"
-          :href="allowHttpsUrl(detail.sourceUrl)"
-          target="_blank"
-          rel="noopener noreferrer"
-          >{{ formatReadingLabel(detail) }} <AppIcon name="arrow-up-right" :size="15"
-        /></a>
+        <template v-else-if="canReadInline">
+          <el-button class="resource-soft-button" @click="bookInfoVisible = false">
+            返回阅读教材
+          </el-button>
+          <el-button
+            v-if="detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
+            class="resource-soft-button"
+            :loading="importingId === detail.id"
+            :disabled="importingId !== null"
+            @click="emit('start-learning', detail)"
+            >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
+          >
+        </template>
         <el-button
           v-else-if="detail.resourceType === 'INTERNAL'"
           class="resource-soft-button"
@@ -246,6 +374,14 @@
           @click="emit('start-learning', detail)"
           >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
         >
+        <a
+          v-else-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
+          class="resource-link-button"
+          :href="allowHttpsUrl(detail.sourceUrl)"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ formatReadingLabel(detail) }} <AppIcon name="arrow-up-right" :size="15"
+        /></a>
         <el-button v-else class="resource-soft-button" disabled>暂不可用</el-button>
 
         <a
@@ -313,7 +449,9 @@ import type { ResourceStatus, ResourceVO } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import PdfBookReader from './PdfBookReader.vue'
+import ResourceCover from './ResourceCover.vue'
 import { foundationBookReading } from '@/config/foundationBookReading'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import {
@@ -362,17 +500,40 @@ const readerPage = computed({
 
 const bookInfoVisible = ref(false)
 const readingProgress = ref(0)
-const { visible: noteVisible } = useNoteWorkspace()
+const textReaderRef = ref<HTMLElement>()
+const { createNote, visible: noteVisible } = useNoteWorkspace()
 
 const allowNoteFocus = (event: Event) => {
   if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
 }
 
 const documentUrl = computed(() => resolveOpenBookPdfUrl(props.detail?.documentUrl))
+const hasInlineText = computed(() =>
+  Boolean(!documentUrl.value && props.detail?.resourceType === 'INTERNAL' && props.detail?.contentText?.trim())
+)
+const canReadInline = computed(() => Boolean(documentUrl.value || hasInlineText.value))
 const isOpenStaxBook = computed(() => isOpenStaxSourceUrl(props.detail?.sourceUrl))
 const isReadingView = computed(() =>
-  Boolean(!props.loading && !props.error && props.detail && documentUrl.value && !bookInfoVisible.value)
+  Boolean(!props.loading && !props.error && props.detail && canReadInline.value && !bookInfoVisible.value)
 )
+
+const recordResourceNote = () => {
+  if (!props.detail) return
+  const selection = window.getSelection()
+  const selected =
+    selection?.anchorNode &&
+    selection.focusNode &&
+    textReaderRef.value?.contains(selection.anchorNode) &&
+    textReaderRef.value.contains(selection.focusNode)
+      ? selection.toString().trim()
+      : ''
+  createNote({
+    sourceType: 'RESOURCE',
+    sourceId: props.detail.id,
+    sourceTitle: props.detail.title,
+    sourceExcerpt: selected.slice(0, 2000)
+  })
+}
 
 watch(
   () => [props.modelValue, props.targetId] as const,
@@ -384,8 +545,8 @@ watch(
   }
 )
 
-watch([visible, documentUrl], ([isOpen, url]) => {
-  document.documentElement.classList.toggle(ROOT_SCROLL_LOCK_CLASS, Boolean(isOpen && url))
+watch([visible, isReadingView], ([isOpen, reading]) => {
+  document.documentElement.classList.toggle(ROOT_SCROLL_LOCK_CLASS, Boolean(isOpen && reading))
 })
 
 onUnmounted(() => {
@@ -416,6 +577,153 @@ onUnmounted(() => {
 .reader-action-btn:disabled {
   opacity: 0.45;
   cursor: default;
+}
+.reader-import-btn {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--line-strong));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--brand) 9%, var(--panel));
+  color: var(--brand);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+.reader-import-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 15%, var(--panel));
+}
+.reader-import-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+/* 站内全文/Markdown 沉浸式阅读器 */
+.resource-text-reader {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.resource-text-reader__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  height: 52px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.resource-text-reader__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.resource-text-reader__title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-text-reader__badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.resource-text-reader__actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+.resource-text-reader__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 20px 64px;
+  overscroll-behavior: contain;
+}
+.resource-text-reader__sheet {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 32px 40px 44px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+.resource-text-reader__hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  padding-bottom: 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+.resource-text-reader__cover {
+  --resource-cover-width: 82px;
+  border-radius: 6px;
+  box-shadow: var(--shadow-sm);
+}
+.resource-text-reader__meta {
+  flex: 1;
+  min-width: 0;
+}
+.resource-text-reader__meta h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.resource-text-reader__byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.resource-text-reader__summary {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.75;
+}
+.resource-text-reader__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.resource-text-reader__tags li {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.resource-text-reader__content {
+  min-width: 0;
 }
 .resource-download-link {
   display: inline-flex;
@@ -586,6 +894,25 @@ onUnmounted(() => {
     max-height: 100dvh;
     margin: 0;
     border-radius: 0;
+  }
+  .resource-text-reader__badge {
+    display: none;
+  }
+  .resource-text-reader__scroll {
+    padding: 12px 12px 48px;
+  }
+  .resource-text-reader__sheet {
+    padding: 20px 16px 28px;
+    border-radius: 12px;
+  }
+  .resource-text-reader__hero {
+    gap: 14px;
+  }
+  .resource-text-reader__cover {
+    --resource-cover-width: 60px;
+  }
+  .resource-text-reader__meta h1 {
+    font-size: 18px;
   }
 }
 :global(html.resource-reader-scroll-lock) {

@@ -170,6 +170,7 @@ import {
   RESOURCE_PAGE_SIZE,
   RESOURCE_STATUS_OPTIONS,
   RESOURCE_SUBJECTS,
+  resolveOpenBookPdfUrl,
   stringQuery,
   type MutationOverride,
   type ResourceTab
@@ -181,6 +182,7 @@ import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import {
   getResourceAdminDetailApi,
   getResourceAdminPageApi,
+  getResourceDetailApi,
   getResourceMetadataApi,
   getResourcePageApi,
   getResourceRecommendationsApi,
@@ -493,7 +495,7 @@ const startLearning = async (item: ResourceVO) => {
   }
 }
 
-const loadDetail = async (id: number) => {
+const loadDetail = async (id: number, knownItem?: ResourceVO) => {
   if (disposed) return
   const requestId = detailRequest.begin()
   const requestVersion = mutationVersion
@@ -501,12 +503,34 @@ const loadDetail = async (id: number) => {
   detailError.value = false
   detail.value = null
   try {
-    const response =
-      activeTab.value === 'admin' && userStore.isAdmin
-        ? await getResourceAdminDetailApi(id)
-        : await getResourceMetadataApi(id)
+    if (activeTab.value === 'admin' && userStore.isAdmin) {
+      const response = await getResourceAdminDetailApi(id)
+      if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
+      detail.value = hydrateResource(response.data.data, requestVersion)
+      return
+    }
+
+    const candidate = knownItem ?? resources.value.find((item) => item.id === id)
+    if (candidate) {
+      // PDF 教材直接由 PdfBookReader 按页流式加载，只请求轻量元数据；其余站内教材一次性拉取全文以直接预览。
+      const response = resolveOpenBookPdfUrl(candidate.documentUrl)
+        ? await getResourceMetadataApi(id)
+        : await getResourceDetailApi(id)
+      if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
+      detail.value = hydrateResource(response.data.data, requestVersion)
+      return
+    }
+
+    const metaResponse = await getResourceMetadataApi(id)
     if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
-    detail.value = hydrateResource(response.data.data, requestVersion)
+    const meta = hydrateResource(metaResponse.data.data, requestVersion)
+    if (!resolveOpenBookPdfUrl(meta.documentUrl) && meta.resourceType === 'INTERNAL') {
+      const fullResponse = await getResourceDetailApi(id)
+      if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
+      detail.value = hydrateResource(fullResponse.data.data, requestVersion)
+      return
+    }
+    detail.value = meta
   } catch {
     if (!disposed && detailRequest.isLatest(requestId)) detailError.value = true
   } finally {
@@ -518,7 +542,7 @@ const openSource = (item: ResourceVO) => {
   readerStartPage.value = undefined
   detailTargetId.value = item.id
   sourceVisible.value = true
-  void loadDetail(item.id)
+  void loadDetail(item.id, item)
 }
 
 const closeSource = () => {
