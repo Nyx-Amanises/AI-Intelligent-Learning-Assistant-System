@@ -196,3 +196,180 @@ export const updateGlobalAiConfigApi = (data: AiConfigPayload) => http.put('/ai/
 
 export const testGlobalChatConnectionApi = () =>
   http.post<{ code: number; message: string; data: ChatConnectionTestResult }>('/ai/config/test-chat')
+
+/* ---------- 管理员多套 API Key 档案与全站真实 AI 用量分析 ---------- */
+
+export type AiProfileType = 'CHAT' | 'EMBEDDING'
+
+export interface AiModelProfileItem {
+  id: number
+  name: string
+  profileType: AiProfileType
+  providerType: string
+  baseUrl: string
+  apiPath: string
+  modelName: string
+  apiKeyPreview: string
+  enabled: boolean
+  active: boolean
+  inputPricePerMillion: number
+  outputPricePerMillion: number
+  remark?: string | null
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AiModelProfilePayload {
+  name: string
+  profileType: AiProfileType
+  providerType: string
+  baseUrl: string
+  apiPath?: string
+  modelName: string
+  apiKey?: string
+  enabled?: boolean
+  setActive?: boolean
+  inputPricePerMillion?: number
+  outputPricePerMillion?: number
+  remark?: string
+}
+
+export interface AiProfileTestResult {
+  profileId: number
+  profileName: string
+  profileType: AiProfileType
+  endpoint: string
+  model: string
+  latencyMs: number
+  replyPreview?: string
+}
+
+export interface AiUsageTrendBucket {
+  bucketKey: string
+  label: string
+  calls: number
+  successCalls: number
+  failedCalls: number
+  totalTokens: number
+  inputTokens: number
+  outputTokens: number
+  estimatedCost: number
+  avgLatencyMs: number
+}
+
+export interface AiUsageModelBreakdown {
+  modelName: string
+  callType: string
+  calls: number
+  totalTokens: number
+  inputTokens: number
+  outputTokens: number
+  estimatedCost: number
+  avgLatencyMs: number
+  successRate: number
+}
+
+export interface AiUsageSceneBreakdown {
+  bizScene: string
+  sceneLabel: string
+  calls: number
+  totalTokens: number
+  estimatedCost: number
+  avgLatencyMs: number
+  successRate: number
+}
+
+export interface AiUsageOverviewPayload {
+  totalCalls: number
+  successCalls: number
+  failedCalls: number
+  successRate: number
+  totalTokens: number
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  estimatedCost: number
+  avgLatencyMs: number
+  avgRpm: number
+  avgTpm: number
+  granularity: 'HOUR' | 'DAY'
+  buckets: AiUsageTrendBucket[]
+  byModel: AiUsageModelBreakdown[]
+  byScene: AiUsageSceneBreakdown[]
+  availableModels: string[]
+}
+
+export interface AiUsageLogItem {
+  id: number
+  userId?: number | null
+  profileId?: number | null
+  profileName?: string | null
+  callType: string
+  bizScene: string
+  sceneLabel: string
+  providerType?: string | null
+  modelName: string
+  status: 'SUCCESS' | 'FAILED' | string
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  totalTokens: number
+  estimatedCost: number
+  latencyMs: number
+  httpStatus?: number | null
+  errorMessage?: string | null
+  createdAt: string
+}
+
+export interface AiUsageLogPagePayload {
+  current: number
+  size: number
+  total: number
+  pages: number
+  records: AiUsageLogItem[]
+}
+
+export const listAiProfilesApi = (profileType?: AiProfileType) =>
+  http.get<{ code: number; data: AiModelProfileItem[] }>('/ai/admin/profiles', {
+    params: profileType ? { profileType } : undefined
+  })
+
+export const createAiProfileApi = (data: AiModelProfilePayload) =>
+  http.post<{ code: number; data: AiModelProfileItem }>('/ai/admin/profiles', data)
+
+export const updateAiProfileApi = (id: number, data: AiModelProfilePayload) =>
+  http.put<{ code: number; data: AiModelProfileItem }>(`/ai/admin/profiles/${id}`, data)
+
+export const toggleAiProfileApi = (id: number, enabled: boolean) =>
+  http.put<{ code: number; data: AiModelProfileItem }>(`/ai/admin/profiles/${id}/toggle`, { enabled })
+
+export const activateAiProfileApi = (id: number) =>
+  http.post<{ code: number; data: AiModelProfileItem }>(`/ai/admin/profiles/${id}/activate`)
+
+export const deleteAiProfileApi = (id: number) => http.delete(`/ai/admin/profiles/${id}`)
+
+export const testAiProfileApi = (id: number) =>
+  http.post<{ code: number; data: AiProfileTestResult }>(`/ai/admin/profiles/${id}/test`)
+
+export const getAiUsageOverviewApi = (params?: {
+  days?: number
+  startDate?: string
+  endDate?: string
+  modelName?: string
+  bizScene?: string
+  callType?: string
+  status?: string
+}) => http.get<{ code: number; data: AiUsageOverviewPayload }>('/ai/admin/usage/overview', { params })
+
+export const getAiUsageLogsApi = (params?: {
+  current?: number
+  size?: number
+  days?: number
+  startDate?: string
+  endDate?: string
+  modelName?: string
+  bizScene?: string
+  callType?: string
+  status?: string
+  keyword?: string
+}) => http.get<{ code: number; data: AiUsageLogPagePayload }>('/ai/admin/usage/logs', { params })
