@@ -115,16 +115,22 @@ const isMaterialLibrary = computed(
       route.query.materialId !== undefined ||
       route.query.action === 'upload')
 )
+const PROFILE_SUBVIEWS = ['account', 'email', 'password']
 const showLearningTabs = computed(
   () =>
     (route.path === '/analytics' && !['overview', 'calendar'].includes(String(route.query.view))) ||
-    (route.path === '/profile' && route.query.view !== 'account')
+    (route.path === '/profile' && !PROFILE_SUBVIEWS.includes(String(route.query.view || '')))
 )
 const mobileTitle = computed(() => {
   if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '我的内容'
   if (route.path === '/analytics') {
     if (route.query.view === 'overview') return '概览'
     if (route.query.view === 'calendar') return '学习日历'
+  }
+  if (route.path === '/profile') {
+    if (route.query.view === 'email') return '绑定邮箱'
+    if (route.query.view === 'password') return '修改密码'
+    if (route.query.view === 'account') return '个人信息'
   }
   return findNavigationItem(route.path)?.label || APP_NAME
 })
@@ -144,6 +150,9 @@ const mobileBack = computed(() => {
     return { path: '/materials', label: '返回我的内容' }
   if (route.path === '/analytics' && !showLearningTabs.value) return { path: '/analytics', label: '返回我的学习' }
   if (route.path === '/mastery') return { path: '/analytics', label: '返回我的学习' }
+  if (route.path === '/profile' && ['email', 'password'].includes(String(route.query.view || ''))) {
+    return { path: '/profile?view=account', label: '返回个人信息' }
+  }
   if (
     (route.path === '/profile' && route.query.view === 'account') ||
     ['/ai-config', '/ai-tasks', '/rag-eval'].includes(route.path)

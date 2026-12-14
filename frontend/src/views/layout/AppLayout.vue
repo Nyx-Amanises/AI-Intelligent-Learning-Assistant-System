@@ -105,7 +105,10 @@ const syncTitle = () => {
   const item = findNavigationItem(route.path)
   let label = item?.label
   if (route.path === '/materials' && !Object.keys(route.query).length) label = '我的内容'
-  if (route.path === '/profile' && route.query.view !== 'account') label = '学习偏好'
+  if (route.path === '/profile') {
+    const profileTitles: Record<string, string> = { account: '个人信息', email: '绑定邮箱', password: '修改密码' }
+    label = profileTitles[String(route.query.view || '')] || '学习偏好'
+  }
   if (route.path === '/analytics') {
     const titles: Record<string, string> = { overview: '学习概览', calendar: '学习日历', details: '详细统计' }
     label = titles[String(route.query.view)] || '我的学习'

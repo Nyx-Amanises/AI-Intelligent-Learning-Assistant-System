@@ -22,7 +22,7 @@ export interface ChangePasswordPayload {
   oldPassword: string
   newPassword: string
   confirmPassword: string
-  emailCode: string
+  emailCode?: string
 }
 
 export interface SendPasswordResetCodePayload {

@@ -146,4 +146,37 @@ class AuthSecurityProtectionTest {
         assertEquals("new-token", auth.changePassword(9L, req).getToken());
         verify(emailCode).verifyAndConsume(EmailVerificationCodeService.Purpose.PASSWORD_CHANGE, "3111471949@qq.com", "123456");
     }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void changePasswordSucceedsWithoutBoundEmail() {
+        SysUserService users = mock(SysUserService.class);
+        PasswordEncoder encoder = new BCryptPasswordEncoder(4);
+        JwtTokenUtil jwt = mock(JwtTokenUtil.class);
+        RedisRateLimitService rateLimit = mock(RedisRateLimitService.class);
+        EmailVerificationCodeService emailCode = mock(EmailVerificationCodeService.class);
+        SecurityAuditService audit = mock(SecurityAuditService.class);
+
+        AuthServiceImpl auth = new AuthServiceImpl(users, encoder, jwt, rateLimit, emailCode, audit);
+
+        SysUser user = new SysUser();
+        user.setId(10L);
+        user.setUsername("student2");
+        user.setEmail(null);
+        user.setRoleCode("USER");
+        user.setStatus(1);
+        user.setTokenVersion(1);
+        user.setPasswordHash(encoder.encode("OldPass123"));
+        when(users.getRequiredById(10L)).thenReturn(user);
+        when(users.update(any(Wrapper.class))).thenReturn(true);
+        when(jwt.createToken(10L, "student2", 2)).thenReturn("direct-token");
+
+        ChangePasswordRequest req = new ChangePasswordRequest();
+        req.setOldPassword("OldPass123");
+        req.setNewPassword("NewPass2026");
+        req.setConfirmPassword("NewPass2026");
+
+        assertEquals("direct-token", auth.changePassword(10L, req).getToken());
+        verify(users).update(any(Wrapper.class));
+    }
 }
