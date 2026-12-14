@@ -1,6 +1,7 @@
 <template>
   <section
     class="learning-page profile-page"
+    :class="{ 'profile-page--narrow': activeView !== 'preferences' }"
     :aria-labelledby="activeView === 'preferences' ? undefined : 'profile-title'"
     :aria-label="activeView === 'preferences' ? '学习偏好' : undefined"
   >
@@ -238,10 +239,11 @@
           </fieldset>
         </form>
 
-        <!-- 二级界面：修改密码（无需绑定邮箱即可修改） -->
+        <!-- 二级界面：修改密码（已绑邮箱需邮箱验证；未绑邮箱可直接验证原密码修改；禁止浏览器自动填充原密码） -->
         <form
           v-else-if="loaded && activeView === 'password'"
           class="profile-card profile-subpage-card"
+          autocomplete="off"
           novalidate
           :aria-busy="passwordSubmitting"
           @submit.prevent="submitPasswordChange"
@@ -249,32 +251,73 @@
           <p class="profile-section-desc">修改成功后，其他设备上的登录会失效，需要用新密码重新登录。</p>
           <fieldset :disabled="busy">
             <legend class="visually-hidden">修改登录密码</legend>
-            <input
-              :value="userStore.profile?.username || ''"
-              type="text"
-              autocomplete="username"
-              class="visually-hidden"
-              tabindex="-1"
-              aria-hidden="true"
-              readonly
-            />
             <div v-for="field in passwordFields" :key="field.name" class="profile-field">
               <label :for="field.id">{{ field.label }}</label>
               <input
                 :id="field.id"
                 v-model="passwordForm[field.name]"
                 type="password"
-                :autocomplete="field.autocomplete"
+                :name="`profile_${field.name}_input`"
+                autocomplete="new-password"
+                :readonly="field.name === 'oldPassword' && oldPasswordLocked"
                 :placeholder="field.placeholder"
                 :maxlength="field.name === 'oldPassword' ? undefined : 64"
                 required
                 :aria-invalid="Boolean(passwordErrors[field.name])"
                 :aria-describedby="passwordErrors[field.name] ? field.id + '-error' : undefined"
+                @focus="field.name === 'oldPassword' && (oldPasswordLocked = false)"
+                @pointerdown="field.name === 'oldPassword' && (oldPasswordLocked = false)"
                 @blur="validatePasswordField(field.name)"
                 @input="handlePasswordInput(field.name)"
               />
               <p v-if="passwordErrors[field.name]" :id="field.id + '-error'" class="profile-field-error" role="alert">
                 {{ passwordErrors[field.name] }}
+              </p>
+            </div>
+
+            <div v-if="savedForm.email" class="profile-field">
+              <label for="profile-password-email-code">
+                邮箱验证码<span class="profile-label-detail">发送至 {{ savedForm.email }}</span>
+              </label>
+              <div class="profile-email-row">
+                <input
+                  id="profile-password-email-code"
+                  v-model="passwordForm.emailCode"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  autocomplete="one-time-code"
+                  placeholder="输入 6 位邮箱验证码"
+                  :aria-invalid="Boolean(passwordErrors.emailCode)"
+                  :aria-describedby="passwordErrors.emailCode ? 'profile-password-email-code-error' : undefined"
+                  @blur="validatePasswordField('emailCode')"
+                  @input="handlePasswordInput('emailCode')"
+                />
+                <el-button
+                  native-type="button"
+                  class="profile-code-btn"
+                  :loading="passwordCodeSending"
+                  :disabled="busy || passwordCodeCooldown > 0"
+                  @click="sendPasswordChangeCode"
+                >
+                  {{ passwordCodeCooldown > 0 ? `${passwordCodeCooldown}s 后重发` : '发送验证码' }}
+                </el-button>
+              </div>
+              <p
+                v-if="passwordCodeFeedback"
+                class="profile-feedback"
+                :class="{ 'profile-feedback--error': passwordCodeFeedback.type === 'error' }"
+                :role="passwordCodeFeedback.type === 'error' ? 'alert' : 'status'"
+              >
+                {{ passwordCodeFeedback.message }}
+              </p>
+              <p
+                v-if="passwordErrors.emailCode"
+                id="profile-password-email-code-error"
+                class="profile-field-error"
+                role="alert"
+              >
+                {{ passwordErrors.emailCode }}
               </p>
             </div>
 
@@ -312,6 +355,7 @@ import {
   changePasswordApi,
   getProfileApi,
   sendBindEmailCodeApi,
+  sendChangePasswordCodeApi,
   updateProfileApi,
   uploadAvatarApi,
   verifyBindEmailApi,
@@ -327,6 +371,7 @@ import { getErrorMessage } from '@/utils/errorMessage'
 type ProfileSubview = 'preferences' | 'account' | 'email' | 'password'
 type FieldName = 'nickname' | 'email'
 type PasswordFieldName = 'oldPassword' | 'newPassword' | 'confirmPassword'
+type PasswordErrorFieldName = PasswordFieldName | 'emailCode'
 type Feedback = { type: 'success' | 'error'; message: string }
 
 const passwordFields: {
@@ -380,15 +425,17 @@ const form = reactive({ nickname: '' })
 const savedForm = reactive({ nickname: '', email: '' })
 const emailDraft = ref('')
 const fieldErrors = reactive({ nickname: '', email: '' })
-const passwordForm = reactive<Record<PasswordFieldName, string>>({
+const passwordForm = reactive<Record<PasswordErrorFieldName, string>>({
   oldPassword: '',
   newPassword: '',
-  confirmPassword: ''
+  confirmPassword: '',
+  emailCode: ''
 })
-const passwordErrors = reactive<Record<PasswordFieldName, string>>({
+const passwordErrors = reactive<Record<PasswordErrorFieldName, string>>({
   oldPassword: '',
   newPassword: '',
-  confirmPassword: ''
+  confirmPassword: '',
+  emailCode: ''
 })
 
 const loading = ref(false)
@@ -396,6 +443,10 @@ const loaded = ref(false)
 const submitting = ref(false)
 const avatarUploading = ref(false)
 const passwordSubmitting = ref(false)
+const passwordCodeSending = ref(false)
+const passwordCodeCooldown = ref(0)
+let passwordCooldownTimer: number | undefined
+const oldPasswordLocked = ref(true)
 const emailCodeSending = ref(false)
 const emailVerifying = ref(false)
 const emailVerifyCode = ref('')
@@ -406,6 +457,7 @@ const loadError = ref('')
 const saveFeedback = ref<Feedback | null>(null)
 const avatarFeedback = ref<Feedback | null>(null)
 const passwordFeedback = ref<Feedback | null>(null)
+const passwordCodeFeedback = ref<Feedback | null>(null)
 const emailVerifyFeedback = ref<Feedback | null>(null)
 const avatarLoadFailed = ref(false)
 const avatarInputRef = ref<HTMLInputElement | null>(null)
@@ -418,6 +470,7 @@ const busy = computed(
     submitting.value ||
     avatarUploading.value ||
     passwordSubmitting.value ||
+    passwordCodeSending.value ||
     emailCodeSending.value ||
     emailVerifying.value
 )
@@ -556,8 +609,8 @@ async function handleAvatarChange(event: Event) {
   }
 }
 
-function validatePasswordField(field: PasswordFieldName) {
-  const { oldPassword, newPassword, confirmPassword } = passwordForm
+function validatePasswordField(field: PasswordErrorFieldName) {
+  const { oldPassword, newPassword, confirmPassword, emailCode } = passwordForm
   let message = ''
   if (field === 'oldPassword') {
     message = oldPassword ? '' : '请输入原密码'
@@ -569,13 +622,18 @@ function validatePasswordField(field: PasswordFieldName) {
   } else if (field === 'confirmPassword') {
     if (!confirmPassword) message = '请再次输入新密码'
     else if (confirmPassword !== newPassword) message = '两次输入的新密码不一致'
+  } else if (savedForm.email) {
+    const trimmed = emailCode.trim()
+    if (!trimmed) message = '请输入邮箱验证码'
+    else if (!/^\d{6}$/.test(trimmed)) message = '请输入 6 位数字验证码'
   }
   passwordErrors[field] = message
   return !message
 }
 
-function handlePasswordInput(field: PasswordFieldName) {
+function handlePasswordInput(field: PasswordErrorFieldName) {
   passwordFeedback.value = null
+  if (field === 'emailCode') passwordCodeFeedback.value = null
   if (passwordErrors[field]) validatePasswordField(field)
   if (field === 'newPassword' && passwordErrors.confirmPassword) validatePasswordField('confirmPassword')
 }
@@ -585,12 +643,54 @@ function resetPasswordForm() {
     passwordForm[field.name] = ''
     passwordErrors[field.name] = ''
   }
+  passwordForm.emailCode = ''
+  passwordErrors.emailCode = ''
   passwordFeedback.value = null
+  passwordCodeFeedback.value = null
+  oldPasswordLocked.value = true
+}
+
+function startPasswordCooldown(seconds: number) {
+  window.clearInterval(passwordCooldownTimer)
+  passwordCodeCooldown.value = Math.max(1, seconds)
+  passwordCooldownTimer = window.setInterval(() => {
+    if (passwordCodeCooldown.value <= 1) {
+      passwordCodeCooldown.value = 0
+      window.clearInterval(passwordCooldownTimer)
+      passwordCooldownTimer = undefined
+      return
+    }
+    passwordCodeCooldown.value -= 1
+  }, 1000)
+}
+
+async function sendPasswordChangeCode() {
+  if (busy.value || passwordCodeCooldown.value > 0 || !savedForm.email) return
+  passwordCodeFeedback.value = null
+  passwordCodeSending.value = true
+  try {
+    const response = await sendChangePasswordCodeApi()
+    const data = response.data.data as EmailCodeSendResult | undefined
+    startPasswordCooldown(data?.cooldownSeconds || 60)
+    const minutes = Math.max(1, Math.round((data?.expireSeconds || 300) / 60))
+    passwordCodeFeedback.value = {
+      type: 'success',
+      message: `验证码已发送至 ${data?.maskedEmail || savedForm.email}，${minutes} 分钟内有效。`
+    }
+  } catch (error) {
+    passwordCodeFeedback.value = { type: 'error', message: getErrorMessage(error, '验证码发送失败，请稍后重试。') }
+  } finally {
+    passwordCodeSending.value = false
+  }
 }
 
 async function submitPasswordChange() {
   if (busy.value || !passwordDirty.value) return
-  const invalidField = passwordFields.find((field) => !validatePasswordField(field.name))
+  const checkFields: { name: PasswordErrorFieldName; id: string }[] = [
+    ...passwordFields.map((f) => ({ name: f.name, id: f.id })),
+    ...(savedForm.email ? [{ name: 'emailCode' as const, id: 'profile-password-email-code' }] : [])
+  ]
+  const invalidField = checkFields.find((field) => !validatePasswordField(field.name))
   if (invalidField) {
     document.getElementById(invalidField.id)?.focus()
     return
@@ -602,7 +702,8 @@ async function submitPasswordChange() {
     const response = await changePasswordApi({
       oldPassword: passwordForm.oldPassword,
       newPassword: passwordForm.newPassword,
-      confirmPassword: passwordForm.confirmPassword
+      confirmPassword: passwordForm.confirmPassword,
+      emailCode: savedForm.email ? passwordForm.emailCode.trim() : undefined
     })
     const token = response.data.data?.token as string | undefined
     if (!token) throw new Error('未能完成密码修改。')
@@ -712,12 +813,20 @@ onMounted(() => {
 onUnmounted(() => {
   active = false
   window.clearInterval(emailCooldownTimer)
+  window.clearInterval(passwordCooldownTimer)
 })
 </script>
 
 <style scoped>
-.profile-page {
+.profile-page--narrow {
   max-width: 720px;
+}
+
+.profile-label-detail {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .profile-container {

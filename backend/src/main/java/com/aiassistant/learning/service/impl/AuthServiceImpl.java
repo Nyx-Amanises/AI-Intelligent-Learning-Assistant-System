@@ -232,10 +232,11 @@ public class AuthServiceImpl implements AuthService {
         if (passwordEncoder.matches(request.getNewPassword(), user.getPasswordHash())) {
             throw new BusinessException("新密码不能与原密码相同");
         }
-        // 已登录用户验证原密码后即可直接修改密码，不强制要求先绑定邮箱；若额外传入验证码且已绑定邮箱则一并校验消费。
-        if (emailVerificationCodeService != null
-                && StringUtils.hasText(request.getEmailCode())
-                && StringUtils.hasText(user.getEmail())) {
+        // 已绑定邮箱的账号修改密码时必须校验邮箱验证码；未绑定邮箱的账号校验原密码即可直接修改。
+        if (emailVerificationCodeService != null && StringUtils.hasText(user.getEmail())) {
+            if (!StringUtils.hasText(request.getEmailCode())) {
+                throw new BusinessException("请先获取并输入绑定邮箱的 6 位验证码");
+            }
             emailVerificationCodeService.verifyAndConsume(
                     EmailVerificationCodeService.Purpose.PASSWORD_CHANGE,
                     user.getEmail(),

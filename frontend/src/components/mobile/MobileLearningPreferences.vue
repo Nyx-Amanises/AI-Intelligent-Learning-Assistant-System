@@ -261,6 +261,9 @@ const logout = () => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 24px;
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
     padding-top: 0;
   }
   .preferences-desktop-heading {
@@ -269,26 +272,35 @@ const logout = () => {
     align-items: center;
     justify-content: space-between;
     gap: 20px;
+    min-height: 52px;
     margin-bottom: 8px;
   }
   .preferences-desktop-heading h1 {
     margin: 0;
     font-size: 26px;
     font-weight: 600;
+    line-height: 1.35;
   }
   .preferences-desktop-heading nav {
     display: flex;
+    align-items: center;
     gap: 4px;
     padding: 4px;
     border-radius: 26px;
     background: var(--panel);
   }
   .preferences-desktop-heading a {
-    min-height: 44px;
-    padding: 12px 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    padding: 0 20px;
     border-radius: 22px;
     color: var(--text-secondary);
+    font-size: 14px;
+    font-weight: 500;
     text-decoration: none;
+    white-space: nowrap;
   }
   .preferences-desktop-heading a[aria-current='page'] {
     background: var(--brand-soft);

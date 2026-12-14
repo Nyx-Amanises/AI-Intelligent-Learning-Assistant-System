@@ -137,6 +137,12 @@ class AuthSecurityProtectionTest {
         EmailCodeSendVO sendVO = auth.sendChangePasswordCode(9L, "8.8.8.8");
         assertEquals("31***9@qq.com", sendVO.getMaskedEmail());
 
+        ChangePasswordRequest missingCode = new ChangePasswordRequest();
+        missingCode.setOldPassword("OldPass123");
+        missingCode.setNewPassword("NewPass2026");
+        missingCode.setConfirmPassword("NewPass2026");
+        assertThrows(BusinessException.class, () -> auth.changePassword(9L, missingCode));
+
         ChangePasswordRequest req = new ChangePasswordRequest();
         req.setOldPassword("OldPass123");
         req.setNewPassword("NewPass2026");
