@@ -28,6 +28,7 @@
         :bookmark-loading="pending.has(item.id)"
         :status-loading="false"
         @open="open"
+        @info="openInfo"
         @toggle-bookmark="remove"
       />
     </ul>
@@ -104,6 +105,8 @@ const open = (item: ResourceVO) =>
         query: { view: 'library', collection: 'bookmarks', materialId: String(item.materialId) }
       })
     : router.push({ path: '/resources', query: { tab: 'bookmarks', resourceId: String(item.id) } })
+const openInfo = (item: ResourceVO) =>
+  router.push({ path: '/resources', query: { tab: 'bookmarks', resourceId: String(item.id), info: '1' } })
 
 const remove = async (item: ResourceVO) => {
   if (pending.has(item.id) || disposed) return

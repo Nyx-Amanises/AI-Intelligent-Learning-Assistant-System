@@ -117,6 +117,7 @@
         :bookmark-loading="bookmarkPending.has(item.id)"
         :status-loading="statusPending.has(item.id)"
         @open="openSource"
+        @info="openInfo"
         @toggle-bookmark="toggleBookmark"
         @change-status="changeResourceStatus"
       />
@@ -143,6 +144,7 @@
       :target-id="detailTargetId"
       :loading="detailLoading"
       :error="detailError"
+      :initial-info="detailInitialInfo"
       :is-admin-tab="activeTab === 'admin'"
       :is-admin="userStore.isAdmin"
       :importing-id="importingId"
@@ -279,6 +281,7 @@ const sourceVisible = ref(false)
 const detail = ref<ResourceVO | null>(null)
 const readerStartPage = ref<number>()
 const detailTargetId = ref<number | null>(null)
+const detailInitialInfo = ref(false)
 const detailLoading = ref(false)
 const detailError = ref(false)
 const importingId = ref<number | null>(null)
@@ -543,6 +546,15 @@ const loadDetail = async (id: number, knownItem?: ResourceVO) => {
 
 const openSource = (item: ResourceVO) => {
   readerStartPage.value = undefined
+  detailInitialInfo.value = false
+  detailTargetId.value = item.id
+  sourceVisible.value = true
+  void loadDetail(item.id, item)
+}
+
+const openInfo = (item: ResourceVO) => {
+  readerStartPage.value = undefined
+  detailInitialInfo.value = true
   detailTargetId.value = item.id
   sourceVisible.value = true
   void loadDetail(item.id, item)
@@ -553,12 +565,14 @@ const closeSource = () => {
   detailRequest.invalidate()
   detail.value = null
   detailTargetId.value = null
+  detailInitialInfo.value = false
   detailLoading.value = false
   readerStartPage.value = undefined
   if (route.path === '/resources' && linkedResourceId.value) {
     const query = { ...route.query }
     delete query.resourceId
     delete query.page
+    delete query.info
     void router.replace({ path: '/resources', query })
   }
 }
@@ -657,6 +671,7 @@ watch(
       return
     }
     readerStartPage.value = linkedBookPage.value
+    detailInitialInfo.value = route.query.info === '1'
     if (sourceVisible.value && detailTargetId.value === id) return
     detailTargetId.value = id
     sourceVisible.value = true

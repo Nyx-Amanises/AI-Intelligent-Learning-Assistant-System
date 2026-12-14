@@ -70,10 +70,11 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     await wrapper.get('.reader-import-btn').trigger('click')
     expect(wrapper.emitted('start-learning')?.[0]).toEqual([d2lResource])
 
-    // 点击信息按钮查看作者与来源时，不渲染跳转 GitHub 的主按钮，保留返回阅读与加入我的资料
-    await wrapper.get('button[aria-label="查看作者与来源"]').trigger('click')
+    // 点击信息按钮查看资料详情时，不渲染来源项与跳转 GitHub 的主按钮，保留返回阅读与加入我的资料
+    await wrapper.get('button[aria-label="查看资料详情"]').trigger('click')
     expect(wrapper.find('.resource-detail').exists()).toBe(true)
     expect(wrapper.find('a[href*="github.com"]').exists()).toBe(false)
+    expect(wrapper.findAll('.resource-attribution dt').map((el) => el.text())).not.toContain('来源')
     expect(wrapper.text()).toContain('返回阅读教材')
     expect(wrapper.text()).toContain('加入我的资料')
 
@@ -81,6 +82,22 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     await wrapper.get('button[aria-label="返回阅读"]').trigger('click')
     expect(wrapper.find('.resource-text-reader').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('找资料卡片包含详情(i)按钮并可触发查看资料详情', async () => {
+    const card = mount(ResourceCard, {
+      props: {
+        item: d2lResource,
+        isAdminTab: false,
+        isAdmin: false,
+        bookmarkLoading: false,
+        statusLoading: false
+      },
+      global: { stubs: { ResourceCover: true, ElButton: true } }
+    })
+    await card.get('.resource-card__info').trigger('click')
+    expect(card.emitted('info')?.[0]).toEqual([d2lResource])
+    card.unmount()
   })
 
   it('带本地 PDF 路径的教材继续使用 PdfBookReader 打开', () => {

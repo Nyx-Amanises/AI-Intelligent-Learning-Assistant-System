@@ -19,45 +19,56 @@
             {{ item.title }}
           </button>
         </h2>
-        <button
-          v-if="!isAdminTab"
-          type="button"
-          class="resource-icon-button resource-bookmark"
-          :class="{ 'is-active': item.bookmarked }"
-          :aria-label="`${bookmarkLoading ? '正在保存' : item.bookmarked ? '取消收藏' : '收藏并加入资料库'}：${item.title}`"
-          :title="bookmarkLoading ? '正在保存…' : item.bookmarked ? '已加入资料库，点击取消收藏' : '收藏并加入资料库'"
-          :aria-pressed="item.bookmarked"
-          :aria-busy="bookmarkLoading"
-          :disabled="bookmarkLoading"
-          @click="emit('toggle-bookmark', item)"
-        >
-          <svg
-            v-if="bookmarkLoading"
-            class="resource-bookmark__spinner"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            aria-hidden="true"
+        <div class="resource-card__actions">
+          <button
+            type="button"
+            class="resource-icon-button resource-card__info"
+            :aria-label="`查看详情：${item.title}`"
+            title="查看资料详情"
+            @click.stop="emit('info', item)"
           >
-            <circle cx="12" cy="12" r="8" stroke-dasharray="36 15" />
-          </svg>
-          <svg
-            v-else
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            :fill="item.bookmarked ? 'currentColor' : 'none'"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linejoin="round"
-            aria-hidden="true"
+            <AppIcon name="info" :size="18" />
+          </button>
+          <button
+            v-if="!isAdminTab"
+            type="button"
+            class="resource-icon-button resource-bookmark"
+            :class="{ 'is-active': item.bookmarked }"
+            :aria-label="`${bookmarkLoading ? '正在保存' : item.bookmarked ? '取消收藏' : '收藏并加入资料库'}：${item.title}`"
+            :title="bookmarkLoading ? '正在保存…' : item.bookmarked ? '已加入资料库，点击取消收藏' : '收藏并加入资料库'"
+            :aria-pressed="item.bookmarked"
+            :aria-busy="bookmarkLoading"
+            :disabled="bookmarkLoading"
+            @click.stop="emit('toggle-bookmark', item)"
           >
-            <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
-          </svg>
-        </button>
+            <svg
+              v-if="bookmarkLoading"
+              class="resource-bookmark__spinner"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="8" stroke-dasharray="36 15" />
+            </svg>
+            <svg
+              v-else
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              :fill="item.bookmarked ? 'currentColor' : 'none'"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
+            </svg>
+          </button>
+        </div>
       </div>
       <p v-if="item.author" class="resource-card__author" :title="item.author">{{ item.author }}</p>
       <p
@@ -88,6 +99,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ResourceStatus, ResourceVO } from '@/api/modules/resource'
+import AppIcon from '@/components/AppIcon.vue'
 import ResourceCover from './ResourceCover.vue'
 import { formatResourceVolume } from './resourceHelpers'
 
@@ -103,6 +115,7 @@ const volumeBadge = computed(() => formatResourceVolume(props.item))
 
 const emit = defineEmits<{
   open: [item: ResourceVO]
+  info: [item: ResourceVO]
   'toggle-bookmark': [item: ResourceVO]
   'change-status': [item: ResourceVO, status: ResourceStatus]
 }>()
@@ -213,12 +226,25 @@ const emit = defineEmits<{
     animation: none;
   }
 }
-.resource-card__heading .resource-bookmark {
+.resource-card__actions {
   position: relative;
   z-index: 1;
-  margin-top: -9px;
-  margin-bottom: -8px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0;
+  margin-top: -7px;
+  margin-bottom: -6px;
   margin-right: -6px;
+}
+.resource-card__actions .resource-icon-button {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+.resource-card__info:hover {
+  color: var(--brand);
 }
 .resource-card__author,
 .resource-card__publisher {

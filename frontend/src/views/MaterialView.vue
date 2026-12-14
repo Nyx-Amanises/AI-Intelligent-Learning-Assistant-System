@@ -134,17 +134,13 @@
                   <button
                     type="button"
                     class="material-row__info-btn"
-                    :aria-label="`查看${row.title}的来源与标签信息`"
+                    :aria-label="`查看${row.title}的详情信息`"
                     @click.stop
                   >
                     <AppIcon name="info" :size="15" />
                   </button>
                 </template>
                 <div class="material-info-card">
-                  <div v-if="row.description" class="material-info-card__section">
-                    <span class="material-info-card__label">来源与说明</span>
-                    <p class="material-info-card__desc">{{ row.description }}</p>
-                  </div>
                   <div class="material-info-card__row">
                     <span class="material-info-card__label">添加时间</span>
                     <time :datetime="row.createdAt" :title="formatDateTime(row.createdAt)">

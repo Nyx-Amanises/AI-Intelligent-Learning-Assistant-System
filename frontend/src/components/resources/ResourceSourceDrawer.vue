@@ -122,8 +122,8 @@
         <button
           type="button"
           class="reader-action-btn"
-          aria-label="查看作者与来源"
-          title="查看作者与来源"
+          aria-label="查看资料详情"
+          title="查看资料详情"
           @click="bookInfoVisible = true"
         >
           <svg
@@ -246,8 +246,8 @@
           <button
             type="button"
             class="reader-action-btn"
-            aria-label="查看作者与来源"
-            title="查看作者与来源"
+            aria-label="查看资料详情"
+            title="查看资料详情"
             @click="bookInfoVisible = true"
           >
             <svg
@@ -389,18 +389,6 @@
         <div v-if="detail.coverageNote">
           <dt>范围</dt>
           <dd>{{ detail.coverageNote }}</dd>
-        </div>
-        <div>
-          <dt>来源</dt>
-          <dd>
-            <a
-              v-if="detail.resourceType === 'EXTERNAL' && allowHttpsUrl(detail.sourceUrl)"
-              :href="allowHttpsUrl(detail.sourceUrl)"
-              target="_blank"
-              rel="noopener noreferrer"
-              >{{ detail.sourceName || '查看来源' }} <AppIcon name="arrow-up-right" :size="14" /></a
-            ><span v-else>{{ detail.sourceName || '站内资源' }}</span>
-          </dd>
         </div>
         <div>
           <dt>作者</dt>
@@ -568,6 +556,7 @@ const props = defineProps<{
   loading: boolean
   error: boolean
   startPage?: number
+  initialInfo?: boolean
   isAdminTab: boolean
   isAdmin: boolean
   importingId: number | null
@@ -708,13 +697,14 @@ const recordResourceNote = () => {
 }
 
 watch(
-  () => [props.modelValue, props.targetId] as const,
-  ([open]) => {
+  () => [props.modelValue, props.targetId, props.initialInfo] as const,
+  ([open, , initialInfo]) => {
     if (open) {
-      bookInfoVisible.value = false
+      bookInfoVisible.value = Boolean(initialInfo)
       readingProgress.value = 0
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch([visible, isReadingView], ([isOpen, reading]) => {
