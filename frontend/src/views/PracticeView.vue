@@ -24,9 +24,12 @@
       >
     </nav>
     <header class="page-header">
-      <div>
-        <h1 id="practice-view-title" class="page-title">练习记录</h1>
-        <p class="page-desc">继续未完成的练习，或回顾交卷后的成绩、答案和解析。</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="practice-view-title" class="page-title">练习记录</h1>
+          <p class="page-desc">继续未完成的练习，或回顾交卷后的成绩、答案和解析。</p>
+        </div>
       </div>
       <div class="toolbar toolbar--flush">
         <el-button v-if="assistantPracticeContext" type="primary" @click="analyzePractice"
@@ -174,6 +177,7 @@ import { ElMessage } from 'element-plus'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { submitPracticeReviewTaskApi, type AiTaskDetail } from '@/api/modules/ai'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import {
   deletePracticeApi,
   getPracticeDetailApi,

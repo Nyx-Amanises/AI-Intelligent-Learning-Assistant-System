@@ -6,6 +6,7 @@
       <!-- 左侧语雀风导航与知识库栏 -->
       <aside class="yuque-sidebar" aria-label="笔记与知识库导航">
         <div class="yuque-sidebar__search-row">
+          <PageBackButton />
           <div class="yuque-search-box">
             <AppIcon name="search" :size="15" />
             <input
@@ -403,6 +404,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
 import {

@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page quiz-view" aria-labelledby="quiz-view-title">
     <header class="page-header">
-      <div>
-        <h1 id="quiz-view-title" class="page-title">题集</h1>
-        <p class="page-desc">根据资料出题，可以按知识点、题型和难度来出。交卷后自动批改，答错的题会进错题本。</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="quiz-view-title" class="page-title">题集</h1>
+          <p class="page-desc">根据资料出题，可以按知识点、题型和难度来出。交卷后自动批改，答错的题会进错题本。</p>
+        </div>
       </div>
       <div class="toolbar toolbar--flush">
         <el-button class="quiz-generate-button" type="primary" :disabled="generating" @click="openNewGeneration"
@@ -274,6 +277,7 @@ import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useParsedMaterials } from '@/composables/useParsedMaterials'
 import { usePolling } from '@/composables/usePolling'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import MobileFilterToggle from '@/components/MobileFilterToggle.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'

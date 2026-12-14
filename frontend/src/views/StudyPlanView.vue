@@ -1,11 +1,14 @@
 <template>
   <section class="learning-page study-plan-view" aria-labelledby="study-plan-title">
     <header class="page-header">
-      <div>
-        <h1 id="study-plan-title" class="page-title">学习计划</h1>
-        <p class="page-desc">
-          结合考试日期、资料章节大纲与薄弱知识点，自动拆解按周/按天任务，并与首页学习日历联动打卡。
-        </p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="study-plan-title" class="page-title">学习计划</h1>
+          <p class="page-desc">
+            结合考试日期、资料章节大纲与薄弱知识点，自动拆解按周/按天任务，并与首页学习日历联动打卡。
+          </p>
+        </div>
       </div>
       <div class="toolbar toolbar--flush">
         <el-button type="primary" @click="generateDialogVisible = true">
@@ -165,6 +168,7 @@ import {
   type StudyPlanTaskItem
 } from '@/api/modules/studyPlan'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import StudyPlanGenerateDialog from '@/components/plan/StudyPlanGenerateDialog.vue'

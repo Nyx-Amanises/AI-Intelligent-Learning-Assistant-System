@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page ai-settings" aria-labelledby="ai-settings-title">
     <header class="page-header ai-settings__header">
-      <div>
-        <h1 id="ai-settings-title" class="page-title">AI 配置</h1>
-        <p class="page-desc">管理员统一配置全站共享的模型服务，所有用户默认使用此配置。</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="ai-settings-title" class="page-title">AI 配置</h1>
+          <p class="page-desc">管理员统一配置全站共享的模型服务，所有用户默认使用此配置。</p>
+        </div>
       </div>
     </header>
 
@@ -486,6 +489,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import {
   getGlobalAiConfigApi,
   testGlobalChatConnectionApi,

@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page wrong-view" aria-labelledby="wrong-view-title">
     <header class="page-header">
-      <div>
-        <h1 id="wrong-view-title" class="page-title">错题本</h1>
-        <p class="page-desc">看看错在哪里，再做一遍。重做会保留原成绩，掌握后可以手动移出错题本。</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="wrong-view-title" class="page-title">错题本</h1>
+          <p class="page-desc">看看错在哪里，再做一遍。重做会保留原成绩，掌握后可以手动移出错题本。</p>
+        </div>
       </div>
       <div class="toolbar toolbar--flush">
         <el-button type="primary" @click="router.push('/quiz')"><AppIcon name="plus" :size="16" />选择题集</el-button>
@@ -337,6 +340,7 @@ import { useRoute, useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import MobileFilterToggle from '@/components/MobileFilterToggle.vue'
 import StatusPill from '@/components/StatusPill.vue'

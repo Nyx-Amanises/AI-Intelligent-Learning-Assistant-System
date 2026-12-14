@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page task-view" aria-labelledby="task-view-title">
     <header class="page-header">
-      <div>
-        <h1 id="task-view-title" class="page-title">任务中心</h1>
-        <p class="page-desc">查看总结、出题、评分和向量处理的进度。任务完成后，可以打开对应页面查看结果。</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="task-view-title" class="page-title">任务中心</h1>
+          <p class="page-desc">查看总结、出题、评分和向量处理的进度。任务完成后，可以打开对应页面查看结果。</p>
+        </div>
       </div>
     </header>
 
@@ -266,6 +269,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { useRoute, useRouter } from 'vue-router'
 import {

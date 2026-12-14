@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page summary-view" aria-labelledby="summary-view-title">
     <header class="page-header">
-      <div>
-        <h1 id="summary-view-title" class="page-title">学习总结</h1>
-        <p class="page-desc">把资料整理成总结、考试重点或提纲，阅读时可以随时对照原文。</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="summary-view-title" class="page-title">学习总结</h1>
+          <p class="page-desc">把资料整理成总结、考试重点或提纲，阅读时可以随时对照原文。</p>
+        </div>
       </div>
       <div class="toolbar toolbar--flush">
         <el-button type="primary" @click="openGenerateDialog"><AppIcon name="plus" :size="16" />生成总结</el-button>
@@ -409,6 +412,7 @@ import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useParsedMaterials } from '@/composables/useParsedMaterials'
 import { usePolling } from '@/composables/usePolling'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import MobileFilterToggle from '@/components/MobileFilterToggle.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'

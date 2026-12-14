@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page rag-eval-view" aria-labelledby="rag-eval-title">
     <header class="page-header">
-      <div>
-        <h1 id="rag-eval-title" class="page-title">检索评测</h1>
-        <p class="page-desc">用标注好的问题比较文本、向量和重排方案，查看命中情况及每次运行的差异。</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div>
+          <h1 id="rag-eval-title" class="page-title">检索评测</h1>
+          <p class="page-desc">用标注好的问题比较文本、向量和重排方案，查看命中情况及每次运行的差异。</p>
+        </div>
       </div>
       <div class="toolbar toolbar--flush">
         <el-button type="primary" @click="openDatasetDialog"><AppIcon name="plus" :size="16" />新建评测集</el-button>
@@ -247,6 +250,7 @@ import { useLatestRequest } from '@/composables/useLatestRequest'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime } from '@/utils/format'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import RagSamplePanel from '@/components/rag/RagSamplePanel.vue'
 import RagRunHistoryPanel from '@/components/rag/RagRunHistoryPanel.vue'

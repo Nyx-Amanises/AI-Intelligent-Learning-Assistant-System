@@ -5,9 +5,12 @@
     :aria-label="showContentHub && isMobileViewport ? '我的内容' : undefined"
   >
     <header v-show="!showContentHub || !isMobileViewport" class="page-header">
-      <div>
-        <h1 id="material-library-title" class="page-title">{{ showContentHub ? '我的内容' : '资料库' }}</h1>
-        <p class="page-desc">上传讲义、教材或笔记，解析完成后可以阅读原文、生成总结和练习题。</p>
+      <div class="page-title-row">
+        <PageBackButton v-if="!showContentHub" />
+        <div>
+          <h1 id="material-library-title" class="page-title">{{ showContentHub ? '我的内容' : '资料库' }}</h1>
+          <p class="page-desc">上传讲义、教材或笔记，解析完成后可以阅读原文、生成总结和练习题。</p>
+        </div>
       </div>
       <div class="toolbar toolbar--flush">
         <el-button @click="urlDialogVisible = true"><AppIcon name="arrow-up-right" :size="16" />导入网页</el-button>
@@ -287,6 +290,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import MobileFilterToggle from '@/components/MobileFilterToggle.vue'
 import MobileContentHub from '@/components/mobile/MobileContentHub.vue'
 import EmptyState from '@/components/EmptyState.vue'

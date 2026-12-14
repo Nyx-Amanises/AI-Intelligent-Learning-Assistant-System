@@ -1,7 +1,10 @@
 <template>
   <section class="learning-page resource-view" aria-labelledby="resource-view-title">
     <header class="page-header">
-      <h1 id="resource-view-title" class="page-title">找资料</h1>
+      <div class="page-title-row">
+        <PageBackButton />
+        <h1 id="resource-view-title" class="page-title">找资料</h1>
+      </div>
     </header>
 
     <form class="resource-search" role="search" @submit.prevent="submitSearch">
@@ -164,6 +167,7 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ResourceCard from '@/components/resources/ResourceCard.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'

@@ -18,7 +18,6 @@
       @touchstart.passive="handleTouchStart"
       @touchend.passive="handleTouchEnd"
     >
-      <WorkspaceSubpageBar v-if="subpageSection" :section="subpageSection" />
       <PwaStatusBanner />
       <div class="workspace-view-container">
         <RouterView v-slot="{ Component, route: currentRoute }">
@@ -51,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { getProfileApi } from '@/api/modules/auth'
 import AssistantDrawer from '@/components/AssistantDrawer.vue'
@@ -59,11 +58,10 @@ import FloatingAssistant from '@/components/FloatingAssistant.vue'
 import SelectionAssistant from '@/components/SelectionAssistant.vue'
 import WorkspaceBottomNav from '@/components/layout/WorkspaceBottomNav.vue'
 import WorkspaceSearchDialog from '@/components/layout/WorkspaceSearchDialog.vue'
-import WorkspaceSubpageBar from '@/components/layout/WorkspaceSubpageBar.vue'
 import WorkspaceTopbar from '@/components/layout/WorkspaceTopbar.vue'
 import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
-import { findNavigationItem, findSection, primaryLinks } from '@/config/navigation'
+import { findNavigationItem, primaryLinks } from '@/config/navigation'
 import { usePageProgress } from '@/composables/usePageProgress'
 import { useUserStore } from '@/stores/user'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
@@ -81,18 +79,6 @@ const floatingAssistantRef = ref<InstanceType<typeof FloatingAssistant> | null>(
 const searchVisible = ref(false)
 const scrollSentinel = ref<HTMLElement | null>(null)
 const scrolled = ref(false)
-const isHubLanding = computed(() => {
-  if (route.path === '/materials') {
-    return (
-      !route.query.view &&
-      route.query.keyword === undefined &&
-      route.query.materialId === undefined &&
-      route.query.action !== 'upload'
-    )
-  }
-  return ['/analytics', '/profile'].includes(route.path) && !route.query.view
-})
-const subpageSection = computed(() => (isHubLanding.value ? undefined : findSection(route.path)))
 let sentinelObserver: IntersectionObserver | null = null
 
 function openAssistant(request?: { practiceSessionId?: number; prompt?: string } | Event) {
