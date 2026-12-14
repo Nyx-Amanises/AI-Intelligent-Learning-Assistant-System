@@ -4,6 +4,7 @@ import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.OutboundUrlGuard;
 import com.aiassistant.learning.common.security.SecretCipher;
 import com.aiassistant.learning.common.security.UserRoles;
+import com.aiassistant.learning.common.util.ApiKeyMasker;
 import com.aiassistant.learning.config.AiProperties;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.ai.AiConfigUpdateRequest;
@@ -823,14 +824,7 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     private String maskApiKey(String apiKey) {
-        if (!hasText(apiKey)) {
-            return "";
-        }
-        String trimmed = apiKey.trim();
-        if (trimmed.length() <= 8) {
-            return "********";
-        }
-        return trimmed.substring(0, 4) + "****" + trimmed.substring(trimmed.length() - 4);
+        return ApiKeyMasker.mask(apiKey);
     }
 
     private String normalizeText(String value, boolean upperCase) {

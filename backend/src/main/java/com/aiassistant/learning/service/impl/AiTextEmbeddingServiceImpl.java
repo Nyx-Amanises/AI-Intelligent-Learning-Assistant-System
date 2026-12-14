@@ -5,12 +5,14 @@ import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.OutboundUrlGuard;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.TextEmbeddingService;
+import com.aiassistant.learning.service.ai.AiUsageRecorder;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -42,10 +44,22 @@ public class AiTextEmbeddingServiceImpl implements TextEmbeddingService {
     private final OutboundUrlGuard outboundUrlGuard;
     /** 不跟随重定向的 HTTP 客户端，避免被 3xx 引到未经校验的地址。 */
     private final JdkClientHttpRequestFactory requestFactory;
+    /** 全站真实调用用量记录器（可选，便于单元测试构造）。 */
+    private final AiUsageRecorder usageRecorder;
 
     public AiTextEmbeddingServiceImpl(AiConfigService aiConfigService, OutboundUrlGuard outboundUrlGuard) {
+        this(aiConfigService, outboundUrlGuard, null);
+    }
+
+    @Autowired
+    public AiTextEmbeddingServiceImpl(
+            AiConfigService aiConfigService,
+            OutboundUrlGuard outboundUrlGuard,
+            AiUsageRecorder usageRecorder
+    ) {
         this.aiConfigService = aiConfigService;
         this.outboundUrlGuard = outboundUrlGuard;
+        this.usageRecorder = usageRecorder;
         this.requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(20))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -100,6 +114,8 @@ public class AiTextEmbeddingServiceImpl implements TextEmbeddingService {
         // 先拼出最终地址并校验，再带上 API Key 发请求；路径不能把请求引到 Base URL 之外的主机。
         URI endpoint = OutboundUrlGuard.joinUrl(embeddingBaseUrl, embeddingPath, "Embedding 接口地址");
         outboundUrlGuard.checkRequestTarget(endpoint, "Embedding 接口地址");
+        long startedAt = System.currentTimeMillis();
+        int estIn = texts.stream().mapToInt(AiUsageRecorder::estimateTokens).sum();
 
         try {
             RestClient restClient = RestClient.builder()
@@ -128,12 +144,25 @@ public class AiTextEmbeddingServiceImpl implements TextEmbeddingService {
                 throw new BusinessException("Embedding 返回数量与输入文本数量不一致");
             }
 
+            if (usageRecorder != null) {
+                usageRecorder.recordSuccess("EMBEDDING", providerType, resolvedModel,
+                        estIn, 0, 0, Math.max(1L, System.currentTimeMillis() - startedAt), 200);
+            }
             return new EmbeddingBatchResult(resolvedModel, vectors);
         } catch (BusinessException exception) {
+            if (usageRecorder != null) {
+                usageRecorder.recordFailure("EMBEDDING", providerType, resolvedModel,
+                        estIn, Math.max(1L, System.currentTimeMillis() - startedAt), null, exception.getMessage());
+            }
             throw exception;
         } catch (RestClientResponseException exception) {
             String responseBody = exception.getResponseBodyAsString();
             int statusCode = exception.getStatusCode().value();
+            String desc = AiProviderErrorMessages.describe(statusCode, responseBody, endpoint);
+            if (usageRecorder != null) {
+                usageRecorder.recordFailure("EMBEDDING", providerType, resolvedModel,
+                        estIn, Math.max(1L, System.currentTimeMillis() - startedAt), statusCode, desc);
+            }
             log.warn(
                     "Embedding 接口返回错误 HTTP {} (target={}): {}",
                     statusCode,
@@ -142,14 +171,22 @@ public class AiTextEmbeddingServiceImpl implements TextEmbeddingService {
             );
             throw new BusinessException(
                     500,
-                    "调用 Embedding 接口失败: " + AiProviderErrorMessages.describe(statusCode, responseBody, endpoint)
+                    "调用 Embedding 接口失败: " + desc
             );
         } catch (ResourceAccessException exception) {
+            if (usageRecorder != null) {
+                usageRecorder.recordFailure("EMBEDDING", providerType, resolvedModel,
+                        estIn, Math.max(1L, System.currentTimeMillis() - startedAt), null, exception.getMessage());
+            }
             throw new BusinessException(
                     500,
                     "调用 Embedding 接口失败: 无法连接到 AI 服务，请检查接口地址、网络或 TLS 配置" + buildCauseSuffix(exception)
             );
         } catch (Exception exception) {
+            if (usageRecorder != null) {
+                usageRecorder.recordFailure("EMBEDDING", providerType, resolvedModel,
+                        estIn, Math.max(1L, System.currentTimeMillis() - startedAt), null, extractBestMessage(exception));
+            }
             log.error("调用 Embedding 接口失败: {}", exception.getMessage(), exception);
             throw new BusinessException(500, "调用 Embedding 接口失败: " + extractBestMessage(exception));
         }

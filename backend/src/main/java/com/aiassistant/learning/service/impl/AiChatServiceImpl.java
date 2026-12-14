@@ -6,6 +6,7 @@ import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.OutboundUrlGuard;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
+import com.aiassistant.learning.service.ai.AiUsageRecorder;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
@@ -22,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -42,11 +44,24 @@ public class AiChatServiceImpl implements AiChatService {
     private final HttpClient httpClient;
     /** 发请求前校验目标地址，防止 SSRF。 */
     private final OutboundUrlGuard outboundUrlGuard;
+    /** 全站真实调用用量记录器（可选，便于单元测试构造）。 */
+    private final AiUsageRecorder usageRecorder;
 
     public AiChatServiceImpl(AiConfigService aiConfigService, ObjectMapper objectMapper, OutboundUrlGuard outboundUrlGuard) {
+        this(aiConfigService, objectMapper, outboundUrlGuard, null);
+    }
+
+    @Autowired
+    public AiChatServiceImpl(
+            AiConfigService aiConfigService,
+            ObjectMapper objectMapper,
+            OutboundUrlGuard outboundUrlGuard,
+            AiUsageRecorder usageRecorder
+    ) {
         this.aiConfigService = aiConfigService;
         this.objectMapper = objectMapper;
         this.outboundUrlGuard = outboundUrlGuard;
+        this.usageRecorder = usageRecorder;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(20))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -67,21 +82,34 @@ public class AiChatServiceImpl implements AiChatService {
         URI target = resolveTargetUri(config);
         Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, false);
         HttpRequest request = buildHttpRequest(target, config, requestBody);
+        long startedAt = System.currentTimeMillis();
+        int estIn = estimatePromptTokens(systemPrompt, messages);
+        String resolvedModel = StringUtils.hasText(modelName) ? modelName.trim() : config.defaultModel();
 
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                recordChatFailure(config, resolvedModel, estIn, startedAt, response.statusCode(),
+                        AiProviderErrorMessages.describe(response.statusCode(), response.body(), target));
+            }
             ensureSuccessStatus(response.statusCode(), response.body(), target);
             JsonNode root = objectMapper.readTree(response.body());
             String content = extractChatContent(root);
             if (!StringUtils.hasText(content)) {
+                recordChatFailure(config, resolvedModel, estIn, startedAt, response.statusCode(), "AI 返回内容为空");
                 throw new BusinessException("AI 返回内容为空");
             }
-            return content.trim();
+            String trimmed = content.trim();
+            recordChatUsageFromJson(config, resolvedModel, root, estIn, AiUsageRecorder.estimateTokens(trimmed),
+                    startedAt, response.statusCode());
+            return trimmed;
         } catch (BusinessException exception) {
             throw exception;
         } catch (java.net.http.HttpTimeoutException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求超时");
             throw new BusinessException(500, "调用 AI 接口失败: 请求超时，请稍后重试");
         } catch (java.io.IOException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, exception.getMessage());
             log.error("调用 AI 接口失败，无法连接到 AI 服务: {}", exception.getMessage(), exception);
             throw new BusinessException(
                     500,
@@ -90,8 +118,10 @@ public class AiChatServiceImpl implements AiChatService {
             );
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求被中断");
             throw new BusinessException(500, "调用 AI 接口失败: 请求被中断");
         } catch (Exception exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, extractBestMessage(exception));
             log.error("调用 AI 接口失败: {}", exception.getMessage(), exception);
             throw new BusinessException(500, "调用 AI 接口失败: " + extractBestMessage(exception));
         }
@@ -207,22 +237,36 @@ public class AiChatServiceImpl implements AiChatService {
             }
         }
         HttpRequest request = buildHttpRequest(target, config, requestBody);
+        long startedAt = System.currentTimeMillis();
+        int estIn = estimatePromptTokens(systemPrompt, messages);
+        String resolvedModel = StringUtils.hasText(modelName) ? modelName.trim() : config.defaultModel();
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                recordChatFailure(config, resolvedModel, estIn, startedAt, response.statusCode(),
+                        AiProviderErrorMessages.describe(response.statusCode(), response.body(), target));
+            }
             ensureSuccessStatus(response.statusCode(), response.body(), target);
             JsonNode root = objectMapper.readTree(response.body());
-            return extractToolChatResult(root);
+            ToolChatResult result = extractToolChatResult(root);
+            int estOut = AiUsageRecorder.estimateTokens(result == null ? "" : result.content());
+            recordChatUsageFromJson(config, resolvedModel, root, estIn, estOut, startedAt, response.statusCode());
+            return result;
         } catch (BusinessException exception) {
             throw exception;
         } catch (java.net.http.HttpTimeoutException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求超时");
             throw new BusinessException(500, "调用 AI 接口失败: 请求超时，请稍后重试");
         } catch (java.io.IOException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, exception.getMessage());
             log.error("调用 AI Function Calling 接口失败: {}", exception.getMessage(), exception);
             throw new BusinessException(500, "调用 AI 接口失败: 无法连接到 AI 服务" + buildCauseSuffix(exception));
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求被中断");
             throw new BusinessException(500, "调用 AI 接口失败: 请求被中断");
         } catch (Exception exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, extractBestMessage(exception));
             log.error("调用 AI Function Calling 接口失败: {}", exception.getMessage(), exception);
             throw new BusinessException(500, "调用 AI 接口失败: " + extractBestMessage(exception));
         }
@@ -295,6 +339,18 @@ public class AiChatServiceImpl implements AiChatService {
         }
         HttpRequest request = buildHttpRequest(target, config, requestBody);
         NativeWebSearchAccumulator webAccumulator = enableNativeWebSearch ? new NativeWebSearchAccumulator(onWebUpdate) : null;
+        long startedAt = System.currentTimeMillis();
+        int estIn = estimatePromptTokens(systemPrompt, messages);
+        String resolvedModel = StringUtils.hasText(modelName) ? modelName.trim() : config.defaultModel();
+        int[] streamedChars = {0};
+        Consumer<String> trackingDelta = delta -> {
+            if (delta != null) streamedChars[0] += delta.length();
+            if (onDelta != null) onDelta.accept(delta);
+        };
+        Consumer<String> trackingReasoning = delta -> {
+            if (delta != null) streamedChars[0] += delta.length();
+            if (onReasoningDelta != null) onReasoningDelta.accept(delta);
+        };
 
         try {
             HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
@@ -312,9 +368,11 @@ public class AiChatServiceImpl implements AiChatService {
                         AiProviderErrorMessages.formatSafeTarget(target),
                         AiProviderErrorMessages.forLog(responseBody)
                 );
+                String errDesc = AiProviderErrorMessages.describe(response.statusCode(), responseBody, target);
+                recordChatFailure(config, resolvedModel, estIn, startedAt, response.statusCode(), errDesc);
                 throw new BusinessException(
                         500,
-                        "调用 AI 接口失败: " + AiProviderErrorMessages.describe(response.statusCode(), responseBody, target)
+                        "调用 AI 接口失败: " + errDesc
                 );
             }
 
@@ -324,7 +382,7 @@ public class AiChatServiceImpl implements AiChatService {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.isEmpty()) {
-                        consumeEventPayload(dataLines, onDelta, onReasoningDelta, webAccumulator);
+                        consumeEventPayload(dataLines, trackingDelta, trackingReasoning, webAccumulator);
                         dataLines.clear();
                         continue;
                     }
@@ -335,14 +393,21 @@ public class AiChatServiceImpl implements AiChatService {
                         dataLines.add(line.substring(5).trim());
                     }
                 }
-                consumeEventPayload(dataLines, onDelta, onReasoningDelta, webAccumulator);
+                consumeEventPayload(dataLines, trackingDelta, trackingReasoning, webAccumulator);
+            }
+            if (usageRecorder != null) {
+                int estOut = streamedChars[0] == 0 ? 0 : Math.max(1, (int) Math.ceil(streamedChars[0] / 2.2));
+                usageRecorder.recordSuccess("CHAT", config.chatProviderType(), resolvedModel,
+                        estIn, estOut, 0, Math.max(1L, System.currentTimeMillis() - startedAt), response.statusCode());
             }
             return webAccumulator == null ? null : webAccumulator.snapshot();
         } catch (NativeWebSearchUnsupportedException | AiStreamAbortedException | BusinessException exception) {
             throw exception;
         } catch (java.net.http.HttpTimeoutException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求超时");
             throw new BusinessException(500, "调用 AI 接口失败: 请求超时，请稍后重试");
         } catch (java.io.IOException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, exception.getMessage());
             log.error("调用 AI 接口失败，无法连接到 AI 服务: {}", exception.getMessage(), exception);
             throw new BusinessException(
                     500,
@@ -351,11 +416,78 @@ public class AiChatServiceImpl implements AiChatService {
             );
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求被中断");
             throw new BusinessException(500, "调用 AI 接口失败: 请求被中断");
         } catch (Exception exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, extractBestMessage(exception));
             log.error("调用 AI 接口失败: {}", exception.getMessage(), exception);
             throw new BusinessException(500, "调用 AI 接口失败: " + extractBestMessage(exception));
         }
+    }
+
+    private void recordChatUsageFromJson(
+            AiConfigService.ResolvedAiConfig config,
+            String modelName,
+            JsonNode root,
+            int fallbackIn,
+            int fallbackOut,
+            long startedAt,
+            int httpStatus
+    ) {
+        if (usageRecorder == null) {
+            return;
+        }
+        JsonNode usage = root == null ? null : root.path("usage");
+        int inTok = fallbackIn;
+        int outTok = fallbackOut;
+        int cachedTok = 0;
+        if (usage != null && !usage.isMissingNode() && usage.isObject()) {
+            if (usage.has("prompt_tokens") && usage.path("prompt_tokens").isInt()) {
+                inTok = usage.path("prompt_tokens").asInt();
+            } else if (usage.has("input_tokens") && usage.path("input_tokens").isInt()) {
+                inTok = usage.path("input_tokens").asInt();
+            }
+            if (usage.has("completion_tokens") && usage.path("completion_tokens").isInt()) {
+                outTok = usage.path("completion_tokens").asInt();
+            } else if (usage.has("output_tokens") && usage.path("output_tokens").isInt()) {
+                outTok = usage.path("output_tokens").asInt();
+            }
+            JsonNode details = usage.path("prompt_tokens_details");
+            if (details.has("cached_tokens") && details.path("cached_tokens").isInt()) {
+                cachedTok = details.path("cached_tokens").asInt();
+            } else if (usage.has("prompt_cache_hit_tokens") && usage.path("prompt_cache_hit_tokens").isInt()) {
+                cachedTok = usage.path("prompt_cache_hit_tokens").asInt();
+            }
+        }
+        usageRecorder.recordSuccess("CHAT", config.chatProviderType(), modelName,
+                inTok, outTok, cachedTok, Math.max(1L, System.currentTimeMillis() - startedAt), httpStatus);
+    }
+
+    private void recordChatFailure(
+            AiConfigService.ResolvedAiConfig config,
+            String modelName,
+            int estIn,
+            long startedAt,
+            Integer httpStatus,
+            String err
+    ) {
+        if (usageRecorder == null) {
+            return;
+        }
+        usageRecorder.recordFailure("CHAT", config.chatProviderType(), modelName,
+                estIn, Math.max(1L, System.currentTimeMillis() - startedAt), httpStatus, err);
+    }
+
+    private static int estimatePromptTokens(String systemPrompt, List<ChatMessage> messages) {
+        int chars = systemPrompt == null ? 0 : systemPrompt.length();
+        if (messages != null) {
+            for (ChatMessage m : messages) {
+                if (m != null && m.content() != null) {
+                    chars += m.content().length();
+                }
+            }
+        }
+        return chars == 0 ? 0 : Math.max(1, (int) Math.ceil(chars / 2.2));
     }
 
     private boolean isDeepSeekHost(String baseUrl) {
