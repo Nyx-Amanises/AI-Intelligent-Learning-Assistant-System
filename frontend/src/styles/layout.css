@@ -197,9 +197,20 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: color var(--duration-fast) ease;
 }
-.record-row__title > button:first-child:hover {
-  color: var(--brand);
+.record-row__title > button:first-child:hover,
+.record-row:hover .record-row__title > button:first-child {
+  color: var(--nav-active, #1677ff);
+}
+.record-row {
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    transform 0.14s var(--ease-out);
+}
+.record-row:active {
+  transform: scale(0.99);
 }
 .record-row__title > :not(:first-child) {
   flex: 0 0 auto;
@@ -345,13 +356,18 @@
 }
 .workspace-tab:hover,
 .segmented > button:hover {
-  color: var(--text);
+  color: var(--nav-active, #1677ff);
+}
+.workspace-tab:active,
+.segmented > button:active {
+  transform: scale(0.96);
 }
 .workspace-tab--active,
 .segmented > button.is-active,
 .segmented > button[aria-pressed='true'] {
-  color: var(--text);
+  color: var(--nav-active, #1677ff);
   background: var(--panel);
+  font-weight: 600;
   box-shadow: var(--shadow-sm);
 }
 

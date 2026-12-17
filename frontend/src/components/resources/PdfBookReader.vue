@@ -469,7 +469,9 @@ let singleRenderTask: RenderTask | undefined
 let bookRequest: AbortController | undefined
 let observer: ResizeObserver | undefined
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
+let scrollRenderTimer: ReturnType<typeof setTimeout> | undefined
 let scrollSyncFrame = 0
+let lastRenderedCenter = 0
 let programmaticScrollUntil = 0
 let loadVersion = 0
 let renderVersion = 0
@@ -711,6 +713,11 @@ const scrollToTextPage = async (targetPage: number) => {
 
 const cancelContinuousRenders = () => {
   ++continuousVersion
+  lastRenderedCenter = 0
+  if (scrollRenderTimer) {
+    clearTimeout(scrollRenderTimer)
+    scrollRenderTimer = undefined
+  }
   for (const task of activeContinuousTasks.values()) task.cancel()
   activeContinuousTasks.clear()
   renderedContinuousPages.clear()
@@ -754,6 +761,26 @@ const renderContinuousWindow = async (centerPage: number) => {
     }
   }
 
+  // 清理非紧邻页的文本选区层，确保当前页与上下各 1 页随时可划词，同时保持轻量化 DOM。
+  for (const textPage of Array.from(selectablePages.keys())) {
+    if (Math.abs(textPage - centerPage) > 1) {
+      selectablePages.delete(textPage)
+    }
+  }
+  for (const nearPage of [centerPage, centerPage + 1, centerPage - 1]) {
+    if (nearPage < 1 || nearPage > book.numPages) continue
+    if (renderedContinuousPages.has(nearPage) && !selectablePages.has(nearPage)) {
+      void book
+        .getPage(nearPage)
+        .then((page) => {
+          if (version !== continuousVersion || disposed || book !== pdfDoc || Math.abs(nearPage - pageNumber.value) > 1) return
+          const base = page.getViewport({ scale: 1 })
+          selectablePages.set(nearPage, { page, scale: computeScale(base.width, base.height) })
+        })
+        .catch(() => {})
+    }
+  }
+
   // 优先渲染当前页，然后预渲染相邻上下两页。
   const renderOrder = [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2].filter(
     (p, idx, arr) => p >= 1 && p <= book.numPages && arr.indexOf(p) === idx
@@ -772,9 +799,9 @@ const renderContinuousWindow = async (centerPage: number) => {
       const scale = computeScale(base.width, base.height)
       const view = page.getViewport({ scale })
       const ratio = Math.min(
-        Math.max(window.devicePixelRatio || 1, 1.5),
-        2,
-        Math.sqrt(4500000 / Math.max(1, view.width * view.height))
+        Math.max(window.devicePixelRatio || 1, 1.25),
+        1.75,
+        Math.sqrt(3200000 / Math.max(1, view.width * view.height))
       )
       targetCanvas.width = Math.ceil(view.width * ratio)
       targetCanvas.height = Math.ceil(view.height * ratio)
@@ -782,8 +809,10 @@ const renderContinuousWindow = async (centerPage: number) => {
       targetCanvas.style.height = `${view.height}px`
       const slot = continuousSlotRefs.get(p)
       if (slot) {
-        slot.style.width = `${Math.round(view.width)}px`
-        slot.style.height = `${Math.round(view.height)}px`
+        const nextW = `${Math.round(view.width)}px`
+        const nextH = `${Math.round(view.height)}px`
+        if (slot.style.width !== nextW) slot.style.width = nextW
+        if (slot.style.height !== nextH) slot.style.height = nextH
       }
       const task = page.render({
         canvas: targetCanvas,
@@ -795,7 +824,12 @@ const renderContinuousWindow = async (centerPage: number) => {
       if (activeContinuousTasks.get(p) === task) activeContinuousTasks.delete(p)
       if (version === continuousVersion && !disposed && targetCanvas === continuousCanvasRefs.get(p)) {
         renderedContinuousPages.add(p)
-        selectablePages.set(p, { page, scale })
+        // 只为当前页与紧邻上下各 1 页挂载 DOM 文本选区层，减少大量 span 对滚动帧率的影响。
+        if (Math.abs(p - centerPage) <= 1) {
+          selectablePages.set(p, { page, scale })
+        }
+        // 让出一帧给主线程响应滚动与绘制，避免连续多页渲染把滚轮锁死。
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
       }
     } catch (exception) {
       if (version === continuousVersion) activeContinuousTasks.delete(p)
@@ -853,17 +887,29 @@ const handleViewportScroll = () => {
     }
 
     if (Date.now() < programmaticScrollUntil) {
-      void renderContinuousWindow(pageNumber.value)
+      if (lastRenderedCenter !== pageNumber.value) {
+        lastRenderedCenter = pageNumber.value
+        void renderContinuousWindow(pageNumber.value)
+      }
       return
     }
     const probeY = container.scrollTop + container.clientHeight * 0.32
+    // 先按估算页高 O(1) 定位附近页码，仅在小范围邻域内读取 offsetTop，避免每帧遍历上百页引发强制回流。
+    const estScale = computeScale(basePageSize.width, basePageSize.height)
+    const estStep = Math.max(120, Math.round(basePageSize.height * estScale) + 16)
+    const guess = Math.max(1, Math.min(pdfDoc.numPages, Math.floor(probeY / estStep) + 1))
     let bestPage = pageNumber.value
     let bestDistance = Infinity
-    for (const [p, el] of continuousSlotRefs.entries()) {
+    const scanStart = Math.max(1, Math.min(guess, pageNumber.value) - 5)
+    const scanEnd = Math.min(pdfDoc.numPages, Math.max(guess, pageNumber.value) + 5)
+    for (let p = scanStart; p <= scanEnd; p++) {
+      const el = continuousSlotRefs.get(p)
+      if (!el) continue
       const top = el.offsetTop
       const bottom = top + el.offsetHeight
       if (probeY >= top && probeY <= bottom) {
         bestPage = p
+        bestDistance = 0
         break
       }
       const dist = Math.min(Math.abs(probeY - top), Math.abs(probeY - bottom))
@@ -872,12 +918,23 @@ const handleViewportScroll = () => {
         bestPage = p
       }
     }
+    if (bestDistance === Infinity) {
+      bestPage = guess
+    }
     if (bestPage !== pageNumber.value) {
       pageNumber.value = bestPage
       pageInput.value = String(bestPage)
       saveReadingPosition(bestPage)
     }
-    void renderContinuousWindow(bestPage)
+    if (lastRenderedCenter !== bestPage || !renderedContinuousPages.has(bestPage)) {
+      if (scrollRenderTimer) clearTimeout(scrollRenderTimer)
+      const targetPage = bestPage
+      scrollRenderTimer = setTimeout(() => {
+        scrollRenderTimer = undefined
+        lastRenderedCenter = targetPage
+        void renderContinuousWindow(targetPage)
+      }, renderedContinuousPages.has(targetPage) ? 90 : 30)
+    }
   })
 }
 
@@ -1594,6 +1651,8 @@ onBeforeUnmount(() => {
   background: #ffffff;
   border-radius: 2px;
   box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
+  contain: layout paint style;
+  content-visibility: auto;
 }
 .book-reader__slot-placeholder {
   position: absolute;

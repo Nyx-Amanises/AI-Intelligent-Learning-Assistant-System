@@ -464,17 +464,18 @@ const viewDetail = async (id: number) => {
   detailId.value = id
   detail.value = null
   detailError.value = ''
-  drawerVisible.value = true
   detailLoading.value = true
   try {
     const res = await getMaterialReaderApi(id)
     if (requestVersion !== detailRequestVersion) return
     detail.value = res.data.data
     if (!detail.value) detailError.value = '这份资料不存在或已经删除了。'
+    drawerVisible.value = true
   } catch (error) {
     if (requestVersion !== detailRequestVersion) return
     detail.value = null
     detailError.value = getErrorMessage(error, '资料详情没有加载出来，请重试。')
+    drawerVisible.value = true
   } finally {
     if (requestVersion === detailRequestVersion) detailLoading.value = false
   }

@@ -29,7 +29,7 @@
         <PwaStatusBanner />
         <div class="workspace-view-container">
           <RouterView v-slot="{ Component, route: currentRoute }">
-            <Transition name="page">
+            <Transition name="page" mode="out-in">
               <div :key="currentRoute.path" class="workspace-view-page">
                 <component :is="Component" @open-assistant="openAssistant" />
               </div>
@@ -234,20 +234,24 @@ onUnmounted(() => {
 .workspace-view-page {
   width: 100%;
 }
-/* 换页：旧页面快速淡出并脱离文档流，新页面轻微上移淡入。 */
+/* 换页：Vertical Slide-Fade Out-In 纵向滑移淡入淡出 */
 .page-enter-active {
-  animation: zx-rise var(--duration-slow) var(--ease-out) both;
+  transition:
+    opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .page-leave-active {
-  position: absolute;
-  inset: 0 0 auto;
-  pointer-events: none;
-  animation: page-out 0.14s ease-in both;
+  transition:
+    opacity 0.14s cubic-bezier(0.4, 0, 1, 1),
+    transform 0.14s cubic-bezier(0.4, 0, 1, 1);
 }
-@keyframes page-out {
-  to {
-    opacity: 0;
-  }
+.page-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+}
+.page-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0);
 }
 .workspace-progress-bar {
   position: fixed;

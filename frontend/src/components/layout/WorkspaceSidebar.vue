@@ -48,8 +48,8 @@
             }"
             :aria-expanded="openKey === entry.key"
             aria-haspopup="menu"
-            @mouseenter="openPopover(entry.key)"
-            @focus="openPopover(entry.key)"
+            @mouseenter="openPopover(entry.key, $event)"
+            @focus="openPopover(entry.key, $event)"
             @click="handleRailClick(entry)"
           >
             <AppIcon :name="entry.icon" :size="22" />
@@ -62,8 +62,10 @@
     <Transition name="rail-flyout">
       <div
         v-if="activeFlyoutEntry && activeFlyoutEntry.groups"
+        ref="flyoutRef"
         class="rail-flyout"
         :class="{ 'rail-flyout--single': activeFlyoutEntry.groups.length === 1 }"
+        :style="{ top: `${flyoutTop}px` }"
         role="menu"
         :aria-label="`${activeFlyoutEntry.label}二级菜单`"
         @mouseenter="cancelClosePopover"
@@ -99,7 +101,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -139,6 +141,8 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const openKey = ref<string | null>(null)
+const flyoutTop = ref(16)
+const flyoutRef = ref<HTMLElement | null>(null)
 let closeTimer: number | null = null
 
 const isMaterialHub = computed(
@@ -420,9 +424,22 @@ function cancelClosePopover() {
   }
 }
 
-function openPopover(key: string) {
+function clampFlyoutPosition(anchorTop: number) {
+  const viewportHeight = window.innerHeight || 800
+  const panelHeight = flyoutRef.value?.offsetHeight || 280
+  const maxTop = Math.max(12, viewportHeight - panelHeight - 16)
+  flyoutTop.value = Math.max(12, Math.min(Math.round(anchorTop - 10), maxTop))
+}
+
+function openPopover(key: string, event?: MouseEvent | FocusEvent) {
   cancelClosePopover()
+  const target = event?.currentTarget as HTMLElement | null
+  const anchorTop = target ? target.getBoundingClientRect().top : 16
   openKey.value = key
+  clampFlyoutPosition(anchorTop)
+  void nextTick(() => {
+    clampFlyoutPosition(anchorTop)
+  })
 }
 
 function scheduleClosePopover() {
@@ -578,10 +595,9 @@ onBeforeUnmount(() => {
   color: var(--nav-active);
 }
 
-/* 二级悬浮卡片面板（参考图1） */
+/* 二级悬浮卡片面板（跟随当前触发的一级菜单垂直定位） */
 .rail-flyout {
   position: fixed;
-  top: 12px;
   left: calc(var(--shell-sidebar-width, 82px) + 10px);
   z-index: 50;
   display: grid;
@@ -594,6 +610,7 @@ onBeforeUnmount(() => {
   border-radius: 20px;
   background: var(--panel);
   box-shadow: 0 18px 48px -16px rgb(15 23 42 / 18%), 0 2px 8px rgb(15 23 42 / 6%);
+  transition: top 0.16s var(--ease-out);
 }
 
 .rail-flyout--single {

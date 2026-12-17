@@ -171,6 +171,11 @@ const emit = defineEmits<{
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+  transition: color var(--duration-fast) ease;
+}
+.resource-card__open:hover,
+:global(.resource-card:hover) .resource-card__open {
+  color: var(--nav-active, #1677ff);
 }
 .resource-card__open::after {
   position: absolute;

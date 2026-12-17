@@ -63,13 +63,14 @@
         :to="entry.to"
         class="quick-pill surface"
         :class="`quick-pill--${entry.palette}`"
+        :title="entry.tooltip"
       >
         <span class="quick-pill__icon">
           <RichIcon :name="entry.icon" :size="20" tone="inherit" />
         </span>
         <span class="quick-pill__text">
           <strong>{{ entry.label }}</strong>
-          <small>{{ entry.hint }}</small>
+          <small v-if="entry.hint">{{ entry.hint }}</small>
         </span>
         <span class="quick-pill__arrow" aria-hidden="true">
           <AppIcon name="chevron-right" :size="14" />
@@ -222,7 +223,8 @@ const quickEntries = computed<
     path: string
     to: { path: string; query?: Record<string, string> }
     label: string
-    hint: string
+    hint?: string
+    tooltip?: string
     icon: RichIconName
     palette: 'blue' | 'mint' | 'amber' | 'teal'
   }[]
@@ -231,7 +233,6 @@ const quickEntries = computed<
     path: '/resources',
     to: { path: '/resources', query: { from: 'home' } },
     label: '找资料',
-    hint: '发现课程教材与讲义',
     icon: 'library',
     palette: 'blue'
   },
@@ -239,7 +240,6 @@ const quickEntries = computed<
     path: '/notes',
     to: { path: '/notes' },
     label: '我的笔记',
-    hint: '记录摘录与解题思路',
     icon: 'notebook',
     palette: 'mint'
   },
@@ -247,7 +247,7 @@ const quickEntries = computed<
     path: '/wrong-questions',
     to: { path: '/wrong-questions', query: { from: 'home' } },
     label: '错题本',
-    hint: wrongState.loaded && !wrongState.error ? `待复盘 ${wrongCount.value} 道错题` : '针对薄弱点反复巩固',
+    tooltip: wrongState.loaded && !wrongState.error ? `待复盘 ${wrongCount.value} 道错题` : undefined,
     icon: 'wrong',
     palette: 'amber'
   },
@@ -255,7 +255,7 @@ const quickEntries = computed<
     path: '/study-plan',
     to: { path: '/study-plan' },
     label: '学习计划',
-    hint: planOverview.value?.activePlan ? `已坚持 ${planOverview.value.streakDays} 天` : 'AI 拆解每日备考节奏',
+    hint: planOverview.value?.activePlan ? `已坚持 ${planOverview.value.streakDays} 天` : undefined,
     icon: 'calendar',
     palette: 'teal'
   }
@@ -753,10 +753,18 @@ onUnmounted(() => {
 }
 
 .quick-pill:hover {
-  border-color: var(--line-strong);
+  border-color: color-mix(in srgb, var(--nav-active, #1677ff) 35%, var(--line));
   background: var(--panel-hover);
   box-shadow: var(--shadow);
   transform: translateY(-1px);
+}
+
+.quick-pill:hover .quick-pill__text strong {
+  color: var(--nav-active, #1677ff);
+}
+
+.quick-pill:active {
+  transform: scale(0.985);
 }
 
 .quick-pill__icon {

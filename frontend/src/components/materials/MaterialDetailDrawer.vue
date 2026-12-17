@@ -463,32 +463,31 @@ const closeDetail = (done?: () => void) => {
   margin: 0 !important;
   border-radius: 0;
   will-change: transform, opacity;
-  animation: material-reader-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 :global(:root .dialog-fade-enter-active .el-dialog.material-library-modal--book) {
-  animation: material-reader-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: material-reader-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 :global(:root .dialog-fade-leave-active .el-dialog.material-library-modal--book) {
-  animation: material-reader-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+  animation: material-reader-out 0.18s cubic-bezier(0.4, 0, 1, 1) both;
 }
 @keyframes material-reader-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.985);
+    transform: translate3d(0, 20px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes material-reader-out {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.988);
+    transform: translate3d(0, -14px, 0);
   }
 }
 :global(:root .el-dialog__header.material-library-detail__header) {

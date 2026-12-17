@@ -611,9 +611,13 @@ const hasInlineText = computed(() =>
 )
 const canReadInline = computed(() => Boolean(documentUrl.value || hasInlineText.value))
 const isOpenStaxBook = computed(() => isOpenStaxSourceUrl(props.detail?.sourceUrl))
-const isReadingView = computed(() =>
-  Boolean(!props.loading && !props.error && props.detail && canReadInline.value && !bookInfoVisible.value)
-)
+const isReadingView = computed(() => {
+  if (bookInfoVisible.value) return false
+  if (props.error) return false
+  // 正在从列表点击直接打开阅读时，加载期间也保持全屏阅读态，不先闪出居中小弹窗。
+  if (props.loading && !props.initialInfo) return true
+  return Boolean(props.detail && canReadInline.value)
+})
 const volumeLabel = computed(() => (props.detail ? formatResourceVolume(props.detail)?.label || '' : ''))
 const activeTextSource = computed(() => (fullTextUrl.value ? fullTextBody.value : props.detail?.contentText || ''))
 const chapters = computed(() => splitTextIntoChapters(activeTextSource.value))
@@ -1176,32 +1180,31 @@ onUnmounted(() => {
   margin: 0 !important;
   border-radius: 0;
   will-change: transform, opacity;
-  animation: reader-stage-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 :global(:root .dialog-fade-enter-active .el-dialog.resource-source-dialog--reading) {
-  animation: reader-stage-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: reader-stage-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 :global(:root .dialog-fade-leave-active .el-dialog.resource-source-dialog--reading) {
-  animation: reader-stage-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+  animation: reader-stage-out 0.18s cubic-bezier(0.4, 0, 1, 1) both;
 }
 @keyframes reader-stage-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.985);
+    transform: translate3d(0, 20px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes reader-stage-out {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.988);
+    transform: translate3d(0, -14px, 0);
   }
 }
 :global(:root .el-dialog__header.resource-source-dialog__header) {

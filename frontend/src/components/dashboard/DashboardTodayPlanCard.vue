@@ -5,11 +5,8 @@
         <span class="card-icon"><RichIcon name="calendar" :size="20" tone="inherit" /></span>
         <div>
           <h2 id="today-plan-title">今日学习计划</h2>
-          <p class="today-plan-card__sub">
-            <template v-if="overview?.activePlan">
-              {{ overview.activePlan.title }} · 距目标日 {{ overview.activePlan.daysRemaining }} 天
-            </template>
-            <template v-else>根据考试日期与薄弱知识点，自动拆解每日学习任务</template>
+          <p v-if="overview?.activePlan" class="today-plan-card__sub">
+            {{ overview.activePlan.title }} · 距目标日 {{ overview.activePlan.daysRemaining }} 天
           </p>
         </div>
       </div>
@@ -153,7 +150,7 @@ const progressPercent = computed(() => {
 }
 .today-plan-card__title-wrap {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 11px;
   min-width: 0;
 }

@@ -5,7 +5,6 @@
         <span class="card-icon"><RichIcon name="document" :size="20" tone="inherit" /></span>
         <div>
           <h2 id="recent-card-title">最近资料</h2>
-          <p>已解析分块并纳入 RAG 知识检索</p>
         </div>
       </div>
       <RouterLink to="/materials" class="text-link">全部 {{ total || '' }}<AppIcon name="arrow-right" :size="14" /></RouterLink>
@@ -102,7 +101,7 @@ const rowMeta = (item: MaterialPageItem) =>
 }
 .recent-card__title-wrap {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 11px;
   min-width: 0;
 }
@@ -170,7 +169,10 @@ a.recent-card__row:hover {
   white-space: nowrap;
 }
 a.recent-card__row:hover strong {
-  color: var(--brand);
+  color: var(--nav-active, #1677ff);
+}
+a.recent-card__row:active {
+  transform: scale(0.985);
 }
 .recent-card__text small {
   color: var(--muted);

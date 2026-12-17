@@ -57,8 +57,8 @@
           <dd>{{ attempts }} 题</dd>
         </div>
       </dl>
-      <p class="week-card__hint">
-        {{ totalCount ? `近 7 天累计完成 ${totalCount} 次练习，继续保持每日节奏。` : '完成一次练习后，这里会自动绘制 7 天学习趋势。' }}
+      <p v-if="totalCount" class="week-card__hint">
+        近 7 天累计完成 {{ totalCount }} 次练习，继续保持每日节奏。
       </p>
     </template>
   </section>

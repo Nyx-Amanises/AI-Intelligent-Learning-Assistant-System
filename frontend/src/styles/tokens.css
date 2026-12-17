@@ -152,23 +152,23 @@
   --el-box-shadow-dark: var(--shadow-xl);
 }
 
-/* 护眼主题：清爽低眩光浅青灰（去黄护眼，保持通透干净） */
+/* 护眼主题：经典低眩光暖米黄护眼纸感 */
 [data-theme='eye-care'] {
   color-scheme: light;
-  --bg: #eef4f1;
-  --bg-secondary: #e4ede9;
-  --bg-stage: #e9f1ed;
-  --sidebar-bg: #f5f9f7;
-  --panel: #f9fcfb;
-  --panel-hover: #f0f6f3;
-  --line: #d6e2dc;
-  --line-strong: #bed0c7;
-  --line-subtle: #e5eee9;
+  --bg: #f3ecd9;
+  --bg-secondary: #ebe2ca;
+  --bg-stage: #efe7d2;
+  --sidebar-bg: #f8f2e3;
+  --panel: #fbf7ec;
+  --panel-hover: #f4eedc;
+  --line: #e2d8be;
+  --line-strong: #cfc2a2;
+  --line-subtle: #ece3cc;
   --nav-active: #1677ff;
   --nav-active-soft: #e6f0ff;
-  --text: #182620;
-  --text-secondary: #3d5248;
-  --muted: #647a70;
+  --text: #2a2419;
+  --text-secondary: #594f3d;
+  --muted: #7f745f;
   --brand: #1a5745;
   --brand-hover: #134436;
   --brand-ink: #0f362b;
@@ -179,7 +179,7 @@
   --mobile-accent: #1a5745;
   --mobile-accent-hover: #134436;
   --mobile-on-accent: #ffffff;
-  --topbar-bg: rgb(245 249 247 / 92%);
+  --topbar-bg: rgb(248 242 227 / 92%);
   --accent: #885d1a;
   --accent-soft: #f0e7d4;
   --blue: #2563eb;
@@ -188,8 +188,8 @@
   --green-soft: #dbe9e1;
   --red: #b54434;
   --red-soft: #f3dfda;
-  --el-border-color-hover: #a9bfb4;
-  --el-disabled-text-color: #8b9f95;
+  --el-border-color-hover: #bfb292;
+  --el-disabled-text-color: #9b907a;
 }
 
 /* 黑夜主题：深邃墨玉夜色，低眩光柔和珍珠文字 */

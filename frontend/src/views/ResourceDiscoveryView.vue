@@ -507,9 +507,16 @@ const loadDetail = async (id: number, knownItem?: ResourceVO) => {
   if (disposed) return
   const requestId = detailRequest.begin()
   const requestVersion = mutationVersion
-  detailLoading.value = true
+  const candidate = knownItem ?? resources.value.find((item) => item.id === id)
+  // 若列表项已包含完整直读信息（如 PDF 或独立全文），先用列表数据即时进入全屏阅读器，避免先闪现一个居中小弹窗再切全屏。
+  const hasInstantStaticDoc = Boolean(
+    candidate &&
+      !detailInitialInfo.value &&
+      (resolveOpenBookPdfUrl(candidate.documentUrl) || resolveOpenBookTextUrl(candidate.documentUrl))
+  )
+  detailLoading.value = !hasInstantStaticDoc
   detailError.value = false
-  detail.value = null
+  detail.value = hasInstantStaticDoc && candidate ? hydrateResource(candidate, requestVersion) : null
   try {
     if (activeTab.value === 'admin' && userStore.isAdmin) {
       const response = await getResourceAdminDetailApi(id)
@@ -518,7 +525,6 @@ const loadDetail = async (id: number, knownItem?: ResourceVO) => {
       return
     }
 
-    const candidate = knownItem ?? resources.value.find((item) => item.id === id)
     if (candidate) {
       // PDF 与独立托管完整文本文件直接按静态资源流式加载，只请求轻量元数据；其余站内教材拉取全文。
       const hasStaticDoc = Boolean(
@@ -742,10 +748,23 @@ onUnmounted(() => {
   font: inherit;
   font-size: 14px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+.resource-tabs button:hover,
+.resource-status-tabs button:hover {
+  background: var(--bg-secondary);
+  color: var(--nav-active, #1677ff);
+}
+.resource-tabs button:active,
+.resource-status-tabs button:active {
+  transform: scale(0.96);
 }
 .resource-tabs button[aria-pressed='true'] {
-  background: var(--panel);
-  color: var(--text);
+  background: var(--nav-active-soft, #eef5ff);
+  color: var(--nav-active, #1677ff);
   font-weight: 600;
 }
 .resource-tabs button {
@@ -760,8 +779,9 @@ onUnmounted(() => {
   font-size: 13px;
 }
 .resource-status-tabs button[aria-pressed='true'] {
-  color: var(--blue);
-  background: var(--blue-soft);
+  color: var(--nav-active, #1677ff);
+  background: var(--nav-active-soft, #eef5ff);
+  font-weight: 600;
 }
 .resource-subjects {
   display: flex;
@@ -783,10 +803,22 @@ onUnmounted(() => {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+.resource-subjects button:hover {
+  background: var(--bg-secondary);
+  color: var(--nav-active, #1677ff);
+}
+.resource-subjects button:active {
+  transform: scale(0.96);
 }
 .resource-subjects button[aria-pressed='true'] {
-  color: var(--blue);
-  background: var(--blue-soft);
+  color: var(--nav-active, #1677ff);
+  background: var(--nav-active-soft, #eef5ff);
+  font-weight: 600;
 }
 .resource-practice-link {
   flex-shrink: 0;
@@ -855,6 +887,17 @@ onUnmounted(() => {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--panel);
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform 0.14s var(--ease-out);
+}
+.resource-card:hover {
+  border-color: color-mix(in srgb, var(--nav-active, #1677ff) 36%, var(--line));
+  box-shadow: var(--shadow);
+}
+.resource-card:active {
+  transform: scale(0.985);
 }
 .resource-card__body {
   display: flex;
