@@ -13,7 +13,7 @@
 - **大学课程资源库**：按高数、线代、概率、大学物理和英语查找完整教材、整门课程资料与复习资料，标注语言、覆盖范围及官方阅读/文件获取入口。支持收藏，从薄弱知识点进入补充学习后可继续专项练习。来源与扩充方式见[学习资源目录](docs/learning-resource-catalog.md)。
 - **工程化 RAG 能力**：基于 Qdrant 的资料向量检索，支持引用页码、相似度、章节信息和 Hit@K / Recall@K / MRR 评测。
 - **Agent 工具调用**：学习助手支持 SSE 流式回复，并能查询资料、题集、练习记录、任务状态等系统上下文。
-- **适合简历展示**：覆盖 Spring Boot、Vue3、MySQL、Redis/Valkey、Qdrant、Docker、Vercel、Render、Aiven 等完整全栈部署链路。
+- **适合简历展示**：覆盖 Spring Boot、Vue3、MySQL、Redis、Qdrant、Docker、Nginx、GitHub Actions 等完整全栈部署链路。
 
 
 ## 联系方式
@@ -21,16 +21,13 @@
 > 注：广告、推广信息恕不回复，邮件请备注「AI学习系统+来意」
 
 
-## 在线体验
+## 项目仓库
 
-> 中国大陆网络访问 Vercel / Render / Qdrant Cloud 可能不稳定，如打不开可尝试网络加速。Render 免费实例有冷启动，首次请求可能需要等待几十秒。
 请注册普通用户体验；公开演示账号只能使用 USER 角色，管理员凭据不对外共享。
 
-- 前端 Demo：[https://ai-intelligent-learning-assistant-s.vercel.app](https://ai-intelligent-learning-assistant-s.vercel.app)
-- 后端健康检查：[https://ai-learning-assistant-backend-zfth.onrender.com/api/health](https://ai-learning-assistant-backend-zfth.onrender.com/api/health)
 - GitHub 仓库：[https://github.com/Nyx-Amanises/AI-Intelligent-Learning-Assistant-System](https://github.com/Nyx-Amanises/AI-Intelligent-Learning-Assistant-System)
 
-线上环境使用 **Vercel + Render + Aiven MySQL + Aiven Valkey + Qdrant Cloud** 部署，部署过程可参考：[Render + Aiven + Qdrant Cloud 免费部署指南](docs/deploy-render-aiven-qdrant.md)。
+线上环境通过 **GitHub Actions + 阿里云 ECS + Nginx + systemd** 自动部署（见 [`.github/workflows/deploy-ecs.yml`](.github/workflows/deploy-ecs.yml)）。
 
 
 ## 项目截图
@@ -98,7 +95,7 @@
 | 数据库 | MySQL 8, Redis |
 | RAG | Qdrant, Embedding API, 资料分段, Hit@K / Recall@K / MRR 评测 |
 | AI | OpenAI-compatible Chat API, SSE 流式输出, Mock 模式 |
-| 部署 | Docker Compose, Vercel, Render, Aiven MySQL, Aiven Valkey, Qdrant Cloud |
+| 部署 | Docker Compose, Nginx, systemd, GitHub Actions (Aliyun ECS) |
 
 
 ## 目录结构
@@ -115,14 +112,11 @@ AI-Intelligent-Learning-Assistant-System
 │  ├─ src/views/              # 页面视图
 │  └─ Dockerfile
 ├─ db/                        # 旧版建表脚本（仅参考，表结构现由 Flyway 管理）
+├─ .github/workflows/        # CI 与阿里云 ECS 自动部署工作流
 ├─ docker/mysql/init/         # MySQL 容器初始化脚本（只建库）
-├─ docs/deploy-render-aiven-qdrant.md
-│                              # 免费云部署指南
 ├─ docs/images/               # README 截图和社交预览图
 ├─ runtime/                   # AI 运行时配置，默认不提交敏感内容
 ├─ docker-compose.yml         # 本地一键启动
-├─ render.yaml                # Render Blueprint 配置
-├─ vercel.json                # Vercel 前端部署配置
 ├─ README.md                  # 中文说明
 └─ README.en.md               # English README
 ```
@@ -245,15 +239,10 @@ runtime/ai-config.json
 
 ## 部署说明
 
-当前线上部署方式：
+线上采用 **GitHub Actions 自动部署到阿里云 ECS**（见 [`.github/workflows/deploy-ecs.yml`](.github/workflows/deploy-ecs.yml)）：
 
-- 前端：Vercel
-- 后端：Render Web Service
-- MySQL：Aiven MySQL Free
-- Redis / Valkey：Aiven Valkey Free
-- 向量数据库：Qdrant Cloud Free
-
-完整迁移和配置步骤见：[Render + Aiven + Qdrant Cloud 免费部署指南](docs/deploy-render-aiven-qdrant.md)。
+- 推送到 `master` 分支后，自动构建 Spring Boot JAR 与 Vue 生产包并部署到 ECS（后端通过 `systemd` 运行 `ai-learning-backend`，前端静态资源与 `/api` 反向代理由 `nginx` 托管）。
+- 部署所需的主机、SSH 密钥以及 OAuth 凭据（`APP_OAUTH_*`）均保存在 **GitHub Actions Secrets** 中，由工作流在部署时安全注入服务器，不提交明文密钥到仓库。
 
 前端生产构建：
 
@@ -269,31 +258,12 @@ Set-Location backend
 mvn -DskipTests package
 ```
 
-Vercel 使用根目录的 `vercel.json`，并配置生产环境变量：
-
-```text
-VITE_API_BASE_URL=https://<RENDER_BACKEND_DOMAIN>/api
-```
-
-`vercel.json`：
-
-```json
-{
-  "installCommand": "cd frontend && npm ci",
-  "buildCommand": "cd frontend && npm run build",
-  "outputDirectory": "frontend/dist"
-}
-```
-
-Render 后端部署时，可以使用根目录的 `render.yaml` Blueprint，也可以手动创建 Docker Web Service。需要确保服务根目录指向 `backend`，并配置好 MySQL、Valkey、Qdrant、AI Provider 和 JWT 相关环境变量。
-
 ## 后续规划
 
 - 引入更完整的 Agent 工具编排和权限控制。
 - 增加混合检索、重排模型和 RAG A/B 对比。
 - 增加学习计划、间隔复习和个性化推荐。
 - 增加模型调用成本统计和调用日志。
-- 增加 GitHub Actions 自动化构建与部署。
 
 ## License
 

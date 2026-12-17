@@ -12,7 +12,7 @@
 - **Complete AI learning loop**: material parsing, RAG retrieval, AI summaries, AI question generation, online practice, mistake review, and learning analytics.
 - **Engineering-oriented RAG**: Qdrant-based vector retrieval with page references, similarity scores, section metadata, and Hit@K / Recall@K / MRR evaluation.
 - **Agent tool calling**: the study assistant supports SSE streaming and can query system context such as materials, question sets, practice records, and task status.
-- **Portfolio-friendly full stack**: Spring Boot, Vue3, MySQL, Redis/Valkey, Qdrant, Docker, Vercel, Render, and Aiven in one reproducible project.
+- **Portfolio-friendly full stack**: Spring Boot, Vue3, MySQL, Redis, Qdrant, Docker, Nginx, and GitHub Actions in one reproducible project.
 
 ## Contact
 
@@ -20,17 +20,13 @@ If you have questions or suggestions about this project, you can email: `3111471
 
 > Note: advertising or promotional messages may not receive a reply. Please include "AI Learning System + your purpose" in the email subject.
 
-## Live Demo
+## Repository
 
-Note: access to Vercel, Render, and Qdrant Cloud may be unstable from mainland China. Render free services can cold-start, so the first request may take several seconds.
+Register a regular account to try the system. Public demo accounts must use the USER role; never share administrator credentials.
 
-Register a regular account to try the demo. Public demo accounts must use the USER role; never share administrator credentials.
-
-- Frontend Demo: [https://ai-intelligent-learning-assistant-s.vercel.app](https://ai-intelligent-learning-assistant-s.vercel.app)
-- Backend Health Check: [https://ai-learning-assistant-backend-zfth.onrender.com/api/health](https://ai-learning-assistant-backend-zfth.onrender.com/api/health)
 - GitHub Repository: [https://github.com/Nyx-Amanises/AI-Intelligent-Learning-Assistant-System](https://github.com/Nyx-Amanises/AI-Intelligent-Learning-Assistant-System)
 
-The production environment is deployed with **Vercel + Render + Aiven MySQL + Aiven Valkey + Qdrant Cloud**. See the deployment guide: [Free Cloud Deployment: Render + Aiven + Qdrant Cloud](docs/deploy-render-aiven-qdrant.md).
+Production is automatically deployed to **Aliyun ECS (Nginx + systemd)** via **GitHub Actions** (see [`.github/workflows/deploy-ecs.yml`](.github/workflows/deploy-ecs.yml)).
 
 ## Screenshots
 
@@ -95,7 +91,7 @@ The production environment is deployed with **Vercel + Render + Aiven MySQL + Ai
 | Database | MySQL 8, Redis |
 | RAG | Qdrant, Embedding API, material chunking, Hit@K / Recall@K / MRR evaluation |
 | AI | OpenAI-compatible Chat API, SSE streaming, mock mode |
-| Deployment | Docker Compose, Vercel, Render, Aiven MySQL, Aiven Valkey, Qdrant Cloud |
+| Deployment | Docker Compose, Nginx, systemd, GitHub Actions (Aliyun ECS) |
 
 ## Project Structure
 
@@ -111,14 +107,11 @@ AI-Intelligent-Learning-Assistant-System
 │  ├─ src/views/              # Page views
 │  └─ Dockerfile
 ├─ db/                        # Legacy schema dump (reference only; schema is managed by Flyway)
+├─ .github/workflows/        # CI and Aliyun ECS deployment workflows
 ├─ docker/mysql/init/         # MySQL container initialization scripts
-├─ docs/deploy-render-aiven-qdrant.md
-│                              # Free cloud deployment guide
 ├─ docs/images/               # README screenshots and social preview
 ├─ runtime/                   # AI runtime config, sensitive values are not committed by default
 ├─ docker-compose.yml         # One-command local startup
-├─ render.yaml                # Render Blueprint config
-├─ vercel.json                # Vercel frontend deployment config
 ├─ README.md                  # Chinese README
 └─ README.en.md               # English README
 ```
@@ -241,15 +234,10 @@ runtime/ai-config.json
 
 ## Deployment Notes
 
-Current production deployment:
+Production uses **GitHub Actions automated deployment to Aliyun ECS** (see [`.github/workflows/deploy-ecs.yml`](.github/workflows/deploy-ecs.yml)):
 
-- Frontend: Vercel
-- Backend: Render Web Service
-- MySQL: Aiven MySQL Free
-- Redis / Valkey: Aiven Valkey Free
-- Vector database: Qdrant Cloud Free
-
-For the full migration and configuration process, see: [Free Cloud Deployment: Render + Aiven + Qdrant Cloud](docs/deploy-render-aiven-qdrant.md).
+- Pushing to `master` builds the Spring Boot JAR and Vue production bundle, updates `/opt/ai-learning-assistant` on ECS, restarts the `ai-learning-backend` systemd service, and reloads `nginx`.
+- Server credentials and OAuth secrets (`APP_OAUTH_*`) are stored in **GitHub Actions Secrets** and synced to the server during deployment instead of committing plaintext secrets to Git.
 
 Frontend production build:
 
@@ -265,31 +253,12 @@ Set-Location backend
 mvn -DskipTests package
 ```
 
-Vercel uses the root-level `vercel.json` and requires this production environment variable:
-
-```text
-VITE_API_BASE_URL=https://<RENDER_BACKEND_DOMAIN>/api
-```
-
-`vercel.json`:
-
-```json
-{
-  "installCommand": "cd frontend && npm ci",
-  "buildCommand": "cd frontend && npm run build",
-  "outputDirectory": "frontend/dist"
-}
-```
-
-For Render backend deployment, use the root-level `render.yaml` Blueprint or manually create a Docker Web Service. Make sure the service root points to `backend` and configure MySQL, Valkey, Qdrant, AI provider, and JWT environment variables.
-
 ## Roadmap
 
 - Add more complete agent tool orchestration and permission control.
 - Add hybrid retrieval, reranking models, and RAG A/B testing.
 - Add study plans, spaced repetition, and personalized recommendations.
 - Add model call cost statistics and request logs.
-- Add GitHub Actions for automated build and deployment.
 
 ## License
 

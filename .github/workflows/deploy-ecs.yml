@@ -128,6 +128,83 @@ jobs:
           EOF
           chmod 600 ~/.ssh/config
 
+      - name: Sync OAuth environment to ECS
+        id: oauth_env
+        shell: bash
+        env:
+          APP_OAUTH_FRONTEND_BASE_URL: ${{ secrets.APP_OAUTH_FRONTEND_BASE_URL }}
+          APP_OAUTH_GOOGLE_CLIENT_ID: ${{ secrets.APP_OAUTH_GOOGLE_CLIENT_ID }}
+          APP_OAUTH_GOOGLE_CLIENT_SECRET: ${{ secrets.APP_OAUTH_GOOGLE_CLIENT_SECRET }}
+          APP_OAUTH_GOOGLE_REDIRECT_URI: ${{ secrets.APP_OAUTH_GOOGLE_REDIRECT_URI }}
+          APP_OAUTH_GITHUB_CLIENT_ID: ${{ secrets.APP_OAUTH_GITHUB_CLIENT_ID }}
+          APP_OAUTH_GITHUB_CLIENT_SECRET: ${{ secrets.APP_OAUTH_GITHUB_CLIENT_SECRET }}
+          APP_OAUTH_GITHUB_REDIRECT_URI: ${{ secrets.APP_OAUTH_GITHUB_REDIRECT_URI }}
+        run: |
+          set -euo pipefail
+          umask 077
+          TMP_ENV="$(mktemp)"
+          trap 'rm -f "$TMP_ENV"' EXIT
+          for key in \
+            APP_OAUTH_FRONTEND_BASE_URL \
+            APP_OAUTH_GOOGLE_CLIENT_ID \
+            APP_OAUTH_GOOGLE_CLIENT_SECRET \
+            APP_OAUTH_GOOGLE_REDIRECT_URI \
+            APP_OAUTH_GITHUB_CLIENT_ID \
+            APP_OAUTH_GITHUB_CLIENT_SECRET \
+            APP_OAUTH_GITHUB_REDIRECT_URI; do
+            val="${!key:-}"
+            val="${val//$'\r'/}"
+            if [ -n "$val" ]; then
+              printf '%s=%s\n' "$key" "$val" >> "$TMP_ENV"
+            fi
+          done
+
+          if [ ! -s "$TMP_ENV" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No APP_OAUTH_* secrets configured; skipping OAuth env sync."
+            exit 0
+          fi
+
+          CHANGED=$(ssh -T ecs 'set -euo pipefail
+            umask 077
+            mkdir -p /opt/ai-learning-assistant/backend /etc/systemd/system/ai-learning-backend.service.d
+            INCOMING="$(mktemp)"
+            cat > "$INCOMING"
+            chmod 600 "$INCOMING"
+
+            ENV_TARGET="/opt/ai-learning-assistant/backend/oauth.env"
+            DROPIN_TARGET="/etc/systemd/system/ai-learning-backend.service.d/oauth.conf"
+
+            ENV_CHANGED=false
+            if [ ! -f "$ENV_TARGET" ] || ! cmp -s "$INCOMING" "$ENV_TARGET"; then
+              mv "$INCOMING" "$ENV_TARGET"
+              chmod 600 "$ENV_TARGET"
+              ENV_CHANGED=true
+            else
+              rm -f "$INCOMING"
+            fi
+
+            DROPIN_TMP="$(mktemp)"
+            printf "[Service]\nEnvironmentFile=-%s\n" "$ENV_TARGET" > "$DROPIN_TMP"
+            DROPIN_CHANGED=false
+            if [ ! -f "$DROPIN_TARGET" ] || ! cmp -s "$DROPIN_TMP" "$DROPIN_TARGET"; then
+              mv "$DROPIN_TMP" "$DROPIN_TARGET"
+              chmod 644 "$DROPIN_TARGET"
+              systemctl daemon-reload
+              DROPIN_CHANGED=true
+            else
+              rm -f "$DROPIN_TMP"
+            fi
+
+            if [ "$ENV_CHANGED" = "true" ] || [ "$DROPIN_CHANGED" = "true" ]; then
+              echo "true"
+            else
+              echo "false"
+            fi' < "$TMP_ENV" | tail -n 1 | tr -d '\r')
+
+          echo "changed=${CHANGED}" >> "$GITHUB_OUTPUT"
+          echo "OAuth environment sync completed (changed=${CHANGED})."
+
       - name: Deploy backend to ECS
         if: steps.changes.outputs.backend == 'true'
         shell: bash
@@ -153,6 +230,24 @@ jobs:
               cp /opt/ai-learning-assistant/backend/app.jar.bak /opt/ai-learning-assistant/backend/app.jar
               systemctl restart ai-learning-backend || true
             fi
+            exit 1'
+
+      - name: Restart backend after OAuth env change
+        if: steps.changes.outputs.backend != 'true' && steps.oauth_env.outputs.changed == 'true'
+        shell: bash
+        run: |
+          ssh ecs 'set -euo pipefail
+            systemctl restart ai-learning-backend
+            for i in $(seq 1 45); do
+              if curl -sf http://127.0.0.1:8083/api/health; then
+                echo ""
+                echo "Backend healthy after OAuth env reload."
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Backend health check failed after OAuth env reload." >&2
+            journalctl -u ai-learning-backend -n 50 --no-pager >&2 || true
             exit 1'
 
       - name: Deploy frontend core to ECS
