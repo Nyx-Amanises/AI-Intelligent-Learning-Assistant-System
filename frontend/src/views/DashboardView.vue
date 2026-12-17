@@ -479,7 +479,7 @@ onUnmounted(() => {
 <style scoped>
 .home {
   width: 100%;
-  max-width: 1180px;
+  max-width: var(--content-max-wide, 1600px);
   margin: 0 auto;
 }
 

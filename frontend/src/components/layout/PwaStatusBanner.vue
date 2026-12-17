@@ -105,8 +105,8 @@ async function handleSyncDrafts() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  max-width: 1200px;
-  margin: 0 auto 12px;
+  max-width: var(--content-max-wide, 1600px);
+  margin: 0 auto 16px;
   padding: 10px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);

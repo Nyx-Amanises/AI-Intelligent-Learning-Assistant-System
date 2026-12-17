@@ -1021,7 +1021,7 @@ onUnmounted(() => {
 }
 @media (min-width: 761px) {
   .wrong-view {
-    max-width: 1120px;
+    max-width: none;
   }
   .wrong-view > .page-header .page-desc {
     display: none;
@@ -1041,7 +1041,7 @@ onUnmounted(() => {
   }
   .wrong-view .record-list {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
     gap: 16px;
   }
   .wrong-view .record-row {

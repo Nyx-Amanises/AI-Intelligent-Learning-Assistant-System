@@ -694,7 +694,7 @@ onUnmounted(() => {
 
 <style scoped>
 .resource-view {
-  max-width: 1120px;
+  max-width: none;
   margin-inline: auto;
 }
 .resource-search {
@@ -838,8 +838,8 @@ onUnmounted(() => {
 }
 .resource-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;

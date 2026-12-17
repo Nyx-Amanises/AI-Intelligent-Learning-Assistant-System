@@ -1,5 +1,11 @@
 <template>
-  <div class="learning-shell" :class="{ 'learning-shell--home': route.path === '/dashboard' }">
+  <div
+    class="learning-shell"
+    :class="{
+      'learning-shell--home': route.path === '/dashboard',
+      'learning-shell--collapsed': sidebarCollapsed
+    }"
+  >
     <span ref="scrollSentinel" class="learning-shell__sentinel" aria-hidden="true" />
     <div
       v-if="pageProgress.visible.value"
@@ -9,26 +15,34 @@
     />
     <a class="skip-to-content" href="#workspace-content">跳到主要内容</a>
 
-    <WorkspaceTopbar :scrolled="scrolled" @search="searchVisible = true" />
+    <WorkspaceSidebar
+      :collapsed="sidebarCollapsed"
+      @toggle="toggleSidebar"
+      @open-assistant="openAssistant()"
+    />
 
-    <main
-      id="workspace-content"
-      class="workspace-content"
-      tabindex="-1"
-      @touchstart.passive="handleTouchStart"
-      @touchend.passive="handleTouchEnd"
-    >
-      <PwaStatusBanner />
-      <div class="workspace-view-container">
-        <RouterView v-slot="{ Component, route: currentRoute }">
-          <Transition name="page">
-            <div :key="currentRoute.path" class="workspace-view-page">
-              <component :is="Component" @open-assistant="openAssistant" />
-            </div>
-          </Transition>
-        </RouterView>
-      </div>
-    </main>
+    <div class="learning-shell__main">
+      <WorkspaceTopbar :scrolled="scrolled" @search="searchVisible = true" />
+
+      <main
+        id="workspace-content"
+        class="workspace-content"
+        tabindex="-1"
+        @touchstart.passive="handleTouchStart"
+        @touchend.passive="handleTouchEnd"
+      >
+        <PwaStatusBanner />
+        <div class="workspace-view-container">
+          <RouterView v-slot="{ Component, route: currentRoute }">
+            <Transition name="page">
+              <div :key="currentRoute.path" class="workspace-view-page">
+                <component :is="Component" @open-assistant="openAssistant" />
+              </div>
+            </Transition>
+          </RouterView>
+        </div>
+      </main>
+    </div>
 
     <WorkspaceBottomNav />
     <WorkspaceSearchDialog v-model="searchVisible" />
@@ -58,6 +72,7 @@ import FloatingAssistant from '@/components/FloatingAssistant.vue'
 import SelectionAssistant from '@/components/SelectionAssistant.vue'
 import WorkspaceBottomNav from '@/components/layout/WorkspaceBottomNav.vue'
 import WorkspaceSearchDialog from '@/components/layout/WorkspaceSearchDialog.vue'
+import WorkspaceSidebar from '@/components/layout/WorkspaceSidebar.vue'
 import WorkspaceTopbar from '@/components/layout/WorkspaceTopbar.vue'
 import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
@@ -69,6 +84,17 @@ import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 const NoteEditorDrawer = defineAsyncComponent(() => import('@/components/notes/NoteEditorDrawer.vue'))
 const { request: noteRequest } = useNoteWorkspace()
 
+const SIDEBAR_STORAGE_KEY = 'zhixu-sidebar-collapsed'
+const readSidebarCollapsed = () => {
+  try {
+    const saved = localStorage.getItem(SIDEBAR_STORAGE_KEY)
+    if (saved !== null) return saved === '1'
+  } catch {
+    /* 忽略本地存储读取异常 */
+  }
+  return typeof window !== 'undefined' && window.innerWidth <= 1180 && window.innerWidth > 760
+}
+
 const userStore = useUserStore()
 const pageProgress = usePageProgress()
 const router = useRouter()
@@ -79,7 +105,17 @@ const floatingAssistantRef = ref<InstanceType<typeof FloatingAssistant> | null>(
 const searchVisible = ref(false)
 const scrollSentinel = ref<HTMLElement | null>(null)
 const scrolled = ref(false)
+const sidebarCollapsed = ref(readSidebarCollapsed())
 let sentinelObserver: IntersectionObserver | null = null
+
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed.value ? '1' : '0')
+  } catch {
+    /* 忽略本地存储写入异常 */
+  }
+}
 
 function openAssistant(request?: { practiceSessionId?: number; prompt?: string } | Event) {
   searchVisible.value = false
@@ -182,9 +218,13 @@ onUnmounted(() => {
 </script>
 <style scoped>
 .learning-shell {
-  --shell-header-height: 72px;
+  --shell-header-height: 60px;
+  --shell-sidebar-width: var(--sidebar-width, 244px);
   min-height: 100dvh;
   background: var(--bg);
+}
+.learning-shell--collapsed {
+  --shell-sidebar-width: var(--sidebar-collapsed-width, 68px);
 }
 .learning-shell__sentinel {
   position: absolute;
@@ -194,11 +234,17 @@ onUnmounted(() => {
   height: 1px;
   pointer-events: none;
 }
+.learning-shell__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
+  padding-left: var(--shell-sidebar-width);
+  transition: padding-left var(--duration) var(--ease-out);
+}
 .workspace-content {
   width: 100%;
-  max-width: 1200px;
   min-height: calc(100dvh - var(--shell-header-height));
-  margin: 0 auto;
   padding: 24px 32px 48px;
   outline: none;
   overflow-x: clip;
@@ -209,7 +255,10 @@ onUnmounted(() => {
 }
 .workspace-view-container {
   position: relative;
-  min-height: calc(100dvh - var(--shell-header-height) - 160px);
+  width: 100%;
+  max-width: var(--content-max-wide, 1600px);
+  margin: 0 auto;
+  min-height: calc(100dvh - var(--shell-header-height) - 120px);
 }
 .workspace-view-page {
   width: 100%;
@@ -254,24 +303,25 @@ onUnmounted(() => {
 .skip-to-content:focus {
   top: 10px;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1020px) {
   .workspace-content {
-    padding-inline: 32px;
+    padding: 20px 20px 40px;
   }
 }
 @media (max-width: 760px) {
   .learning-shell {
     --shell-header-height: calc(56px + env(safe-area-inset-top));
+    --shell-sidebar-width: 0px;
     padding-bottom: env(safe-area-inset-bottom);
+  }
+  .learning-shell__main {
+    padding-left: 0;
   }
   .workspace-content {
     padding: 16px 16px 28px;
   }
   .learning-shell--home .workspace-content {
     padding: 16px 16px 92px;
-  }
-  .workspace-content > :deep(.section-nav) {
-    display: none;
   }
 }
 </style>

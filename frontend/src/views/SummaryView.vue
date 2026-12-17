@@ -1020,7 +1020,7 @@ onUnmounted(() => {
 }
 @media (min-width: 761px) {
   .summary-view {
-    max-width: 1120px;
+    max-width: none;
   }
   .summary-view > .page-header .page-desc {
     display: none;
@@ -1040,7 +1040,7 @@ onUnmounted(() => {
   }
   .summary-view .record-list {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
     gap: 16px;
   }
   .summary-view .record-row {

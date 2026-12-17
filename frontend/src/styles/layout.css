@@ -3,7 +3,7 @@
 /* ---------- 页面与页头 ---------- */
 .learning-page {
   width: 100%;
-  max-width: 1200px;
+  max-width: var(--content-max-wide, 1600px);
   min-width: 0;
   margin: 0 auto;
 }

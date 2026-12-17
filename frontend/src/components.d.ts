@@ -11,6 +11,10 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AiProfilesPanel: typeof import('./components/ai/AiProfilesPanel.vue')['default']
+    AiUsageChart: typeof import('./components/ai/AiUsageChart.vue')['default']
+    AiUsageDashboard: typeof import('./components/ai/AiUsageDashboard.vue')['default']
+    AiUsageLogsPanel: typeof import('./components/ai/AiUsageLogsPanel.vue')['default']
     AppIcon: typeof import('./components/AppIcon.vue')['default']
     AssistantActionCard: typeof import('./components/assistant/AssistantActionCard.vue')['default']
     AssistantCitations: typeof import('./components/assistant/AssistantCitations.vue')['default']
@@ -95,6 +99,7 @@ declare module 'vue' {
     NoteEditorDrawer: typeof import('./components/notes/NoteEditorDrawer.vue')['default']
     NoteImageView: typeof import('./components/notes/NoteImageView.vue')['default']
     NotePanelShell: typeof import('./components/notes/NotePanelShell.vue')['default']
+    PageBackButton: typeof import('./components/layout/PageBackButton.vue')['default']
     PdfBookReader: typeof import('./components/resources/PdfBookReader.vue')['default']
     PdfTextLayer: typeof import('./components/resources/PdfTextLayer.vue')['default']
     PracticeAnswerSheet: typeof import('./components/practice/PracticeAnswerSheet.vue')['default']
@@ -136,6 +141,7 @@ declare module 'vue' {
     WorkspaceBottomNav: typeof import('./components/layout/WorkspaceBottomNav.vue')['default']
     WorkspaceSearchDialog: typeof import('./components/layout/WorkspaceSearchDialog.vue')['default']
     WorkspaceSectionNav: typeof import('./components/layout/WorkspaceSectionNav.vue')['default']
+    WorkspaceSidebar: typeof import('./components/layout/WorkspaceSidebar.vue')['default']
     WorkspaceSubpageBar: typeof import('./components/layout/WorkspaceSubpageBar.vue')['default']
     WorkspaceTopbar: typeof import('./components/layout/WorkspaceTopbar.vue')['default']
   }

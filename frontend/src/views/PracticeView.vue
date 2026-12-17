@@ -823,7 +823,7 @@ onUnmounted(() => {
 }
 @media (min-width: 761px) {
   .practice-view {
-    max-width: 1120px;
+    max-width: none;
   }
   .practice-view > .page-header .page-desc {
     display: none;
@@ -862,7 +862,7 @@ onUnmounted(() => {
   }
   .practice-view :deep(.practice-history .record-list) {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
     gap: 16px;
   }
   .practice-view :deep(.practice-history .record-row) {

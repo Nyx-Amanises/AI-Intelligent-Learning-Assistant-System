@@ -10,11 +10,18 @@
   --bg: #fafafa;
   --bg-secondary: #f2f4f5;
   --bg-stage: #f5f7f8;
+  --sidebar-bg: #ffffff;
   --panel: #ffffff;
   --panel-hover: #f8f9fa;
   --line: #e9edf0;
   --line-strong: #d5dce0;
   --line-subtle: #f1f4f6;
+
+  /* 布局尺寸：全宽工作台外壳 + 内容分级限宽 */
+  --sidebar-width: 244px;
+  --sidebar-collapsed-width: 68px;
+  --content-max-wide: 1600px;
+  --content-max-reading: 980px;
 
   /* 文字：正文、次要、辅助 */
   --text: #18221f;
@@ -146,6 +153,7 @@
   --bg: #eceae0;
   --bg-secondary: #e2dfd3;
   --bg-stage: #e4e1d5;
+  --sidebar-bg: #f1efe5;
   --panel: #f6f4ec;
   --panel-hover: #efece2;
   --line: #dad6c8;
@@ -183,6 +191,7 @@
   --bg: #101413;
   --bg-secondary: #161c1a;
   --bg-stage: #131917;
+  --sidebar-bg: #131917;
   --stage-glow: radial-gradient(circle, rgb(60 163 126 / 16%) 0%, transparent 70%);
   --panel: #181f1d;
   --panel-hover: #1f2825;

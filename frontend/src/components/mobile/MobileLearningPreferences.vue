@@ -262,7 +262,7 @@ const logout = () => {
     align-items: start;
     gap: 24px;
     width: 100%;
-    max-width: 1200px;
+    max-width: var(--content-max-wide, 1600px);
     margin: 0 auto;
     padding-top: 0;
   }

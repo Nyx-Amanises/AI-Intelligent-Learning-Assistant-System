@@ -834,7 +834,7 @@ void loadMaterials()
 }
 @media (min-width: 761px) {
   .material-library {
-    max-width: 1120px;
+    max-width: none;
   }
   .material-library > .page-header .page-desc {
     display: none;
@@ -854,7 +854,7 @@ void loadMaterials()
   }
   .material-library .record-list {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
     gap: 14px;
   }
   .material-library .record-row {

@@ -85,7 +85,11 @@ function bounds() {
   const safeBottom = parseFloat(safeStyle?.getPropertyValue('--assistant-safe-bottom') || '0') || 0
   const originX = rect ? rect.left + (host?.clientLeft || 0) : 0
   const originY = rect ? rect.top + (host?.clientTop || 0) - (host?.scrollTop || 0) : 0
-  const minX = Math.max(left, originX) + GAP - originX
+  const sidebarWidth =
+    !host && width > 760
+      ? document.querySelector<HTMLElement>('.workspace-sidebar')?.getBoundingClientRect().width || 0
+      : 0
+  const minX = Math.max(left + sidebarWidth, originX) + GAP - originX
   const maxX = Math.min(left + width, rect?.right ?? width) - GAP - WIDTH - originX
   const minY = Math.max(top + safeTop + GAP, rect ? rect.top + 60 : top + 80) - originY
   let bottom = Math.min(top + height - safeBottom - GAP, rect ? rect.bottom - GAP : Infinity)

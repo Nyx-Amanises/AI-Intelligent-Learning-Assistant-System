@@ -1023,7 +1023,7 @@ void loadMastery()
   }
   .knowledge-summary {
     position: sticky;
-    top: 96px;
+    top: calc(var(--shell-header-height, 60px) + 20px);
   }
   .knowledge-summary .knowledge-chart-title {
     margin-top: 0;

@@ -1313,7 +1313,6 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 1100px) {
   body.note-split-open .workspace-content {
-    max-width: 1660px;
     padding-right: 492px;
   }
 }

@@ -1,29 +1,15 @@
 <template>
   <header class="topbar" :class="{ 'is-scrolled': scrolled, 'topbar--home': isHome }">
     <div class="topbar__inner">
-      <RouterLink to="/dashboard" class="topbar__brand" :aria-label="APP_NAME + '，返回首页'">
-        <span class="topbar__brand-text">{{ APP_NAME }}</span>
-      </RouterLink>
-
-      <nav ref="navRef" class="topbar__nav" aria-label="主要导航">
-        <RouterLink
-          v-for="item in desktopLinks"
-          :key="item.key"
-          :to="item.path"
-          class="topbar__nav-item"
-          :class="{ 'is-active': activeKey === item.key }"
-          :aria-current="activeKey === item.key ? 'page' : undefined"
-        >
-          <AppIcon v-if="item.key === 'home'" name="home" :size="18" />
-          <MobileIcon v-else :name="item.icon" :size="18" />
-          <span>{{ item.label }}</span>
-        </RouterLink>
-        <span class="topbar__nav-indicator" :style="indicatorStyle" aria-hidden="true" />
-      </nav>
+      <div class="topbar__context" aria-label="当前位置">
+        <span v-if="sectionLabel" class="topbar__crumb-parent">{{ sectionLabel }}</span>
+        <AppIcon v-if="sectionLabel" name="chevron-right" :size="14" class="topbar__crumb-sep" />
+        <span class="topbar__crumb-current">{{ currentPageLabel }}</span>
+      </div>
 
       <div class="topbar__actions">
         <button type="button" class="topbar__search" aria-label="搜索资料（Ctrl K）" @click="emit('search')">
-          <AppIcon name="search" :size="17" />
+          <AppIcon name="search" :size="16" />
           <span>搜索资料</span>
           <kbd>Ctrl K</kbd>
         </button>
@@ -88,7 +74,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
@@ -96,12 +82,11 @@ import MobileIcon from '@/components/MobileIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import WorkspaceAccountMenu from '@/components/layout/WorkspaceAccountMenu.vue'
 import { APP_NAME } from '@/config/brand'
-import { activeNavigationKey, findNavigationItem, isPracticePath, primaryLinks } from '@/config/navigation'
-import { useSlidingIndicator } from '@/composables/useSlidingIndicator'
+import { findNavigationItem, findSection, isPracticePath } from '@/config/navigation'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 
-/** 顶栏：品牌、主导航（当前项背后有跟随滑动的底色）、搜索、主题和账户菜单。 */
+/** 通栏精简顶栏：桌面端显示页面位置、搜索、主题和账户菜单；移动端保留原有标题与返回逻辑。 */
 defineProps<{ scrolled: boolean }>()
 const emit = defineEmits<{ search: [] }>()
 
@@ -121,6 +106,32 @@ const showLearningTabs = computed(
     (route.path === '/analytics' && !['overview', 'calendar'].includes(String(route.query.view))) ||
     (route.path === '/profile' && !PROFILE_SUBVIEWS.includes(String(route.query.view || '')))
 )
+
+const sectionLabel = computed(() => {
+  if (isHome.value) return ''
+  if (isPracticePath(route.path)) return '练习与巩固'
+  const section = findSection(route.path)
+  if (!section) return ''
+  if (section.key === 'library') return '资料与知识'
+  if (section.key === 'insight') return '数据与洞察'
+  if (section.key === 'account') return '个人与系统'
+  return section.label
+})
+
+const currentPageLabel = computed(() => {
+  if (isHome.value) return '今日书案'
+  if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '我的内容'
+  if (route.path === '/analytics') {
+    const titles: Record<string, string> = { overview: '学习概览', calendar: '学习日历', details: '详细统计' }
+    return titles[String(route.query.view)] || '学习统计'
+  }
+  if (route.path === '/profile') {
+    const profileTitles: Record<string, string> = { account: '个人信息', email: '绑定邮箱', password: '修改密码' }
+    return profileTitles[String(route.query.view || '')] || '学习偏好'
+  }
+  return findNavigationItem(route.path)?.label || APP_NAME
+})
+
 const mobileTitle = computed(() => {
   if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '我的内容'
   if (route.path === '/analytics') {
@@ -161,14 +172,6 @@ const mobileBack = computed(() => {
   }
   return { path: '/dashboard', label: '返回首页' }
 })
-const navRef = ref<HTMLElement | null>(null)
-const desktopLabels: Record<string, { label: string; icon: string }> = {
-  library: { label: '我的内容', icon: 'archive' },
-  insight: { label: '我的学习', icon: 'chart-settings' }
-}
-const desktopLinks = primaryLinks.map((item) => ({ ...item, ...desktopLabels[item.key] }))
-const activeKey = computed(() => activeNavigationKey(route.path))
-const { indicatorStyle } = useSlidingIndicator(navRef, '.topbar__nav-item.is-active', activeKey)
 const { currentTheme, themeOptions, currentThemeOption, setTheme, cycleTheme } = useTheme()
 
 const handleThemeCommand = (command: ThemeMode) => {
@@ -191,7 +194,7 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
   top: 0;
   z-index: 30;
   height: var(--shell-header-height);
-  border-bottom: 1px solid transparent;
+  border-bottom: 1px solid var(--line-subtle);
   background: var(--topbar-bg);
   backdrop-filter: saturate(1.4) blur(14px);
   -webkit-backdrop-filter: saturate(1.4) blur(14px);
@@ -201,111 +204,80 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
 }
 .topbar.is-scrolled {
   border-bottom-color: var(--line);
-  box-shadow: 0 6px 20px -14px rgb(29 42 36 / 30%);
+  box-shadow: 0 6px 20px -14px rgb(29 42 36 / 24%);
 }
 .topbar__inner {
   display: flex;
   align-items: center;
-  gap: 40px;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
   height: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 32px;
+  padding: 0 28px;
 }
-.topbar__brand {
+.topbar__context {
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
-  border-radius: var(--radius-xs);
-}
-.topbar__brand-text {
-  color: var(--text);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13.5px;
   white-space: nowrap;
 }
-.topbar__nav {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: auto;
-}
-.topbar__nav-item {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 14px;
-  border-radius: 14px;
-  color: var(--text-secondary);
-  font-size: 14px;
+.topbar__crumb-parent {
+  color: var(--muted);
   font-weight: 500;
-  white-space: nowrap;
-  transition: color var(--duration-fast) ease;
 }
-.topbar__nav-item:hover {
-  color: var(--text);
+.topbar__crumb-sep {
+  color: var(--line-strong);
 }
-.topbar__nav-item.is-active {
+.topbar__crumb-current {
+  overflow: hidden;
   color: var(--text);
   font-weight: 600;
-}
-.topbar__nav-item.is-active :is(.app-icon, .mobile-icon) {
-  color: var(--brand);
-}
-.topbar__nav-indicator {
-  position: absolute;
-  top: 0;
-  left: 0;
-  border-radius: 14px;
-  background: var(--panel);
-  box-shadow: 0 1px 4px rgb(37 38 43 / 4%);
-  pointer-events: none;
-  transition:
-    transform var(--duration-slow) var(--ease-out),
-    width var(--duration-slow) var(--ease-out),
-    opacity var(--duration-fast) ease;
+  text-overflow: ellipsis;
 }
 .topbar__actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  flex-shrink: 0;
 }
 .topbar__search {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 184px;
-  height: 38px;
+  width: 224px;
+  height: 36px;
   padding: 0 8px 0 12px;
-  border: 1px solid transparent;
-  border-radius: 13px;
-  background: var(--bg-secondary);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
   color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
   transition:
     border-color var(--duration-fast) ease,
-    background-color var(--duration-fast) ease;
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 .topbar__search span {
   flex: 1;
+  overflow: hidden;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .topbar__search:hover {
-  border-color: var(--el-border-color-hover);
+  border-color: var(--line-strong);
   color: var(--text-secondary);
 }
 .topbar__search kbd {
   padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xs);
-  background: var(--panel-hover);
+  background: var(--bg-secondary);
+  color: var(--muted);
   font: inherit;
   font-size: 11px;
   line-height: 20px;
@@ -321,7 +293,7 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--bg-secondary);
 }
 .topbar__theme-btn {
@@ -331,7 +303,7 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -355,13 +327,17 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
 .mobile-topbar {
   display: none;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1020px) {
   .topbar__inner {
-    gap: 24px;
-    padding: 0 32px;
+    padding: 0 20px;
   }
   .topbar__search {
-    width: 38px;
+    width: 176px;
+  }
+}
+@media (max-width: 860px) {
+  .topbar__search {
+    width: 36px;
     padding: 0;
     justify-content: center;
     border-color: transparent;
@@ -374,14 +350,6 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
   .topbar__search span,
   .topbar__search kbd {
     display: none;
-  }
-}
-@media (max-width: 900px) {
-  .topbar__inner {
-    gap: 16px;
-  }
-  .topbar__nav-item {
-    padding: 0 10px;
   }
 }
 @media (max-width: 760px) {

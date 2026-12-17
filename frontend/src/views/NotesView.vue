@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .notes-workspace {
-  max-width: 1180px;
+  max-width: none;
 }
 
 .yuque-shell {

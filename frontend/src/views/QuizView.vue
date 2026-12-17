@@ -787,7 +787,7 @@ onUnmounted(() => {
     box-shadow: none;
   }
   .quiz-view {
-    max-width: 1120px;
+    max-width: none;
   }
   .quiz-view > .page-header .page-desc {
     display: none;
@@ -807,7 +807,7 @@ onUnmounted(() => {
   }
   .quiz-view .record-list {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
     gap: 16px;
   }
   .quiz-view .record-row {

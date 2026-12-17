@@ -80,7 +80,7 @@ watch(
 
 <style scoped>
 .ai-console {
-  max-width: 1240px;
+  max-width: var(--content-max-wide, 1600px);
 }
 
 .ai-console__header {
