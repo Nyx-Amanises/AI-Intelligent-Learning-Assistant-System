@@ -1,6 +1,6 @@
 /*
  * 设计变量：颜色、阴影、圆角、动效。页面和组件只引用这里的变量，不直接写色值。
- * 默认主题为珍珠白（light），护眼（eye-care）与黑夜（dark）覆盖需要变化的部分。
+ * 默认主题为浅色（light），支持深色（dark）与跟随系统（system）自动切换。
  */
 :root,
 [data-theme='light'] {
@@ -152,47 +152,7 @@
   --el-box-shadow-dark: var(--shadow-xl);
 }
 
-/* 护眼主题：经典低眩光暖米黄护眼纸感 */
-[data-theme='eye-care'] {
-  color-scheme: light;
-  --bg: #f3ecd9;
-  --bg-secondary: #ebe2ca;
-  --bg-stage: #efe7d2;
-  --sidebar-bg: #f8f2e3;
-  --panel: #fbf7ec;
-  --panel-hover: #f4eedc;
-  --line: #e2d8be;
-  --line-strong: #cfc2a2;
-  --line-subtle: #ece3cc;
-  --nav-active: #1677ff;
-  --nav-active-soft: #e6f0ff;
-  --text: #2a2419;
-  --text-secondary: #594f3d;
-  --muted: #7f745f;
-  --brand: #1a5745;
-  --brand-hover: #134436;
-  --brand-ink: #0f362b;
-  --brand-soft: #dce8e2;
-  --brand-light: #e8f0ec;
-  --brand-bar-muted: #acc4b9;
-  --on-brand: #ffffff;
-  --mobile-accent: #1a5745;
-  --mobile-accent-hover: #134436;
-  --mobile-on-accent: #ffffff;
-  --topbar-bg: rgb(248 242 227 / 92%);
-  --accent: #885d1a;
-  --accent-soft: #f0e7d4;
-  --blue: #2563eb;
-  --blue-soft: #e8f1ff;
-  --green: #1e664d;
-  --green-soft: #dbe9e1;
-  --red: #b54434;
-  --red-soft: #f3dfda;
-  --el-border-color-hover: #bfb292;
-  --el-disabled-text-color: #9b907a;
-}
-
-/* 黑夜主题：深邃墨玉夜色，低眩光柔和珍珠文字 */
+/* 深色主题：深邃墨玉夜色，低眩光柔和珍珠文字 */
 [data-theme='dark'] {
   color-scheme: dark;
   --bg: #101413;

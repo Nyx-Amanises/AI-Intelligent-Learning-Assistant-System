@@ -1,5 +1,5 @@
 <template>
-  <!-- 白天与黑夜主题图标采用内联 SVG + CSS 关键帧，复刻圆点公转太阳与四芒星交替闪烁新月 -->
+  <!-- 浅色、深色与跟随系统主题图标采用内联 SVG + CSS 关键帧，复刻圆点公转太阳、闪烁四芒星新月与明暗交替切换 -->
   <svg
     v-if="name === 'sun'"
     class="rich-icon rich-icon--theme-sun"
@@ -67,6 +67,50 @@
     />
   </svg>
 
+  <svg
+    v-else-if="name === 'system'"
+    class="rich-icon rich-icon--theme-system"
+    :class="`rich-icon--${tone}`"
+    :width="sizeValue"
+    :height="sizeValue"
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <defs>
+      <clipPath :id="systemClipId">
+        <rect x="-6" y="15" width="36" height="20" />
+      </clipPath>
+    </defs>
+    <path
+      class="rich-system__moon"
+      d="M7.54 2A5.5 5.5 0 1 0 7.54 13A6.5 6.5 0 0 1 7.54 2Z"
+      fill="var(--rich-ink, currentColor)"
+    />
+    <g transform="rotate(-45 12 12)">
+      <g :clip-path="`url(#${systemClipId})`">
+        <path class="rich-system__sun" d="M6.5 15a5.5 5.5 0 0 0 11 0Z" fill="var(--rich-ink, currentColor)" />
+        <g transform="translate(12 15) rotate(45)">
+          <g class="rich-system__rays" fill="var(--rich-ink, currentColor)">
+            <path d="M-1.5 6.5h3l-1.5 2.5Z" transform="rotate(-145)" />
+            <path d="M-1.5 6.5h3l-1.5 2.5Z" transform="rotate(-95)" />
+            <path d="M-1.5 6.5h3l-1.5 2.5Z" transform="rotate(-45)" />
+            <path d="M-1.5 6.5h3l-1.5 2.5Z" transform="rotate(5)" />
+          </g>
+        </g>
+      </g>
+      <path
+        class="rich-system__divider"
+        d="M22 12h-22"
+        stroke="var(--rich-ink, currentColor)"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </g>
+  </svg>
+
   <!-- eslint-disable vue/no-v-html -->
   <svg
     v-else
@@ -84,8 +128,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { RICH_ICONS, type RichIconName } from '@/assets/icons/iconifyIcons'
+
+const systemClipId = useId()
 
 const props = withDefaults(
   defineProps<{
@@ -171,6 +217,28 @@ const icon = computed(() => RICH_ICONS[props.name])
   animation: rich-star-twinkle-b 6s ease-in-out -3s infinite;
 }
 
+.rich-system__moon {
+  transform-origin: 7px 7.5px;
+  animation: rich-system-enter 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rich-system__sun {
+  transform-origin: 12px 15px;
+  animation: rich-system-enter 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.rich-system__rays {
+  transform-origin: 0 0;
+  animation: rich-system-rays-sweep 5s linear infinite;
+}
+
+.rich-system__divider {
+  stroke-dasharray: 24;
+  animation:
+    rich-system-divider-draw 0.35s ease-out both,
+    rich-system-divider-breathe 5s ease-in-out infinite;
+}
+
 @keyframes rich-sun-enter {
   from {
     opacity: 0.72;
@@ -242,14 +310,58 @@ const icon = computed(() => RICH_ICONS[props.name])
   }
 }
 
+@keyframes rich-system-enter {
+  from {
+    opacity: 0.72;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rich-system-rays-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(50deg);
+  }
+}
+
+@keyframes rich-system-divider-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rich-system-divider-breathe {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(1px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rich-sun__core,
   .rich-sun__orbit,
   .rich-sun__cardinal,
   .rich-sun__diagonal,
-  .rich-moon__crescent {
+  .rich-moon__crescent,
+  .rich-system__moon,
+  .rich-system__sun,
+  .rich-system__rays,
+  .rich-system__divider {
     opacity: 1 !important;
     transform: none !important;
+    stroke-dashoffset: 0 !important;
   }
 
   .rich-moon__star--1,

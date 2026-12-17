@@ -25,7 +25,7 @@
             :title="opt.label"
             @click="handleThemeCommand(opt.key)"
           >
-            <RichIcon :name="opt.icon" :size="16" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
+            <RichIcon :name="opt.icon" :size="16" tone="inherit" />
           </button>
         </div>
         <WorkspaceAccountMenu v-if="userStore.token" />
@@ -197,12 +197,12 @@ const { currentTheme, themeOptions, currentThemeOption, setTheme, cycleTheme } =
 const handleThemeCommand = (command: ThemeMode) => {
   if (command === currentTheme.value) return
   setTheme(command)
-  ElMessage.success(`已切换到${currentThemeOption.value.label}主题`)
+  ElMessage.success(`已切换到${currentThemeOption.value.label}模式`)
 }
 
 const handleCycleTheme = () => {
   cycleTheme()
-  ElMessage.success(`已切换到${currentThemeOption.value.label}主题`)
+  ElMessage.success(`已切换到${currentThemeOption.value.label}模式`)
 }
 </script>
 
@@ -308,35 +308,29 @@ const handleCycleTheme = () => {
 .topbar__theme-switch {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg-secondary);
+  gap: 4px;
 }
 .topbar__theme-btn {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   transition:
     background-color var(--duration-fast) ease,
-    color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease;
+    color var(--duration-fast) ease;
 }
 .topbar__theme-btn:hover {
   color: var(--text);
 }
 .topbar__theme-btn.is-active {
-  background: var(--panel);
-  color: var(--brand);
-  box-shadow: var(--shadow-sm);
+  background: var(--nav-active-soft);
+  color: var(--nav-active);
 }
 .topbar__theme-btn:focus-visible {
   outline: 2px solid var(--brand);

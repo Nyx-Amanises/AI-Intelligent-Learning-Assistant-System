@@ -42,7 +42,7 @@
           :aria-pressed="currentTheme === option.key"
           @click="setTheme(option.key)"
         >
-          <RichIcon :name="option.icon" :size="18" :tone="currentTheme === option.key ? 'default' : 'muted'" />{{ option.label }}
+          <RichIcon :name="option.icon" :size="18" tone="inherit" />{{ option.label }}
           <AppIcon v-if="currentTheme === option.key" name="check" :size="16" />
         </button>
       </div>
@@ -201,15 +201,21 @@ const logout = () => {
   padding: 8px;
   border: 0;
   border-radius: 10px;
-  background: var(--bg);
-  color: var(--text-secondary);
+  background: transparent;
+  color: var(--muted);
   font: inherit;
   font-size: 14px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+.preference-theme-options button:hover {
+  color: var(--text);
 }
 .preference-theme-options button[aria-pressed='true'] {
-  color: var(--brand);
-  background: var(--brand-light);
+  color: var(--nav-active);
+  background: var(--nav-active-soft);
 }
 .preference-install-panel {
   margin: 0 0 12px;

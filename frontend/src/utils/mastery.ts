@@ -9,7 +9,7 @@ export interface MasteryLevelMeta {
   label: string
   /** 该等级的最低掌握度（含） */
   min: number | null
-  /** 图表填充色，使用主题变量以适配护眼主题 */
+  /** 图表填充色，使用主题变量以自动适配浅色与深色主题 */
   color: string
 }
 

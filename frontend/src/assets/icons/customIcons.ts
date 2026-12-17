@@ -1,6 +1,6 @@
 /**
  * 用户自定义 SVG 图标（来源于桌面下载的线性图标素材），统一按 1024x1024 viewBox 归一化，
- * 颜色绑定 currentColor 以自动适配白天/护眼/黑夜以及悬停蓝色高亮状态。
+ * 颜色绑定 currentColor 以自动适配浅色/深色主题以及悬停蓝色高亮状态。
  */
 export interface CustomFilledIcon {
   viewBox: string

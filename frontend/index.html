@@ -18,11 +18,17 @@
       (function() {
         try {
           var t = localStorage.getItem('ai-learning-theme');
-          if (t !== 'eye-care' && t !== 'dark') t = 'light';
-          document.documentElement.setAttribute('data-theme', t);
-          document.documentElement.classList.toggle('dark', t === 'dark');
+          if (t !== 'dark' && t !== 'system') t = 'light';
+          var effective =
+            t === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : t;
+          document.documentElement.setAttribute('data-theme', effective);
+          document.documentElement.classList.toggle('dark', effective === 'dark');
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.content = t === 'dark' ? '#101413' : t === 'eye-care' ? '#f3ecd9' : '#ffffff';
+          if (meta) meta.content = effective === 'dark' ? '#101413' : '#ffffff';
         } catch (e) {}
       })();
     </script>

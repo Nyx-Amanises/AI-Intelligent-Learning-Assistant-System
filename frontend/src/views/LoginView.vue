@@ -24,7 +24,7 @@
                 :title="opt.label"
                 @click="handleSelectTheme(opt.key)"
               >
-                <RichIcon :name="opt.icon" :size="15" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
+                <RichIcon :name="opt.icon" :size="16" tone="inherit" />
               </button>
             </div>
             <button type="button" class="landing-top-login" @click="enterAuth('login')">登录</button>
@@ -814,30 +814,32 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 .portal-theme-switch {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg-secondary);
+  gap: 4px;
 }
 
 .portal-theme-btn {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.portal-theme-btn:hover {
+  color: var(--text);
 }
 
 .portal-theme-btn.is-active {
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
+  background: var(--nav-active-soft);
+  color: var(--nav-active);
 }
 
 .landing-top-login {

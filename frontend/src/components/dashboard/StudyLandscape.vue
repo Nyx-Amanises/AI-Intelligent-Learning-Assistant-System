@@ -162,16 +162,6 @@
     display: block;
   }
 }
-:global([data-theme='eye-care'] .study-landscape) {
-  --scene-sky-top: #ece8d9;
-  --scene-sky-bottom: #e6e8d5;
-  --scene-water-top: #d4dfcb;
-  --scene-water-bottom: #c2d8c1;
-  --scene-hill-far: #dee1d0;
-  --scene-hill-mid: #cdd8c4;
-  --scene-hill-near: #b9cdb8;
-  --scene-line: #7f9d87;
-}
 .study-landscape__boat {
   transform-origin: 201px 564px;
   animation: study-boat 8s ease-in-out infinite;
