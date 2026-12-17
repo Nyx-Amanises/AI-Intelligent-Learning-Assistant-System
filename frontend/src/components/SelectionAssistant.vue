@@ -158,11 +158,11 @@ onBeforeUnmount(() => {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
-:global([data-theme='dark']) .selection-assistant {
+:global(html[data-theme='dark'] .selection-assistant) {
   border-color: rgb(96 165 250 / 36%);
   color: #60a5fa;
 }
-:global([data-theme='dark']) .selection-assistant:hover {
+:global(html[data-theme='dark'] .selection-assistant:hover) {
   border-color: rgb(96 165 250 / 60%);
   background: rgb(59 130 246 / 16%);
 }

@@ -487,8 +487,8 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   background: #4d6bfe;
   color: #ffffff;
 }
-:global([data-theme='dark']) .learning-note :deep(.learning-note__link),
-:global([data-theme='dark']) .learning-note :deep(.learning-note__citation) {
+:global(html[data-theme='dark'] .learning-note .learning-note__link),
+:global(html[data-theme='dark'] .learning-note .learning-note__citation) {
   color: #9bb4ff;
 }
 .learning-note :deep(code) {

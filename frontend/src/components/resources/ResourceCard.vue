@@ -174,7 +174,7 @@ const emit = defineEmits<{
   transition: color var(--duration-fast) ease;
 }
 .resource-card__open:hover,
-:global(.resource-card:hover) .resource-card__open {
+.resource-card:hover .resource-card__open {
   color: var(--nav-active, #1677ff);
 }
 .resource-card__open::after {
@@ -302,13 +302,13 @@ const emit = defineEmits<{
   background: color-mix(in srgb, #b7791f 13%, var(--panel));
   color: #9c6213;
 }
-:global([data-theme='dark']) .resource-card__volume--pdf {
+:global(html[data-theme='dark'] .resource-card__volume--pdf) {
   color: #7cc0ff;
 }
-:global([data-theme='dark']) .resource-card__volume--full {
+:global(html[data-theme='dark'] .resource-card__volume--full) {
   color: #6ee7c8;
 }
-:global([data-theme='dark']) .resource-card__volume--brief {
+:global(html[data-theme='dark'] .resource-card__volume--brief) {
   color: #f6c478;
 }
 .resource-card__status {

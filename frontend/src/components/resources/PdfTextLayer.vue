@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
   transform-origin: 0 0;
   user-select: text;
 }
-:global([data-theme='dark']) .pdf-selectable-text {
+:global(html[data-theme='dark'] .pdf-selectable-text) {
   opacity: 0.36;
   mix-blend-mode: screen;
 }
