@@ -42,7 +42,7 @@
           :aria-pressed="currentTheme === option.key"
           @click="setTheme(option.key)"
         >
-          <AppIcon :name="option.icon" :size="18" />{{ option.label }}
+          <RichIcon :name="option.icon" :size="18" :tone="currentTheme === option.key ? 'default' : 'muted'" />{{ option.label }}
           <AppIcon v-if="currentTheme === option.key" name="check" :size="16" />
         </button>
       </div>
@@ -111,6 +111,7 @@ import { ElMessage } from 'element-plus'
 import { RouterLink, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
+import RichIcon from '@/components/RichIcon.vue'
 import { APP_NAME } from '@/config/brand'
 import { usePwa } from '@/composables/usePwa'
 import { useTheme } from '@/composables/useTheme'

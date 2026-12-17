@@ -1,14 +1,19 @@
 import { ref, computed } from 'vue'
+import type { RichIconName } from '@/assets/icons/iconifyIcons'
 
 export type ThemeMode = 'light' | 'eye-care' | 'dark'
+export type ThemeIconName = Extract<RichIconName, 'sun' | 'leaf' | 'moon'>
 
 export interface ThemeOption {
   key: ThemeMode
   label: string
   hint: string
-  icon: string
+  icon: ThemeIconName
   color: string
 }
+
+export const themeRichIcon = (mode: ThemeMode): ThemeIconName =>
+  mode === 'dark' ? 'moon' : mode === 'eye-care' ? 'leaf' : 'sun'
 
 export const THEME_STORAGE_KEY = 'ai-learning-theme'
 export const DEFAULT_THEME: ThemeMode = 'light'

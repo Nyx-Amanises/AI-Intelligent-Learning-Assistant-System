@@ -25,7 +25,7 @@
             :title="opt.label"
             @click="handleThemeCommand(opt.key)"
           >
-            <RichIcon :name="themeRichIcon(opt.key)" :size="16" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
+            <RichIcon :name="opt.icon" :size="16" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
           </button>
         </div>
         <WorkspaceAccountMenu v-if="userStore.token" />
@@ -67,7 +67,7 @@
           :title="currentThemeOption.label"
           @click="handleCycleTheme"
         >
-          <RichIcon :name="themeRichIcon(currentTheme)" :size="20" />
+          <RichIcon :key="currentTheme" :name="themeRichIcon(currentTheme)" :size="20" />
         </button>
         <button type="button" class="mobile-topbar__button" aria-label="搜索资料" @click="emit('search')">
           <MobileIcon name="search" :size="22" />
@@ -87,7 +87,7 @@ import RichIcon from '@/components/RichIcon.vue'
 import WorkspaceAccountMenu from '@/components/layout/WorkspaceAccountMenu.vue'
 import { APP_NAME } from '@/config/brand'
 import { findNavigationItem, findSection, isPracticePath } from '@/config/navigation'
-import { useTheme, type ThemeMode } from '@/composables/useTheme'
+import { themeRichIcon, useTheme, type ThemeMode } from '@/composables/useTheme'
 import { useUserStore } from '@/stores/user'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 
@@ -204,8 +204,6 @@ const handleCycleTheme = () => {
   cycleTheme()
   ElMessage.success(`已切换到${currentThemeOption.value.label}主题`)
 }
-
-const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 'eye-care' ? 'leaf' : 'sun')
 </script>
 
 <style scoped>

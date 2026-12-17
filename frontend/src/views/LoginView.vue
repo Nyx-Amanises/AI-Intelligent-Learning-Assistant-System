@@ -24,7 +24,7 @@
                 :title="opt.label"
                 @click="handleSelectTheme(opt.key)"
               >
-                <RichIcon :name="themeRichIcon(opt.key)" :size="15" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
+                <RichIcon :name="opt.icon" :size="15" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
               </button>
             </div>
             <button type="button" class="landing-top-login" @click="enterAuth('login')">登录</button>
@@ -464,8 +464,6 @@ const { currentTheme, themeOptions, setTheme } = useTheme()
 const handleSelectTheme = (theme: ThemeMode) => {
   if (theme !== currentTheme.value) setTheme(theme)
 }
-
-const themeRichIcon = (theme: ThemeMode) => (theme === 'dark' ? 'moon' : theme === 'eye-care' ? 'leaf' : 'sun')
 
 // 单元测试挂载（无 redirect 查询参数时也能直接测试找回密码）与常规流程兼容：
 // 当 query.step === 'form' 或 query.mode 存在时直接进表单；默认先呈现图7欢迎页。
