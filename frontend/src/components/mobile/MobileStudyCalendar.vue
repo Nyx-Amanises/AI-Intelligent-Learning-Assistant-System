@@ -16,12 +16,23 @@
       /></span>
     </RouterLink>
     <div v-else class="mobile-study-calendar__month">
-      <button type="button" aria-label="上个月" :disabled="month <= '1000-01'" @click="changeMonth(-1)">
-        <MobileIcon name="next" class="mobile-study-calendar__previous" :size="22" />
-      </button>
-      <h2>{{ monthLabel }}</h2>
-      <button type="button" aria-label="下个月" :disabled="month >= today.slice(0, 7)" @click="changeMonth(1)">
-        <MobileIcon name="next" :size="22" />
+      <div class="mobile-study-calendar__month-nav">
+        <button type="button" aria-label="上个月" :disabled="month <= '1000-01'" @click="changeMonth(-1)">
+          <MobileIcon name="next" class="mobile-study-calendar__previous" :size="22" />
+        </button>
+        <h2>{{ monthLabel }}</h2>
+        <button type="button" aria-label="下个月" :disabled="month >= today.slice(0, 7)" @click="changeMonth(1)">
+          <MobileIcon name="next" :size="22" />
+        </button>
+      </div>
+      <button
+        type="button"
+        class="mobile-study-calendar__checkin-btn"
+        :class="{ 'is-done': checkedInToday }"
+        :disabled="checkinSubmitting || checkedInToday"
+        @click="handleDailyCheckin"
+      >
+        {{ checkinSubmitting ? '打卡中…' : checkedInToday ? '已打卡' : '打卡' }}
       </button>
     </div>
     <StudyCalendarDates
@@ -39,10 +50,10 @@
       <p class="mobile-study-calendar__selection" aria-live="polite">
         {{
           loading
-            ? '正在读取练习记录…'
+            ? '正在读取学习记录…'
             : selectedDate
-              ? `${Number(selectedDate.slice(5, 7))} 月 ${Number(selectedDate.slice(-2))} 日 · ${countForDate(selectedDate)} 次练习${planPlannedForDate(selectedDate) ? ` · 计划打卡 ${planCompletedForDate(selectedDate)}/${planPlannedForDate(selectedDate)}` : ''}`
-              : '选择日期查看练习与计划打卡'
+              ? `${Number(selectedDate.slice(5, 7))} 月 ${Number(selectedDate.slice(-2))} 日 · ${isManualCheckedIn(selectedDate) ? '已打卡 · ' : ''}${countForDate(selectedDate)} 次练习${planPlannedForDate(selectedDate) ? ` · 计划打卡 ${planCompletedForDate(selectedDate)}/${planPlannedForDate(selectedDate)}` : ''}`
+              : '选择日期查看打卡与练习记录'
         }}
       </p>
       <dl class="mobile-study-calendar__metrics">
@@ -55,17 +66,19 @@
           <dd>{{ loading ? '—' : totalCount }}<small>次</small></dd>
         </div>
       </dl>
-      <p class="mobile-study-calendar__note"><i aria-hidden="true" />标记有已提交练习或学习计划打卡的日期</p>
+      <p class="mobile-study-calendar__note"><i aria-hidden="true" />橙点标记已打卡或已完成练习的日期</p>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { RouterLink, useRouter } from 'vue-router'
 import MobileIcon from '@/components/MobileIcon.vue'
 import StudyCalendarDates from '@/components/StudyCalendarDates.vue'
 import { calendarWeekDates } from '@/utils/studyCalendar'
+import { getDailyCheckinOverviewApi, submitDailyCheckinApi, type DailyCheckinOverview } from '@/api/modules/checkin'
 import { getLearningAnalyticsOverviewApi, type PracticeCountTrend } from '@/api/modules/learningAnalytics'
 import { getStudyPlanTodayApi, type StudyPlanCalendarDay } from '@/api/modules/studyPlan'
 
@@ -85,6 +98,8 @@ const loading = ref(false)
 const error = ref(false)
 const trend = ref<PracticeCountTrend | null>(null)
 const planDays = ref<StudyPlanCalendarDay[]>([])
+const checkinOverview = ref<DailyCheckinOverview | null>(null)
+const checkinSubmitting = ref(false)
 let requestId = 0
 const dateFromIso = (value: string) => new Date(`${value}T00:00:00Z`)
 const isoFromDate = (value: Date) => value.toISOString().slice(0, 10)
@@ -113,24 +128,40 @@ const planDayMap = computed(() => new Map(planDays.value.map((day) => [day.date,
 const planPlannedForDate = (date: string) => planDayMap.value.get(date)?.plannedCount || 0
 const planCompletedForDate = (date: string) => planDayMap.value.get(date)?.completedCount || 0
 const isPlanCheckedIn = (date: string) => Boolean(planDayMap.value.get(date)?.checkedIn)
+const manualCheckinSet = computed(() => {
+  const set = new Set<string>()
+  for (const day of checkinOverview.value?.checkinDays || []) {
+    if (day.checkedIn) set.add(day.date)
+  }
+  for (const day of checkinOverview.value?.recentDays || []) {
+    if (day.checkedIn) set.add(day.date)
+  }
+  if (checkinOverview.value?.checkedInToday) {
+    set.add(checkinOverview.value.today || today)
+  }
+  return set
+})
+const checkedInToday = computed(() => Boolean(checkinOverview.value?.checkedInToday))
+const isManualCheckedIn = (date: string) => manualCheckinSet.value.has(date)
 const calendarCells = computed(() =>
   displayedDates.value.map((date) => {
     const count = countForDate(date)
+    const checked = isManualCheckedIn(date)
     const summary =
       loading.value || error.value
         ? ''
-        : `，${count} 次练习，计划打卡 ${planCompletedForDate(date)}/${planPlannedForDate(date)}`
+        : `，${checked ? '已打卡，' : ''}${count} 次练习，计划打卡 ${planCompletedForDate(date)}/${planPlannedForDate(date)}`
     return {
       date,
       label: `${date}${date === today ? '，今天' : ''}${summary}`,
-      marked: count > 0 || isPlanCheckedIn(date)
+      marked: checked || count > 0 || isPlanCheckedIn(date)
     }
   })
 )
 const activeDays = computed(
   () =>
     displayedDates.value.filter(
-      (date) => Boolean(date) && date <= today && (countForDate(date) > 0 || isPlanCheckedIn(date))
+      (date) => Boolean(date) && date <= today && (isManualCheckedIn(date) || countForDate(date) > 0 || isPlanCheckedIn(date))
     ).length
 )
 const totalCount = computed(() => [...counts.value.values()].reduce((sum, count) => sum + count, 0))
@@ -145,23 +176,42 @@ const loadCalendar = async () => {
   const lastDate = dates[dates.length - 1]
   const endDate = lastDate > today ? today : lastDate
   try {
-    const [response, planResponse] = await Promise.all([
+    const [response, planResponse, checkinResponse] = await Promise.all([
       getLearningAnalyticsOverviewApi({
         startDate,
         endDate,
         trendLimit: 5
       }),
-      getStudyPlanTodayApi({ startDate, endDate }).catch(() => null)
+      getStudyPlanTodayApi({ startDate, endDate }).catch(() => null),
+      getDailyCheckinOverviewApi().catch(() => null)
     ])
     if (currentRequest !== requestId) return
     const result = response.data.data.practiceCountTrend as PracticeCountTrend | null
     if (!result || result.granularity !== 'DAY') throw new Error('Daily practice data unavailable')
     trend.value = result
     planDays.value = planResponse?.data?.data?.calendarDays || []
+    if (checkinResponse?.data?.data) {
+      checkinOverview.value = checkinResponse.data.data
+    }
   } catch {
     if (currentRequest === requestId) error.value = true
   } finally {
     if (currentRequest === requestId) loading.value = false
+  }
+}
+const handleDailyCheckin = async () => {
+  if (checkinSubmitting.value || checkedInToday.value) return
+  checkinSubmitting.value = true
+  try {
+    const res = await submitDailyCheckinApi({})
+    if (res.data?.data) {
+      checkinOverview.value = res.data.data
+    }
+    ElMessage.success('今日打卡成功')
+  } catch {
+    ElMessage.error('打卡失败，请稍后重试')
+  } finally {
+    checkinSubmitting.value = false
   }
 }
 const changeMonth = (delta: number) => {
@@ -221,12 +271,43 @@ onUnmounted(() => {
   font-size: 10px;
 }
 .mobile-study-calendar__month {
+  position: relative;
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 18px;
   padding: 10px 0 18px;
   border-bottom: 1px solid var(--line);
+}
+.mobile-study-calendar__month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+}
+.mobile-study-calendar__checkin-btn {
+  position: absolute;
+  right: 0;
+  height: 32px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 999px;
+  background: #f97316;
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease, transform var(--duration-fast) ease;
+}
+.mobile-study-calendar__checkin-btn:hover:not(:disabled) {
+  background: #ea580c;
+}
+.mobile-study-calendar__checkin-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.mobile-study-calendar__checkin-btn.is-done {
+  background: color-mix(in srgb, #f97316 14%, var(--panel));
+  color: #ea580c;
+  cursor: default;
 }
 .mobile-study-calendar__month h2 {
   min-width: 116px;

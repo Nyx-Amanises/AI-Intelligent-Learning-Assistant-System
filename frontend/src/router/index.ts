@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { usePageProgress } from '@/composables/usePageProgress'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -21,37 +22,48 @@ const router = createRouter({
     }
   },
   routes: [
-    { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
+    { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
+    {
+      path: '/oauth/callback',
+      name: 'oauth-callback',
+      component: () => import('@/views/OAuthCallbackView.vue'),
+      meta: { public: true }
+    },
     {
       path: '/',
       component: () => import('@/views/layout/AppLayout.vue'),
       children: [
-        { path: '', redirect: '/dashboard' },
-        { path: '/dashboard', name: 'dashboard', component: () => import('@/views/DashboardView.vue') },
-        { path: '/materials', name: 'materials', component: () => import('@/views/MaterialView.vue') },
-        { path: '/resources', name: 'resources', component: () => import('@/views/ResourceDiscoveryView.vue') },
-        { path: '/notes', name: 'notes', component: () => import('@/views/NotesView.vue') },
-        { path: '/ai-tasks', name: 'ai-tasks', component: () => import('@/views/AiTaskCenterView.vue') },
+        { path: '', redirect: '/resources' },
+        { path: '/dashboard', redirect: '/resources' },
+        {
+          path: '/resources',
+          name: 'resources',
+          component: () => import('@/views/ResourceDiscoveryView.vue'),
+          meta: { public: true }
+        },
+        { path: '/materials', name: 'materials', component: () => import('@/views/MaterialView.vue'), meta: { requiresAuth: true } },
+        { path: '/notes', name: 'notes', component: () => import('@/views/NotesView.vue'), meta: { requiresAuth: true } },
+        { path: '/ai-tasks', name: 'ai-tasks', component: () => import('@/views/AiTaskCenterView.vue'), meta: { requiresAuth: true } },
         {
           path: '/rag-eval',
           name: 'rag-eval',
           component: () => import('@/views/RagEvalView.vue'),
-          meta: { requiresAdmin: true }
+          meta: { requiresAuth: true, requiresAdmin: true }
         },
-        { path: '/summary', name: 'summary', component: () => import('@/views/SummaryView.vue') },
-        { path: '/quiz', name: 'quiz', component: () => import('@/views/QuizView.vue') },
-        { path: '/practice', name: 'practice', component: () => import('@/views/PracticeView.vue') },
-        { path: '/wrong-questions', name: 'wrong-questions', component: () => import('@/views/WrongQuestionView.vue') },
+        { path: '/summary', name: 'summary', component: () => import('@/views/SummaryView.vue'), meta: { requiresAuth: true } },
+        { path: '/quiz', name: 'quiz', component: () => import('@/views/QuizView.vue'), meta: { requiresAuth: true } },
+        { path: '/practice', name: 'practice', component: () => import('@/views/PracticeView.vue'), meta: { requiresAuth: true } },
+        { path: '/wrong-questions', name: 'wrong-questions', component: () => import('@/views/WrongQuestionView.vue'), meta: { requiresAuth: true } },
         { path: '/review', redirect: '/wrong-questions' },
-        { path: '/study-plan', name: 'study-plan', component: () => import('@/views/StudyPlanView.vue') },
-        { path: '/mastery', name: 'mastery', component: () => import('@/views/KnowledgeMasteryView.vue') },
-        { path: '/analytics', name: 'analytics', component: () => import('@/views/LearningAnalyticsView.vue') },
-        { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
+        { path: '/study-plan', name: 'study-plan', component: () => import('@/views/StudyPlanView.vue'), meta: { requiresAuth: true } },
+        { path: '/mastery', name: 'mastery', component: () => import('@/views/KnowledgeMasteryView.vue'), meta: { requiresAuth: true } },
+        { path: '/analytics', name: 'analytics', component: () => import('@/views/LearningAnalyticsView.vue'), meta: { requiresAuth: true } },
+        { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { requiresAuth: true } },
         {
           path: '/ai-config',
           name: 'ai-config',
           component: () => import('@/views/AiConfigView.vue'),
-          meta: { requiresAdmin: true }
+          meta: { requiresAuth: true, requiresAdmin: true }
         }
       ]
     }
@@ -75,14 +87,24 @@ router.beforeEach((to, from) => {
   if (to.path !== from.path) {
     usePageProgress().start()
   }
-  if (to.path !== '/login' && !userStore.token) {
-    return '/login'
+  if (to.meta.requiresAuth && !userStore.token) {
+    usePageProgress().finish()
+    if (from.matched.length > 0 && from.path !== '/login') {
+      const { openLoginPrompt } = useLoginPrompt()
+      openLoginPrompt({
+        title: '登录后使用完整学习功能',
+        description: '该页面包含个人学习数据或 AI 功能，请先登录账号后再继续。',
+        redirect: to.fullPath
+      })
+      return false
+    }
+    return { path: '/login', query: { redirect: to.fullPath } }
   }
   if (to.path === '/login' && userStore.token) {
-    return '/dashboard'
+    return '/resources'
   }
   if (to.meta.requiresAdmin && !userStore.isAdmin) {
-    return '/dashboard'
+    return '/resources'
   }
   return true
 })

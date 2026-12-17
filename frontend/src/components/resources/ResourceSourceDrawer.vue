@@ -536,6 +536,8 @@ import PdfBookReader from './PdfBookReader.vue'
 import ResourceCover from './ResourceCover.vue'
 import { foundationBookReading } from '@/config/foundationBookReading'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { readStorage } from '@/utils/storage'
 import {
   allowHttpsUrl,
   formatLicenseLabel,
@@ -682,8 +684,17 @@ watch(
   { immediate: true }
 )
 
+const { openLoginPrompt } = useLoginPrompt()
+
 const recordResourceNote = () => {
   if (!props.detail) return
+  if (!readStorage('token')) {
+    openLoginPrompt({
+      title: '登录后记录学习笔记',
+      description: '登录账号后可在阅读时随时记笔记，并自动关联原书摘录。'
+    })
+    return
+  }
   const selection = window.getSelection()
   const selected =
     selection?.anchorNode &&

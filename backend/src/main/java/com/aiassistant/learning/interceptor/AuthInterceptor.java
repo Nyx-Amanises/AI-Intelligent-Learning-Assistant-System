@@ -2,6 +2,7 @@ package com.aiassistant.learning.interceptor;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.DefaultAdminCredentialGuard;
+import com.aiassistant.learning.common.security.OptionalAuth;
 import com.aiassistant.learning.common.security.RequireAdmin;
 import com.aiassistant.learning.common.security.UserRoles;
 import com.aiassistant.learning.context.UserContext;
@@ -67,8 +68,12 @@ public class AuthInterceptor implements HandlerInterceptor {
             return true;
         }
 
+        boolean optional = isOptionalAuth(handler) && !requiresAdmin(handler);
         String authorization = request.getHeader(AUTHORIZATION);
         if (!StringUtils.hasText(authorization) || !authorization.startsWith(BEARER_PREFIX)) {
+            if (optional) {
+                return true;
+            }
             throw new BusinessException(401, "未登录或令牌缺失");
         }
 
@@ -79,21 +84,36 @@ public class AuthInterceptor implements HandlerInterceptor {
             claims = jwtTokenUtil.parseToken(token);
             userId = Long.valueOf(claims.getSubject());
         } catch (Exception exception) {
+            if (optional) {
+                return true;
+            }
             throw new BusinessException(401, "登录状态已失效，请重新登录");
         }
 
         SysUser user = sysUserMapper.selectById(userId);
         if (user == null) {
+            if (optional) {
+                return true;
+            }
             throw new BusinessException(401, "账号不存在或已被删除，请重新登录");
         }
         int currentVersion = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
         if (JwtTokenUtil.readTokenVersion(claims) != currentVersion) {
+            if (optional) {
+                return true;
+            }
             throw new BusinessException(401, "密码已修改，请使用新密码重新登录");
         }
         if (!Integer.valueOf(1).equals(user.getStatus())) {
+            if (optional) {
+                return true;
+            }
             throw new BusinessException(401, "账号已被禁用，请联系管理员");
         }
         if (DefaultAdminCredentialGuard.isBlocked(user)) {
+            if (optional) {
+                return true;
+            }
             throw new BusinessException(401, "管理员默认密码已停用，请联系部署者设置私人管理员密码");
         }
         if (requiresAdmin(handler) && !UserRoles.isAdmin(user)) {
@@ -102,6 +122,14 @@ public class AuthInterceptor implements HandlerInterceptor {
 
         UserContext.setCurrentUserId(userId);
         return true;
+    }
+
+    private boolean isOptionalAuth(Object handler) {
+        if (!(handler instanceof HandlerMethod handlerMethod)) {
+            return false;
+        }
+        return handlerMethod.hasMethodAnnotation(OptionalAuth.class)
+                || AnnotatedElementUtils.hasAnnotation(handlerMethod.getBeanType(), OptionalAuth.class);
     }
 
     /**

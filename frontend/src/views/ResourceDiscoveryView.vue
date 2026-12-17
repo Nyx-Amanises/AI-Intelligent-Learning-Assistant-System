@@ -2,8 +2,8 @@
   <section class="learning-page resource-view" aria-labelledby="resource-view-title">
     <header class="page-header">
       <div class="page-title-row">
-        <PageBackButton />
-        <h1 id="resource-view-title" class="page-title">找资料</h1>
+        <PageBackButton v-if="route.query.from === 'mastery'" />
+        <h1 id="resource-view-title" class="page-title">学习资料库</h1>
       </div>
     </header>
 
@@ -184,6 +184,7 @@ import {
 } from '@/components/resources/resourceHelpers'
 import { useUserStore } from '@/stores/user'
 import { useLatestRequest } from '@/composables/useLatestRequest'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { confirmDanger } from '@/utils/confirm'
 import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import {
@@ -204,6 +205,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const { openLoginPrompt } = useLoginPrompt()
 
 const keyword = computed(() => stringQuery(route.query.keyword).trim().slice(0, 100))
 const keywordInput = ref(keyword.value)
@@ -327,6 +329,14 @@ const updateQuery = async (patch: LocationQueryRaw) => {
 
 const submitSearch = () => updateQuery({ keyword: keywordInput.value.trim() || undefined, page: undefined })
 const changeTab = (tab: ResourceTab) => {
+  if (tab === 'bookmarks' && !userStore.token) {
+    openLoginPrompt({
+      title: '登录后查看收藏资料',
+      description: '登录账号即可查看并管理你收藏的学习资料与个人书架。',
+      redirect: '/resources?tab=bookmarks'
+    })
+    return
+  }
   if (tab === 'admin' && !userStore.isAdmin) return
   sourceVisible.value = false
   return updateQuery({
@@ -439,6 +449,14 @@ const reloadAfterRemoval = async (id: number) => {
 }
 
 const toggleBookmark = async (item: ResourceVO) => {
+  if (!userStore.token) {
+    openLoginPrompt({
+      title: '登录后收藏学习资料',
+      description: `登录后可将《${item.title}》加入个人收藏与资料库，随时继续阅读。`,
+      redirect: route.fullPath
+    })
+    return
+  }
   if (bookmarkPending.has(item.id) || disposed) return
   const previous = item.bookmarked
   bookmarkPending.add(item.id)
@@ -470,6 +488,14 @@ const toggleBookmark = async (item: ResourceVO) => {
 }
 
 const startLearning = async (item: ResourceVO) => {
+  if (!userStore.token) {
+    openLoginPrompt({
+      title: '登录后导入资料开始学习',
+      description: `登录账号后可将《${item.title}》导入个人资料库，开启 AI 总结、出题与错题复盘。`,
+      redirect: route.fullPath
+    })
+    return
+  }
   if (disposed || importingId.value !== null || item.resourceType !== 'INTERNAL' || item.status !== 'PUBLISHED') return
   importingId.value = item.id
   const practiceMaterialId = Number(route.query.practiceMaterialId)

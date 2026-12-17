@@ -155,6 +155,53 @@
               </RouterLink>
             </nav>
           </section>
+
+          <section class="profile-card profile-oauth-card" aria-label="第三方账号绑定">
+            <div class="profile-oauth-head">
+              <div>
+                <h2 class="profile-section-title">第三方账号绑定</h2>
+                <p class="profile-oauth-desc">绑定 Google 或 GitHub 后，可使用第三方账号快捷登录。</p>
+              </div>
+            </div>
+            <ul class="profile-oauth-list">
+              <li v-for="item in oauthBindings" :key="item.provider" class="profile-oauth-item">
+                <div class="profile-oauth-item__left">
+                  <span class="profile-oauth-icon">
+                    <AppIcon :name="item.provider === 'GOOGLE' ? 'google' : 'github'" :size="20" />
+                  </span>
+                  <div class="profile-oauth-meta">
+                    <strong>{{ item.label }}</strong>
+                    <span v-if="item.bound" class="profile-oauth-bound-text">
+                      已绑定：{{ item.providerUsername || item.providerEmail || '已连接' }}
+                    </span>
+                    <span v-else class="profile-oauth-unbound-text">
+                      {{ item.configured ? '未绑定' : '服务端暂未配置 OAuth 凭据' }}
+                    </span>
+                  </div>
+                </div>
+                <div class="profile-oauth-item__actions">
+                  <button
+                    v-if="item.bound"
+                    type="button"
+                    class="profile-oauth-btn profile-oauth-btn--unbind"
+                    :disabled="oauthActionProvider === item.provider"
+                    @click="handleUnbindOAuth(item)"
+                  >
+                    {{ oauthActionProvider === item.provider ? '解绑中…' : '解除绑定' }}
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    class="profile-oauth-btn profile-oauth-btn--bind"
+                    :disabled="!item.configured || oauthActionProvider === item.provider"
+                    @click="handleBindOAuth(item.provider)"
+                  >
+                    {{ oauthActionProvider === item.provider ? '跳转中…' : '立即绑定' }}
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </section>
         </template>
 
         <!-- 二级界面：绑定 / 更换邮箱 -->
@@ -353,13 +400,17 @@ import { ElMessage } from 'element-plus'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   changePasswordApi,
+  getOAuthAuthorizeUrlApi,
   getProfileApi,
+  getUserOAuthBindingsApi,
   sendBindEmailCodeApi,
   sendChangePasswordCodeApi,
+  unbindUserOAuthApi,
   updateProfileApi,
   uploadAvatarApi,
   verifyBindEmailApi,
-  type EmailCodeSendResult
+  type EmailCodeSendResult,
+  type UserOAuthBindingItem
 } from '@/api/modules/auth'
 import AppIcon from '@/components/AppIcon.vue'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
@@ -806,8 +857,57 @@ watch(avatarSrc, () => {
   avatarLoadFailed.value = false
 })
 
+const oauthBindings = ref<UserOAuthBindingItem[]>([
+  { provider: 'GOOGLE', label: 'Google', configured: false, bound: false },
+  { provider: 'GITHUB', label: 'GitHub', configured: false, bound: false }
+])
+const oauthActionProvider = ref<'GOOGLE' | 'GITHUB' | null>(null)
+
+async function loadOAuthBindings() {
+  try {
+    const res = await getUserOAuthBindingsApi()
+    if (Array.isArray(res.data?.data) && res.data.data.length) {
+      oauthBindings.value = res.data.data
+    }
+  } catch {
+    /* 忽略加载失败，保留默认展示 */
+  }
+}
+
+async function handleBindOAuth(provider: 'GOOGLE' | 'GITHUB') {
+  if (oauthActionProvider.value) return
+  oauthActionProvider.value = provider
+  try {
+    const res = await getOAuthAuthorizeUrlApi(provider, {
+      mode: 'bind',
+      redirect: '/profile?view=account'
+    })
+    const url = res.data?.data?.authorizeUrl
+    if (!url) throw new Error('未能生成授权地址')
+    window.location.assign(url)
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '暂时无法发起第三方绑定'))
+    oauthActionProvider.value = null
+  }
+}
+
+async function handleUnbindOAuth(item: UserOAuthBindingItem) {
+  if (oauthActionProvider.value) return
+  oauthActionProvider.value = item.provider
+  try {
+    await unbindUserOAuthApi(item.provider)
+    ElMessage.success(`已解除 ${item.label} 绑定`)
+    await loadOAuthBindings()
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '解除绑定失败'))
+  } finally {
+    oauthActionProvider.value = null
+  }
+}
+
 onMounted(() => {
   void loadProfile()
+  void loadOAuthBindings()
 })
 
 onUnmounted(() => {
@@ -1102,6 +1202,125 @@ onUnmounted(() => {
 
 .profile-nav-item__placeholder {
   color: var(--muted);
+}
+
+.profile-oauth-desc {
+  margin: 4px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.profile-oauth-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-oauth-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.profile-oauth-item:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.profile-oauth-item:last-child {
+  padding-bottom: 0;
+}
+
+.profile-oauth-item__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.profile-oauth-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.profile-oauth-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profile-oauth-meta strong {
+  color: var(--text);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.profile-oauth-bound-text {
+  margin-top: 2px;
+  color: var(--green);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-oauth-unbound-text {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.profile-oauth-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.profile-oauth-btn--bind {
+  border: 1px solid color-mix(in srgb, #1677ff 45%, var(--line));
+  background: var(--nav-active-soft, #eef5ff);
+  color: #1677ff;
+}
+
+.profile-oauth-btn--bind:hover:not(:disabled) {
+  background: #1677ff;
+  border-color: #1677ff;
+  color: #ffffff;
+}
+
+.profile-oauth-btn--unbind {
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text-secondary);
+}
+
+.profile-oauth-btn--unbind:hover:not(:disabled) {
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.profile-oauth-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .profile-subpage-actions {

@@ -162,7 +162,7 @@ const railEntries = computed<RailEntry[]>(() => {
       key: 'home',
       label: '首页',
       icon: 'home',
-      to: '/dashboard'
+      to: '/resources'
     },
     {
       key: 'content',
@@ -180,13 +180,6 @@ const railEntries = computed<RailEntry[]>(() => {
               icon: 'grid',
               to: '/materials',
               match: () => isMaterialHub.value
-            },
-            {
-              key: 'resources',
-              label: '找资料',
-              icon: 'search',
-              to: '/resources',
-              match: () => route.path === '/resources'
             },
             {
               key: 'materials-library',
@@ -379,7 +372,7 @@ const railEntries = computed<RailEntry[]>(() => {
     key: 'assistant',
     label: 'AI 助教',
     icon: 'assistant',
-    to: '/dashboard',
+    to: '/resources',
     action: 'assistant'
   })
 
@@ -388,8 +381,8 @@ const railEntries = computed<RailEntry[]>(() => {
 
 const activeRailKey = computed(() => {
   const path = route.path
-  if (path === '/dashboard') return 'home'
-  if (['/materials', '/resources', '/summary', '/notes'].includes(path) || isPracticePath(path)) return 'content'
+  if (path === '/resources' || path === '/dashboard') return 'home'
+  if (['/materials', '/summary', '/notes'].includes(path) || isPracticePath(path)) return 'content'
   if (['/analytics', '/mastery'].includes(path)) return 'insight'
   if (['/ai-config', '/rag-eval'].includes(path)) return 'ai'
   if (['/profile', '/ai-tasks'].includes(path)) return 'account'

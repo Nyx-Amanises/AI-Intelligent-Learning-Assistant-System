@@ -2,7 +2,7 @@
   <div
     class="learning-shell"
     :class="{
-      'learning-shell--home': route.path === '/dashboard'
+      'learning-shell--home': route.path === '/resources'
     }"
   >
     <span ref="scrollSentinel" class="learning-shell__sentinel" aria-hidden="true" />
@@ -41,6 +41,7 @@
 
     <WorkspaceBottomNav />
     <WorkspaceSearchDialog v-model="searchVisible" />
+    <LoginPromptDialog />
     <NoteEditorDrawer v-if="noteRequest" />
     <SelectionAssistant @ask="openAssistant" />
     <FloatingAssistant
@@ -69,17 +70,20 @@ import WorkspaceBottomNav from '@/components/layout/WorkspaceBottomNav.vue'
 import WorkspaceSearchDialog from '@/components/layout/WorkspaceSearchDialog.vue'
 import WorkspaceSidebar from '@/components/layout/WorkspaceSidebar.vue'
 import WorkspaceTopbar from '@/components/layout/WorkspaceTopbar.vue'
+import LoginPromptDialog from '@/components/layout/LoginPromptDialog.vue'
 import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
 import { findNavigationItem, primaryLinks } from '@/config/navigation'
 import { usePageProgress } from '@/composables/usePageProgress'
 import { useUserStore } from '@/stores/user'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
 
 const NoteEditorDrawer = defineAsyncComponent(() => import('@/components/notes/NoteEditorDrawer.vue'))
 const { request: noteRequest } = useNoteWorkspace()
 
 const userStore = useUserStore()
+const { openLoginPrompt } = useLoginPrompt()
 const pageProgress = usePageProgress()
 const router = useRouter()
 const route = useRoute()
@@ -92,6 +96,14 @@ const scrolled = ref(false)
 let sentinelObserver: IntersectionObserver | null = null
 
 function openAssistant(request?: { practiceSessionId?: number; prompt?: string } | Event) {
+  if (!userStore.token) {
+    openLoginPrompt({
+      title: '登录后使用 AI 助教',
+      description: 'AI 助教支持结合你的学习资料进行溯源问答、总结与出题，请先登录账号。',
+      redirect: route.fullPath
+    })
+    return
+  }
   searchVisible.value = false
   if (request && 'practiceSessionId' in request && request.practiceSessionId) {
     void assistantDrawerRef.value?.openPracticeAnalysis(request.practiceSessionId)

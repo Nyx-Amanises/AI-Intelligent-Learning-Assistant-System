@@ -68,6 +68,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/auth/login",
                         "/api/auth/password-reset/send-code",
                         "/api/auth/password-reset/confirm",
+                        "/api/auth/oauth/providers",
+                        "/api/auth/oauth/*/callback",
                         "/api/user/avatar/files/**",
                         "/api/health",
                         "/api/health/**"

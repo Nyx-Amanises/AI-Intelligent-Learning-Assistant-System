@@ -25,7 +25,7 @@ export interface NavigationSection {
   accountOnly?: boolean
 }
 
-export const homeItem: NavigationItem = { path: '/dashboard', label: '首页', icon: 'home', keywords: '主页 概览' }
+export const homeItem: NavigationItem = { path: '/resources', label: '首页', icon: 'home', keywords: '主页 找资料 教材 课程 讲义' }
 
 const practiceItems: NavigationItem[] = [
   { path: '/quiz', label: '题集', icon: 'quiz', keywords: '题集 出题 生成 练习题' },

@@ -388,6 +388,8 @@ import ReflowFigure from './ReflowFigure.vue'
 import PdfTextLayer from './PdfTextLayer.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { readStorage } from '@/utils/storage'
 
 const props = defineProps<{
   url: string
@@ -406,6 +408,7 @@ const emit = defineEmits<{
 }>()
 
 const { createNote } = useNoteWorkspace()
+const { openLoginPrompt } = useLoginPrompt()
 const viewport = ref<HTMLElement>()
 const tocWrapperRef = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
@@ -568,6 +571,13 @@ const restoreReadingPreferences = () => {
 
 const recordNote = () => {
   if (!props.resourceId) return
+  if (!readStorage('token')) {
+    openLoginPrompt({
+      title: '登录后记录阅读笔记',
+      description: '登录账号后可保存批注与划词摘录，自动关联到当前页码。'
+    })
+    return
+  }
   const selection = window.getSelection()
   const selected =
     selection?.anchorNode &&

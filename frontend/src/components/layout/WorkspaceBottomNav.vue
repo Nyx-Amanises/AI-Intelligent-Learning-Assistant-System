@@ -1,5 +1,5 @@
 <template>
-  <nav v-if="route.path === '/dashboard'" class="bottom-nav" aria-label="首页快捷导航">
+  <nav v-if="route.path === '/resources'" class="bottom-nav" aria-label="首页快捷导航">
     <RouterLink
       v-for="item in homeLinks"
       :key="item.path"

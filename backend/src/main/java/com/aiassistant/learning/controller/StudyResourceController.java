@@ -1,6 +1,7 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.OptionalAuth;
 import com.aiassistant.learning.common.security.RequireAdmin;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
@@ -34,16 +35,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class StudyResourceController {
     private final StudyResourceService resourceService;
 
+    @OptionalAuth
     @GetMapping("/page")
     public ApiResponse<PageVO<ResourceVO>> page(@Valid ResourcePageQuery query) {
         return ApiResponse.success(resourceService.page(UserContext.getCurrentUserId(), query));
     }
 
+    @OptionalAuth
     @GetMapping("/{id}")
     public ApiResponse<ResourceVO> detail(@PathVariable @Min(1) Long id) {
         return ApiResponse.success(resourceService.detail(UserContext.getCurrentUserId(), id));
     }
 
+    @OptionalAuth
     @GetMapping("/{id}/metadata")
     public ApiResponse<ResourceVO> metadata(@PathVariable @Min(1) Long id) {
         return ApiResponse.success(resourceService.detail(UserContext.getCurrentUserId(), id, false));
@@ -60,6 +64,7 @@ public class StudyResourceController {
         return ApiResponse.success(new ResourceImportVO(resourceService.importMaterial(UserContext.getCurrentUserId(), id)));
     }
 
+    @OptionalAuth
     @GetMapping("/recommendations")
     public ApiResponse<List<ResourceVO>> recommendations(
             @RequestParam(required = false) @Size(max = 100) String knowledgePoint,

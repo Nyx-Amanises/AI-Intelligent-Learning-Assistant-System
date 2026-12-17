@@ -51,9 +51,42 @@ export interface VerifyBindEmailPayload {
   code: string
 }
 
+export interface OAuthProviderItem {
+  provider: 'GOOGLE' | 'GITHUB'
+  label: string
+  configured: boolean
+}
+
+export interface UserOAuthBindingItem {
+  provider: 'GOOGLE' | 'GITHUB'
+  label: string
+  configured: boolean
+  bound: boolean
+  providerUsername?: string | null
+  providerEmail?: string | null
+  providerAvatar?: string | null
+  boundAt?: string | null
+}
+
 export const loginApi = (data: LoginPayload) => http.post('/auth/login', data)
 
 export const registerApi = (data: RegisterPayload) => http.post('/auth/register', data)
+
+export const getOAuthProvidersApi = () => http.get<{ code: number; data: OAuthProviderItem[] }>('/auth/oauth/providers')
+
+export const getOAuthAuthorizeUrlApi = (
+  provider: 'GOOGLE' | 'GITHUB',
+  params?: { mode?: 'login' | 'bind'; redirect?: string }
+) =>
+  http.get<{ code: number; data: { authorizeUrl: string } }>(`/auth/oauth/${provider.toLowerCase()}/authorize`, {
+    params
+  })
+
+export const getUserOAuthBindingsApi = () =>
+  http.get<{ code: number; data: UserOAuthBindingItem[] }>('/user/oauth/bindings')
+
+export const unbindUserOAuthApi = (provider: 'GOOGLE' | 'GITHUB') =>
+  http.delete(`/user/oauth/bindings/${provider.toLowerCase()}`)
 
 export const sendPasswordResetCodeApi = (data: SendPasswordResetCodePayload) =>
   http.post('/auth/password-reset/send-code', data)

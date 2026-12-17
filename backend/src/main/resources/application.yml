@@ -107,3 +107,13 @@ app:
     # 数据库中 AI 配置 API Key 的加密口令（AES-256-GCM），至少 16 个字符
     # 本地开发缺失时自动生成并落入 runtime/ 目录复用；生产环境必须显式配置
     encryption-key: ${APP_SECRET_ENCRYPTION_KEY:}
+  oauth:
+    frontend-base-url: ${APP_OAUTH_FRONTEND_BASE_URL:}
+    google:
+      client-id: ${APP_OAUTH_GOOGLE_CLIENT_ID:}
+      client-secret: ${APP_OAUTH_GOOGLE_CLIENT_SECRET:}
+      redirect-uri: ${APP_OAUTH_GOOGLE_REDIRECT_URI:}
+    github:
+      client-id: ${APP_OAUTH_GITHUB_CLIENT_ID:}
+      client-secret: ${APP_OAUTH_GITHUB_CLIENT_SECRET:}
+      redirect-uri: ${APP_OAUTH_GITHUB_REDIRECT_URI:}

@@ -20,14 +20,20 @@ const DEFAULT_NETWORK_ERROR = '\u7f51\u7edc\u5f02\u5e38\uff0c\u8bf7\u7a0d\u540e\
 let authRedirecting = false
 
 const isAuthEndpoint = (url?: string) =>
-  Boolean(url && ['/auth/login', '/auth/register', '/auth/password-reset/'].some((path) => url.includes(path)))
+  Boolean(url && ['/auth/login', '/auth/register', '/auth/password-reset/', '/auth/oauth/'].some((path) => url.includes(path)))
 
 export const handleAuthExpired = (message = AUTH_EXPIRED_MESSAGE) => {
   const userStore = useUserStore()
   const currentRoute = router.currentRoute.value
   const redirect = currentRoute.fullPath
+  const wasLoggedIn = Boolean(userStore.token)
 
   userStore.logout()
+
+  // 公开浏览页面（如找资料首页）上的未登录请求不强制踢去登录页，由业务侧弹出登录确认弹窗。
+  if (!wasLoggedIn && currentRoute.meta?.public) {
+    return new Error(message)
+  }
 
   if (currentRoute.path !== '/login' && !authRedirecting) {
     authRedirecting = true

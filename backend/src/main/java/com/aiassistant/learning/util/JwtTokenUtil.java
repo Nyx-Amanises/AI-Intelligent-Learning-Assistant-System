@@ -71,6 +71,22 @@ public class JwtTokenUtil {
     }
 
     /**
+     * 生成短期签名的自定义载荷令牌（例如 OAuth 防 CSRF state）。
+     */
+    public String createShortLivedToken(String subject, java.util.Map<String, Object> claims, long expireMinutes) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expireTime = now.plusMinutes(expireMinutes);
+        var builder = Jwts.builder()
+                .subject(subject)
+                .issuedAt(toDate(now))
+                .expiration(toDate(expireTime));
+        if (claims != null) {
+            claims.forEach(builder::claim);
+        }
+        return builder.signWith(buildKey()).compact();
+    }
+
+    /**
      * 解析并校验 JWT token。
      *
      * <p>如果 token 被篡改、过期或签名不正确，这个方法会抛出异常，

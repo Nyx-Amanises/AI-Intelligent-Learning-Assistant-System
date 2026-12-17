@@ -78,6 +78,7 @@ declare module 'vue' {
     IconMenuButton: typeof import('./components/IconMenuButton.vue')['default']
     LearningNoteContent: typeof import('./components/LearningNoteContent.vue')['default']
     ListSectionHeading: typeof import('./components/ListSectionHeading.vue')['default']
+    LoginPromptDialog: typeof import('./components/layout/LoginPromptDialog.vue')['default']
     MasteryDistributionChart: typeof import('./components/charts/MasteryDistributionChart.vue')['default']
     MaterialCover: typeof import('./components/resources/MaterialCover.vue')['default']
     MaterialCoverEditor: typeof import('./components/resources/MaterialCoverEditor.vue')['default']

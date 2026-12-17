@@ -28,13 +28,17 @@
             <RichIcon :name="themeRichIcon(opt.key)" :size="16" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
           </button>
         </div>
-        <WorkspaceAccountMenu />
+        <WorkspaceAccountMenu v-if="userStore.token" />
+        <button v-else type="button" class="topbar__login-btn" @click="goLogin">登录</button>
       </div>
     </div>
     <div class="mobile-topbar" :class="{ 'mobile-topbar--home': isHome }">
-      <WorkspaceAccountMenu v-if="isHome" class="mobile-topbar__account" />
+      <template v-if="isHome">
+        <WorkspaceAccountMenu v-if="userStore.token" class="mobile-topbar__account" />
+        <button v-else type="button" class="mobile-topbar__login" @click="goLogin">登录</button>
+      </template>
       <RouterLink v-else :to="mobileBack.path" class="mobile-topbar__button" :aria-label="mobileBack.label">
-        <MobileIcon :name="mobileBack.path === '/dashboard' && !isPracticePath(route.path) ? 'down' : 'back'" :size="24" />
+        <MobileIcon :name="mobileBack.path === '/resources' && !isPracticePath(route.path) ? 'down' : 'back'" :size="24" />
       </RouterLink>
       <span v-if="isHome" class="mobile-topbar__title">{{ APP_NAME }}</span>
       <template v-else>
@@ -76,7 +80,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ElMessage } from 'element-plus'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
@@ -84,6 +88,7 @@ import WorkspaceAccountMenu from '@/components/layout/WorkspaceAccountMenu.vue'
 import { APP_NAME } from '@/config/brand'
 import { findNavigationItem, findSection, isPracticePath } from '@/config/navigation'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
+import { useUserStore } from '@/stores/user'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 
 /** 通栏精简顶栏：桌面端显示页面位置、搜索、主题和账户菜单；移动端保留原有标题与返回逻辑。 */
@@ -91,7 +96,15 @@ defineProps<{ scrolled: boolean }>()
 const emit = defineEmits<{ search: [] }>()
 
 const route = useRoute()
-const isHome = computed(() => route.path === '/dashboard')
+const router = useRouter()
+const userStore = useUserStore()
+const isHome = computed(() => route.path === '/resources')
+const goLogin = () => {
+  void router.push({
+    path: '/login',
+    query: route.fullPath && route.fullPath !== '/resources' ? { redirect: route.fullPath } : undefined
+  })
+}
 const isMaterialLibrary = computed(
   () =>
     route.path === '/materials' &&
@@ -121,7 +134,7 @@ const sectionLabel = computed(() => {
 })
 
 const currentPageLabel = computed(() => {
-  if (isHome.value) return '今日书案'
+  if (isHome.value) return '学习资料库'
   if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '内容总览'
   if (route.path === '/ai-config') {
     if (route.hash === '#vector-model' || route.query.tab === 'profiles') return '密钥与模型配置'
@@ -330,6 +343,39 @@ const themeRichIcon = (mode: ThemeMode) => (mode === 'dark' ? 'moon' : mode === 
 .topbar__theme-btn:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+.topbar__login-btn {
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #1677ff;
+  color: #ffffff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+.topbar__login-btn:hover {
+  background: #0958d9;
+}
+.topbar__login-btn:active {
+  transform: scale(0.96);
+}
+.mobile-topbar__login {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #1677ff;
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }
 .mobile-topbar {
   display: none;

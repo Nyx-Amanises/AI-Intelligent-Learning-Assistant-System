@@ -55,8 +55,10 @@ public class StudyResourceServiceImpl implements StudyResourceService {
 
     @Override
     public PageVO<ResourceVO> page(Long userId, ResourcePageQuery query) {
-        requireUser(userId);
         validatePage(query);
+        if (Boolean.TRUE.equals(query.getBookmarkedOnly())) {
+            requireUser(userId);
+        }
         return queryPage(userId, query, PUBLISHED, query.getSubject(), Boolean.TRUE.equals(query.getBookmarkedOnly()), false);
     }
 
@@ -67,7 +69,6 @@ public class StudyResourceServiceImpl implements StudyResourceService {
 
     @Override
     public ResourceVO detail(Long userId, Long resourceId, boolean includeContent) {
-        requireUser(userId);
         requireId(resourceId);
         StudyResource resource = requirePublished(includeContent ? resourceMapper.findPublishedById(resourceId)
                 : resourceMapper.findPublishedMetadata(resourceId));
@@ -144,14 +145,13 @@ public class StudyResourceServiceImpl implements StudyResourceService {
 
     @Override
     public List<ResourceVO> recommendations(Long userId, String knowledgePoint, int limit) {
-        requireUser(userId);
         String explicitPoint = optionalText(knowledgePoint, 100, "知识点");
         if (limit < 1 || limit > 12) throw new BusinessException("推荐数量应为1至12");
-        boolean personalized = explicitPoint == null;
+        boolean personalized = explicitPoint == null && userId != null && userId > 0;
         List<String> terms;
         if (explicitPoint != null) {
             terms = List.of(explicitPoint);
-        } else {
+        } else if (personalized) {
             KnowledgeMasteryOverviewVO overview = masteryService.overview(userId, new KnowledgeMasteryQuery());
             List<KnowledgeMasteryItemVO> points = overview == null || overview.getWeakestPoints() == null
                     ? List.of() : overview.getWeakestPoints();
@@ -160,6 +160,8 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                     .filter(point -> point.getMasteryPercent() != null && point.getMasteryPercent() < 70)
                     .map(KnowledgeMasteryItemVO::getKnowledgePoint).filter(Objects::nonNull).map(String::strip)
                     .filter(point -> !point.isEmpty() && point.length() <= 100).distinct().limit(5).toList();
+        } else {
+            terms = List.of();
         }
         List<StudyResource> resources = resourceMapper.findRecommendations(terms, limit);
         if (resources.isEmpty() && !terms.isEmpty() && personalized) {
@@ -234,7 +236,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     }
 
     private Map<Long, StudyResourceUser> visibleLinks(Long userId, List<StudyResource> resources) {
-        if (resources.isEmpty()) return Map.of();
+        if (userId == null || userId < 1 || resources.isEmpty()) return Map.of();
         return userResourceMapper.findVisibleLinks(userId, resources.stream().map(StudyResource::getId).toList())
                 .stream().filter(link -> userId.equals(link.getUserId()))
                 .collect(Collectors.toMap(StudyResourceUser::getResourceId, Function.identity()));

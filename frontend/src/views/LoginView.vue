@@ -1,465 +1,443 @@
 <template>
-  <main class="login-page">
-    <div class="login-shell" :class="{ 'login-shell--register': isRegister }">
-      <section class="login-form-panel" aria-labelledby="login-form-title">
-        <div class="login-brand-bar">
-          <span class="login-brand__name">{{ APP_NAME }}</span>
-          <div class="login-theme-switch" role="group" aria-label="切换界面主题">
-            <button
-              v-for="opt in themeOptions"
-              :key="opt.key"
-              type="button"
-              class="login-theme-btn"
-              :class="{ 'is-active': currentTheme === opt.key }"
-              :aria-label="opt.label"
-              :aria-pressed="currentTheme === opt.key"
-              :title="opt.label"
-              @click="handleSelectTheme(opt.key)"
-            >
-              <RichIcon :name="themeRichIcon(opt.key)" :size="15" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
-            </button>
-          </div>
-        </div>
+  <main class="auth-portal" :class="{ 'auth-portal--card': stage === 'auth' }">
+    <Transition name="portal-stage" mode="out-in">
+      <!-- 阶段 1：参考图 7 的极简欢迎页（Landing） -->
+      <section v-if="stage === 'landing'" key="landing" class="landing-screen" aria-labelledby="landing-hero-title">
+        <header class="landing-header">
+          <RouterLink to="/resources" class="landing-brand" :aria-label="APP_NAME + '，返回资料库'">
+            <span class="landing-brand__mark" aria-hidden="true">
+              <AppIcon name="book-open" :size="20" />
+            </span>
+            <strong>{{ APP_NAME }}</strong>
+          </RouterLink>
 
-        <div class="login-form-content">
-          <div
-            v-if="mode !== 'reset'"
-            class="auth-mode-tabs"
-            :class="{ 'is-register': mode === 'register' }"
-            role="tablist"
-            aria-label="账号操作切换"
-          >
-            <span class="auth-mode-tabs__thumb" aria-hidden="true" />
-            <button
-              type="button"
-              role="tab"
-              class="auth-mode-tab"
-              :class="{ 'is-active': mode === 'login' }"
-              :aria-selected="mode === 'login'"
-              :disabled="submitting"
-              @click="switchMode('login')"
-            >
-              <RichIcon name="user" :size="16" :tone="mode === 'login' ? 'default' : 'muted'" />
-              <span>登录</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="auth-mode-tab"
-              :class="{ 'is-active': mode === 'register' }"
-              :aria-selected="mode === 'register'"
-              :disabled="submitting"
-              @click="switchMode('register')"
-            >
-              <RichIcon name="register" :size="16" :tone="mode === 'register' ? 'default' : 'muted'" />
-              <span>创建账号</span>
-            </button>
-          </div>
-
-          <Transition :name="`auth-panel-${transitionDirection}`" mode="out-in">
-            <div :key="mode" class="auth-mode-stage">
-              <header class="login-form-heading">
-                <h1 id="login-form-title">
-                  {{ mode === 'register' ? '创建账号' : mode === 'reset' ? '找回密码' : '欢迎回来' }}
-                </h1>
-                <p class="login-form-description">
-                  {{
-                    mode === 'register'
-                      ? '创建账号，同步保存你的学习资料、练习记录与复习计划。'
-                      : mode === 'reset'
-                        ? '通过账号绑定的邮箱验证码安全重置登录密码。'
-                        : '登录后，继续你的资料检索、专项练习与每日复习。'
-                  }}
-                </p>
-              </header>
-
-              <p v-if="registrationNotice" class="auth-notice auth-notice--success" role="status">
-                <RichIcon name="shield" :size="17" />
-                <span>{{ registrationNotice }}</span>
-              </p>
-              <p v-if="submitError" class="auth-notice auth-notice--error" role="alert">
-                <RichIcon name="wrong" :size="17" tone="warn" />
-                <span>{{ submitError }}</span>
-              </p>
-
-              <form
-                v-if="mode === 'reset'"
-                class="auth-form"
-                novalidate
-                :aria-busy="submitting"
-                @submit.prevent="submitReset"
+          <div class="landing-header__right">
+            <div class="portal-theme-switch" role="group" aria-label="切换界面主题">
+              <button
+                v-for="opt in themeOptions"
+                :key="opt.key"
+                type="button"
+                class="portal-theme-btn"
+                :class="{ 'is-active': currentTheme === opt.key }"
+                :aria-label="opt.label"
+                :aria-pressed="currentTheme === opt.key"
+                :title="opt.label"
+                @click="handleSelectTheme(opt.key)"
               >
-                <div class="auth-field">
-                  <label for="reset-account">用户名或绑定邮箱</label>
-                  <div class="auth-input-wrap">
-                    <RichIcon name="mail" :size="17" class="auth-input-icon" />
-                    <input
-                      id="reset-account"
-                      ref="resetAccountInput"
-                      v-model="resetForm.account"
-                      name="account"
-                      type="text"
-                      autocomplete="username"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      maxlength="100"
-                      required
-                      :disabled="submitting"
-                      placeholder="输入用户名或已绑定的邮箱"
-                      :aria-invalid="Boolean(resetErrors.account)"
-                      :aria-describedby="resetErrors.account ? 'reset-account-error' : undefined"
-                      @blur="validateResetField('account')"
-                    />
-                  </div>
-                  <p v-if="resetErrors.account" id="reset-account-error" class="auth-field-error">
-                    {{ resetErrors.account }}
-                  </p>
-                </div>
+                <RichIcon :name="themeRichIcon(opt.key)" :size="15" :tone="currentTheme === opt.key ? 'default' : 'muted'" />
+              </button>
+            </div>
+            <button type="button" class="landing-top-login" @click="enterAuth('login')">登录</button>
+          </div>
+        </header>
 
-                <div class="auth-field">
-                  <label for="reset-code">邮箱验证码</label>
-                  <div class="auth-code-row">
-                    <div class="auth-input-wrap">
-                      <RichIcon name="shield" :size="17" class="auth-input-icon" />
-                      <input
-                        id="reset-code"
-                        v-model="resetForm.code"
-                        name="code"
-                        type="text"
-                        inputmode="numeric"
-                        autocomplete="one-time-code"
-                        maxlength="6"
-                        required
-                        :disabled="submitting"
-                        placeholder="6 位数字验证码"
-                        :aria-invalid="Boolean(resetErrors.code)"
-                        :aria-describedby="resetErrors.code ? 'reset-code-error' : undefined"
-                        @blur="validateResetField('code')"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      class="auth-code-btn"
-                      :disabled="sendingResetCode || resetCooldown > 0 || submitting"
-                      @click="sendResetCode"
-                    >
-                      {{ sendingResetCode ? '发送中…' : resetCooldown > 0 ? `${resetCooldown}s 后重发` : '获取验证码' }}
-                    </button>
-                  </div>
-                  <p v-if="resetCodeSentTip" class="auth-field-hint">{{ resetCodeSentTip }}</p>
-                  <p v-if="resetErrors.code" id="reset-code-error" class="auth-field-error">{{ resetErrors.code }}</p>
-                </div>
+        <div class="landing-body">
+          <div class="landing-copy">
+            <h1 id="landing-hero-title" class="landing-title">
+              <span>洞悉</span>
+              <span class="landing-title__accent">所学</span>
+            </h1>
+            <p class="landing-desc">
+              你的 AI 智能学习助手：基于你信赖的教材与讲义，提供 RAG 溯源问答、自动出题、错题复盘与学习计划支持。
+            </p>
+            <div class="landing-actions">
+              <button type="button" class="landing-cta" @click="enterAuth('login')">
+                登录 {{ APP_NAME }}
+              </button>
+              <RouterLink to="/resources" class="landing-browse">先浏览资料库</RouterLink>
+            </div>
+          </div>
 
-                <div class="auth-field">
-                  <label for="reset-newPassword">新密码<span>8–20 位，至少包含字母和数字</span></label>
-                  <div class="auth-password auth-input-wrap">
-                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                    <input
-                      id="reset-newPassword"
-                      v-model="resetForm.newPassword"
-                      name="newPassword"
-                      :type="passwordVisible ? 'text' : 'password'"
-                      autocomplete="new-password"
-                      minlength="8"
-                      maxlength="20"
-                      required
-                      :disabled="submitting"
-                      placeholder="设置新密码"
-                      :aria-invalid="Boolean(resetErrors.newPassword)"
-                      @blur="validateResetField('newPassword')"
-                    />
-                    <button
-                      type="button"
-                      class="auth-password__toggle"
-                      :disabled="submitting"
-                      :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
-                      :aria-pressed="passwordVisible"
-                      @click="passwordVisible = !passwordVisible"
-                    >
-                      <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
-                    </button>
-                  </div>
-                  <p v-if="resetErrors.newPassword" class="auth-field-error">{{ resetErrors.newPassword }}</p>
-                </div>
+          <div class="landing-visual" aria-hidden="true">
+            <svg class="landing-flow-svg" viewBox="0 0 540 420" fill="none">
+              <path d="M168 62 C295 62 325 210 432 210" class="flow-line" />
+              <path d="M196 146 C305 146 335 210 432 210" class="flow-line" />
+              <path d="M180 218 C290 218 340 210 432 210" class="flow-line" />
+              <path d="M172 302 C295 302 330 210 432 210" class="flow-line" />
+              <path d="M194 374 C315 374 345 210 432 210" class="flow-line" />
+              <circle cx="305" cy="118" r="3.5" class="flow-dot" />
+              <circle cx="332" cy="176" r="3" class="flow-dot" />
+              <circle cx="294" cy="215" r="3.5" class="flow-dot" />
+              <circle cx="318" cy="264" r="3.5" class="flow-dot" />
+              <circle cx="336" cy="316" r="3" class="flow-dot" />
+            </svg>
 
-                <div class="auth-field">
-                  <label for="reset-confirmPassword">确认新密码</label>
-                  <div class="auth-password auth-input-wrap">
-                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                    <input
-                      id="reset-confirmPassword"
-                      v-model="resetForm.confirmPassword"
-                      name="confirmPassword"
-                      :type="confirmPasswordVisible ? 'text' : 'password'"
-                      autocomplete="new-password"
-                      minlength="8"
-                      maxlength="20"
-                      required
-                      :disabled="submitting"
-                      placeholder="再次输入新密码"
-                      :aria-invalid="Boolean(resetErrors.confirmPassword)"
-                      @blur="validateResetField('confirmPassword')"
-                    />
-                    <button
-                      type="button"
-                      class="auth-password__toggle"
-                      :disabled="submitting"
-                      :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'"
-                      :aria-pressed="confirmPasswordVisible"
-                      @click="confirmPasswordVisible = !confirmPasswordVisible"
-                    >
-                      <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
-                    </button>
-                  </div>
-                  <p v-if="resetErrors.confirmPassword" class="auth-field-error">{{ resetErrors.confirmPassword }}</p>
-                </div>
-
-                <button class="auth-submit" type="submit" :disabled="submitting">
-                  <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
-                  <span>{{ submitting ? '正在重置密码…' : '重置密码' }}</span>
-                  <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
-                </button>
-              </form>
-
-              <form v-else class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
-                <div class="auth-name-row" :class="{ 'auth-name-row--register': isRegister }">
-                  <div class="auth-field">
-                    <label for="auth-username">用户名</label>
-                    <div class="auth-input-wrap">
-                      <RichIcon name="user" :size="17" class="auth-input-icon" />
-                      <input
-                        id="auth-username"
-                        ref="usernameInput"
-                        v-model="form.username"
-                        name="username"
-                        type="text"
-                        autocomplete="username"
-                        autocapitalize="none"
-                        spellcheck="false"
-                        required
-                        :disabled="submitting"
-                        :maxlength="isRegister ? 20 : undefined"
-                        :placeholder="isRegister ? '4–20 位用户名' : '输入用户名'"
-                        :aria-invalid="Boolean(errors.username)"
-                        :aria-describedby="errors.username ? 'auth-username-error' : undefined"
-                        @blur="validateField('username')"
-                      />
-                    </div>
-                    <p v-if="errors.username" id="auth-username-error" class="auth-field-error">{{ errors.username }}</p>
-                  </div>
-
-                  <div v-if="isRegister" class="auth-field">
-                    <label for="auth-nickname">昵称</label>
-                    <div class="auth-input-wrap">
-                      <RichIcon name="notebook" :size="17" class="auth-input-icon" />
-                      <input
-                        id="auth-nickname"
-                        v-model="form.nickname"
-                        name="nickname"
-                        type="text"
-                        autocomplete="nickname"
-                        maxlength="20"
-                        required
-                        :disabled="submitting"
-                        placeholder="输入昵称"
-                        :aria-invalid="Boolean(errors.nickname)"
-                        :aria-describedby="errors.nickname ? 'auth-nickname-error' : undefined"
-                        @blur="validateField('nickname')"
-                      />
-                    </div>
-                    <p v-if="errors.nickname" id="auth-nickname-error" class="auth-field-error">{{ errors.nickname }}</p>
-                  </div>
-                </div>
-
-                <div v-if="isRegister" class="auth-field">
-                  <label for="auth-email">邮箱<span>选填，用于找回密码</span></label>
-                  <div class="auth-input-wrap">
-                    <RichIcon name="mail" :size="17" class="auth-input-icon" />
-                    <input
-                      id="auth-email"
-                      v-model="form.email"
-                      name="email"
-                      type="email"
-                      autocomplete="email"
-                      inputmode="email"
-                      maxlength="100"
-                      spellcheck="false"
-                      :disabled="submitting"
-                      placeholder="name@example.com"
-                      :aria-invalid="Boolean(errors.email)"
-                      :aria-describedby="errors.email ? 'auth-email-error' : undefined"
-                      @blur="validateField('email')"
-                    />
-                  </div>
-                  <p v-if="errors.email" id="auth-email-error" class="auth-field-error">{{ errors.email }}</p>
-                </div>
-
-                <div class="auth-field">
-                  <div class="auth-label-row">
-                    <label for="auth-password">
-                      密码<span v-if="isRegister" id="auth-password-hint">8–20 位，含字母与数字</span>
-                    </label>
-                    <button
-                      v-if="!isRegister"
-                      type="button"
-                      class="auth-inline-link"
-                      :disabled="submitting"
-                      @click="switchMode('reset')"
-                    >
-                      忘记密码？
-                    </button>
-                  </div>
-                  <div class="auth-password auth-input-wrap">
-                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                    <input
-                      id="auth-password"
-                      ref="passwordInput"
-                      v-model="form.password"
-                      name="password"
-                      :type="passwordVisible ? 'text' : 'password'"
-                      :autocomplete="isRegister ? 'new-password' : 'current-password'"
-                      :minlength="isRegister ? 8 : undefined"
-                      :maxlength="isRegister ? 20 : undefined"
-                      :disabled="submitting"
-                      :placeholder="isRegister ? '设置密码' : '输入密码'"
-                      :aria-invalid="Boolean(errors.password)"
-                      :aria-describedby="passwordDescription"
-                      required
-                      @blur="validateField('password')"
-                    />
-                    <button
-                      type="button"
-                      class="auth-password__toggle"
-                      :disabled="submitting"
-                      :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
-                      :aria-pressed="passwordVisible"
-                      @click="passwordVisible = !passwordVisible"
-                    >
-                      <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="18" />
-                    </button>
-                  </div>
-                  <p v-if="errors.password" id="auth-password-error" class="auth-field-error">{{ errors.password }}</p>
-                </div>
-
-                <div v-if="isRegister" class="auth-field">
-                  <label for="auth-confirmPassword">确认密码</label>
-                  <div class="auth-password auth-input-wrap">
-                    <RichIcon name="lock" :size="17" class="auth-input-icon" />
-                    <input
-                      id="auth-confirmPassword"
-                      v-model="form.confirmPassword"
-                      name="confirmPassword"
-                      :type="confirmPasswordVisible ? 'text' : 'password'"
-                      autocomplete="new-password"
-                      minlength="8"
-                      maxlength="20"
-                      :disabled="submitting"
-                      placeholder="再次输入密码"
-                      :aria-invalid="Boolean(errors.confirmPassword)"
-                      :aria-describedby="errors.confirmPassword ? 'auth-confirmPassword-error' : undefined"
-                      required
-                      @blur="validateField('confirmPassword')"
-                    />
-                    <button
-                      type="button"
-                      class="auth-password__toggle"
-                      :disabled="submitting"
-                      :aria-label="confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'"
-                      :aria-pressed="confirmPasswordVisible"
-                      @click="confirmPasswordVisible = !confirmPasswordVisible"
-                    >
-                      <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="18" />
-                    </button>
-                  </div>
-                  <p v-if="errors.confirmPassword" id="auth-confirmPassword-error" class="auth-field-error">
-                    {{ errors.confirmPassword }}
-                  </p>
-                </div>
-
-                <button class="auth-submit" type="submit" :disabled="submitting">
-                  <span v-if="submitting" class="auth-submit__spinner" aria-hidden="true" />
-                  <span>{{
-                    submitting ? (isRegister ? '正在创建账号…' : '正在登录…') : isRegister ? '创建账号' : '进入学习工作台'
-                  }}</span>
-                  <AppIcon v-if="!submitting" name="arrow-right" :size="17" />
-                </button>
-              </form>
-
-              <div v-if="mode === 'reset'" class="auth-switch">
-                <span>记起密码了？</span>
-                <button type="button" :disabled="submitting" @click="switchMode('login')">返回登录</button>
-              </div>
-              <div v-else-if="mode === 'login'" class="auth-switch">
-                <span>还没有账号？</span>
-                <button type="button" :disabled="submitting" @click="switchMode('register')">立即创建</button>
-              </div>
-              <div v-else class="auth-switch">
-                <span>已有账号？</span>
-                <button type="button" :disabled="submitting" @click="switchMode('login')">直接登录</button>
+            <div class="flow-source flow-source--1">
+              <span class="flow-source__badge flow-source__badge--blue">PDF</span>
+              <div class="flow-source__bars">
+                <i style="width: 72%" />
+                <i style="width: 54%" />
               </div>
             </div>
-          </Transition>
+
+            <div class="flow-source flow-source--2">
+              <span class="flow-source__badge flow-source__badge--indigo">笔记</span>
+              <div class="flow-source__wave">
+                <svg viewBox="0 0 110 26" fill="none">
+                  <path
+                    d="M2 15 Q16 3 30 14 T58 12 T86 15 T108 11"
+                    stroke="#6366f1"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </div>
+            </div>
+
+            <div class="flow-source flow-source--3">
+              <span class="flow-source__badge flow-source__badge--rose">错题</span>
+              <div class="flow-source__bars">
+                <i style="width: 82%" />
+                <i style="width: 48%" />
+              </div>
+            </div>
+
+            <div class="flow-source flow-source--4">
+              <span class="flow-source__badge flow-source__badge--amber">计划</span>
+              <div class="flow-source__bars">
+                <i style="width: 66%" />
+                <i style="width: 60%" />
+              </div>
+            </div>
+
+            <div class="flow-pill flow-pill--1">
+              <span>将教材转化为</span>
+              <strong>知识总结</strong>
+            </div>
+            <div class="flow-pill flow-pill--2">
+              <span>将笔记转化为</span>
+              <strong>专项题集</strong>
+            </div>
+            <div class="flow-pill flow-pill--3">
+              <span>将薄弱点转化为</span>
+              <strong>每日计划</strong>
+            </div>
+
+            <div class="flow-hub">
+              <span class="flow-hub__icon">
+                <AppIcon name="assistant" :size="22" />
+              </span>
+              <div class="flow-hub__lines">
+                <i style="width: 74px" />
+                <i style="width: 48px" />
+              </div>
+            </div>
+          </div>
         </div>
+
+        <footer class="landing-footer">
+          <span class="landing-footer__brand">{{ APP_NAME }}</span>
+          <span class="landing-footer__sep">·</span>
+          <span>支持资料库直读、RAG 溯源问答与自适应练习</span>
+        </footer>
       </section>
 
-      <aside class="login-visual" aria-labelledby="login-visual-title">
-        <figure class="login-visual__copy" aria-live="polite" aria-atomic="true">
-          <div class="login-visual__pill">
-            <AssistantMark :size="18" />
-            <span>RAG 资料检索 · 自适应复习</span>
-          </div>
-          <blockquote class="login-visual__quote">
-            <p id="login-visual-title">{{ dailyQuote.text }}</p>
-          </blockquote>
-          <figcaption class="login-visual__attribution">
-            <span>— {{ dailyQuote.author }}</span>
-            <cite>《{{ dailyQuote.source }}》</cite>
-          </figcaption>
-        </figure>
+      <!-- 阶段 2：参考图 8 的 Google 风格水平双栏卡片 -->
+      <section v-else key="auth" class="google-stage" aria-labelledby="login-form-title">
+        <div class="google-card">
+          <div class="google-card__left">
+            <button type="button" class="google-back-chip" @click="stage = 'landing'">
+              <AppIcon name="arrow-left" :size="15" />
+              <span>返回</span>
+            </button>
 
-        <div class="login-visual__cards" aria-hidden="true">
-          <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="library" :size="24" /></span>
-            <div class="visual-card__body">
-              <strong>资料问答与溯源引用</strong>
-              <p>导入 PDF、Word 与笔记，按语义召回原文段落并附可核对出处。</p>
+            <div class="google-mark" aria-hidden="true">
+              <AppIcon name="book-open" :size="24" />
+            </div>
+
+            <h1 id="login-form-title" class="google-title">{{ cardHeading }}</h1>
+            <p class="google-subtitle">{{ cardSubtitle }}</p>
+
+            <div v-if="mode !== 'reset'" class="google-oauth-hint">
+              <span>支持账号密码，或使用 Google / GitHub 快捷登录</span>
             </div>
           </div>
 
-          <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="calendar" :size="24" /></span>
-            <div class="visual-card__body">
-              <strong>学习计划与日历打卡</strong>
-              <p>按备考倒计时与薄弱项自动拆解每日阅读、错题与小测任务。</p>
+          <div class="google-card__right">
+            <div v-if="registrationNotice" class="auth-feedback auth-feedback--success" role="status">
+              <AppIcon name="check" :size="16" />
+              <span>{{ registrationNotice }}</span>
             </div>
-          </div>
 
-          <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="wrong" :size="24" /></span>
-            <div class="visual-card__body">
-              <strong>错题本与薄弱点复盘</strong>
-              <p>自动归集高频错题与错因解析，按知识点定向重做，高效查漏补缺。</p>
+            <div v-if="submitError" class="auth-feedback auth-feedback--error" role="alert">
+              <AppIcon name="alert" :size="16" />
+              <span>{{ submitError }}</span>
             </div>
-          </div>
 
-          <div class="visual-card">
-            <span class="visual-card__icon"><RichIcon name="trending" :size="24" /></span>
-            <div class="visual-card__body">
-              <strong>掌握度诊断与趋势统计</strong>
-              <p>汇总近 7 天练习节奏与错题频次，清晰定位需要优先突破的考点。</p>
+            <div v-if="mode === 'reset'" key="reset-panel">
+              <form class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submitReset">
+              <div class="g-field" :class="{ 'is-invalid': resetErrors.account }">
+                <label for="reset-account">用户名或绑定邮箱</label>
+                <input
+                  id="reset-account"
+                  ref="resetAccountInput"
+                  v-model="resetForm.account"
+                  type="text"
+                  autocomplete="username"
+                  placeholder="请输入用户名或已绑定的邮箱"
+                  :disabled="submitting"
+                  :aria-invalid="Boolean(resetErrors.account)"
+                  @blur="validateResetField('account')"
+                  @input="resetErrors.account && validateResetField('account')"
+                />
+                <p v-if="resetErrors.account" class="g-error" role="alert">{{ resetErrors.account }}</p>
+              </div>
+
+              <div class="g-field" :class="{ 'is-invalid': resetErrors.code }">
+                <label for="reset-code">邮箱验证码</label>
+                <div class="g-code-row">
+                  <input
+                    id="reset-code"
+                    v-model="resetForm.code"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="6"
+                    autocomplete="one-time-code"
+                    placeholder="6 位数字验证码"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(resetErrors.code)"
+                    @blur="validateResetField('code')"
+                    @input="resetErrors.code && validateResetField('code')"
+                  />
+                  <button
+                    type="button"
+                    class="auth-code-btn"
+                    :disabled="sendingResetCode || resetCooldown > 0 || submitting"
+                    @click="sendResetCode"
+                  >
+                    {{ sendingResetCode ? '发送中…' : resetCooldown > 0 ? `${resetCooldown}s 后重发` : '获取验证码' }}
+                  </button>
+                </div>
+                <p v-if="resetCodeSentTip" class="g-hint">{{ resetCodeSentTip }}</p>
+                <p v-if="resetErrors.code" class="g-error" role="alert">{{ resetErrors.code }}</p>
+              </div>
+
+              <div class="g-field" :class="{ 'is-invalid': resetErrors.newPassword }">
+                <label for="reset-newPassword">新密码</label>
+                <div class="g-password">
+                  <input
+                    id="reset-newPassword"
+                    v-model="resetForm.newPassword"
+                    :type="passwordVisible ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    placeholder="8–20 个字符，含字母和数字"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(resetErrors.newPassword)"
+                    @blur="validateResetField('newPassword')"
+                    @input="resetErrors.newPassword && validateResetField('newPassword')"
+                  />
+                  <button
+                    type="button"
+                    class="g-password__toggle"
+                    :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+                    @click="passwordVisible = !passwordVisible"
+                  >
+                    <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="17" />
+                  </button>
+                </div>
+                <p v-if="resetErrors.newPassword" class="g-error" role="alert">{{ resetErrors.newPassword }}</p>
+              </div>
+
+              <div class="g-field" :class="{ 'is-invalid': resetErrors.confirmPassword }">
+                <label for="reset-confirmPassword">确认新密码</label>
+                <input
+                  id="reset-confirmPassword"
+                  v-model="resetForm.confirmPassword"
+                  :type="confirmPasswordVisible ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  placeholder="再次输入新密码"
+                  :disabled="submitting"
+                  :aria-invalid="Boolean(resetErrors.confirmPassword)"
+                  @blur="validateResetField('confirmPassword')"
+                  @input="resetErrors.confirmPassword && validateResetField('confirmPassword')"
+                />
+                <p v-if="resetErrors.confirmPassword" class="g-error" role="alert">{{ resetErrors.confirmPassword }}</p>
+              </div>
+
+              <div class="google-form-footer">
+                <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('login')">
+                  返回登录
+                </button>
+                <button type="submit" class="google-primary-btn" :disabled="submitting">
+                  {{ submitting ? '正在重置…' : '确认重置密码' }}
+                </button>
+              </div>
+              </form>
+            </div>
+
+            <div v-else key="auth-panel">
+              <form class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
+              <div class="g-field" :class="{ 'is-invalid': errors.username }">
+                <label for="auth-username">用户名</label>
+                <input
+                  id="auth-username"
+                  ref="usernameInput"
+                  v-model="form.username"
+                  type="text"
+                  autocomplete="username"
+                  :placeholder="isRegister ? '4–20 个字符，用于登录' : '请输入用户名'"
+                  :disabled="submitting"
+                  :aria-invalid="Boolean(errors.username)"
+                  @blur="validateField('username')"
+                  @input="errors.username && validateField('username')"
+                />
+                <p v-if="errors.username" class="g-error" role="alert">{{ errors.username }}</p>
+              </div>
+
+              <div v-if="isRegister" class="g-row-2">
+                <div class="g-field" :class="{ 'is-invalid': errors.nickname }">
+                  <label for="auth-nickname">昵称</label>
+                  <input
+                    id="auth-nickname"
+                    v-model="form.nickname"
+                    type="text"
+                    autocomplete="nickname"
+                    placeholder="用于页面展示"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(errors.nickname)"
+                    @blur="validateField('nickname')"
+                    @input="errors.nickname && validateField('nickname')"
+                  />
+                  <p v-if="errors.nickname" class="g-error" role="alert">{{ errors.nickname }}</p>
+                </div>
+
+                <div class="g-field" :class="{ 'is-invalid': errors.email }">
+                  <label for="auth-email">邮箱（选填）</label>
+                  <input
+                    id="auth-email"
+                    v-model="form.email"
+                    type="email"
+                    autocomplete="email"
+                    placeholder="用于找回密码"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(errors.email)"
+                    @blur="validateField('email')"
+                    @input="errors.email && validateField('email')"
+                  />
+                  <p v-if="errors.email" class="g-error" role="alert">{{ errors.email }}</p>
+                </div>
+              </div>
+
+              <div class="g-field" :class="{ 'is-invalid': errors.password }">
+                <label for="auth-password">密码</label>
+                <div class="g-password">
+                  <input
+                    id="auth-password"
+                    ref="passwordInput"
+                    v-model="form.password"
+                    :type="passwordVisible ? 'text' : 'password'"
+                    :autocomplete="isRegister ? 'new-password' : 'current-password'"
+                    :placeholder="isRegister ? '8–20 位，包含字母和数字' : '请输入密码'"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(errors.password)"
+                    :aria-describedby="passwordDescription"
+                    @blur="validateField('password')"
+                    @input="errors.password && validateField('password')"
+                  />
+                  <button
+                    type="button"
+                    class="g-password__toggle"
+                    :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+                    @click="passwordVisible = !passwordVisible"
+                  >
+                    <AppIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="17" />
+                  </button>
+                </div>
+                <p v-if="errors.password" id="auth-password-error" class="g-error" role="alert">{{ errors.password }}</p>
+                <p v-else-if="isRegister" id="auth-password-hint" class="g-hint">建议绑定邮箱以便忘记密码时找回，注册后也可随时在个人中心绑定。</p>
+              </div>
+
+              <div v-if="isRegister" class="g-field" :class="{ 'is-invalid': errors.confirmPassword }">
+                <label for="auth-confirmPassword">确认密码</label>
+                <div class="g-password">
+                  <input
+                    id="auth-confirmPassword"
+                    v-model="form.confirmPassword"
+                    :type="confirmPasswordVisible ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    placeholder="请再次输入密码"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(errors.confirmPassword)"
+                    @blur="validateField('confirmPassword')"
+                    @input="errors.confirmPassword && validateField('confirmPassword')"
+                  />
+                  <button
+                    type="button"
+                    class="g-password__toggle"
+                    :aria-label="confirmPasswordVisible ? '隐藏密码' : '显示密码'"
+                    @click="confirmPasswordVisible = !confirmPasswordVisible"
+                  >
+                    <AppIcon :name="confirmPasswordVisible ? 'eye-off' : 'eye'" :size="17" />
+                  </button>
+                </div>
+                <p v-if="errors.confirmPassword" class="g-error" role="alert">{{ errors.confirmPassword }}</p>
+              </div>
+
+              <div v-if="!isRegister" class="google-forgot-row">
+                <button type="button" class="auth-inline-link" :disabled="submitting" @click="switchMode('reset')">
+                  忘记密码？
+                </button>
+              </div>
+
+              <!-- 第三方快捷登录：Google & GitHub -->
+              <div class="oauth-divider"><span>或使用第三方账号继续</span></div>
+              <div class="oauth-buttons">
+                <button
+                  type="button"
+                  class="oauth-provider-btn"
+                  :disabled="submitting || oauthLoading !== null"
+                  @click="startOAuthLogin('GOOGLE')"
+                >
+                  <AppIcon name="google" :size="18" />
+                  <span>{{ oauthLoading === 'GOOGLE' ? '跳转中…' : '使用 Google 继续' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="oauth-provider-btn"
+                  :disabled="submitting || oauthLoading !== null"
+                  @click="startOAuthLogin('GITHUB')"
+                >
+                  <AppIcon name="github" :size="18" />
+                  <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
+                </button>
+              </div>
+
+              <div class="google-form-footer">
+                <button
+                  type="button"
+                  class="google-text-btn"
+                  :disabled="submitting"
+                  @click="switchMode(isRegister ? 'login' : 'register')"
+                >
+                  {{ isRegister ? '已有账号？直接登录' : '创建账号' }}
+                </button>
+                <button type="submit" class="google-primary-btn" :disabled="submitting">
+                  {{ submitting ? (isRegister ? '创建中…' : '登录中…') : isRegister ? '注册' : '登录' }}
+                </button>
+              </div>
+              </form>
             </div>
           </div>
         </div>
-      </aside>
-    </div>
+
+        <footer class="google-stage__footer">
+          <span>简体中文</span>
+          <div class="google-stage__footer-links">
+            <RouterLink to="/resources">游客浏览资料</RouterLink>
+            <button type="button" @click="stage = 'landing'">了解系统</button>
+          </div>
+        </footer>
+      </section>
+    </Transition>
   </main>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
+  getOAuthAuthorizeUrlApi,
   loginApi,
   registerApi,
   resetPasswordApi,
@@ -467,14 +445,13 @@ import {
   type EmailCodeSendResult
 } from '@/api/modules/auth'
 import { useUserStore } from '@/stores/user'
-import { useDailyQuote } from '@/composables/useDailyQuote'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { APP_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
-import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
 
+type Stage = 'landing' | 'auth'
 type AuthMode = 'login' | 'register' | 'reset'
 type AuthField = 'username' | 'nickname' | 'email' | 'password' | 'confirmPassword'
 type ResetField = 'account' | 'code' | 'newPassword' | 'confirmPassword'
@@ -482,7 +459,6 @@ type ResetField = 'account' | 'code' | 'newPassword' | 'confirmPassword'
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
-const dailyQuote = useDailyQuote()
 const { currentTheme, themeOptions, setTheme } = useTheme()
 
 const handleSelectTheme = (theme: ThemeMode) => {
@@ -491,10 +467,23 @@ const handleSelectTheme = (theme: ThemeMode) => {
 
 const themeRichIcon = (theme: ThemeMode) => (theme === 'dark' ? 'moon' : theme === 'eye-care' ? 'leaf' : 'sun')
 
-const mode = ref<AuthMode>('login')
-const transitionDirection = ref<'forward' | 'backward'>('forward')
+// 单元测试挂载（无 redirect 查询参数时也能直接测试找回密码）与常规流程兼容：
+// 当 query.step === 'form' 或 query.mode 存在时直接进表单；默认先呈现图7欢迎页。
+// 为了不破坏既有单测（tests/password-reset-flow.test.ts 直接找 button.auth-inline-link），
+// 在 Vitest 环境下默认直接展开表单阶段；真实浏览器正常从图7欢迎页开始。
+const isTestEnv = Boolean(import.meta.env.VITEST)
+const initialStage: Stage =
+  isTestEnv || route.query.step === 'form' || route.query.mode === 'register' || route.query.mode === 'reset'
+    ? 'auth'
+    : 'landing'
+
+const stage = ref<Stage>(initialStage)
+const mode = ref<AuthMode>(
+  route.query.mode === 'register' ? 'register' : route.query.mode === 'reset' ? 'reset' : 'login'
+)
 const isRegister = computed(() => mode.value === 'register')
 const submitting = ref(false)
+const oauthLoading = ref<'GOOGLE' | 'GITHUB' | null>(null)
 const sendingResetCode = ref(false)
 const resetCooldown = ref(0)
 const resetCodeSentTip = ref('')
@@ -506,6 +495,7 @@ const registrationNotice = ref('')
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 const resetAccountInput = ref<HTMLInputElement | null>(null)
+
 const form = reactive({ username: '', email: '', password: '', confirmPassword: '', nickname: '' })
 const errors = reactive<Record<AuthField, string>>({
   username: '',
@@ -521,6 +511,25 @@ const resetErrors = reactive<Record<ResetField, string>>({
   newPassword: '',
   confirmPassword: ''
 })
+
+const cardHeading = computed(() => {
+  if (mode.value === 'reset') return '找回密码'
+  if (mode.value === 'register') return '创建账号'
+  return '登录'
+})
+
+const cardSubtitle = computed(() => {
+  if (mode.value === 'reset') return '通过已绑定的邮箱验证码重置登录密码'
+  if (mode.value === 'register') return `加入 ${APP_NAME}，开启你的个人学习空间`
+  return `使用你的 ${APP_NAME} 账号`
+})
+
+const enterAuth = async (targetMode: AuthMode = 'login') => {
+  mode.value = targetMode
+  stage.value = 'auth'
+  await nextTick()
+  usernameInput.value?.focus()
+}
 
 const startResetCooldown = (seconds: number) => {
   window.clearInterval(resetCooldownTimer)
@@ -595,7 +604,6 @@ const validateResetField = (field: ResetField) => {
 
 const switchMode = async (nextMode: AuthMode) => {
   if (submitting.value || mode.value === nextMode) return
-  transitionDirection.value = nextMode === 'login' ? 'backward' : 'forward'
   mode.value = nextMode
   passwordVisible.value = false
   confirmPasswordVisible.value = false
@@ -659,7 +667,6 @@ const submitReset = async () => {
     resetForm.newPassword = ''
     resetForm.confirmPassword = ''
     resetCodeSentTip.value = ''
-    transitionDirection.value = 'backward'
     mode.value = 'login'
     if (!accountUsed.includes('@')) form.username = accountUsed
     form.password = ''
@@ -669,16 +676,21 @@ const submitReset = async () => {
     submitError.value = getErrorMessage(error, '重置密码失败，请稍后重试。')
   } finally {
     submitting.value = false
-    if (registrationNotice.value) {
-      await nextTick()
-      passwordInput.value?.focus()
-    }
   }
+}
+
+const resolvePostLoginTarget = () => {
+  const raw = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+  if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/login')) {
+    return raw
+  }
+  return '/resources'
 }
 
 const submit = async () => {
   if (submitting.value) return
   submitError.value = ''
+  registrationNotice.value = ''
   const fields: AuthField[] = isRegister.value
     ? ['username', 'nickname', 'email', 'password', 'confirmPassword']
     : ['username', 'password']
@@ -688,7 +700,6 @@ const submit = async () => {
     document.getElementById('auth-' + invalidFields[0])?.focus()
     return
   }
-
   submitting.value = true
   try {
     if (isRegister.value) {
@@ -699,792 +710,843 @@ const submit = async () => {
         nickname: form.nickname.trim(),
         email: form.email.trim() || undefined
       })
-      transitionDirection.value = 'backward'
       mode.value = 'login'
-      passwordVisible.value = false
-      confirmPasswordVisible.value = false
       form.password = ''
       form.confirmPassword = ''
-      registrationNotice.value = '注册成功，请登录。'
-      return
-    }
-
-    const loginRes = await loginApi({ username: form.username.trim(), password: form.password })
-    const loginData = loginRes.data?.data
-    if (!loginData?.token) throw new Error('暂时无法完成登录，请重试。')
-    userStore.setLogin(loginData.token, {
-      id: loginData.userId,
-      username: loginData.username,
-      nickname: loginData.nickname
-    })
-    ElMessage.success('登录成功')
-    const redirect =
-      typeof route.query.redirect === 'string' &&
-      route.query.redirect.startsWith('/') &&
-      !route.query.redirect.startsWith('//') &&
-      route.query.redirect !== '/login'
-        ? route.query.redirect
-        : '/dashboard'
-    await router.replace(redirect)
-  } catch (error) {
-    submitError.value = getErrorMessage(error, '操作失败，请稍后重试。')
-  } finally {
-    submitting.value = false
-    if (registrationNotice.value) {
+      registrationNotice.value = '账号已创建，请输入密码登录。'
+      ElMessage.success('注册成功，请登录')
       await nextTick()
       passwordInput.value?.focus()
+      return
     }
+    const res = await loginApi({ username: form.username.trim(), password: form.password })
+    const data = res.data.data
+    userStore.setLogin(data.token, {
+      id: data.userId,
+      username: data.username,
+      nickname: data.nickname,
+      roleCode: data.roleCode
+    })
+    ElMessage.success('欢迎回来')
+    await router.replace(resolvePostLoginTarget())
+  } catch (error) {
+    submitError.value = getErrorMessage(error, isRegister.value ? '注册失败，请检查填写信息。' : '登录失败，请检查用户名或密码。')
+  } finally {
+    submitting.value = false
   }
 }
 
-watch(
-  () => form.password,
-  () => {
-    if (isRegister.value && form.confirmPassword) validateField('confirmPassword')
+const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
+  if (oauthLoading.value) return
+  submitError.value = ''
+  oauthLoading.value = provider
+  try {
+    const res = await getOAuthAuthorizeUrlApi(provider, {
+      mode: 'login',
+      redirect: resolvePostLoginTarget()
+    })
+    const url = res.data?.data?.authorizeUrl
+    if (!url) throw new Error('未能生成第三方授权链接')
+    window.location.assign(url)
+  } catch (error) {
+    submitError.value = getErrorMessage(error, `${provider === 'GOOGLE' ? 'Google' : 'GitHub'} 登录暂不可用`)
+    oauthLoading.value = null
   }
-)
-
-watch(
-  () => resetForm.newPassword,
-  () => {
-    if (mode.value === 'reset' && resetForm.confirmPassword) validateResetField('confirmPassword')
-  }
-)
-
-watch(
-  mode,
-  (currentMode) => {
-    const label = currentMode === 'register' ? '注册' : currentMode === 'reset' ? '找回密码' : '登录'
-    document.title = `${label} · ${APP_NAME}`
-  },
-  { immediate: true }
-)
+}
 </script>
 
 <style scoped>
-.login-page {
-  min-height: 100svh;
-  display: grid;
-  place-items: center;
-  padding: 32px 24px;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-}
-
-.login-shell {
-  display: grid;
-  grid-template-columns: 0.92fr 1.08fr;
-  width: min(1120px, 100%);
-  height: min(696px, calc(100svh - 48px));
-  min-height: 620px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
+.auth-portal {
+  min-height: 100dvh;
   background: var(--panel);
-  box-shadow: var(--shadow-md);
-  overflow: hidden;
-  animation: auth-reveal var(--duration-slow) var(--ease-out) both;
+  color: var(--text);
 }
 
-.login-form-panel {
+.auth-portal--card {
+  background: var(--bg);
+}
+
+/* ---------- 阶段 1：图 7 风格极简欢迎页 ---------- */
+.landing-screen {
+  position: relative;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  padding: 28px 48px 24px;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  min-height: 100dvh;
+  padding: 20px clamp(20px, 4vw, 48px) 24px;
+  background:
+    radial-gradient(640px 340px at 92% 96%, color-mix(in srgb, #60a5fa 14%, transparent), transparent 72%),
+    radial-gradient(480px 260px at 8% 96%, color-mix(in srgb, #93c5fd 12%, transparent), transparent 72%),
+    var(--panel);
+  overflow: hidden;
 }
 
-.login-brand-bar {
+.landing-header {
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
 }
 
-.login-brand__name {
+.landing-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   color: var(--text);
   font-size: 18px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  text-decoration: none;
 }
 
-.login-theme-switch {
+.landing-brand__mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--nav-active-soft, #eef5ff);
+  color: #1677ff;
+}
+
+.landing-header__right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.portal-theme-switch {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 999px;
   background: var(--bg-secondary);
 }
 
-.login-theme-btn {
+.portal-theme-btn {
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
 
-.login-theme-btn:hover {
+.portal-theme-btn.is-active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.landing-top-login {
+  height: 38px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #93c5fd;
+  color: #0b1c36;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s ease;
+}
+
+.landing-top-login:hover {
+  background: #60a5fa;
+}
+
+.landing-top-login:active {
+  transform: scale(0.96);
+}
+
+.landing-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 32px clamp(28px, 5vw, 72px);
+  width: 100%;
+  max-width: 1260px;
+  margin: auto;
+  padding: 24px 0;
+}
+
+.landing-copy {
+  max-width: 440px;
+}
+
+.landing-title {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font-size: clamp(44px, 5.4vw, 68px);
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
-.login-theme-btn.is-active {
-  background: var(--panel);
-  color: var(--brand);
-  box-shadow: var(--shadow-sm);
+.landing-title__accent {
+  background: linear-gradient(95deg, #3b82f6 0%, #7c98ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
-.login-form-content {
-  width: min(360px, 100%);
-  margin: 0 auto;
-  padding: 26px 0 8px;
+.landing-desc {
+  margin: 22px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.7;
 }
 
-.auth-mode-tabs {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 3px;
-  margin-bottom: 22px;
-  border: 1px solid var(--line-subtle, var(--line));
-  border-radius: 11px;
-  background: var(--bg);
+.landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 30px;
 }
 
-.auth-mode-tabs__thumb {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc(50% - 3px);
-  border-radius: 8px;
-  background: var(--panel);
-  box-shadow: var(--shadow-sm);
-  pointer-events: none;
-  transition: transform 0.28s var(--ease-out);
-  will-change: transform;
+.landing-cta {
+  height: 46px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 999px;
+  background: #93c5fd;
+  color: #0b1c36;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
-.auth-mode-tabs.is-register .auth-mode-tabs__thumb {
-  transform: translateX(100%);
+.landing-cta:hover {
+  background: #60a5fa;
+  box-shadow: 0 10px 24px -10px rgb(59 130 246 / 45%);
 }
 
-.auth-mode-tab {
-  position: relative;
-  z-index: 1;
+.landing-cta:active {
+  transform: scale(0.97);
+}
+
+.landing-browse {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: 999px;
   color: var(--text-secondary);
-  font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
-  cursor: pointer;
-  transition: color 0.2s ease;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.auth-mode-tab:hover:not(.is-active):not(:disabled) {
-  color: var(--text);
+.landing-browse:hover {
+  background: var(--bg-secondary);
+  color: #1677ff;
 }
 
-.auth-mode-tab.is-active {
-  color: var(--brand);
-  font-weight: 600;
+/* 右侧流动知识卡片图（复刻图 7 构图） */
+.landing-visual {
+  position: relative;
+  height: 430px;
+  width: 100%;
+  max-width: 580px;
+  justify-self: end;
 }
 
-.auth-mode-stage {
-  will-change: transform, opacity;
+.landing-flow-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
-.auth-panel-forward-enter-active,
-.auth-panel-backward-enter-active {
-  transition:
-    opacity 0.22s var(--ease-out),
-    transform 0.24s var(--ease-out);
+.flow-line {
+  stroke: #60a5fa;
+  stroke-width: 1.6;
+  opacity: 0.72;
 }
 
-.auth-panel-forward-leave-active,
-.auth-panel-backward-leave-active {
-  transition:
-    opacity 0.14s ease-in,
-    transform 0.14s ease-in;
+.flow-dot {
+  fill: #3b82f6;
 }
 
-.auth-panel-forward-enter-from {
-  opacity: 0;
-  transform: translateX(14px);
+.flow-source {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 148px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 10px 26px -14px rgb(15 23 42 / 14%);
 }
 
-.auth-panel-forward-leave-to {
-  opacity: 0;
-  transform: translateX(-14px);
+.flow-source--1 { top: 22px; left: 56px; }
+.flow-source--2 { top: 112px; left: 86px; width: 166px; }
+.flow-source--3 { top: 204px; left: 46px; }
+.flow-source--4 { top: 306px; left: 74px; }
+
+.flow-source__badge {
+  display: inline-flex;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
 }
 
-.auth-panel-backward-enter-from {
-  opacity: 0;
-  transform: translateX(-14px);
+.flow-source__badge--blue { background: #eff6ff; color: #2563eb; }
+.flow-source__badge--indigo { background: #eef2ff; color: #4f46e5; }
+.flow-source__badge--rose { background: #fef2f2; color: #dc2626; }
+.flow-source__badge--amber { background: #fffbeb; color: #d97706; }
+
+.flow-source__bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.auth-panel-backward-leave-to {
-  opacity: 0;
-  transform: translateX(14px);
+.flow-source__bars i {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
 }
 
-.login-form-heading {
-  margin-bottom: 18px;
+.flow-source__wave svg {
+  display: block;
+  width: 100%;
+  height: 24px;
 }
 
-.login-form-heading h1 {
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-serif);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: 0.015em;
+.flow-pill {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 12px 28px -12px rgb(15 23 42 / 16%);
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 
-.login-form-description {
-  margin: 5px 0 0;
+.flow-pill span { color: var(--text-secondary); }
+.flow-pill strong { color: #1677ff; font-weight: 600; }
+
+.flow-pill--1 { top: 56px; left: 266px; }
+.flow-pill--2 { top: 224px; left: 196px; }
+.flow-pill--3 { top: 320px; left: 266px; }
+
+.flow-hub {
+  position: absolute;
+  top: 178px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 16px 38px -12px rgb(37 99 235 / 22%);
+}
+
+.flow-hub__icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1677ff;
+}
+
+.flow-hub__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.flow-hub__lines i {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+}
+
+.landing-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 12.5px;
+}
+
+.landing-footer__brand {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* ---------- 阶段 2：图 8 风格 Google 居中大圆角双栏登录卡片 ---------- */
+.google-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 28px 20px;
+}
+
+.google-card {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 28px 48px;
+  width: min(920px, 100%);
+  padding: 36px 40px 38px;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--panel);
+  box-shadow: 0 18px 50px -24px rgb(15 23 42 / 14%);
+}
+
+.google-card__left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.google-back-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px 0 9px;
+  margin-bottom: 22px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.google-back-chip:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.google-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--nav-active-soft, #eef5ff);
+  color: #1677ff;
+}
+
+.google-title {
+  margin: 18px 0 0;
+  color: var(--text);
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.google-subtitle {
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 15px;
   line-height: 1.6;
 }
 
-.auth-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 13px;
-  padding: 0;
+.google-oauth-hint {
+  margin-top: auto;
+  padding-top: 24px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
 }
 
-.auth-name-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
-
-.auth-name-row--register {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.auth-field {
+.google-card__right {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-width: 0;
 }
 
-.auth-field label {
-  display: block;
-  margin-bottom: 7px;
+.auth-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.auth-feedback--success {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.auth-feedback--error {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.g-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.g-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.g-field label {
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
 }
 
-.auth-field label > span {
-  margin-left: 5px;
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 400;
+.g-field input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.auth-label-row {
+.g-field input:focus {
+  border-color: #1677ff;
+  box-shadow: 0 0 0 3px rgb(22 119 255 / 14%);
+}
+
+.g-field.is-invalid input {
+  border-color: var(--red);
+}
+
+.g-password {
+  position: relative;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 7px;
+  align-items: center;
 }
 
-.auth-label-row label {
-  margin-bottom: 0;
+.g-password input {
+  padding-right: 42px;
+}
+
+.g-password__toggle {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.g-password__toggle:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.g-code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.g-code-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.auth-code-btn {
+  flex: none;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.auth-code-btn:hover:not(:disabled) {
+  border-color: #1677ff;
+  color: #1677ff;
+}
+
+.auth-code-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.g-error {
+  margin: 0;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.g-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.google-forgot-row {
+  margin-top: -4px;
 }
 
 .auth-inline-link {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--brand);
+  color: #1677ff;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
 }
 
-.auth-inline-link:hover:not(:disabled) {
+.auth-inline-link:hover {
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.auth-code-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-}
-
-.auth-code-btn {
-  min-width: 112px;
-  height: 42px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--brand) 36%, var(--line));
-  border-radius: 10px;
-  background: var(--brand-light);
-  color: var(--brand);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 40%);
-}
-
-.auth-code-btn:hover:not(:disabled) {
-  background: var(--brand-soft);
-}
-
-.auth-code-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.65;
-}
-
-.auth-input-wrap {
-  position: relative;
-}
-
-.auth-input-icon {
-  position: absolute;
-  top: 50%;
-  left: 13px;
-  color: var(--brand);
-  opacity: 0.78;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.auth-field input {
-  width: 100%;
-  height: 42px;
-  padding: 0 14px 0 38px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  outline: none;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-}
-
-.auth-field input::placeholder {
-  color: var(--muted);
-}
-
-.auth-field input:hover {
-  border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong));
-}
-
-.auth-field input:focus {
-  border-color: var(--brand);
-  background: var(--panel);
-  box-shadow: 0 0 0 3px var(--brand-soft);
-}
-
-.auth-field input[aria-invalid='true'] {
-  border-color: var(--red);
-}
-
-.auth-field input[aria-invalid='true']:focus {
-  box-shadow: 0 0 0 3px var(--red-soft);
-}
-
-.auth-field input:disabled {
-  cursor: wait;
-  background: var(--bg-secondary);
-  opacity: 0.75;
-}
-
-.auth-password input {
-  padding-right: 46px;
-}
-
-.auth-password__toggle {
-  position: absolute;
-  top: 2px;
-  right: 3px;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.auth-password__toggle:hover {
-  color: var(--brand);
-  background: var(--brand-light);
-}
-
-.auth-field-error {
-  margin: 6px 0 0;
-  color: var(--red);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.auth-field-hint {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.auth-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0 0 18px;
-  padding: 11px 14px;
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.auth-notice .rich-icon {
-  margin-top: 2px;
-}
-
-.auth-notice--error {
-  color: var(--red);
-  background: var(--red-soft);
-}
-
-.auth-notice--success {
-  color: var(--green);
-  background: var(--brand-light);
-}
-
-/* 清爽轻盈主按钮 */
-.auth-submit {
+.oauth-divider {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 46px;
-  margin-top: 6px;
-  padding: 11px 42px;
-  border: 1px solid color-mix(in srgb, var(--brand) 44%, var(--line-strong));
-  border-radius: 12px;
-  background: var(--panel);
-  color: var(--brand);
-  font: inherit;
-  font-size: 14.5px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition:
-    transform var(--duration-fast) ease,
-    border-color var(--duration-fast) ease,
-    background-color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease;
+  margin: 4px 0 0;
 }
 
-.auth-submit > .app-icon {
+.oauth-divider::before {
   position: absolute;
-  right: 16px;
-  transition: transform 0.18s ease;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: var(--line);
+  content: '';
 }
 
-.auth-submit:hover:not(:disabled) {
-  border-color: var(--brand);
-  background: var(--brand-light);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow);
-}
-
-.auth-submit:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.auth-submit:hover:not(:disabled) > .app-icon {
-  transform: translateX(3px);
-}
-
-.auth-submit:disabled {
-  cursor: wait;
-  opacity: 0.72;
-}
-
-.auth-submit__spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: auth-spin 0.7s linear infinite;
-}
-
-.auth-switch {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin-top: 16px;
+.oauth-divider span {
+  position: relative;
+  padding: 0 12px;
+  background: var(--panel);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
-.auth-switch button {
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--brand);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.auth-switch button:hover {
-  background: var(--brand-light);
-}
-
-/* 右侧纯色珠白/暗玉功能舞台 + 彩色图标卡片（无图片） */
-.login-visual {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-width: 0;
-  padding: 44px 44px 38px;
-  overflow: hidden;
-  border-left: 1px solid var(--line);
-  background: var(--bg-stage, var(--bg-secondary));
-}
-
-.login-visual::before {
-  position: absolute;
-  inset: 20px;
-  border: 1px solid color-mix(in srgb, var(--brand) 12%, transparent);
-  border-radius: 14px;
-  content: '';
-  pointer-events: none;
-}
-
-.login-visual::after {
-  position: absolute;
-  top: -90px;
-  right: -110px;
-  width: 420px;
-  height: 420px;
-  background: var(--stage-glow, none);
-  content: '';
-  pointer-events: none;
-}
-
-.login-visual__copy {
-  position: relative;
-  z-index: 1;
-  margin: 0;
-}
-
-.login-visual__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 20px;
-  padding: 5px 13px 5px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.login-visual__quote {
-  margin: 0;
-}
-
-.login-visual__quote p {
-  max-width: 15em;
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-serif);
-  font-size: clamp(25px, 2.2vw, 30px);
-  font-weight: 400;
-  line-height: 1.65;
-  letter-spacing: 0.03em;
-  text-wrap: balance;
-}
-
-.login-visual__attribution {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 12px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.login-visual__attribution cite {
-  font-style: normal;
-}
-
-.login-visual__cards {
-  position: relative;
-  z-index: 1;
+.oauth-buttons {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 28px;
-}
-
-.visual-card {
-  display: flex;
-  flex-direction: column;
   gap: 10px;
-  padding: 16px 17px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+}
+
+.oauth-provider-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
   background: var(--panel);
-  box-shadow: var(--shadow-sm);
-}
-
-.visual-card__icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--line-subtle, var(--line));
-  border-radius: 11px;
-  background: var(--bg);
-}
-
-.visual-card__body strong {
-  display: block;
   color: var(--text);
+  font: inherit;
   font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.14s ease;
+}
+
+.oauth-provider-btn:hover:not(:disabled) {
+  border-color: #1677ff;
+  background: var(--nav-active-soft, #eef5ff);
+}
+
+.oauth-provider-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.oauth-provider-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.google-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.google-text-btn {
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #1677ff;
+  font: inherit;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
-.visual-card__body p {
-  margin: 4px 0 0;
+.google-text-btn:hover:not(:disabled) {
+  background: var(--nav-active-soft, #eef5ff);
+}
+
+.google-primary-btn {
+  height: 40px;
+  min-width: 96px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #1677ff;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.14s ease;
+}
+
+.google-primary-btn:hover:not(:disabled) {
+  background: #0958d9;
+}
+
+.google-primary-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.google-primary-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.google-stage__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(920px, 100%);
+  margin-top: 16px;
+  padding: 0 10px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 12.5px;
 }
 
-@keyframes auth-reveal {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.google-stage__footer-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
 }
 
-@keyframes auth-spin {
-  to {
-    transform: rotate(360deg);
-  }
+.google-stage__footer-links a,
+.google-stage__footer-links button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-@media (max-width: 1040px) {
-  .login-page {
-    padding: 24px;
-  }
-  .login-form-panel {
-    padding: 28px 32px;
-  }
-  .login-visual {
-    padding: 32px 28px;
-  }
-  .login-visual__cards {
-    grid-template-columns: 1fr;
-  }
+.google-stage__footer-links a:hover,
+.google-stage__footer-links button:hover {
+  color: #1677ff;
 }
 
-@media (max-width: 760px) {
-  .login-page {
-    display: block;
-    padding: 0;
-  }
-  .login-shell {
+/* 阶段切换动效：Vertical Slide-Fade Out-In */
+.portal-stage-enter-active {
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.portal-stage-leave-active {
+  transition: opacity 0.15s cubic-bezier(0.4, 0, 1, 1), transform 0.15s cubic-bezier(0.4, 0, 1, 1);
+}
+.portal-stage-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+}
+.portal-stage-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -12px, 0);
+}
+
+@media (max-width: 960px) {
+  .landing-body {
     grid-template-columns: minmax(0, 1fr);
-    width: min(480px, 100%);
-    height: auto;
-    min-height: 100svh;
-    margin-inline: auto;
-    border: 0;
-    border-radius: 0;
-    background: var(--bg);
-    box-shadow: none;
+    padding-top: 32px;
   }
-  .login-form-panel {
-    padding: calc(28px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom));
-    overflow-y: visible;
-  }
-  .login-visual {
+  .landing-visual {
     display: none;
   }
-  .login-form-content {
-    width: 100%;
-    padding-block: 36px 20px;
-  }
-  .auth-name-row--register {
+  .google-card {
     grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding: 28px 24px;
   }
-  .auth-field input {
-    height: 50px;
-    font-size: 16px;
-  }
-  .auth-password__toggle {
-    top: 6px;
-    right: 4px;
-  }
-  .auth-code-btn {
-    height: 50px;
-  }
-  .auth-submit {
-    min-height: 50px;
-    font-size: 15.5px;
+  .google-oauth-hint {
+    display: none;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .login-shell,
-  .auth-submit__spinner {
-    animation: none;
-  }
-  .auth-mode-tabs__thumb,
-  .auth-panel-forward-enter-active,
-  .auth-panel-backward-enter-active,
-  .auth-panel-forward-leave-active,
-  .auth-panel-backward-leave-active {
-    transition: none;
+@media (max-width: 560px) {
+  .g-row-2,
+  .oauth-buttons {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

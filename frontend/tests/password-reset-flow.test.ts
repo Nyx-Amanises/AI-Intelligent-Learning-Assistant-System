@@ -41,7 +41,8 @@ vi.mock('@/api/modules/auth', () => ({
   loginApi: (...args: unknown[]) => mockLoginApi(...args),
   registerApi: (...args: unknown[]) => mockRegisterApi(...args),
   sendPasswordResetCodeApi: (...args: unknown[]) => mockSendPasswordResetCodeApi(...args),
-  resetPasswordApi: (...args: unknown[]) => mockResetPasswordApi(...args)
+  resetPasswordApi: (...args: unknown[]) => mockResetPasswordApi(...args),
+  getOAuthAuthorizeUrlApi: vi.fn()
 }))
 
 describe('忘记密码邮箱验证码重置流程', () => {
@@ -69,7 +70,8 @@ describe('忘记密码邮箱验证码重置流程', () => {
       global: {
         stubs: {
           AppIcon: true,
-          BrandLogo: true
+          BrandLogo: true,
+          RouterLink: { template: '<a><slot /></a>' }
         }
       }
     })
@@ -104,7 +106,7 @@ describe('忘记密码邮箱验证码重置流程', () => {
       newPassword: 'NewPass2026',
       confirmPassword: 'NewPass2026'
     })
-    expect(wrapper.find('#login-form-title').text()).toBe('欢迎回来')
+    expect(wrapper.find('#login-form-title').text()).toBe('登录')
     expect(wrapper.text()).toContain('密码已重置，请使用新密码登录。')
     wrapper.unmount()
   })
