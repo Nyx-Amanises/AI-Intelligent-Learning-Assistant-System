@@ -3,12 +3,16 @@
     class="app-icon"
     :width="sizeValue"
     :height="sizeValue"
-    viewBox="0 0 24 24"
+    :viewBox="customIcon ? customIcon.viewBox : '0 0 24 24'"
     fill="none"
     aria-hidden="true"
     focusable="false"
   >
-    <template v-if="name === 'google'">
+    <template v-if="customIcon">
+      <path v-for="(d, idx) in customIcon.paths" :key="idx" :d="d" fill="currentColor" />
+    </template>
+
+    <template v-else-if="name === 'google'">
       <path
         fill="#4285F4"
         d="M22.56 12.25c0-.77-.07-1.5-.2-2.22H12v4.2h5.92a5.06 5.06 0 0 1-2.19 3.32v2.72h3.55c2.08-1.92 3.28-4.74 3.28-8.02Z"
@@ -100,6 +104,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { CUSTOM_ICONS } from '@/assets/icons/customIcons'
 
 const props = withDefaults(
   defineProps<{
@@ -112,6 +117,7 @@ const props = withDefaults(
 )
 
 const sizeValue = computed(() => (typeof props.size === 'number' ? `${props.size}px` : props.size))
+const customIcon = computed(() => CUSTOM_ICONS[props.name])
 
 const fileIconMap: Record<string, { label: string; accent: string; paper: string; fold: string }> = {
   'file-pdf': { label: 'PDF', accent: '#dc2626', paper: '#fff7f7', fold: '#fecaca' },
@@ -235,6 +241,25 @@ const pathMap: Record<string, string[]> = {
   ],
   'bar-chart': ['M5 19V11', 'M10 19V6', 'M15 19v-8', 'M20 19V9', 'M3.5 19.5h17'],
   'area-chart': ['M4 18.5h16', 'M4.5 16 9 10.5l4.2 3.2L19.5 7.5V18.5H4.5Z'],
+  hash: ['M5 9h14', 'M5 15h14', 'M10 4 8 20', 'M16 4l-2 16'],
+  coins: [
+    'M9.5 14.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z',
+    'M14.5 9.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1-4.1-2.6',
+    'M9.5 8v4'
+  ],
+  gauge: [
+    'M12 14l3.6-3.6',
+    'M5.2 17.5a8.5 8.5 0 1 1 13.6 0',
+    'M12 14h.01'
+  ],
+  bolt: ['M13 2.8 5.8 13h5.6l-1.2 8.2L18.2 11h-5.6L13 2.8Z'],
+  'pie-chart': [
+    'M12 3.5A8.5 8.5 0 1 0 20.5 12H12V3.5Z',
+    'M14.5 3.8A8.5 8.5 0 0 1 20.2 9.5H14.5V3.8Z'
+  ],
+  'cache-in': ['M12 4v11', 'M8.2 11.4 12 15.2l3.8-3.8', 'M4.5 16.5v2.3a1.2 1.2 0 0 0 1.2 1.2h12.6a1.2 1.2 0 0 0 1.2-1.2v-2.3'],
+  'cache-out': ['M12 15.2V4.2', 'M8.2 8 12 4.2 15.8 8', 'M4.5 16.5v2.3a1.2 1.2 0 0 0 1.2 1.2h12.6a1.2 1.2 0 0 0 1.2-1.2v-2.3'],
+  'check-circle': ['M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17Z', 'M8.4 12.2l2.4 2.4 4.8-5'],
   'panel-left-close': [
     'M4.2 5.2h15.6a1.5 1.5 0 0 1 1.5 1.5v10.6a1.5 1.5 0 0 1-1.5 1.5H4.2a1.5 1.5 0 0 1-1.5-1.5V6.7a1.5 1.5 0 0 1 1.5-1.5Z',
     'M9.2 5.2v13.6',
@@ -285,7 +310,13 @@ const pathMap: Record<string, string[]> = {
 
 const iconPaths = computed(() => {
   const paths = pathMap[props.name]
-  if (!paths && import.meta.env.DEV && !fileIcon.value && !['google', 'github', 'discord', 'qq'].includes(props.name)) {
+  if (
+    !paths &&
+    !customIcon.value &&
+    import.meta.env.DEV &&
+    !fileIcon.value &&
+    !['google', 'github', 'discord', 'qq'].includes(props.name)
+  ) {
     console.warn(`[AppIcon] 未定义的图标名称 "${props.name}"，已回退为品牌图标`)
   }
   return paths || pathMap.brand

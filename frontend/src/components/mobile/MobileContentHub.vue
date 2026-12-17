@@ -2,7 +2,7 @@
   <section class="mobile-content-hub" aria-label="我的内容">
     <div class="content-feature-rail" aria-label="学习内容快捷入口">
       <section class="content-feature content-feature--reading">
-        <h2><MobileIcon name="book" :size="21" />阅读资料</h2>
+        <h2><AppIcon name="materials" :size="20" />阅读资料</h2>
         <div class="content-feature__tiles">
           <RouterLink :to="libraryRoute">
             <strong>资料库</strong>
@@ -17,7 +17,7 @@
         </div>
       </section>
       <section class="content-feature content-feature--practice">
-        <h2><MobileIcon name="pencil" :size="21" />练习复习</h2>
+        <h2><AppIcon name="quiz" :size="20" />练习复习</h2>
         <div class="content-feature__tiles">
           <RouterLink to="/quiz">
             <strong>题集</strong>
@@ -38,7 +38,7 @@
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
       </RouterLink>
       <RouterLink :to="libraryRoute" class="content-row">
-        <span class="content-row__icon content-row__icon--mint"><MobileIcon name="book" :size="23" /></span>
+        <span class="content-row__icon content-row__icon--mint"><AppIcon name="materials" :size="22" /></span>
         <span class="content-row__label">所有资料</span>
         <span class="content-row__value">{{ materialCountText }}</span>
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
@@ -46,13 +46,13 @@
     </div>
     <div class="content-group">
       <RouterLink to="/practice" class="content-row">
-        <span class="content-row__icon content-row__icon--gold"><MobileIcon name="calendar" :size="23" /></span>
+        <span class="content-row__icon content-row__icon--gold"><AppIcon name="plan" :size="22" /></span>
         <span class="content-row__label">练习记录</span>
         <span class="content-row__value">{{ countText(counts.practices, '次') }}</span>
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
       </RouterLink>
       <RouterLink to="/wrong-questions" class="content-row">
-        <span class="content-row__icon content-row__icon--gold"><MobileIcon name="check" :size="23" /></span>
+        <span class="content-row__icon content-row__icon--rose"><AppIcon name="wrong" :size="22" /></span>
         <span class="content-row__label">错题本</span>
         <span class="content-row__value">{{ countText(counts.wrong, '道') }}</span>
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
@@ -65,7 +65,7 @@
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
       </RouterLink>
       <RouterLink to="/summary" class="content-row">
-        <span class="content-row__icon content-row__icon--blue"><MobileIcon name="pencil" :size="23" /></span>
+        <span class="content-row__icon content-row__icon--indigo"><AppIcon name="summary" :size="22" /></span>
         <span class="content-row__label">学习总结</span>
         <span class="content-row__value">{{ countText(counts.summaries, '条') }}</span>
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
@@ -86,6 +86,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import { getAllSummaryHistoryApi } from '@/api/modules/ai'
 import { getPracticePageApi } from '@/api/modules/practice'
@@ -264,6 +265,14 @@ onBeforeUnmount(() => {
 .content-row__icon--blue {
   background: #edf3ff;
   color: #4c81d5;
+}
+.content-row__icon--rose {
+  background: #fef2f2;
+  color: #ef4444;
+}
+.content-row__icon--indigo {
+  background: #eef2ff;
+  color: #6366f1;
 }
 .content-row__label {
   flex: 1;

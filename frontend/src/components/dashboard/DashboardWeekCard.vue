@@ -45,7 +45,7 @@
       </div>
       <dl class="week-card__stats">
         <div class="week-stat week-stat--mint">
-          <dt><RichIcon name="medal" :size="13" tone="inherit" />正确率</dt>
+          <dt><AppIcon name="accuracy" :size="13" />正确率</dt>
           <dd>{{ accuracyText }}</dd>
         </div>
         <div class="week-stat week-stat--blue">

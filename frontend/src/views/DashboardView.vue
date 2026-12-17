@@ -31,7 +31,7 @@
             <span v-if="primaryActionMeta" class="btn-primary__meta">{{ primaryActionMeta }}</span>
           </button>
           <RouterLink :to="{ path: '/wrong-questions', query: { from: 'home' } }" class="btn-quiet">
-            <RichIcon name="wrong" :size="17" tone="inherit" class="btn-quiet__icon" />
+            <AppIcon name="wrong" :size="16" class="btn-quiet__icon" />
             <span>错题复盘</span>
             <span class="badge-count" :class="{ 'is-warn': wrongCount > 0 }">
               {{ wrongState.loaded && !wrongState.error ? wrongCount : '—' }}
@@ -66,7 +66,8 @@
         :title="entry.tooltip"
       >
         <span class="quick-pill__icon">
-          <RichIcon :name="entry.icon" :size="20" tone="inherit" />
+          <AppIcon v-if="entry.appIcon" :name="entry.appIcon" :size="20" />
+          <RichIcon v-else :name="entry.icon" :size="20" tone="inherit" />
         </span>
         <span class="quick-pill__text">
           <strong>{{ entry.label }}</strong>
@@ -226,6 +227,7 @@ const quickEntries = computed<
     hint?: string
     tooltip?: string
     icon: RichIconName
+    appIcon?: string
     palette: 'blue' | 'mint' | 'amber' | 'teal'
   }[]
 >(() => [
@@ -234,6 +236,7 @@ const quickEntries = computed<
     to: { path: '/resources', query: { from: 'home' } },
     label: '找资料',
     icon: 'library',
+    appIcon: 'materials',
     palette: 'blue'
   },
   {
@@ -249,6 +252,7 @@ const quickEntries = computed<
     label: '错题本',
     tooltip: wrongState.loaded && !wrongState.error ? `待复盘 ${wrongCount.value} 道错题` : undefined,
     icon: 'wrong',
+    appIcon: 'wrong',
     palette: 'amber'
   },
   {
@@ -257,6 +261,7 @@ const quickEntries = computed<
     label: '学习计划',
     hint: planOverview.value?.activePlan ? `已坚持 ${planOverview.value.streakDays} 天` : undefined,
     icon: 'calendar',
+    appIcon: 'plan',
     palette: 'teal'
   }
 ])
@@ -567,22 +572,22 @@ onUnmounted(() => {
   gap: 10px;
 }
 
-/* 清爽轻盈主按钮（薄荷青强调） */
+/* 清爽通透主按钮（标准科技蓝，去 AI 绿味） */
 .btn-primary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 44px;
-  padding: 0 16px 0 14px;
-  border: 1px solid color-mix(in srgb, #208b78 30%, var(--line));
+  padding: 0 18px 0 15px;
+  border: 1px solid #1677ff;
   border-radius: 12px;
-  background: color-mix(in srgb, #208b78 8%, var(--panel));
-  color: #1c7c6b;
+  background: #1677ff;
+  color: #ffffff;
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 4px 12px -4px rgb(22 119 255 / 42%);
   transition:
     transform var(--duration-fast) ease,
     border-color var(--duration-fast) ease,
@@ -591,14 +596,14 @@ onUnmounted(() => {
 }
 
 .btn-primary:hover:not(:disabled) {
-  border-color: color-mix(in srgb, #208b78 55%, var(--line));
-  background: color-mix(in srgb, #208b78 13%, var(--panel));
+  border-color: #0958d9;
+  background: #0958d9;
   transform: translateY(-1px);
-  box-shadow: var(--shadow);
+  box-shadow: 0 8px 18px -6px rgb(22 119 255 / 48%);
 }
 
 .btn-primary:active:not(:disabled) {
-  transform: translateY(0);
+  transform: scale(0.97);
 }
 
 .btn-primary:disabled {
@@ -609,23 +614,23 @@ onUnmounted(() => {
 .btn-primary__meta {
   padding: 2px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, #208b78 14%, var(--panel));
-  color: #1c7c6b;
+  background: rgb(255 255 255 / 20%);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-/* 清爽次按钮（青靛微光） */
+/* 清爽次按钮（中性干净白底） */
 .btn-quiet {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 44px;
   padding: 0 15px 0 13px;
-  border: 1px solid color-mix(in srgb, #238697 26%, var(--line));
+  border: 1px solid var(--line-strong);
   border-radius: 12px;
-  background: color-mix(in srgb, #238697 6%, var(--panel));
+  background: var(--panel);
   color: var(--text);
   font-size: 14px;
   font-weight: 500;
@@ -634,17 +639,23 @@ onUnmounted(() => {
   transition:
     border-color var(--duration-fast) ease,
     background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
     transform var(--duration-fast) ease;
 }
 
 .btn-quiet__icon {
-  color: #238697;
+  color: #ef4444;
 }
 
 .btn-quiet:hover {
-  border-color: color-mix(in srgb, #238697 52%, var(--line));
-  background: color-mix(in srgb, #238697 11%, var(--panel));
+  border-color: color-mix(in srgb, var(--nav-active, #1677ff) 45%, var(--line));
+  background: var(--nav-active-soft, #eef5ff);
+  color: var(--nav-active, #1677ff);
   transform: translateY(-1px);
+}
+
+.btn-quiet:active {
+  transform: scale(0.97);
 }
 
 .badge-count {

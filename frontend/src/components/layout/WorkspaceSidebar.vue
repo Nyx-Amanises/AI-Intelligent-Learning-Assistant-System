@@ -5,12 +5,6 @@
     @mouseleave="scheduleClosePopover"
   >
     <div class="rail">
-      <RouterLink to="/dashboard" class="rail__brand" :aria-label="APP_NAME + '，返回首页'" :title="APP_NAME">
-        <span class="rail__brand-mark" aria-hidden="true">
-          <BrandLogo variant="mark" />
-        </span>
-      </RouterLink>
-
       <nav class="rail__nav" aria-label="主导航菜单">
         <template v-for="entry in railEntries" :key="entry.key">
           <button
@@ -104,8 +98,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import BrandLogo from '@/components/BrandLogo.vue'
-import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
+import { ASSISTANT_NAME } from '@/config/brand'
 import { isPracticePath } from '@/config/navigation'
 import { useUserStore } from '@/stores/user'
 
@@ -198,7 +191,7 @@ const railEntries = computed<RailEntry[]>(() => {
             {
               key: 'materials-library',
               label: '资料库',
-              icon: 'folder',
+              icon: 'materials',
               to: { path: '/materials', query: { view: 'library' } },
               match: () => isMaterialLibrary.value
             },
@@ -246,7 +239,7 @@ const railEntries = computed<RailEntry[]>(() => {
             {
               key: 'study-plan',
               label: '学习计划',
-              icon: 'calendar',
+              icon: 'plan',
               to: '/study-plan',
               match: () => route.path === '/study-plan'
             }
@@ -274,7 +267,7 @@ const railEntries = computed<RailEntry[]>(() => {
             {
               key: 'analytics-calendar',
               label: '学习日历',
-              icon: 'calendar',
+              icon: 'calendar-smile',
               to: { path: '/analytics', query: { view: 'calendar' } },
               match: () => route.path === '/analytics' && route.query.view === 'calendar'
             },
@@ -495,39 +488,9 @@ onBeforeUnmount(() => {
   align-items: center;
   width: var(--shell-sidebar-width, 82px);
   height: 100%;
-  padding: 10px 6px 16px;
+  padding: 16px 6px 16px;
   border-right: 1px solid var(--line);
   background: var(--sidebar-bg);
-}
-
-.rail__brand {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 10px;
-  border-radius: 12px;
-  text-decoration: none;
-  transition: background-color var(--duration-fast) ease;
-}
-
-.rail__brand:hover {
-  background: var(--bg-secondary);
-}
-
-.rail__brand-mark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--nav-active-soft);
-}
-
-.rail__brand-mark :deep(.brand-logo) {
-  width: 26px;
-  height: 26px;
 }
 
 .rail__nav {

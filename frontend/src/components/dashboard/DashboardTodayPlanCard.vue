@@ -2,7 +2,7 @@
   <section class="today-plan-card surface" aria-labelledby="today-plan-title" :aria-busy="loading">
     <header class="today-plan-card__head">
       <div class="today-plan-card__title-wrap">
-        <span class="card-icon"><RichIcon name="calendar" :size="20" tone="inherit" /></span>
+        <span class="card-icon"><AppIcon name="plan" :size="20" /></span>
         <div>
           <h2 id="today-plan-title">今日学习计划</h2>
           <p v-if="overview?.activePlan" class="today-plan-card__sub">

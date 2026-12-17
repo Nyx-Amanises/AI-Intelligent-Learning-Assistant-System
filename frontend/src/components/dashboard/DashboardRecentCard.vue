@@ -2,7 +2,7 @@
   <section class="recent-card surface" aria-labelledby="recent-card-title" :aria-busy="loading">
     <header class="recent-card__head">
       <div class="recent-card__title-wrap">
-        <span class="card-icon"><RichIcon name="document" :size="20" tone="inherit" /></span>
+        <span class="card-icon"><AppIcon name="materials" :size="20" /></span>
         <div>
           <h2 id="recent-card-title">最近资料</h2>
         </div>

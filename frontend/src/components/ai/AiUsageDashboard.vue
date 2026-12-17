@@ -98,11 +98,11 @@
     </div>
 
     <template v-else-if="overview">
-      <!-- 核心 7 指标一体式 KPI 横条（复刻图2干净白底与彩色浅圆底图标） -->
+      <!-- 核心 7 指标一体式 KPI 横条（复刻图6圆形浅彩底 + 精致线性图标） -->
       <section class="kpi-strip surface" aria-label="核心用量指标">
         <div class="kpi-tile">
           <div class="kpi-tile__head">
-            <span class="kpi-icon kpi-icon--blue">#</span>
+            <span class="kpi-icon kpi-icon--blue"><AppIcon name="hash" :size="14" /></span>
             <span>总数</span>
           </div>
           <strong class="kpi-tile__val">{{ formatCount(overview.totalCalls) }}</strong>
@@ -111,7 +111,7 @@
 
         <div class="kpi-tile">
           <div class="kpi-tile__head">
-            <span class="kpi-icon kpi-icon--mint">$</span>
+            <span class="kpi-icon kpi-icon--mint"><AppIcon name="coins" :size="14" /></span>
             <span>总额度</span>
           </div>
           <strong class="kpi-tile__val">${{ formatCostDisplay(overview.estimatedCost) }}</strong>
@@ -120,7 +120,7 @@
 
         <div class="kpi-tile">
           <div class="kpi-tile__head">
-            <span class="kpi-icon kpi-icon--purple">T</span>
+            <span class="kpi-icon kpi-icon--purple"><AppIcon name="layers" :size="14" /></span>
             <span>总 TOKEN 数</span>
           </div>
           <strong class="kpi-tile__val">{{ formatCompactTokens(overview.totalTokens) }}</strong>
@@ -129,7 +129,7 @@
 
         <div class="kpi-tile">
           <div class="kpi-tile__head">
-            <span class="kpi-icon kpi-icon--indigo">C</span>
+            <span class="kpi-icon kpi-icon--indigo"><AppIcon name="cache-in" :size="14" /></span>
             <span>缓存读取</span>
           </div>
           <strong class="kpi-tile__val">{{ formatCompactTokens(overview.cachedTokens) }}</strong>
@@ -138,7 +138,7 @@
 
         <div class="kpi-tile">
           <div class="kpi-tile__head">
-            <span class="kpi-icon kpi-icon--teal">✓</span>
+            <span class="kpi-icon kpi-icon--teal"><AppIcon name="check-circle" :size="14" /></span>
             <span>成功率</span>
           </div>
           <strong class="kpi-tile__val">{{ overview.successRate.toFixed(1) }}%</strong>
@@ -147,7 +147,7 @@
 
         <div class="kpi-tile">
           <div class="kpi-tile__head">
-            <span class="kpi-icon kpi-icon--sky">R</span>
+            <span class="kpi-icon kpi-icon--sky"><AppIcon name="gauge" :size="14" /></span>
             <span>平均 RPM</span>
           </div>
           <strong class="kpi-tile__val">{{ overview.avgRpm.toFixed(2) }}</strong>
@@ -156,7 +156,7 @@
 
         <div class="kpi-tile">
           <div class="kpi-tile__head">
-            <span class="kpi-icon kpi-icon--amber">⚡</span>
+            <span class="kpi-icon kpi-icon--amber"><AppIcon name="bolt" :size="14" /></span>
             <span>平均 TPM</span>
           </div>
           <strong class="kpi-tile__val">{{ formatCompactNumber(overview.avgTpm) }}</strong>
@@ -169,7 +169,7 @@
         <section class="chart-card surface" aria-labelledby="usage-cost-title">
           <header class="chart-card__head">
             <div class="chart-card__title-wrap">
-              <span class="chart-badge chart-badge--mint">▤</span>
+              <span class="chart-badge chart-badge--mint"><AppIcon name="bar-chart" :size="14" /></span>
               <h2 id="usage-cost-title">消耗分布</h2>
               <span class="chart-card__total">
                 {{
@@ -215,7 +215,7 @@
         <section class="chart-card surface" aria-labelledby="usage-analysis-title">
           <header class="chart-card__head">
             <div class="chart-card__title-wrap">
-              <span class="chart-badge chart-badge--purple">◷</span>
+              <span class="chart-badge chart-badge--purple"><AppIcon name="pie-chart" :size="14" /></span>
               <h2 id="usage-analysis-title">模型调用分析</h2>
               <span class="chart-card__total">总计：{{ overview.totalCalls }}</span>
             </div>
@@ -295,7 +295,7 @@
         <section class="chart-card surface">
           <header class="chart-card__head">
             <div class="chart-card__title-wrap">
-              <span class="chart-badge chart-badge--purple">M</span>
+              <span class="chart-badge chart-badge--purple"><AppIcon name="layers" :size="14" /></span>
               <h2>模型分流占比</h2>
               <span class="chart-card__total">{{ overview.byModel.length }} 个模型</span>
             </div>
@@ -324,7 +324,7 @@
         <section class="chart-card surface">
           <header class="chart-card__head">
             <div class="chart-card__title-wrap">
-              <span class="chart-badge chart-badge--mint">S</span>
+              <span class="chart-badge chart-badge--mint"><AppIcon name="pie-chart" :size="14" /></span>
               <h2>业务场景分流</h2>
               <span class="chart-card__total">{{ overview.byScene.length }} 个场景</span>
             </div>
@@ -758,37 +758,35 @@ onBeforeUnmount(() => {
 .kpi-icon {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
   flex-shrink: 0;
 }
 
 .kpi-icon--blue {
-  background: color-mix(in srgb, #2563eb 11%, var(--panel));
-  color: #2563eb;
+  background: color-mix(in srgb, #1677ff 12%, var(--panel));
+  color: #1677ff;
 }
 .kpi-icon--mint {
-  background: color-mix(in srgb, #10b981 12%, var(--panel));
-  color: #0d9488;
+  background: color-mix(in srgb, #10b981 13%, var(--panel));
+  color: #059669;
 }
 .kpi-icon--purple {
-  background: color-mix(in srgb, #8b5cf6 12%, var(--panel));
-  color: #7c3aed;
+  background: color-mix(in srgb, #c026d3 11%, var(--panel));
+  color: #a855f7;
 }
 .kpi-icon--indigo {
   background: color-mix(in srgb, #6366f1 12%, var(--panel));
-  color: #4f46e5;
+  color: #6366f1;
 }
 .kpi-icon--teal {
-  background: color-mix(in srgb, #14b8a6 12%, var(--panel));
-  color: #0f766e;
+  background: color-mix(in srgb, #10b981 12%, var(--panel));
+  color: #10b981;
 }
 .kpi-icon--sky {
-  background: color-mix(in srgb, #0ea5e9 12%, var(--panel));
-  color: #0284c7;
+  background: color-mix(in srgb, #06b6d4 13%, var(--panel));
+  color: #0891b2;
 }
 .kpi-icon--amber {
   background: color-mix(in srgb, #f59e0b 14%, var(--panel));
