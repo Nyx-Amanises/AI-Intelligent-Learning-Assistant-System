@@ -222,7 +222,7 @@ const handleCycleTheme = () => {
 }
 .topbar.is-scrolled {
   border-bottom-color: var(--line);
-  box-shadow: 0 6px 20px -14px rgb(29 42 36 / 24%);
+  box-shadow: 0 6px 20px -14px rgb(0 0 0 / 24%);
 }
 .topbar__inner {
   display: flex;

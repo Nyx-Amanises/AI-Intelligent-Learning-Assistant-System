@@ -255,24 +255,24 @@ onBeforeUnmount(() => {
   border-radius: 9px;
 }
 .content-row__icon--mint {
-  background: #edfaf6;
-  color: #288f7c;
+  background: color-mix(in srgb, #288f7c 14%, var(--panel));
+  color: var(--green, #288f7c);
 }
 .content-row__icon--gold {
-  background: #fcf9e9;
-  color: #b88511;
+  background: color-mix(in srgb, #b88511 14%, var(--panel));
+  color: var(--accent, #b88511);
 }
 .content-row__icon--blue {
-  background: #edf3ff;
-  color: #4c81d5;
+  background: color-mix(in srgb, #4c81d5 14%, var(--panel));
+  color: var(--nav-active, #4c81d5);
 }
 .content-row__icon--rose {
-  background: #fef2f2;
-  color: #ef4444;
+  background: color-mix(in srgb, #ef4444 14%, var(--panel));
+  color: var(--red, #ef4444);
 }
 .content-row__icon--indigo {
-  background: #eef2ff;
-  color: #6366f1;
+  background: color-mix(in srgb, #6366f1 14%, var(--panel));
+  color: #818cf8;
 }
 .content-row__label {
   flex: 1;

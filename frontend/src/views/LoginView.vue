@@ -1006,10 +1006,10 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   font-weight: 700;
 }
 
-.flow-source__badge--blue { background: #eff6ff; color: #2563eb; }
-.flow-source__badge--indigo { background: #eef2ff; color: #4f46e5; }
-.flow-source__badge--rose { background: #fef2f2; color: #dc2626; }
-.flow-source__badge--amber { background: #fffbeb; color: #d97706; }
+.flow-source__badge--blue { background: color-mix(in srgb, #2563eb 14%, var(--panel)); color: var(--nav-active, #2563eb); }
+.flow-source__badge--indigo { background: color-mix(in srgb, #6366f1 14%, var(--panel)); color: #6366f1; }
+.flow-source__badge--rose { background: color-mix(in srgb, #ef4444 14%, var(--panel)); color: var(--red, #dc2626); }
+.flow-source__badge--amber { background: color-mix(in srgb, #d97706 14%, var(--panel)); color: var(--accent, #d97706); }
 
 .flow-source__bars {
   display: flex;
@@ -1045,7 +1045,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 }
 
 .flow-pill span { color: var(--text-secondary); }
-.flow-pill strong { color: #1677ff; font-weight: 600; }
+.flow-pill strong { color: var(--nav-active, #1677ff); font-weight: 600; }
 
 .flow-pill--1 { top: 56px; left: 266px; }
 .flow-pill--2 { top: 224px; left: 196px; }
@@ -1071,8 +1071,8 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  background: #eff6ff;
-  color: #1677ff;
+  background: var(--nav-active-soft, #eff6ff);
+  color: var(--nav-active, #1677ff);
 }
 
 .flow-hub__lines {
@@ -1158,7 +1158,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   height: 44px;
   border-radius: 13px;
   background: var(--nav-active-soft, #eef5ff);
-  color: #1677ff;
+  color: var(--nav-active, #1677ff);
 }
 
 .google-title {
@@ -1315,8 +1315,8 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 }
 
 .auth-code-btn:hover:not(:disabled) {
-  border-color: #1677ff;
-  color: #1677ff;
+  border-color: var(--nav-active, #1677ff);
+  color: var(--nav-active, #1677ff);
 }
 
 .auth-code-btn:disabled {
@@ -1345,7 +1345,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #1677ff;
+  color: var(--nav-active, #1677ff);
   font: inherit;
   font-size: 13.5px;
   font-weight: 500;
@@ -1436,7 +1436,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #1677ff;
+  color: var(--nav-active, #1677ff);
   font: inherit;
   font-size: 14px;
   font-weight: 600;

@@ -1393,7 +1393,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: #e8eaed;
+  background: var(--bg);
   color: var(--text);
 }
 .book-reader--text {
@@ -1409,8 +1409,8 @@ onBeforeUnmount(() => {
   flex: none;
   min-height: 48px;
   padding: 4px 12px;
-  border-bottom: 1px solid var(--line-strong);
-  background: #f8f9fa;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
 }
 .book-reader__toolbar-left,
 .book-reader__toolbar-center,
@@ -1456,7 +1456,7 @@ onBeforeUnmount(() => {
 }
 .book-reader__toc-trigger:hover,
 .book-reader__toc-trigger[aria-expanded='true'] {
-  background: #e8eaed;
+  background: var(--bg-secondary);
 }
 .book-reader__toc-chevron {
   transition: transform 0.16s ease;
@@ -1541,7 +1541,7 @@ onBeforeUnmount(() => {
   gap: 2px;
   padding: 2px;
   border-radius: 8px;
-  background: #eceef1;
+  background: var(--bg-secondary);
 }
 .book-reader__tool-btn,
 .book-reader__pill-btn,
@@ -1572,7 +1572,7 @@ onBeforeUnmount(() => {
 .book-reader__pill-btn:hover:not(:disabled),
 .book-reader__readout:hover:not(:disabled),
 .book-reader__icon-btn:hover:not(:disabled) {
-  background: rgb(0 0 0 / 6%);
+  background: var(--bg-secondary);
   color: var(--text);
 }
 .book-reader__tool-btn:disabled,
@@ -1596,10 +1596,10 @@ onBeforeUnmount(() => {
 }
 .book-reader__pill-btn[aria-pressed='true'],
 .book-reader__modes button[aria-pressed='true'] {
-  background: #ffffff;
+  background: var(--panel);
   color: var(--brand);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+  box-shadow: var(--shadow-sm);
 }
 .book-reader__modes button {
   height: 30px;
@@ -1626,7 +1626,7 @@ onBeforeUnmount(() => {
   height: 26px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--bg);
   color: var(--text);
   text-align: center;
   font: inherit;
@@ -1799,7 +1799,7 @@ onBeforeUnmount(() => {
   padding: 0 18px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--panel);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -1812,8 +1812,8 @@ onBeforeUnmount(() => {
   flex: none;
   min-height: 28px;
   padding: 3px 12px max(3px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line-strong);
-  background: #f8f9fa;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
   color: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;

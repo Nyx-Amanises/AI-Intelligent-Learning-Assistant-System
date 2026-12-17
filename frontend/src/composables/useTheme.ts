@@ -32,7 +32,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
     label: '深色',
     hint: '深色',
     icon: 'moon',
-    color: '#181f1d'
+    color: '#18191e'
   },
   {
     key: 'system',
@@ -79,7 +79,7 @@ const applyThemeToDom = (theme: ThemeMode, instant = false) => {
   }
   const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (themeMeta) {
-    themeMeta.content = effective === 'dark' ? '#101413' : '#ffffff'
+    themeMeta.content = effective === 'dark' ? '#0b0c0e' : '#ffffff'
   }
 }
 
