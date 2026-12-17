@@ -23,18 +23,11 @@
 
     <div class="statistics-filter-panel surface">
       <div class="statistics-filters">
-        <div class="statistics-periods segmented" role="group" aria-label="统计时间范围">
-          <button
-            v-for="period in periods"
-            :key="period.days"
-            type="button"
-            :aria-pressed="!isCustomRange && filters.days === period.days"
-            :class="{ 'is-active': !isCustomRange && filters.days === period.days }"
-            @click="setPeriod(period.days)"
-          >
-            {{ period.label }}
-          </button>
-        </div>
+        <CompactDateRangePicker
+          v-model="dateRangeModel"
+          allow-all
+          @change="handleDateRangeChange"
+        />
         <el-select
           v-model="filters.materialId"
           clearable
@@ -48,41 +41,10 @@
           <el-option v-for="item in materials" :key="item.id" :label="item.title" :value="item.id" />
         </el-select>
         <el-button v-if="hasFilters" text @click="clearFilters">清除筛选</el-button>
+        <span class="statistics-range-hint" aria-live="polite">
+          {{ appliedRangeLabel }} · {{ selectedMaterialTitle }}
+        </span>
       </div>
-      <form class="statistics-custom-range" @submit.prevent="applyCustomRange">
-        <div class="statistics-date-fields">
-          <label
-            >开始日期<input
-              v-model="draftRange.startDate"
-              type="date"
-              min="1000-01-01"
-              :max="todayDate"
-              aria-label="统计开始日期"
-              @focus="todayDate = localToday()"
-          /></label>
-          <label
-            >结束日期<input
-              v-model="draftRange.endDate"
-              type="date"
-              min="1000-01-01"
-              :max="todayDate"
-              aria-label="统计结束日期"
-              @focus="todayDate = localToday()"
-          /></label>
-          <el-button native-type="submit" :disabled="Boolean(customRangeError)">应用日期范围</el-button>
-        </div>
-        <p
-          v-if="customRangeError && (draftRange.startDate || draftRange.endDate)"
-          class="statistics-range-error"
-          role="alert"
-        >
-          {{ customRangeError }}
-        </p>
-        <p v-else-if="hasUnappliedDates" class="statistics-range-hint">日期已修改，点击“应用日期范围”后更新统计。</p>
-        <p class="statistics-range-hint" aria-live="polite">
-          已应用范围：{{ appliedRangeLabel }} · {{ selectedMaterialTitle }}
-        </p>
-      </form>
     </div>
 
     <div v-if="materialsError" class="statistics-notice" role="alert">
@@ -349,6 +311,7 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
+import CompactDateRangePicker, { type DateRangeValue } from '@/components/CompactDateRangePicker.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import MobileLearningCenter from '@/components/mobile/MobileLearningCenter.vue'
 import StatTiles, { type StatTileItem } from '@/components/StatTiles.vue'
@@ -388,33 +351,9 @@ const materialsLoaded = ref(false)
 const materialsLoading = ref(false)
 const materials = ref<MaterialPageItem[]>([])
 const filters = reactive({ materialId: undefined as number | undefined, days: 0, startDate: '', endDate: '' })
-const draftRange = reactive({ startDate: '', endDate: '' })
-const localToday = () => {
-  const date = new Date()
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-const todayDate = ref(localToday())
+const dateRangeModel = ref<DateRangeValue>({ days: 0, startDate: '', endDate: '', presetKey: 'all' })
 const isCustomRange = computed(() => Boolean(filters.startDate && filters.endDate))
 const hasFilters = computed(() => Boolean(filters.days || filters.materialId || isCustomRange.value))
-const dateRangeError = (startDate: string, endDate: string) => {
-  if (!startDate || !endDate) return '请选择完整的开始和结束日期。'
-  if (![startDate, endDate].every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))) return '请输入有效日期（年-月-日）。'
-  if (startDate < '1000-01-01' || endDate < '1000-01-01') return '日期不能早于 1000-01-01。'
-  if (startDate > endDate) return '开始日期不能晚于结束日期。'
-  if (endDate > todayDate.value) return '结束日期不能晚于今天。'
-  return ''
-}
-const customRangeError = computed(() => dateRangeError(draftRange.startDate, draftRange.endDate))
-const hasUnappliedDates = computed(
-  () =>
-    Boolean(draftRange.startDate || draftRange.endDate) &&
-    (draftRange.startDate !== filters.startDate || draftRange.endDate !== filters.endDate)
-)
-const periods = [
-  { days: 7, label: '近 7 天' },
-  { days: 30, label: '近 30 天' },
-  { days: 0, label: '全部' }
-]
 const appliedRangeLabel = computed(() =>
   isCustomRange.value
     ? filters.startDate === filters.endDate
@@ -580,23 +519,10 @@ const loadAnalytics = async () => {
   }
 }
 
-const setPeriod = (days: number) => {
-  const unchanged = !isCustomRange.value && filters.days === days
-  filters.days = days
-  filters.startDate = ''
-  filters.endDate = ''
-  draftRange.startDate = ''
-  draftRange.endDate = ''
-  if (unchanged) return
-  void loadAnalytics()
-}
-const applyCustomRange = () => {
-  todayDate.value = localToday()
-  if (customRangeError.value) return
-  if (filters.startDate === draftRange.startDate && filters.endDate === draftRange.endDate) return
-  filters.days = 0
-  filters.startDate = draftRange.startDate
-  filters.endDate = draftRange.endDate
+const handleDateRangeChange = (next: DateRangeValue) => {
+  filters.days = next.days
+  filters.startDate = next.startDate
+  filters.endDate = next.endDate
   void loadAnalytics()
 }
 const clearFilters = () => {
@@ -604,8 +530,7 @@ const clearFilters = () => {
   filters.days = 0
   filters.startDate = ''
   filters.endDate = ''
-  draftRange.startDate = ''
-  draftRange.endDate = ''
+  dateRangeModel.value = { days: 0, startDate: '', endDate: '', presetKey: 'all' }
   void loadAnalytics()
 }
 const goMastery = (item: WeakKnowledgePointItem) =>
@@ -690,11 +615,16 @@ watch(
 }
 .statistics-filter-panel {
   margin-bottom: 20px;
-  padding: 16px 20px;
+  padding: 12px 16px;
 }
 .statistics-filters {
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 0;
+}
+.statistics-range-hint {
+  margin: 0 0 0 auto;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 .statistics-custom-range {
   padding-top: 14px;

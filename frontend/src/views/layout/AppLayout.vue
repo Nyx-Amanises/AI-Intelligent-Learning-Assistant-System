@@ -2,8 +2,7 @@
   <div
     class="learning-shell"
     :class="{
-      'learning-shell--home': route.path === '/dashboard',
-      'learning-shell--collapsed': sidebarCollapsed
+      'learning-shell--home': route.path === '/dashboard'
     }"
   >
     <span ref="scrollSentinel" class="learning-shell__sentinel" aria-hidden="true" />
@@ -15,11 +14,7 @@
     />
     <a class="skip-to-content" href="#workspace-content">跳到主要内容</a>
 
-    <WorkspaceSidebar
-      :collapsed="sidebarCollapsed"
-      @toggle="toggleSidebar"
-      @open-assistant="openAssistant()"
-    />
+    <WorkspaceSidebar @open-assistant="openAssistant()" />
 
     <div class="learning-shell__main">
       <WorkspaceTopbar :scrolled="scrolled" @search="searchVisible = true" />
@@ -84,17 +79,6 @@ import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 const NoteEditorDrawer = defineAsyncComponent(() => import('@/components/notes/NoteEditorDrawer.vue'))
 const { request: noteRequest } = useNoteWorkspace()
 
-const SIDEBAR_STORAGE_KEY = 'zhixu-sidebar-collapsed'
-const readSidebarCollapsed = () => {
-  try {
-    const saved = localStorage.getItem(SIDEBAR_STORAGE_KEY)
-    if (saved !== null) return saved === '1'
-  } catch {
-    /* 忽略本地存储读取异常 */
-  }
-  return typeof window !== 'undefined' && window.innerWidth <= 1180 && window.innerWidth > 760
-}
-
 const userStore = useUserStore()
 const pageProgress = usePageProgress()
 const router = useRouter()
@@ -105,17 +89,7 @@ const floatingAssistantRef = ref<InstanceType<typeof FloatingAssistant> | null>(
 const searchVisible = ref(false)
 const scrollSentinel = ref<HTMLElement | null>(null)
 const scrolled = ref(false)
-const sidebarCollapsed = ref(readSidebarCollapsed())
 let sentinelObserver: IntersectionObserver | null = null
-
-function toggleSidebar() {
-  sidebarCollapsed.value = !sidebarCollapsed.value
-  try {
-    localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed.value ? '1' : '0')
-  } catch {
-    /* 忽略本地存储写入异常 */
-  }
-}
 
 function openAssistant(request?: { practiceSessionId?: number; prompt?: string } | Event) {
   searchVisible.value = false
@@ -219,12 +193,9 @@ onUnmounted(() => {
 <style scoped>
 .learning-shell {
   --shell-header-height: 60px;
-  --shell-sidebar-width: var(--sidebar-width, 244px);
+  --shell-sidebar-width: var(--sidebar-rail-width, 82px);
   min-height: 100dvh;
   background: var(--bg);
-}
-.learning-shell--collapsed {
-  --shell-sidebar-width: var(--sidebar-collapsed-width, 68px);
 }
 .learning-shell__sentinel {
   position: absolute;

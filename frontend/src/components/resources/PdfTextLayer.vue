@@ -1,5 +1,11 @@
 <template>
-  <div ref="container" class="pdf-selectable-text" :style="{ '--total-scale-factor': scale * page.userUnit }" />
+  <div
+    ref="container"
+    class="pdf-selectable-text"
+    :class="{ 'is-selecting': isSelecting }"
+    :style="{ '--total-scale-factor': scale * page.userUnit }"
+    @pointerdown="handlePointerDown"
+  />
 </template>
 
 <script setup lang="ts">
@@ -8,8 +14,41 @@ import type { PDFPageProxy, TextLayer } from 'pdfjs-dist'
 
 const props = defineProps<{ page: PDFPageProxy; scale: number }>()
 const container = ref<HTMLElement>()
+const isSelecting = ref(false)
 let layer: TextLayer | undefined
 let revision = 0
+
+function resetEndOfContent() {
+  const element = container.value
+  const endEl = element?.querySelector<HTMLElement>('.endOfContent')
+  if (endEl) endEl.style.top = ''
+  isSelecting.value = false
+}
+
+function handlePointerDown(event: PointerEvent) {
+  if (event.button !== 0) return
+  const element = container.value
+  if (!element) return
+  const endEl = element.querySelector<HTMLElement>('.endOfContent')
+  if (endEl) {
+    // PDF.js 官方防溢出选区技巧：拖动起点时将 endOfContent 顶边挪到当前行下方，
+    // 鼠标微偏到空白区域时选区停在当前行尾，不会误吞后面整段甚至整页文字。
+    const rect = element.getBoundingClientRect()
+    const relativeY = Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+    endEl.style.top = `${relativeY}px`
+  }
+  isSelecting.value = true
+}
+
+function handleGlobalPointerUp() {
+  if (isSelecting.value) {
+    resetEndOfContent()
+  }
+}
+
+window.addEventListener('pointerup', handleGlobalPointerUp, { passive: true })
+window.addEventListener('pointercancel', handleGlobalPointerUp, { passive: true })
+
 watch(
   () => [props.page, props.scale],
   async () => {
@@ -28,6 +67,12 @@ watch(
         viewport: props.page.getViewport({ scale: props.scale })
       })
       await layer.render()
+      if (current !== revision) return
+      if (!element.querySelector('.endOfContent')) {
+        const endOfContent = document.createElement('div')
+        endOfContent.className = 'endOfContent'
+        element.append(endOfContent)
+      }
     } catch {
       // A missing text layer must not prevent viewing image-only/scanned pages.
       if (current === revision) element.replaceChildren()
@@ -38,6 +83,8 @@ watch(
 onBeforeUnmount(() => {
   revision++
   layer?.cancel()
+  window.removeEventListener('pointerup', handleGlobalPointerUp)
+  window.removeEventListener('pointercancel', handleGlobalPointerUp)
 })
 </script>
 
@@ -81,10 +128,9 @@ onBeforeUnmount(() => {
   cursor: text;
   transform-origin: 0% 0%;
 }
-/* 轻微向右与向下扩展透明 span 选区盒，弥合 PDF.js 相邻字块间的白色细缝；
-   因为 transform-origin 锚定在左上角 (0%, 0%)，字形定位不偏移，且整层统一 opacity 下重叠区无色差。 */
+/* 仅横向微补相邻字块缝隙，纵向不向外扩 padding，避免鼠标扫到行间空白误触下一段。 */
 .pdf-selectable-text :deep(span:not(.markedContent):not([role='img'])) {
-  padding: 0 0.18em 0.08em 0;
+  padding: 0 0.06em 0 0;
 }
 .pdf-selectable-text :deep(span.markedContent) {
   top: 0;
@@ -97,6 +143,18 @@ onBeforeUnmount(() => {
 .pdf-selectable-text :deep(span[role='img']) {
   user-select: none;
   cursor: default;
+}
+.pdf-selectable-text :deep(.endOfContent) {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: -1;
+  cursor: default;
+  user-select: none;
+}
+.pdf-selectable-text.is-selecting :deep(.endOfContent) {
+  top: 0;
+  z-index: 0;
 }
 /* 在整层 opacity 合成组内使用 100% 不透明纯蓝选区：
    重叠 span 不再产生双重透明度叠深色条，且文字保持透明不出现重影。 */

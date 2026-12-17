@@ -109,21 +109,28 @@ const showLearningTabs = computed(
 
 const sectionLabel = computed(() => {
   if (isHome.value) return ''
-  if (isPracticePath(route.path)) return '练习与巩固'
+  if (route.path === '/ai-config' || route.path === '/rag-eval') return 'AI 配置'
+  if (['/materials', '/resources', '/summary', '/notes'].includes(route.path) || isPracticePath(route.path)) {
+    return '我的内容'
+  }
   const section = findSection(route.path)
   if (!section) return ''
-  if (section.key === 'library') return '资料与知识'
-  if (section.key === 'insight') return '数据与洞察'
-  if (section.key === 'account') return '个人与系统'
+  if (section.key === 'insight') return '我的学习'
+  if (section.key === 'account') return '个人设置'
   return section.label
 })
 
 const currentPageLabel = computed(() => {
   if (isHome.value) return '今日书案'
-  if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '我的内容'
+  if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '内容总览'
+  if (route.path === '/ai-config') {
+    if (route.hash === '#vector-model' || route.query.tab === 'profiles') return '密钥与模型配置'
+    if (route.query.tab === 'logs') return '使用日志'
+    return '模型调用分析'
+  }
   if (route.path === '/analytics') {
     const titles: Record<string, string> = { overview: '学习概览', calendar: '学习日历', details: '详细统计' }
-    return titles[String(route.query.view)] || '学习统计'
+    return titles[String(route.query.view)] || '学习概览'
   }
   if (route.path === '/profile') {
     const profileTitles: Record<string, string> = { account: '个人信息', email: '绑定邮箱', password: '修改密码' }

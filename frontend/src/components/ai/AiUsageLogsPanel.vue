@@ -2,17 +2,7 @@
   <section class="usage-logs surface" aria-label="AI 调用使用日志">
     <div class="usage-logs__toolbar">
       <div class="usage-logs__filters">
-        <div class="segmented-pills" role="group" aria-label="日志时间范围">
-          <button
-            v-for="opt in DAY_OPTIONS"
-            :key="opt.value"
-            type="button"
-            :class="{ 'is-active': filters.days === opt.value }"
-            @click="changeDays(opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
+        <CompactDateRangePicker v-model="dateRange" @change="handleDateRangeChange" />
 
         <el-select v-model="filters.bizScene" clearable placeholder="全部业务场景" size="small" class="usage-logs__select" @change="reloadFirstPage">
           <el-option v-for="s in SCENE_OPTIONS" :key="s.value" :label="s.label" :value="s.value" />
@@ -112,13 +102,8 @@
 import { onMounted, reactive, ref } from 'vue'
 import { getAiUsageLogsApi, type AiUsageLogItem } from '@/api/modules/ai'
 import AppIcon from '@/components/AppIcon.vue'
+import CompactDateRangePicker, { type DateRangeValue } from '@/components/CompactDateRangePicker.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
-
-const DAY_OPTIONS = [
-  { label: '24小时', value: 1 },
-  { label: '近7天', value: 7 },
-  { label: '近30天', value: 30 }
-]
 
 const SCENE_OPTIONS = [
   { label: 'AI 助教对话', value: 'ASSISTANT_CHAT' },
@@ -130,8 +115,14 @@ const SCENE_OPTIONS = [
   { label: '连通性测试', value: 'CONNECTION_TEST' }
 ]
 
-const filters = reactive({
+const dateRange = ref<DateRangeValue>({
   days: 7,
+  startDate: '',
+  endDate: '',
+  presetKey: '7d'
+})
+
+const filters = reactive({
   bizScene: '',
   status: '',
   keyword: ''
@@ -153,10 +144,13 @@ async function loadLogs() {
   loading.value = true
   error.value = ''
   try {
+    const range = dateRange.value
     const res = await getAiUsageLogsApi({
       current: current.value,
       size: pageSize,
-      days: filters.days,
+      days: range.startDate && range.endDate ? undefined : range.days || 7,
+      startDate: range.startDate || undefined,
+      endDate: range.endDate || undefined,
       bizScene: filters.bizScene || undefined,
       status: filters.status || undefined,
       keyword: filters.keyword.trim() || undefined
@@ -176,8 +170,7 @@ function reloadFirstPage() {
   void loadLogs()
 }
 
-function changeDays(d: number) {
-  filters.days = d
+function handleDateRangeChange() {
   reloadFirstPage()
 }
 

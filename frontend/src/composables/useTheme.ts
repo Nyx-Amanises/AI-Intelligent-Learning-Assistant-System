@@ -26,7 +26,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
     label: '护眼',
     hint: '护眼',
     icon: 'leaf',
-    color: '#eceae0'
+    color: '#eef4f1'
   },
   {
     key: 'dark',
@@ -57,7 +57,7 @@ const applyThemeToDom = (theme: ThemeMode, instant = false) => {
   }
   const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (themeMeta) {
-    themeMeta.content = theme === 'dark' ? '#101413' : theme === 'eye-care' ? '#eceae0' : '#ffffff'
+    themeMeta.content = theme === 'dark' ? '#101413' : theme === 'eye-care' ? '#eef4f1' : '#ffffff'
   }
 }
 

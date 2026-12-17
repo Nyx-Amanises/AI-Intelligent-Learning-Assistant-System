@@ -35,6 +35,7 @@ declare module 'vue' {
     BookmarkedResourcesPanel: typeof import('./components/resources/BookmarkedResourcesPanel.vue')['default']
     BookTextRuns: typeof import('./components/resources/BookTextRuns.vue')['default']
     BrandLogo: typeof import('./components/BrandLogo.vue')['default']
+    CompactDateRangePicker: typeof import('./components/CompactDateRangePicker.vue')['default']
     DashboardCheckinCard: typeof import('./components/dashboard/DashboardCheckinCard.vue')['default']
     DashboardContinueCard: typeof import('./components/dashboard/DashboardContinueCard.vue')['default']
     DashboardRecentCard: typeof import('./components/dashboard/DashboardRecentCard.vue')['default']

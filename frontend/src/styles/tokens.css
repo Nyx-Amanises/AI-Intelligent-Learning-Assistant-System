@@ -6,27 +6,32 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  /* 背景与线条：纯净白天层次（零偏黄） */
-  --bg: #fafafa;
-  --bg-secondary: #f2f4f5;
-  --bg-stage: #f5f7f8;
+  /* 背景与线条：纯净冷调亮白层次（彻底无黄感） */
+  --bg: #f6f8fb;
+  --bg-secondary: #eff2f6;
+  --bg-stage: #f4f6fa;
   --sidebar-bg: #ffffff;
   --panel: #ffffff;
-  --panel-hover: #f8f9fa;
-  --line: #e9edf0;
-  --line-strong: #d5dce0;
-  --line-subtle: #f1f4f6;
+  --panel-hover: #f7f9fc;
+  --line: #e5eaf1;
+  --line-strong: #d0d8e3;
+  --line-subtle: #edf1f6;
 
-  /* 布局尺寸：全宽工作台外壳 + 内容分级限宽 */
-  --sidebar-width: 244px;
-  --sidebar-collapsed-width: 68px;
+  /* 布局尺寸：左侧图标轨 + 二级浮层工作台外壳 + 内容分级限宽 */
+  --sidebar-rail-width: 82px;
+  --sidebar-width: 82px;
+  --sidebar-collapsed-width: 82px;
   --content-max-wide: 1600px;
   --content-max-reading: 980px;
 
-  /* 文字：正文、次要、辅助 */
-  --text: #18221f;
-  --text-secondary: #4d5b56;
-  --muted: #7a8782;
+  /* 导航与链接蓝 */
+  --nav-active: #1677ff;
+  --nav-active-soft: #eef5ff;
+
+  /* 文字：纯正炭黑与中性灰 */
+  --text: #111827;
+  --text-secondary: #374151;
+  --muted: #6b7280;
 
   /* 主品牌色：深松烟绿 */
   --brand: #1b5e4b;
@@ -147,42 +152,44 @@
   --el-box-shadow-dark: var(--shadow-xl);
 }
 
-/* 护眼主题：柔和低眩光浅纸绿灰 */
+/* 护眼主题：清爽低眩光浅青灰（去黄护眼，保持通透干净） */
 [data-theme='eye-care'] {
   color-scheme: light;
-  --bg: #eceae0;
-  --bg-secondary: #e2dfd3;
-  --bg-stage: #e4e1d5;
-  --sidebar-bg: #f1efe5;
-  --panel: #f6f4ec;
-  --panel-hover: #efece2;
-  --line: #dad6c8;
-  --line-strong: #c3beb0;
-  --line-subtle: #e6e3d7;
-  --text: #222b27;
-  --text-secondary: #505b55;
-  --muted: #737d77;
+  --bg: #eef4f1;
+  --bg-secondary: #e4ede9;
+  --bg-stage: #e9f1ed;
+  --sidebar-bg: #f5f9f7;
+  --panel: #f9fcfb;
+  --panel-hover: #f0f6f3;
+  --line: #d6e2dc;
+  --line-strong: #bed0c7;
+  --line-subtle: #e5eee9;
+  --nav-active: #1677ff;
+  --nav-active-soft: #e6f0ff;
+  --text: #182620;
+  --text-secondary: #3d5248;
+  --muted: #647a70;
   --brand: #1a5745;
   --brand-hover: #134436;
   --brand-ink: #0f362b;
   --brand-soft: #dce8e2;
   --brand-light: #e8f0ec;
   --brand-bar-muted: #acc4b9;
-  --on-brand: #faf9f4;
+  --on-brand: #ffffff;
   --mobile-accent: #1a5745;
   --mobile-accent-hover: #134436;
-  --mobile-on-accent: #faf9f4;
-  --topbar-bg: rgb(236 234 224 / 92%);
+  --mobile-on-accent: #ffffff;
+  --topbar-bg: rgb(245 249 247 / 92%);
   --accent: #885d1a;
   --accent-soft: #f0e7d4;
-  --blue: #2e5d70;
-  --blue-soft: #e1eaee;
+  --blue: #2563eb;
+  --blue-soft: #e8f1ff;
   --green: #1e664d;
   --green-soft: #dbe9e1;
   --red: #b54434;
   --red-soft: #f3dfda;
-  --el-border-color-hover: #b3ae9e;
-  --el-disabled-text-color: #939287;
+  --el-border-color-hover: #a9bfb4;
+  --el-disabled-text-color: #8b9f95;
 }
 
 /* 黑夜主题：深邃墨玉夜色，低眩光柔和珍珠文字 */
@@ -192,6 +199,8 @@
   --bg-secondary: #161c1a;
   --bg-stage: #131917;
   --sidebar-bg: #131917;
+  --nav-active: #60a5fa;
+  --nav-active-soft: rgb(96 165 250 / 16%);
   --stage-glow: radial-gradient(circle, rgb(60 163 126 / 16%) 0%, transparent 70%);
   --panel: #181f1d;
   --panel-hover: #1f2825;

@@ -1,358 +1,639 @@
 <template>
   <aside
     class="workspace-sidebar"
-    :class="{ 'is-collapsed': collapsed }"
     aria-label="左侧工作台导航"
+    @mouseleave="scheduleClosePopover"
   >
-    <div class="sidebar__brand-row">
-      <RouterLink
-        to="/dashboard"
-        class="sidebar__brand"
-        :title="collapsed ? APP_NAME + ' · 返回首页' : undefined"
-        :aria-label="APP_NAME + '，返回首页'"
-      >
-        <span class="sidebar__brand-mark" aria-hidden="true">
+    <div class="rail">
+      <RouterLink to="/dashboard" class="rail__brand" :aria-label="APP_NAME + '，返回首页'" :title="APP_NAME">
+        <span class="rail__brand-mark" aria-hidden="true">
           <BrandLogo variant="mark" />
         </span>
-        <span v-if="!collapsed" class="sidebar__brand-text">
-          <strong>{{ APP_NAME }}</strong>
-          <small>AI 学习工作台</small>
-        </span>
       </RouterLink>
-      <button
-        v-if="!collapsed"
-        type="button"
-        class="sidebar__toggle"
-        aria-label="收起侧边栏"
-        title="收起侧边栏"
-        @click="emit('toggle')"
-      >
-        <AppIcon name="panel-left-close" :size="17" />
-      </button>
-    </div>
 
-    <div class="sidebar__quick">
-      <button
-        type="button"
-        class="sidebar__ai-btn"
-        :title="collapsed ? `打开 ${ASSISTANT_NAME}` : undefined"
-        :aria-label="`打开${ASSISTANT_NAME}`"
-        @click="emit('open-assistant')"
-      >
-        <AppIcon name="spark" :size="17" />
-        <span v-if="!collapsed">问 {{ ASSISTANT_NAME }}</span>
-      </button>
-    </div>
-
-    <nav class="sidebar__scroll" aria-label="主功能导航">
-      <ul class="sidebar__list">
-        <li>
-          <RouterLink
-            :to="homeItem.path"
-            class="sidebar__item"
-            :class="{ 'is-active': route.path === homeItem.path }"
-            :aria-current="route.path === homeItem.path ? 'page' : undefined"
-            :title="collapsed ? homeItem.label : undefined"
+      <nav class="rail__nav" aria-label="主导航菜单">
+        <template v-for="entry in railEntries" :key="entry.key">
+          <button
+            v-if="entry.action === 'assistant'"
+            type="button"
+            class="rail__item rail__item--accent"
+            :aria-label="`打开${ASSISTANT_NAME}`"
+            @mouseenter="cancelAndClosePopover"
+            @click="emit('open-assistant')"
           >
-            <AppIcon :name="homeItem.icon" :size="18" />
-            <span v-if="!collapsed" class="sidebar__item-label">{{ homeItem.label }}</span>
-          </RouterLink>
-        </li>
-      </ul>
+            <AppIcon :name="entry.icon" :size="22" />
+            <span>{{ entry.label }}</span>
+          </button>
 
-      <section v-for="group in mainGroups" :key="group.key" class="sidebar__group">
-        <p v-if="!collapsed" class="sidebar__group-title">{{ group.title }}</p>
-        <span v-else class="sidebar__group-divider" aria-hidden="true" />
-        <ul class="sidebar__list">
-          <li v-for="item in group.items" :key="item.path + (item.query?.view || '')">
-            <RouterLink
-              :to="{ path: item.path, query: item.query }"
-              class="sidebar__item"
-              :class="{ 'is-active': isItemActive(item) }"
-              :aria-current="isItemActive(item) ? 'page' : undefined"
-              :title="collapsed ? item.label : undefined"
-            >
-              <AppIcon :name="item.icon" :size="18" />
-              <span v-if="!collapsed" class="sidebar__item-label">{{ item.label }}</span>
-            </RouterLink>
-          </li>
-        </ul>
-      </section>
-    </nav>
-
-    <div class="sidebar__footer">
-      <ul class="sidebar__list">
-        <li v-for="item in utilityItems" :key="item.path + (item.query?.view || '')">
           <RouterLink
-            :to="{ path: item.path, query: item.query }"
-            class="sidebar__item sidebar__item--subtle"
-            :class="{ 'is-active': isItemActive(item) }"
-            :aria-current="isItemActive(item) ? 'page' : undefined"
-            :title="collapsed ? item.label : undefined"
+            v-else-if="!entry.groups"
+            :to="entry.to"
+            class="rail__item"
+            :class="{ 'is-active': activeRailKey === entry.key }"
+            :aria-current="activeRailKey === entry.key ? 'page' : undefined"
+            @mouseenter="cancelAndClosePopover"
+            @click="closePopoverNow"
           >
-            <AppIcon :name="item.icon" :size="17" />
-            <span v-if="!collapsed" class="sidebar__item-label">{{ item.label }}</span>
+            <AppIcon :name="entry.icon" :size="22" />
+            <span>{{ entry.label }}</span>
           </RouterLink>
-        </li>
-      </ul>
-      <button
-        v-if="collapsed"
-        type="button"
-        class="sidebar__expand-btn"
-        aria-label="展开侧边栏"
-        title="展开侧边栏"
-        @click="emit('toggle')"
-      >
-        <AppIcon name="panel-left-open" :size="18" />
-      </button>
+
+          <button
+            v-else
+            type="button"
+            class="rail__item"
+            :class="{
+              'is-active': activeRailKey === entry.key,
+              'is-open': openKey === entry.key
+            }"
+            :aria-expanded="openKey === entry.key"
+            aria-haspopup="menu"
+            @mouseenter="openPopover(entry.key)"
+            @focus="openPopover(entry.key)"
+            @click="handleRailClick(entry)"
+          >
+            <AppIcon :name="entry.icon" :size="22" />
+            <span>{{ entry.label }}</span>
+          </button>
+        </template>
+      </nav>
     </div>
+
+    <Transition name="rail-flyout">
+      <div
+        v-if="activeFlyoutEntry && activeFlyoutEntry.groups"
+        class="rail-flyout"
+        :class="{ 'rail-flyout--single': activeFlyoutEntry.groups.length === 1 }"
+        role="menu"
+        :aria-label="`${activeFlyoutEntry.label}二级菜单`"
+        @mouseenter="cancelClosePopover"
+        @mouseleave="scheduleClosePopover"
+      >
+        <div
+          v-for="column in flyoutColumns"
+          :key="column.key"
+          class="rail-flyout__col"
+        >
+          <section v-for="group in column.groups" :key="group.title" class="rail-flyout__group">
+            <h3 class="rail-flyout__heading">{{ group.title }}</h3>
+            <ul class="rail-flyout__list">
+              <li v-for="item in group.items" :key="item.key">
+                <RouterLink
+                  :to="item.to"
+                  role="menuitem"
+                  class="rail-flyout__link"
+                  :class="{ 'is-active': isSubItemActive(item) }"
+                  :aria-current="isSubItemActive(item) ? 'page' : undefined"
+                  @click="closePopoverNow"
+                >
+                  <AppIcon :name="item.icon" :size="18" />
+                  <span>{{ item.label }}</span>
+                </RouterLink>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </Transition>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
-import { homeItem, isPracticePath, navigationSections, type NavigationItem } from '@/config/navigation'
+import { isPracticePath } from '@/config/navigation'
 import { useUserStore } from '@/stores/user'
 
-defineProps<{ collapsed: boolean }>()
+interface SubMenuItem {
+  key: string
+  label: string
+  icon: string
+  to: RouteLocationRaw
+  match: () => boolean
+}
+
+interface SubMenuGroup {
+  title: string
+  column?: 0 | 1
+  items: SubMenuItem[]
+}
+
+interface RailEntry {
+  key: string
+  label: string
+  icon: string
+  to: RouteLocationRaw
+  action?: 'assistant'
+  groups?: SubMenuGroup[]
+}
+
 const emit = defineEmits<{
-  toggle: []
   'open-assistant': []
 }>()
 
 const route = useRoute()
+const router = useRouter()
 const userStore = useUserStore()
 
-const mainGroups = computed(() => {
-  const librarySection = navigationSections.find((section) => section.key === 'library')
-  const insightSection = navigationSections.find((section) => section.key === 'insight')
-  const libraryItems = (librarySection?.items || []).filter((item) => !item.adminOnly || userStore.isAdmin)
-  const knowledgeItems = libraryItems.filter((item) => !isPracticePath(item.path))
-  const practiceItems = libraryItems.filter((item) => isPracticePath(item.path))
-  const insightItems = (insightSection?.items || []).filter((item) => !item.adminOnly || userStore.isAdmin)
+const openKey = ref<string | null>(null)
+let closeTimer: number | null = null
 
-  return [
-    { key: 'knowledge', title: '资料与知识', items: knowledgeItems },
-    { key: 'practice', title: '练习与巩固', items: practiceItems },
-    { key: 'insight', title: '数据与洞察', items: insightItems }
-  ].filter((group) => group.items.length > 0)
+const isMaterialHub = computed(
+  () =>
+    route.path === '/materials' &&
+    route.query.view !== 'library' &&
+    route.query.keyword === undefined &&
+    route.query.materialId === undefined &&
+    route.query.action !== 'upload'
+)
+
+const isMaterialLibrary = computed(() => route.path === '/materials' && !isMaterialHub.value)
+
+const currentAiTab = computed(() => {
+  if (route.path !== '/ai-config') return ''
+  if (route.hash === '#vector-model' || route.query.tab === 'profiles') return 'profiles'
+  if (route.query.tab === 'logs') return 'logs'
+  return 'usage'
 })
 
-const utilityItems = computed(() => {
-  const accountSection = navigationSections.find((section) => section.key === 'account')
-  if (!accountSection) return []
-  return accountSection.items.filter((item) => !item.adminOnly || userStore.isAdmin)
+const railEntries = computed<RailEntry[]>(() => {
+  const entries: RailEntry[] = [
+    {
+      key: 'home',
+      label: '首页',
+      icon: 'home',
+      to: '/dashboard'
+    },
+    {
+      key: 'content',
+      label: '我的内容',
+      icon: 'grid',
+      to: '/materials',
+      groups: [
+        {
+          title: '资料与阅读',
+          column: 0,
+          items: [
+            {
+              key: 'content-hub',
+              label: '内容总览',
+              icon: 'grid',
+              to: '/materials',
+              match: () => isMaterialHub.value
+            },
+            {
+              key: 'resources',
+              label: '找资料',
+              icon: 'search',
+              to: '/resources',
+              match: () => route.path === '/resources'
+            },
+            {
+              key: 'materials-library',
+              label: '资料库',
+              icon: 'folder',
+              to: { path: '/materials', query: { view: 'library' } },
+              match: () => isMaterialLibrary.value
+            },
+            {
+              key: 'summary',
+              label: '学习总结',
+              icon: 'summary',
+              to: '/summary',
+              match: () => route.path === '/summary'
+            },
+            {
+              key: 'notes',
+              label: '我的笔记',
+              icon: 'edit',
+              to: '/notes',
+              match: () => route.path === '/notes'
+            }
+          ]
+        },
+        {
+          title: '练习与计划',
+          column: 1,
+          items: [
+            {
+              key: 'quiz',
+              label: '题集',
+              icon: 'quiz',
+              to: '/quiz',
+              match: () => route.path === '/quiz'
+            },
+            {
+              key: 'practice',
+              label: '练习记录',
+              icon: 'practice',
+              to: '/practice',
+              match: () => route.path === '/practice'
+            },
+            {
+              key: 'wrong',
+              label: '错题本',
+              icon: 'wrong',
+              to: '/wrong-questions',
+              match: () => route.path === '/wrong-questions'
+            },
+            {
+              key: 'study-plan',
+              label: '学习计划',
+              icon: 'calendar',
+              to: '/study-plan',
+              match: () => route.path === '/study-plan'
+            }
+          ]
+        }
+      ]
+    },
+    {
+      key: 'insight',
+      label: '我的学习',
+      icon: 'analytics',
+      to: '/analytics',
+      groups: [
+        {
+          title: '学习洞察',
+          column: 0,
+          items: [
+            {
+              key: 'analytics-overview',
+              label: '学习概览',
+              icon: 'analytics',
+              to: { path: '/analytics', query: { view: 'overview' } },
+              match: () => route.path === '/analytics' && route.query.view !== 'details' && route.query.view !== 'calendar'
+            },
+            {
+              key: 'analytics-calendar',
+              label: '学习日历',
+              icon: 'calendar',
+              to: { path: '/analytics', query: { view: 'calendar' } },
+              match: () => route.path === '/analytics' && route.query.view === 'calendar'
+            },
+            {
+              key: 'analytics-details',
+              label: '详细统计',
+              icon: 'bar-chart',
+              to: { path: '/analytics', query: { view: 'details' } },
+              match: () => route.path === '/analytics' && route.query.view === 'details'
+            },
+            {
+              key: 'mastery',
+              label: '知识掌握',
+              icon: 'mastery',
+              to: '/mastery',
+              match: () => route.path === '/mastery'
+            }
+          ]
+        }
+      ]
+    }
+  ]
+
+  if (userStore.isAdmin) {
+    entries.push({
+      key: 'ai',
+      label: 'AI 配置',
+      icon: 'config',
+      to: { path: '/ai-config', query: { tab: 'usage' } },
+      groups: [
+        {
+          title: 'AI 管理中心',
+          column: 0,
+          items: [
+            {
+              key: 'ai-usage',
+              label: '模型调用分析',
+              icon: 'area-chart',
+              to: { path: '/ai-config', query: { tab: 'usage' } },
+              match: () => currentAiTab.value === 'usage'
+            },
+            {
+              key: 'ai-profiles',
+              label: '密钥与模型配置',
+              icon: 'key',
+              to: { path: '/ai-config', query: { tab: 'profiles' } },
+              match: () => currentAiTab.value === 'profiles'
+            },
+            {
+              key: 'ai-logs',
+              label: '使用日志',
+              icon: 'list',
+              to: { path: '/ai-config', query: { tab: 'logs' } },
+              match: () => currentAiTab.value === 'logs'
+            },
+            {
+              key: 'rag-eval',
+              label: '检索评测',
+              icon: 'eval',
+              to: '/rag-eval',
+              match: () => route.path === '/rag-eval'
+            }
+          ]
+        }
+      ]
+    })
+  }
+
+  entries.push({
+    key: 'account',
+    label: '个人设置',
+    icon: 'user',
+    to: '/profile',
+    groups: [
+      {
+        title: '账号与任务',
+        column: 0,
+        items: [
+          {
+            key: 'profile-pref',
+            label: '学习偏好',
+            icon: 'sliders',
+            to: '/profile',
+            match: () =>
+              route.path === '/profile' &&
+              !['account', 'email', 'password'].includes(String(route.query.view || ''))
+          },
+          {
+            key: 'profile-account',
+            label: '个人信息',
+            icon: 'user',
+            to: { path: '/profile', query: { view: 'account' } },
+            match: () =>
+              route.path === '/profile' && ['account', 'email', 'password'].includes(String(route.query.view || ''))
+          },
+          {
+            key: 'ai-tasks',
+            label: '任务中心',
+            icon: 'tasks',
+            to: '/ai-tasks',
+            match: () => route.path === '/ai-tasks'
+          }
+        ]
+      }
+    ]
+  })
+
+  entries.push({
+    key: 'assistant',
+    label: 'AI 助教',
+    icon: 'assistant',
+    to: '/dashboard',
+    action: 'assistant'
+  })
+
+  return entries
 })
 
-const isItemActive = (item: NavigationItem) => route.path === item.path
+const activeRailKey = computed(() => {
+  const path = route.path
+  if (path === '/dashboard') return 'home'
+  if (['/materials', '/resources', '/summary', '/notes'].includes(path) || isPracticePath(path)) return 'content'
+  if (['/analytics', '/mastery'].includes(path)) return 'insight'
+  if (['/ai-config', '/rag-eval'].includes(path)) return 'ai'
+  if (['/profile', '/ai-tasks'].includes(path)) return 'account'
+  return ''
+})
+
+const activeFlyoutEntry = computed(() => railEntries.value.find((entry) => entry.key === openKey.value) || null)
+
+const flyoutColumns = computed(() => {
+  const groups = activeFlyoutEntry.value?.groups || []
+  const col0 = groups.filter((g) => (g.column ?? 0) === 0)
+  const col1 = groups.filter((g) => g.column === 1)
+  const cols: { key: string; groups: SubMenuGroup[] }[] = []
+  if (col0.length) cols.push({ key: 'col-0', groups: col0 })
+  if (col1.length) cols.push({ key: 'col-1', groups: col1 })
+  return cols
+})
+
+const isSubItemActive = (item: SubMenuItem) => item.match()
+
+function cancelClosePopover() {
+  if (closeTimer !== null) {
+    window.clearTimeout(closeTimer)
+    closeTimer = null
+  }
+}
+
+function openPopover(key: string) {
+  cancelClosePopover()
+  openKey.value = key
+}
+
+function scheduleClosePopover() {
+  cancelClosePopover()
+  closeTimer = window.setTimeout(() => {
+    openKey.value = null
+    closeTimer = null
+  }, 140)
+}
+
+function cancelAndClosePopover() {
+  cancelClosePopover()
+  openKey.value = null
+}
+
+function closePopoverNow() {
+  cancelClosePopover()
+  openKey.value = null
+}
+
+function handleRailClick(entry: RailEntry) {
+  void router.push(entry.to)
+  closePopoverNow()
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    closePopoverNow()
+  }
+)
+
+onBeforeUnmount(() => {
+  cancelClosePopover()
+})
 </script>
 
 <style scoped>
 .workspace-sidebar {
   position: fixed;
   inset: 0 auto 0 0;
-  z-index: 40;
+  z-index: 45;
   display: flex;
-  flex-direction: column;
-  width: var(--shell-sidebar-width, 244px);
-  border-right: 1px solid var(--line);
-  background: var(--sidebar-bg);
-  transition: width var(--duration) var(--ease-out);
+  width: var(--shell-sidebar-width, 82px);
   user-select: none;
 }
 
-.sidebar__brand-row {
+.rail {
+  position: relative;
+  z-index: 2;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: var(--shell-header-height, 60px);
-  padding: 0 12px 0 16px;
-  border-bottom: 1px solid var(--line-subtle);
-  flex-shrink: 0;
+  width: var(--shell-sidebar-width, 82px);
+  height: 100%;
+  padding: 10px 6px 16px;
+  border-right: 1px solid var(--line);
+  background: var(--sidebar-bg);
 }
 
-.is-collapsed .sidebar__brand-row {
-  justify-content: center;
-  padding: 0 8px;
-}
-
-.sidebar__brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  border-radius: var(--radius-sm);
+.rail__brand {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 10px;
+  border-radius: 12px;
   text-decoration: none;
+  transition: background-color var(--duration-fast) ease;
 }
 
-.sidebar__brand-mark {
+.rail__brand:hover {
+  background: var(--bg-secondary);
+}
+
+.rail__brand-mark {
   display: grid;
   place-items: center;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--brand-light);
+  width: 34px;
+  height: 34px;
   padding: 4px;
+  border-radius: 10px;
+  background: var(--nav-active-soft);
 }
 
-.sidebar__brand-mark :deep(.brand-logo) {
-  width: 24px;
-  height: 24px;
+.rail__brand-mark :deep(.brand-logo) {
+  width: 26px;
+  height: 26px;
 }
 
-.sidebar__brand-text {
+.rail__nav {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  line-height: 1.2;
-}
-
-.sidebar__brand-text strong {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 14.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar__brand-text small {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.sidebar__toggle,
-.sidebar__expand-btn {
-  display: grid;
-  place-items: center;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
-}
-
-.sidebar__toggle:hover,
-.sidebar__expand-btn:hover {
-  background: var(--bg-secondary);
-  color: var(--text);
-}
-
-.sidebar__expand-btn {
+  align-items: center;
+  gap: 6px;
   width: 100%;
-  height: 38px;
-  margin-top: 6px;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
-.sidebar__quick {
-  padding: 12px 12px 4px;
-  flex-shrink: 0;
+.rail__nav::-webkit-scrollbar {
+  display: none;
 }
 
-.is-collapsed .sidebar__quick {
-  padding: 12px 10px 4px;
-}
-
-.sidebar__ai-btn {
+.rail__item {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  width: 100%;
-  height: 38px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--brand) 22%, var(--line));
-  border-radius: 11px;
-  background: var(--brand-light);
-  color: var(--brand);
+  gap: 5px;
+  width: 68px;
+  min-height: 60px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
   font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-decoration: none;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease,
     color var(--duration-fast) ease;
 }
 
-.sidebar__ai-btn:hover {
-  border-color: color-mix(in srgb, var(--brand) 38%, var(--line));
-  background: var(--brand-soft);
-  color: var(--brand-hover);
+.rail__item :deep(.app-icon) {
+  color: currentColor;
 }
 
-.is-collapsed .sidebar__ai-btn {
-  padding: 0;
+.rail__item:hover,
+.rail__item.is-open {
+  background: var(--bg-secondary);
+  color: var(--nav-active);
 }
 
-.sidebar__scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 10px 10px 14px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-.sidebar__group {
-  margin-top: 16px;
-}
-
-.sidebar__group-title {
-  margin: 0 0 6px;
-  padding: 0 10px;
-  color: var(--muted);
-  font-size: 11.5px;
+.rail__item.is-active {
+  background: var(--nav-active-soft);
+  color: var(--nav-active);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
 }
 
-.sidebar__group-divider {
-  display: block;
-  width: 24px;
-  height: 1px;
-  margin: 10px auto 10px;
-  background: var(--line);
+.rail__item--accent {
+  margin-top: auto;
+  color: var(--nav-active);
 }
 
-.sidebar__list {
+.rail__item--accent:hover {
+  background: var(--nav-active-soft);
+  color: var(--nav-active);
+}
+
+/* 二级悬浮卡片面板（参考图1） */
+.rail-flyout {
+  position: fixed;
+  top: 12px;
+  left: calc(var(--shell-sidebar-width, 82px) + 10px);
+  z-index: 50;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(186px, 210px));
+  gap: 20px 24px;
+  max-height: calc(100dvh - 24px);
+  padding: 20px 20px 22px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: 0 18px 48px -16px rgb(15 23 42 / 18%), 0 2px 8px rgb(15 23 42 / 6%);
+}
+
+.rail-flyout--single {
+  grid-template-columns: minmax(208px, 236px);
+}
+
+.rail-flyout__col {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 18px;
+  min-width: 0;
+}
+
+.rail-flyout__heading {
+  margin: 0 0 8px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.rail-flyout__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.sidebar__item {
-  position: relative;
+.rail-flyout__link {
   display: flex;
   align-items: center;
-  gap: 11px;
-  height: 38px;
-  padding: 0 11px;
-  border-radius: 10px;
-  color: var(--text-secondary);
-  font-size: 13.5px;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 14px;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
@@ -361,72 +642,39 @@ const isItemActive = (item: NavigationItem) => route.path === item.path
     color var(--duration-fast) ease;
 }
 
-.is-collapsed .sidebar__item {
-  justify-content: center;
-  padding: 0;
+.rail-flyout__link :deep(.app-icon) {
+  color: currentColor;
+  flex-shrink: 0;
 }
 
-.sidebar__item :deep(.app-icon) {
-  color: var(--muted);
-  transition: color var(--duration-fast) ease;
-}
-
-.sidebar__item:hover {
+.rail-flyout__link:hover {
   background: var(--bg-secondary);
   color: var(--text);
 }
 
-.sidebar__item:hover :deep(.app-icon) {
-  color: var(--text);
-}
-
-.sidebar__item.is-active {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+.rail-flyout__link.is-active {
+  background: var(--nav-active-soft);
+  color: var(--nav-active);
   font-weight: 600;
 }
 
-.sidebar__item.is-active :deep(.app-icon) {
-  color: var(--brand);
+.rail-flyout-enter-active,
+.rail-flyout-leave-active {
+  transition:
+    opacity 0.16s var(--ease-out),
+    transform 0.18s var(--ease-out);
 }
 
-.sidebar__item.is-active::before {
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--brand);
-  content: '';
+.rail-flyout-enter-from,
+.rail-flyout-leave-to {
+  opacity: 0;
+  transform: translateX(-8px) scale(0.985);
 }
 
-.is-collapsed .sidebar__item.is-active::before {
-  display: none;
-}
-
-.sidebar__item-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sidebar__item--subtle {
-  height: 35px;
-  font-size: 13px;
-}
-
-.sidebar__footer {
-  flex-shrink: 0;
-  padding: 10px 10px 12px;
-  border-top: 1px solid var(--line-subtle);
-}
-
-.sidebar__brand:focus-visible,
-.sidebar__toggle:focus-visible,
-.sidebar__expand-btn:focus-visible,
-.sidebar__ai-btn:focus-visible,
-.sidebar__item:focus-visible {
-  outline: 2px solid var(--brand);
+.rail__brand:focus-visible,
+.rail__item:focus-visible,
+.rail-flyout__link:focus-visible {
+  outline: 2px solid var(--nav-active);
   outline-offset: 2px;
 }
 

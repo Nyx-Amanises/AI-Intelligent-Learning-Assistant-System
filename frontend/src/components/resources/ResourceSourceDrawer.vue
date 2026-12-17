@@ -1149,8 +1149,8 @@ onUnmounted(() => {
   font-weight: 500;
 }
 :global(:root .el-overlay.resource-source-overlay) {
-  backdrop-filter: none;
-  background-color: rgb(20 24 22 / 46%);
+  backdrop-filter: blur(4px);
+  background-color: rgb(15 23 42 / 36%);
 }
 :global(:root .el-dialog.resource-source-dialog) {
   display: flex;
@@ -1160,6 +1160,9 @@ onUnmounted(() => {
   padding: 0;
   border-radius: 16px;
   overflow: hidden;
+  transition: none;
+}
+:global(body.note-split-open .el-dialog.resource-source-dialog) {
   transition:
     margin-right var(--duration) var(--ease-out),
     width var(--duration) var(--ease-out),
@@ -1172,6 +1175,34 @@ onUnmounted(() => {
   max-height: 100dvh;
   margin: 0 !important;
   border-radius: 0;
+  will-change: transform, opacity;
+  animation: reader-stage-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:global(:root .dialog-fade-enter-active .el-dialog.resource-source-dialog--reading) {
+  animation: reader-stage-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:global(:root .dialog-fade-leave-active .el-dialog.resource-source-dialog--reading) {
+  animation: reader-stage-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes reader-stage-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes reader-stage-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.988);
+  }
 }
 :global(:root .el-dialog__header.resource-source-dialog__header) {
   flex: none;
