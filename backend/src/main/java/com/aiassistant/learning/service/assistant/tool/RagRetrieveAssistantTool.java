@@ -110,7 +110,8 @@ public class RagRetrieveAssistantTool extends AbstractAssistantTool {
                     .segmentNo(segment.segmentNo())
                     .pageNo(segment.pageNo())
                     .sectionTitle(segment.sectionTitle())
-                    .locationText(formatLocation(segment, retrieval.materialTitle()))
+                    .locationText(formatLocation(segment,
+                            StringUtils.hasText(hit.materialTitle()) ? hit.materialTitle() : retrieval.materialTitle()))
                     .contentText(segment.contentText())
                     .score(hit.relevanceScore())
                     .semanticScore(hit.semanticScore())

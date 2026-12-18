@@ -84,4 +84,13 @@ public class RagEvalRunItem extends BaseEntity {
 
     /** 当前样本评测失败时的错误信息。 */
     private String errorMessage;
+
+    /** 本条样本评测时是否为有答案样本。 */
+    private Boolean answerable;
+
+    /** 检索依据是否充分（用于无答案样本拒答率评估）。 */
+    private Boolean sufficientEvidence;
+
+    /** Top-1 最高综合相关性分数。 */
+    private Double topScore;
 }

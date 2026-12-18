@@ -66,6 +66,15 @@ public interface StudyResourceMapper {
     @Select("SELECT * FROM study_resource WHERE id = #{id}")
     StudyResource findById(@Param("id") Long id);
 
+    @Select("""
+            SELECT status FROM study_resource
+            WHERE document_url LIKE CONCAT('/api/resources/files/', #{slug}, '/%')
+               OR cover_url LIKE CONCAT('/api/resources/files/', #{slug}, '/%')
+            ORDER BY CASE WHEN status = 'PUBLISHED' THEN 0 ELSE 1 END ASC, id DESC
+            LIMIT 1
+            """)
+    String findStatusByHostedSlug(@Param("slug") String slug);
+
     @Select("SELECT * FROM study_resource WHERE id = #{id} FOR UPDATE")
     StudyResource lockById(@Param("id") Long id);
 

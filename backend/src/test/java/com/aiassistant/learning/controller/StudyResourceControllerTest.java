@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import com.aiassistant.learning.common.exception.GlobalExceptionHandler;
+import com.aiassistant.learning.common.security.OptionalAuth;
 import com.aiassistant.learning.common.security.RequireAdmin;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
@@ -192,5 +193,36 @@ class StudyResourceControllerTest {
         guarded.perform(get("/api/resources/admin/11").header("Authorization", "Bearer unit-test-token"))
                 .andExpect(jsonPath("$.code").value(200));
         verify(service).adminDetail(7L, 11L);
+    }
+
+    @Test
+    void hostedFileEndpointUsesOptionalAuthAndDelegatesAccessVerification() throws Exception {
+        assertNotNull(StudyResourceController.class.getMethod("hostedFile", String.class, String.class)
+                .getAnnotation(OptionalAuth.class));
+        JwtTokenUtil jwt = mock(JwtTokenUtil.class);
+        SysUserMapper users = mock(SysUserMapper.class);
+        Claims claims = mock(Claims.class);
+        when(claims.getSubject()).thenReturn("7");
+        when(jwt.parseToken("admin-token")).thenReturn(claims);
+        SysUser admin = new SysUser();
+        admin.setId(7L);
+        admin.setStatus(1);
+        admin.setRoleCode("ADMIN");
+        when(users.selectById(7L)).thenReturn(admin);
+        when(service.verifyHostedFileAccess(any(), eq("book-abc123")))
+                .thenThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND));
+
+        MockMvc guarded = MockMvcBuilders.standaloneSetup(new StudyResourceController(service))
+                .addInterceptors(new AuthInterceptor(jwt, users)).build();
+        UserContext.clear();
+        guarded.perform(get("/api/resources/files/book-abc123/book.pdf"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        verify(service).verifyHostedFileAccess(null, "book-abc123");
+
+        guarded.perform(get("/api/resources/files/book-abc123/book.pdf")
+                        .header("Authorization", "Bearer admin-token"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        verify(service).verifyHostedFileAccess(7L, "book-abc123");
     }
 }

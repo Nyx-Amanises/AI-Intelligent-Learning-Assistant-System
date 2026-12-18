@@ -11,6 +11,7 @@ import com.aiassistant.learning.vo.rag.RagEvalDatasetVO;
 import com.aiassistant.learning.vo.rag.RagEvalRunVO;
 import com.aiassistant.learning.vo.rag.RagEvalComparisonVO;
 import com.aiassistant.learning.vo.rag.RagEvalSampleVO;
+import com.aiassistant.learning.vo.rag.RagGenerationEvalVO;
 import com.aiassistant.learning.vo.rag.CmrcImportResultVO;
 import java.util.List;
 import org.springframework.web.multipart.MultipartFile;
@@ -73,9 +74,25 @@ public interface RagEvalService {
     RagEvalRunVO runDataset(Long userId, Long datasetId, RagEvalRunRequest request);
 
     /**
+     * 异步提交评测集运行：在短事务内完成参数快照并写入 RUNNING 记录后立即返回，
+     * 逐样本检索评测在后台有界线程池中非事务执行，避免长事务锁表与 HTTP 超时。
+     */
+    RagEvalRunVO submitDatasetRun(Long userId, Long datasetId, RagEvalRunRequest request);
+
+    /**
+     * 应用启动时回收上次进程异常退出遗留的 RUNNING 评测运行记录。
+     */
+    int recoverInterruptedRuns();
+
+    /**
      * 查询一次评测运行的汇总和明细。
      */
     RagEvalRunVO getRun(Long userId, Long runId);
+
+    /**
+     * 对已完成评测运行执行生成端质量抽检（类 RAGAs：忠实度、相关性、引用支持度与无答案拒答率）。
+     */
+    RagGenerationEvalVO evaluateRunGeneration(Long userId, Long runId, Integer sampleLimit);
 
     /**
      * 导入 CMRC2018 数据文件，并生成资料、分段和评测样本。

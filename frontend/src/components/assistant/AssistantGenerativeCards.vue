@@ -114,35 +114,7 @@
       <RouterLink v-else to="/dashboard" class="gen-btn gen-btn--done" @click="emit('navigate')">查看日历 →</RouterLink>
     </section>
 
-    <!-- 4. 今日学习计划交互清单 -->
-    <section v-if="planCard" class="gen-card" aria-label="今日学习计划">
-      <header class="gen-card__head">
-        <span class="gen-card__title">
-          <AppIcon name="calendar" :size="15" />
-          <span>{{ planCard.activePlan?.title || '今日学习计划' }}</span>
-        </span>
-        <RouterLink to="/study-plan" class="gen-card__more" @click="emit('navigate')">打开学习计划 →</RouterLink>
-      </header>
-      <ul v-if="planCard.todayTasks.length" class="gen-plan-list">
-        <li v-for="task in planCard.todayTasks" :key="task.id" class="gen-plan-row">
-          <button
-            type="button"
-            class="gen-plan-check"
-            :class="{ 'is-done': isPlanTaskDone(task) }"
-            :disabled="togglingTaskId === task.id"
-            :aria-label="isPlanTaskDone(task) ? '标记未完成' : '勾选完成任务'"
-            @click="handleTogglePlanTask(task)"
-          >
-            <AppIcon v-if="isPlanTaskDone(task)" name="check" :size="12" />
-          </button>
-          <span class="gen-plan-row__title" :class="{ 'is-done': isPlanTaskDone(task) }">{{ task.title }}</span>
-          <small v-if="task.estimatedMinutes" class="gen-plan-row__mins">{{ task.estimatedMinutes }} 分钟</small>
-        </li>
-      </ul>
-      <p v-else class="gen-card__empty">当前暂无进行中的计划任务，可前往「学习计划」一键生成备考排期。</p>
-    </section>
-
-    <!-- 5. 学习统计与薄弱知识点诊断卡片 -->
+    <!-- 4. 学习统计与薄弱知识点诊断卡片 -->
     <section v-if="analyticsCard" class="gen-card" aria-label="学习统计诊断">
       <header class="gen-card__head">
         <span class="gen-card__title">
@@ -199,7 +171,6 @@ import { RouterLink } from 'vue-router'
 import type { AssistantToolCall } from '@/api/modules/assistant'
 import { submitDailyCheckinApi } from '@/api/modules/checkin'
 import { importResourceApi } from '@/api/modules/resource'
-import { updateStudyPlanTaskStatusApi } from '@/api/modules/studyPlan'
 import AppIcon from '@/components/AppIcon.vue'
 import ResourceCover from '@/components/resources/ResourceCover.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -333,34 +304,6 @@ watch(
   { immediate: true }
 )
 
-interface PlanTaskRow {
-  id: number
-  title: string
-  status: string
-  estimatedMinutes?: number
-}
-
-const planCard = computed(() => {
-  const tool = props.tools.find(
-    (item) => item.toolName === 'study_plan.manage' && String(item.status || '').toUpperCase() === 'SUCCESS'
-  )
-  if (!tool) return null
-  const data = parseJson(tool.toolResultJson)
-  const rawTasks = Array.isArray(data.todayTasks) ? data.todayTasks : []
-  const tasks: PlanTaskRow[] = rawTasks
-    .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
-    .map((t) => ({
-      id: Number(t.id),
-      title: String(t.title || '学习任务'),
-      status: String(t.status || 'PENDING'),
-      estimatedMinutes: Number.isFinite(Number(t.estimatedMinutes)) ? Number(t.estimatedMinutes) : undefined
-    }))
-    .filter((t) => Number.isSafeInteger(t.id) && t.id > 0)
-  const activePlan =
-    data.activePlan && typeof data.activePlan === 'object' ? (data.activePlan as { title?: string }) : undefined
-  return { activePlan, todayTasks: tasks }
-})
-
 const analyticsCard = computed(() => {
   const tool = props.tools.find(
     (item) => item.toolName === 'learning_analytics.overview' && String(item.status || '').toUpperCase() === 'SUCCESS'
@@ -413,7 +356,6 @@ const hasAnyCard = computed(
     publicResources.value.length > 0 ||
     personalMaterials.value.length > 0 ||
     Boolean(checkinCard.value) ||
-    Boolean(planCard.value) ||
     Boolean(analyticsCard.value) ||
     navigateCards.value.length > 0
 )
@@ -455,25 +397,6 @@ const handleInlineCheckin = async () => {
     ElMessage.error(getErrorMessage(error, '打卡失败，请稍后重试'))
   } finally {
     checkinSubmitting.value = false
-  }
-}
-
-const togglingTaskId = ref<number | null>(null)
-const localTaskStatus = reactive<Record<number, string>>({})
-const isPlanTaskDone = (task: PlanTaskRow) => (localTaskStatus[task.id] ?? task.status) === 'COMPLETED'
-
-const handleTogglePlanTask = async (task: PlanTaskRow) => {
-  if (togglingTaskId.value !== null) return
-  togglingTaskId.value = task.id
-  const nextStatus = isPlanTaskDone(task) ? 'PENDING' : 'COMPLETED'
-  try {
-    await updateStudyPlanTaskStatusApi(task.id, nextStatus)
-    localTaskStatus[task.id] = nextStatus
-    ElMessage.success(nextStatus === 'COMPLETED' ? '计划任务已打卡完成' : '已取消该任务完成状态')
-  } catch (error) {
-    ElMessage.error(getErrorMessage(error, '更新任务状态失败'))
-  } finally {
-    togglingTaskId.value = null
   }
 }
 </script>

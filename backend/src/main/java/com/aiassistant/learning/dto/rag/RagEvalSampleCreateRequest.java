@@ -49,4 +49,7 @@ public class RagEvalSampleCreateRequest {
     /** 样本备注，用于记录人工说明或原始数据来源。 */
     @Size(max = 500, message = "备注不能超过500个字符")
     private String note;
+
+    /** 是否为有答案样本；false 表示无答案负样本（不需要标注期望段落/页码）。 */
+    private Boolean answerable;
 }

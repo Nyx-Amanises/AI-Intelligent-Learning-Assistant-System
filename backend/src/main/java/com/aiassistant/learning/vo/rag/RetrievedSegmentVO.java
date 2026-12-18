@@ -13,6 +13,12 @@ public class RetrievedSegmentVO {
     /** 资料分段 ID。 */
     private Long segmentId;
 
+    /** 所属资料 ID（跨资料联合检索时用于标识出处）。 */
+    private Long materialId;
+
+    /** 所属资料标题（跨资料联合检索时用于标识出处）。 */
+    private String materialTitle;
+
     /** 分段在资料中的顺序号。 */
     private Integer segmentNo;
 

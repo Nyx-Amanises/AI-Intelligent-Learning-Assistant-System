@@ -56,4 +56,7 @@ public class RagEvalSample extends BaseEntity {
 
     /** 样本备注。 */
     private String note;
+
+    /** 是否为有答案样本；false 表示无答案负样本，单独用于依据不足提示测试。 */
+    private Boolean answerable;
 }

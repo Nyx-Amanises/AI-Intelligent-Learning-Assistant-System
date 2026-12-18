@@ -258,6 +258,53 @@ class RetrievalServiceImplTest {
         assertEquals(List.of(3L), result.stream().map(RetrievedSegment::segmentId).toList());
     }
 
+    @Test
+    void hybridRrfStrategyFusesVectorAndBm25Rankings() {
+        when(embeddings.embedTexts(anyList(), isNull())).thenReturn(new EmbeddingBatchResult("emb", List.of(List.of(0.1))));
+        when(vectorStore.searchMaterialSegments(eq(USER_ID), eq(MATERIAL_ID), anyList(), anyInt())).thenReturn(List.of(
+                retrieved(1L, "细胞膜由磷脂双分子层构成。", 0.65),
+                retrieved(2L, "光合作用的场所是叶绿体，光反应发生在类囊体薄膜上。", 0.63),
+                retrieved(3L, "酶是活细胞产生的具有催化作用的有机物。", 0.50)
+        ));
+
+        RetrievalResult result = service.retrieve(USER_ID, MATERIAL_ID, "叶绿体类囊体薄膜光反应", 2,
+                RetrievalService.STRATEGY_HYBRID_RRF);
+
+        assertEquals(RetrievalService.MODE_VECTOR, result.mode());
+        assertEquals(RetrievalService.STRATEGY_HYBRID_RRF, result.strategy());
+        assertFalse(result.degraded());
+        assertEquals(2L, result.hits().get(0).segment().segmentId(), "BM25+RRF 应综合向量与词面排名把精确匹配段排第一");
+        assertTrue(result.hits().get(0).relevanceScore() > 0D && result.hits().get(0).relevanceScore() <= 1D);
+    }
+
+    @Test
+    void crossMaterialRetrievalPreservesMaterialTitlePerHit() {
+        qdrant.setEnabled(false);
+        StudyMaterial m1 = new StudyMaterial();
+        m1.setId(42L);
+        m1.setUserId(USER_ID);
+        m1.setTitle("生物必修1");
+        StudyMaterial m2 = new StudyMaterial();
+        m2.setId(43L);
+        m2.setUserId(USER_ID);
+        m2.setTitle("生物必修2");
+        when(materials.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(m1, m2));
+
+        MaterialSegment segA = segment(10L, 1, "细胞膜由磷脂双分子层构成。");
+        segA.setMaterialId(42L);
+        MaterialSegment segB = segment(20L, 1, "DNA 双螺旋结构由沃森和克里克提出。");
+        segB.setMaterialId(43L);
+        when(segments.selectList(any())).thenReturn(List.of(segA, segB));
+
+        RetrievalResult result = service.retrieveAcrossMaterials(
+                USER_ID, List.of(42L, 43L), "DNA 双螺旋结构", 2, RetrievalService.STRATEGY_TEXT);
+
+        assertEquals(RetrievalService.MODE_TEXT, result.mode());
+        assertEquals(1, result.hits().size());
+        assertEquals(20L, result.hits().get(0).segment().segmentId());
+        assertEquals("生物必修2", result.hits().get(0).materialTitle());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"UNKNOWN", "MOCK", "OTHER_MODEL", "PENDING", "MISSING_VECTOR"})
     void incompatibleOrIncompleteIndexMetadataFallsBackBeforeVectorSearch(String issue) {

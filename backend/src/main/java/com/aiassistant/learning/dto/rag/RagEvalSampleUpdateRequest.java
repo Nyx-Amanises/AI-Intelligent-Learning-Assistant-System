@@ -47,4 +47,7 @@ public class RagEvalSampleUpdateRequest {
     /** 更新后的备注。 */
     @Size(max = 500, message = "备注不能超过500个字符")
     private String note;
+
+    /** 是否为有答案样本；false 表示无答案负样本。 */
+    private Boolean answerable;
 }

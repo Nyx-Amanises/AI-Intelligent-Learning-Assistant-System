@@ -23,8 +23,8 @@
             <strong>题集</strong>
             <MobileIcon name="next" :size="17" />
           </RouterLink>
-          <RouterLink to="/study-plan">
-            <strong>学习计划</strong>
+          <RouterLink to="/wrong-questions">
+            <strong>错题本</strong>
             <MobileIcon name="next" :size="17" />
           </RouterLink>
         </div>

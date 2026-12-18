@@ -34,8 +34,9 @@ public class SecurityAuditController {
             @RequestParam(defaultValue = "20") @Min(value = 1, message = "每页条数最小为1")
             @Max(value = 100, message = "每页条数最大为100") Long size,
             @RequestParam(required = false) String eventType,
-            @RequestParam(required = false) String result
+            @RequestParam(required = false) String result,
+            @RequestParam(required = false) String keyword
     ) {
-        return ApiResponse.success(securityAuditService.pageLogs(current, size, eventType, result));
+        return ApiResponse.success(securityAuditService.pageLogs(current, size, eventType, result, keyword));
     }
 }

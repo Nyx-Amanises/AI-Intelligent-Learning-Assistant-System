@@ -13,9 +13,12 @@ import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -38,6 +41,14 @@ public class RetrievalServiceImpl implements RetrievalService {
     private static final int OVERSAMPLE_FACTOR = 3;
     /** 最小候选数量，避免用户只要 1 条时召回池过小。 */
     private static final int MIN_OVERSAMPLE_LIMIT = 12;
+    /** Okapi BM25 词频饱和参数 k1。 */
+    private static final double BM25_K1 = 1.5D;
+    /** Okapi BM25 文档长度归一化参数 b。 */
+    private static final double BM25_B = 0.75D;
+    /** 倒数排名融合（RRF）平滑常数 k。 */
+    private static final double RRF_K = 60D;
+    /** 跨资料全库检索时最多覆盖的资料数量，防止单次全库扫描过大。 */
+    private static final int MAX_CROSS_MATERIALS = 30;
 
     /** 学习资料服务，用于校验资料是否属于当前用户。 */
     private final StudyMaterialService studyMaterialService;
@@ -136,6 +147,23 @@ public class RetrievalServiceImpl implements RetrievalService {
             return degradeAfterEmbedding(material, queryText, resolvedLimit,
                     "向量索引仍包含旧分块，请重新生成向量索引", embedding);
         }
+        List<RetrievalHit> hits;
+        if (STRATEGY_VECTOR_ONLY.equals(resolvedStrategy)) {
+            hits = vectorOnlyHits(candidates, resolvedLimit, Map.of(material.getId(), material.getTitle()));
+        } else if (STRATEGY_HYBRID_RRF.equals(resolvedStrategy)) {
+            List<MaterialSegment> fullSegments = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                    .eq(MaterialSegment::getMaterialId, materialId)
+                    .orderByAsc(MaterialSegment::getSegmentNo));
+            hits = fuseVectorAndBm25Rrf(
+                    queryText,
+                    candidates,
+                    fullSegments,
+                    resolvedLimit,
+                    Map.of(material.getId(), material.getTitle())
+            );
+        } else {
+            hits = rerankSegments(queryText, candidates, resolvedLimit, true, Map.of(material.getId(), material.getTitle()));
+        }
         return new RetrievalResult(
                 material.getId(),
                 material.getTitle(),
@@ -143,9 +171,133 @@ public class RetrievalServiceImpl implements RetrievalService {
                 false,
                 null,
                 embedding.mock(),
-                STRATEGY_VECTOR_ONLY.equals(resolvedStrategy)
-                        ? vectorOnlyHits(candidates, resolvedLimit)
-                        : rerankSegments(queryText, candidates, resolvedLimit, true),
+                hits,
+                resolvedStrategy,
+                embedding.modelName()
+        );
+    }
+
+    @Override
+    public RetrievalResult retrieveAcrossMaterials(
+            Long userId,
+            List<Long> materialIds,
+            String queryText,
+            Integer limit,
+            String strategy
+    ) {
+        if (!StringUtils.hasText(queryText)) {
+            throw new BusinessException("检索语句不能为空");
+        }
+        String resolvedStrategy = resolveStrategy(strategy);
+        int resolvedLimit = resolveLimit(limit);
+
+        List<Long> requestedIds = materialIds == null ? List.of()
+                : materialIds.stream().filter(id -> id != null && id > 0).distinct().toList();
+        if (requestedIds.size() == 1) {
+            return retrieve(userId, requestedIds.get(0), queryText, resolvedLimit, resolvedStrategy);
+        }
+
+        List<StudyMaterial> targetMaterials;
+        if (requestedIds.isEmpty()) {
+            targetMaterials = studyMaterialService.list(new LambdaQueryWrapper<StudyMaterial>()
+                    .eq(StudyMaterial::getUserId, userId)
+                    .eq(StudyMaterial::getParseStatus, "SUCCESS")
+                    .orderByDesc(StudyMaterial::getUpdatedAt)
+                    .last("limit " + MAX_CROSS_MATERIALS));
+        } else {
+            targetMaterials = studyMaterialService.list(new LambdaQueryWrapper<StudyMaterial>()
+                    .eq(StudyMaterial::getUserId, userId)
+                    .in(StudyMaterial::getId, requestedIds));
+            if (targetMaterials.size() != requestedIds.size()) {
+                throw new BusinessException(404, "部分指定的资料不存在或无权访问");
+            }
+        }
+        if (targetMaterials.isEmpty()) {
+            return new RetrievalResult(null, "全部个人资料", MODE_TEXT, false, null, false, List.of(), STRATEGY_TEXT);
+        }
+
+        List<Long> targetIds = targetMaterials.stream().map(StudyMaterial::getId).toList();
+        Map<Long, String> titleMap = new LinkedHashMap<>();
+        for (StudyMaterial material : targetMaterials) {
+            titleMap.put(material.getId(), material.getTitle());
+        }
+        String scopeTitle = requestedIds.isEmpty()
+                ? "全部个人资料（" + targetMaterials.size() + " 份）"
+                : "跨资料联合检索（" + targetMaterials.size() + " 份）";
+
+        if (STRATEGY_TEXT.equals(resolvedStrategy)) {
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit, false, null, false, null);
+        }
+        if (!isQdrantReady()) {
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
+                    true, "向量检索服务未启用，已改用跨资料 BM25 文本检索", false, null);
+        }
+
+        TextEmbeddingService.EmbeddingBatchResult embedding;
+        List<Double> queryVector;
+        try {
+            embedding = textEmbeddingService.embedTexts(List.of(queryText.trim()), null);
+            queryVector = embedding.vectors().stream()
+                    .findFirst()
+                    .orElseThrow(() -> new BusinessException("未生成检索向量"));
+        } catch (RuntimeException exception) {
+            log.warn("跨资料向量模型调用失败 reason={}", exception.getMessage());
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
+                    true, "向量模型调用失败，已改用跨资料 BM25 文本检索", false, null);
+        }
+
+        List<MaterialSegment> indexedMeta = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getEmbeddingStatus,
+                        MaterialSegment::getEmbeddingModel, MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId)
+                .in(MaterialSegment::getMaterialId, targetIds));
+        String invalidReason = validateIndex(indexedMeta, embedding);
+        if (invalidReason != null) {
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
+                    true, invalidReason + "，已改用跨资料 BM25 文本检索", embedding.mock(), embedding.modelName());
+        }
+
+        int candidateLimit = STRATEGY_VECTOR_ONLY.equals(resolvedStrategy)
+                ? resolvedLimit : Math.max(resolvedLimit * OVERSAMPLE_FACTOR, MIN_OVERSAMPLE_LIMIT);
+        List<RetrievedSegment> candidates;
+        try {
+            candidates = vectorStoreService.searchAcrossMaterials(userId, targetIds, queryVector, candidateLimit);
+        } catch (RuntimeException exception) {
+            log.warn("跨资料向量数据库查询失败 reason={}", exception.getMessage());
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
+                    true, "向量数据库查询失败，已改用跨资料 BM25 文本检索", embedding.mock(), embedding.modelName());
+        }
+        if (candidates.isEmpty()) {
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
+                    true, "目标资料尚未建立向量索引，已改用跨资料 BM25 文本检索", embedding.mock(), embedding.modelName());
+        }
+
+        Set<Long> currentSegmentIds = indexedMeta.stream().map(MaterialSegment::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        if (candidates.stream().anyMatch(candidate -> !currentSegmentIds.contains(candidate.segmentId()))) {
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
+                    true, "向量索引包含旧分块，已改用跨资料 BM25 文本检索", embedding.mock(), embedding.modelName());
+        }
+
+        List<RetrievalHit> hits;
+        if (STRATEGY_VECTOR_ONLY.equals(resolvedStrategy)) {
+            hits = vectorOnlyHits(candidates, resolvedLimit, titleMap);
+        } else if (STRATEGY_HYBRID_RRF.equals(resolvedStrategy)) {
+            List<MaterialSegment> fullSegments = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                    .in(MaterialSegment::getMaterialId, targetIds)
+                    .orderByAsc(MaterialSegment::getMaterialId)
+                    .orderByAsc(MaterialSegment::getSegmentNo));
+            hits = fuseVectorAndBm25Rrf(queryText, candidates, fullSegments, resolvedLimit, titleMap);
+        } else {
+            hits = rerankSegments(queryText, candidates, resolvedLimit, true, titleMap);
+        }
+        return new RetrievalResult(
+                null,
+                scopeTitle,
+                MODE_VECTOR,
+                false,
+                null,
+                embedding.mock(),
+                hits,
                 resolvedStrategy,
                 embedding.modelName()
         );
@@ -180,22 +332,244 @@ public class RetrievalServiceImpl implements RetrievalService {
 
     private String resolveStrategy(String strategy) {
         String resolved = StringUtils.hasText(strategy) ? strategy.trim().toUpperCase(Locale.ROOT) : STRATEGY_VECTOR_RERANK;
-        if (!Set.of(STRATEGY_TEXT, STRATEGY_VECTOR_ONLY, STRATEGY_VECTOR_RERANK).contains(resolved)) {
-            throw new BusinessException("不支持的检索方案，请选择文本检索、纯向量检索或向量加重排");
+        if (!Set.of(STRATEGY_TEXT, STRATEGY_VECTOR_ONLY, STRATEGY_VECTOR_RERANK, STRATEGY_HYBRID_RRF).contains(resolved)) {
+            throw new BusinessException("不支持的检索方案，请选择文本检索、纯向量检索、向量加重排或 BM25+RRF 混合检索");
         }
         return resolved;
     }
 
     /** 纯向量方案的排序仅取向量分数，不计算或混入词面分。 */
-    private List<RetrievalHit> vectorOnlyHits(List<RetrievedSegment> candidates, int limit) {
+    private List<RetrievalHit> vectorOnlyHits(List<RetrievedSegment> candidates, int limit, Map<Long, String> titleMap) {
         return candidates.stream()
                 .map(segment -> {
                     double score = segment.score() == null ? 0D : segment.score();
-                    return new RetrievalHit(segment, score, 0D, score);
+                    String title = segment.materialId() == null ? null : titleMap.get(segment.materialId());
+                    return new RetrievalHit(segment, score, 0D, score, title);
                 })
                 .sorted(Comparator.comparingDouble(RetrievalHit::relevanceScore).reversed())
                 .limit(limit)
                 .toList();
+    }
+
+    /**
+     * BM25 + 向量双路倒数排名融合（Reciprocal Rank Fusion, k = 60）。
+     *
+     * <p>第一路使用 Qdrant 语义召回排名，第二路对全部分段执行 Okapi BM25 词面排序，
+     * 通过 {@code RRF(d) = 1/(k + r_vec) + 1/(k + r_bm25)} 融合并归一化到 [0, 1] 区间，
+     * 既不依赖手工魔数权重，又能同时兼顾精确术语与语义同义召回。</p>
+     */
+    private List<RetrievalHit> fuseVectorAndBm25Rrf(
+            String queryText,
+            List<RetrievedSegment> vectorCandidates,
+            List<MaterialSegment> allSegments,
+            int limit,
+            Map<Long, String> titleMap
+    ) {
+        String normalizedQuery = normalizeForComparison(queryText);
+        List<String> terms = StringUtils.hasText(normalizedQuery)
+                ? buildLexicalTerms(queryText, normalizedQuery)
+                : List.of();
+
+        Map<Long, RetrievedSegment> segmentById = new LinkedHashMap<>();
+        Map<Long, Integer> vectorRankById = new HashMap<>();
+        Map<Long, Double> vectorScoreById = new HashMap<>();
+
+        List<RetrievedSegment> sortedVector = vectorCandidates.stream()
+                .sorted(Comparator.comparingDouble((RetrievedSegment s) -> s.score() == null ? 0D : s.score()).reversed())
+                .toList();
+        for (int i = 0; i < sortedVector.size(); i++) {
+            RetrievedSegment seg = sortedVector.get(i);
+            if (seg.segmentId() == null) continue;
+            segmentById.putIfAbsent(seg.segmentId(), seg);
+            vectorRankById.putIfAbsent(seg.segmentId(), i + 1);
+            vectorScoreById.putIfAbsent(seg.segmentId(), seg.score() == null ? 0D : seg.score());
+        }
+
+        List<RetrievedSegment> bm25Pool = allSegments.stream()
+                .map(seg -> new RetrievedSegment(
+                        seg.getId(),
+                        seg.getMaterialId(),
+                        seg.getSegmentNo(),
+                        seg.getPageNo(),
+                        seg.getSectionTitle(),
+                        seg.getContentText(),
+                        seg.getKeywords(),
+                        null
+                ))
+                .toList();
+        // 兼容单元测试仅 mock 向量候选而未额外填充全量分段的情况。
+        if (bm25Pool.isEmpty()) {
+            bm25Pool = sortedVector;
+        }
+        Map<Long, Double> bm25Scores = computeBm25Scores(bm25Pool, terms);
+        double maxBm25 = bm25Scores.values().stream().mapToDouble(Double::doubleValue).max().orElse(0D);
+        int bm25Limit = Math.max(limit * OVERSAMPLE_FACTOR, MIN_OVERSAMPLE_LIMIT);
+        List<RetrievedSegment> bm25Ranked = bm25Pool.stream()
+                .filter(seg -> seg.segmentId() != null && bm25Scores.getOrDefault(seg.segmentId(), 0D) > 0D)
+                .sorted(Comparator.comparingDouble(
+                        (RetrievedSegment seg) -> bm25Scores.getOrDefault(seg.segmentId(), 0D)).reversed())
+                .limit(bm25Limit)
+                .toList();
+
+        Map<Long, Integer> bm25RankById = new HashMap<>();
+        for (int i = 0; i < bm25Ranked.size(); i++) {
+            RetrievedSegment seg = bm25Ranked.get(i);
+            segmentById.putIfAbsent(seg.segmentId(), seg);
+            bm25RankById.putIfAbsent(seg.segmentId(), i + 1);
+        }
+
+        double maxPossibleRrf = 2.0D / (RRF_K + 1.0D);
+        List<RankedSegment> fused = new ArrayList<>(segmentById.size());
+        int idx = 0;
+        for (Map.Entry<Long, RetrievedSegment> entry : segmentById.entrySet()) {
+            Long segId = entry.getKey();
+            RetrievedSegment seg = entry.getValue();
+            Integer vecRank = vectorRankById.get(segId);
+            Integer bm25Rank = bm25RankById.get(segId);
+            double rrf = (vecRank == null ? 0D : 1.0D / (RRF_K + vecRank))
+                    + (bm25Rank == null ? 0D : 1.0D / (RRF_K + bm25Rank));
+            double normalizedRrf = rrf / maxPossibleRrf;
+            Double semScore = vectorScoreById.get(segId);
+            double rawBm25 = bm25Scores.getOrDefault(segId, 0D);
+            double normLexical = maxBm25 > 0D ? Math.min(1D, rawBm25 / maxBm25) : 0D;
+            String title = seg.materialId() == null ? null : titleMap.get(seg.materialId());
+            fused.add(new RankedSegment(new RetrievalHit(seg, semScore, normLexical, normalizedRrf, title), idx++));
+        }
+
+        return fused.stream()
+                .sorted(Comparator
+                        .comparingDouble((RankedSegment r) -> r.hit().relevanceScore()).reversed()
+                        .thenComparingInt(RankedSegment::originalIndex))
+                .map(RankedSegment::hit)
+                .limit(limit)
+                .toList();
+    }
+
+    /**
+     * 计算标准 Okapi BM25 词面相关性分数（k1 = 1.5, b = 0.75）。
+     */
+    private Map<Long, Double> computeBm25Scores(List<RetrievedSegment> documents, List<String> terms) {
+        Map<Long, Double> scores = new HashMap<>();
+        if (documents == null || documents.isEmpty() || terms == null || terms.isEmpty()) {
+            return scores;
+        }
+        int totalDocs = documents.size();
+        List<String> normalizedDocs = new ArrayList<>(totalDocs);
+        double totalDocLength = 0D;
+        for (RetrievedSegment doc : documents) {
+            String combined = normalizeForComparison(
+                    (doc.sectionTitle() == null ? "" : doc.sectionTitle() + " ")
+                            + (doc.contentText() == null ? "" : doc.contentText())
+            );
+            normalizedDocs.add(combined);
+            totalDocLength += Math.max(1, combined.length());
+        }
+        double avgDocLen = totalDocLength / totalDocs;
+
+        Map<String, Integer> docFreq = new HashMap<>();
+        for (String term : terms) {
+            int df = 0;
+            for (String docText : normalizedDocs) {
+                if (docText.contains(term)) {
+                    df++;
+                }
+            }
+            if (df > 0) {
+                docFreq.put(term, df);
+            }
+        }
+        if (docFreq.isEmpty()) {
+            return scores;
+        }
+
+        for (int i = 0; i < totalDocs; i++) {
+            RetrievedSegment doc = documents.get(i);
+            if (doc.segmentId() == null) continue;
+            String docText = normalizedDocs.get(i);
+            double dl = Math.max(1, docText.length());
+            double score = 0D;
+            for (Map.Entry<String, Integer> termEntry : docFreq.entrySet()) {
+                String term = termEntry.getKey();
+                int tf = countOccurrences(docText, term);
+                if (tf <= 0) continue;
+                int df = termEntry.getValue();
+                double idf = Math.log(1.0D + (totalDocs - df + 0.5D) / (df + 0.5D));
+                double denom = tf + BM25_K1 * (1.0D - BM25_B + BM25_B * (dl / avgDocLen));
+                score += idf * ((tf * (BM25_K1 + 1.0D)) / denom);
+            }
+            scores.put(doc.segmentId(), score);
+        }
+        return scores;
+    }
+
+    private int countOccurrences(String text, String term) {
+        if (!StringUtils.hasText(text) || !StringUtils.hasText(term)) {
+            return 0;
+        }
+        int count = 0;
+        int fromIndex = 0;
+        while ((fromIndex = text.indexOf(term, fromIndex)) >= 0) {
+            count++;
+            fromIndex += term.length();
+        }
+        return count;
+    }
+
+    private RetrievalResult retrieveTextAcrossMaterials(
+            List<Long> targetIds,
+            Map<Long, String> titleMap,
+            String scopeTitle,
+            String queryText,
+            int limit,
+            boolean degraded,
+            String reason,
+            boolean mockEmbedding,
+            String embeddingModel
+    ) {
+        List<MaterialSegment> segments = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                .in(MaterialSegment::getMaterialId, targetIds)
+                .orderByAsc(MaterialSegment::getMaterialId)
+                .orderByAsc(MaterialSegment::getSegmentNo));
+        List<RetrievedSegment> candidates = segments.stream()
+                .map(segment -> new RetrievedSegment(
+                        segment.getId(),
+                        segment.getMaterialId(),
+                        segment.getSegmentNo(),
+                        segment.getPageNo(),
+                        segment.getSectionTitle(),
+                        segment.getContentText(),
+                        segment.getKeywords(),
+                        0D
+                ))
+                .toList();
+        String normalizedQuery = normalizeForComparison(queryText);
+        List<String> terms = StringUtils.hasText(normalizedQuery)
+                ? buildLexicalTerms(queryText, normalizedQuery)
+                : List.of();
+        Map<Long, Double> bm25Scores = computeBm25Scores(candidates, terms);
+        double maxBm25 = bm25Scores.values().stream().mapToDouble(Double::doubleValue).max().orElse(0D);
+        List<RetrievalHit> hits = candidates.stream()
+                .map(seg -> {
+                    double raw = seg.segmentId() == null ? 0D : bm25Scores.getOrDefault(seg.segmentId(), 0D);
+                    double norm = maxBm25 > 0D ? Math.min(1D, raw / maxBm25) : 0D;
+                    String title = seg.materialId() == null ? null : titleMap.get(seg.materialId());
+                    return new RetrievalHit(seg, null, norm, norm, title);
+                })
+                .filter(hit -> hit.relevanceScore() > 0D)
+                .sorted(Comparator.comparingDouble(RetrievalHit::relevanceScore).reversed())
+                .limit(limit)
+                .toList();
+        return new RetrievalResult(
+                null,
+                scopeTitle,
+                MODE_TEXT,
+                degraded,
+                reason,
+                mockEmbedding,
+                hits,
+                STRATEGY_TEXT,
+                embeddingModel
+        );
     }
 
     /**
@@ -236,6 +610,7 @@ public class RetrievalServiceImpl implements RetrievalService {
         List<RetrievedSegment> candidates = segments.stream()
                 .map(segment -> new RetrievedSegment(
                         segment.getId(),
+                        segment.getMaterialId(),
                         segment.getSegmentNo(),
                         segment.getPageNo(),
                         segment.getSectionTitle(),
@@ -251,7 +626,7 @@ public class RetrievalServiceImpl implements RetrievalService {
                 degraded,
                 reason,
                 false,
-                rerankSegments(queryText, candidates, limit, false),
+                rerankSegments(queryText, candidates, limit, false, Map.of(material.getId(), material.getTitle())),
                 STRATEGY_TEXT
         );
     }
@@ -279,7 +654,8 @@ public class RetrievalServiceImpl implements RetrievalService {
             String queryText,
             List<RetrievedSegment> candidates,
             int limit,
-            boolean hasSemanticScore
+            boolean hasSemanticScore,
+            Map<Long, String> titleMap
     ) {
         if (candidates == null || candidates.isEmpty()) {
             return List.of();
@@ -303,8 +679,9 @@ public class RetrievalServiceImpl implements RetrievalService {
             double exactBoost = StringUtils.hasText(normalizedQuery) && normalizedContent.contains(normalizedQuery) ? 0.18D : 0D;
             double finalScore = (semanticScore == null ? 0D : semanticScore) * 0.72D
                     + lexicalScore * 0.90D + titleBoost + exactBoost;
+            String title = candidate.materialId() == null ? null : titleMap.get(candidate.materialId());
             rankedSegments.add(new RankedSegment(
-                    new RetrievalHit(candidate, semanticScore, lexicalScore, finalScore), index));
+                    new RetrievalHit(candidate, semanticScore, lexicalScore, finalScore, title), index));
         }
 
         return rankedSegments.stream()

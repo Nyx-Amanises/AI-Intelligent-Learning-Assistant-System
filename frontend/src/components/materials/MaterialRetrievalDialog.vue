@@ -9,8 +9,16 @@
   >
     <div class="material-library-form">
       <div class="material-library-form__grid">
-        <el-form-item label="资料">
-          <el-input :model-value="retrievalForm.materialTitle" disabled />
+        <el-form-item label="检索范围">
+          <el-select v-model="retrievalForm.scope" class="material-library-form__full">
+            <el-option :label="`当前资料：${retrievalForm.materialTitle}`" value="SINGLE" />
+            <el-option label="跨资料联合检索（全部已解析个人资料）" value="ALL" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="检索策略">
+          <el-select v-model="retrievalForm.strategy" class="material-library-form__full">
+            <el-option v-for="(label, key) in RAG_STRATEGY_LABELS" :key="key" :label="label" :value="key" />
+          </el-select>
         </el-form-item>
         <el-form-item label="返回几个片段">
           <el-input-number v-model="retrievalForm.limit" :min="1" :max="10" class="material-library-form__full" />
@@ -57,6 +65,9 @@
           <div class="summary-history-card__top">
             <div>
               <div class="section-card__title">
+                <span v-if="segment.materialTitle && retrievalForm.scope === 'ALL'" class="workspace-chip" style="margin-right: 6px">{{
+                  segment.materialTitle
+                }}</span>
                 {{ segment.sectionTitle || `第 ${segment.segmentNo || '--'} 段` }}
               </div>
               <div class="section-card__meta">
@@ -77,7 +88,12 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { previewMaterialRetrievalApi, type RetrievalPreviewPayload } from '@/api/modules/ai'
+import {
+  previewAcrossMaterialsRetrievalApi,
+  previewMaterialRetrievalApi,
+  type RetrievalPreviewPayload
+} from '@/api/modules/ai'
+import { RAG_STRATEGY_LABELS, type RagRetrievalStrategy } from '@/api/modules/ragEval'
 import type { MaterialPageItem } from '@/api/modules/material'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatSegmentMeta } from '@/utils/format'
@@ -98,6 +114,8 @@ const retrievalError = ref('')
 const retrievalForm = reactive({
   materialId: 0,
   materialTitle: '',
+  scope: 'SINGLE' as 'SINGLE' | 'ALL',
+  strategy: 'HYBRID_RRF' as RagRetrievalStrategy,
   queryText: '',
   limit: 3
 })
@@ -110,6 +128,8 @@ watch(
     retrievalError.value = ''
     retrievalForm.materialId = row.id
     retrievalForm.materialTitle = row.title
+    retrievalForm.scope = 'SINGLE'
+    retrievalForm.strategy = 'HYBRID_RRF'
     retrievalForm.queryText = ''
     retrievalForm.limit = 3
   },
@@ -117,7 +137,7 @@ watch(
 )
 
 const runRetrievalPreview = async () => {
-  if (!retrievalForm.materialId) {
+  if (retrievalForm.scope === 'SINGLE' && !retrievalForm.materialId) {
     ElMessage.warning('请先选择资料')
     return
   }
@@ -128,10 +148,18 @@ const runRetrievalPreview = async () => {
   retrievalLoading.value = true
   retrievalError.value = ''
   try {
-    const res = await previewMaterialRetrievalApi(retrievalForm.materialId, {
-      queryText: retrievalForm.queryText.trim(),
-      limit: retrievalForm.limit
-    })
+    const res =
+      retrievalForm.scope === 'ALL'
+        ? await previewAcrossMaterialsRetrievalApi({
+            queryText: retrievalForm.queryText.trim(),
+            limit: retrievalForm.limit,
+            strategy: retrievalForm.strategy
+          })
+        : await previewMaterialRetrievalApi(retrievalForm.materialId, {
+            queryText: retrievalForm.queryText.trim(),
+            limit: retrievalForm.limit,
+            strategy: retrievalForm.strategy
+          })
     retrievalResult.value = res.data.data as RetrievalPreviewPayload
     if (!retrievalResult.value.segments.length) {
       ElMessage.info('没有找到相关片段，换个更具体的问法试试')

@@ -189,6 +189,7 @@
       :error="runError"
       :pending-run-id="pendingRunId"
       @retry="loadRun"
+      @generation-evaluated="handleGenerationEvaluated"
     />
 
     <RagDatasetDialog
@@ -243,12 +244,14 @@ import {
   type RagEvalDatasetPagePayload,
   type RagEvalRun,
   type RagEvalRunPagePayload,
-  type RagEvalSample
+  type RagEvalSample,
+  type RagGenerationEval
 } from '@/api/modules/ragEval'
 import { useAutoListQuery } from '@/composables/useAutoListQuery'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime } from '@/utils/format'
+import { formatRunStatus } from '@/components/rag/ragEvalHelpers'
 import AppIcon from '@/components/AppIcon.vue'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -282,6 +285,9 @@ const runLoading = ref(false)
 const runError = ref('')
 const pendingRunId = ref<number | null>(null)
 let viewDisposed = false
+let runPollTimer: ReturnType<typeof setTimeout> | null = null
+let pollingRunId: number | null = null
+const RUN_POLL_INTERVAL_MS = 1500
 
 const datasetLoading = ref(false)
 const datasetError = ref('')
@@ -339,7 +345,70 @@ const clearComparisonSelection = () => {
   comparisonRequest.invalidate()
 }
 
+const stopRunPolling = () => {
+  if (runPollTimer !== null) {
+    clearTimeout(runPollTimer)
+    runPollTimer = null
+  }
+  pollingRunId = null
+}
+
+const syncRunHistoryEntry = (updated: RagEvalRun) => {
+  const index = runHistory.value.findIndex((item) => item.id === updated.id)
+  if (index >= 0) {
+    runHistory.value[index] = {
+      ...runHistory.value[index],
+      status: updated.status,
+      evaluatedSamples: updated.evaluatedSamples,
+      failedSamples: updated.failedSamples,
+      mrr: updated.mrr,
+      mockEmbedding: updated.mockEmbedding,
+      degradedSamples: updated.degradedSamples,
+      finishedAt: updated.finishedAt
+    }
+  }
+}
+
+const scheduleRunPoll = (datasetId: number, runId: number) => {
+  stopRunPolling()
+  pollingRunId = runId
+  runPollTimer = setTimeout(() => {
+    void pollRunStatus(datasetId, runId)
+  }, RUN_POLL_INTERVAL_MS)
+}
+
+const pollRunStatus = async (datasetId: number, runId: number) => {
+  if (viewDisposed || pollingRunId !== runId || selectedDataset.value?.id !== datasetId) return
+  try {
+    const res = await getRagEvalRunApi(runId)
+    if (viewDisposed || pollingRunId !== runId || selectedDataset.value?.id !== datasetId) return
+    const fresh = res.data.data as RagEvalRun
+    if (fresh.datasetId !== datasetId) {
+      stopRunPolling()
+      return
+    }
+    lastRun.value = fresh
+    syncRunHistoryEntry(fresh)
+    if (fresh.status === 'RUNNING') {
+      scheduleRunPoll(datasetId, runId)
+      return
+    }
+    stopRunPolling()
+    if (fresh.status === 'FAILED') {
+      ElMessage.warning(`评测运行已结束：${formatRunStatus(fresh.status)}`)
+    } else {
+      ElMessage.success(`评测运行已完成：${formatRunStatus(fresh.status)}`)
+    }
+    await Promise.all([loadDatasets(), loadRunHistory()])
+  } catch {
+    if (!viewDisposed && pollingRunId === runId && selectedDataset.value?.id === datasetId) {
+      scheduleRunPoll(datasetId, runId)
+    }
+  }
+}
+
 const resetSelectedDataset = (dataset: RagEvalDataset | null) => {
+  stopRunPolling()
   selectedDataset.value = dataset
   samples.value = []
   sampleError.value = ''
@@ -570,12 +639,18 @@ const handleRunCompleted = async (dataset: RagEvalDataset, result: RagEvalRun) =
     pendingRunId.value = result.id
     runHistoryPage.current = 1
     await loadRunHistory()
+    if (result.status === 'RUNNING') {
+      scheduleRunPoll(dataset.id, result.id)
+    } else {
+      stopRunPolling()
+    }
   }
 }
 
 const loadRun = async (runId: number) => {
   const datasetId = selectedDataset.value?.id
   if (!datasetId) return
+  stopRunPolling()
   const requestId = runRequest.begin()
   pendingRunId.value = runId
   runLoading.value = true
@@ -587,10 +662,19 @@ const loadRun = async (runId: number) => {
     const result = res.data.data as RagEvalRun
     if (result.datasetId !== datasetId) throw new Error('这次运行不属于当前评测集')
     lastRun.value = result
+    if (result.status === 'RUNNING') {
+      scheduleRunPoll(datasetId, result.id)
+    }
   } catch (error) {
     if (!viewDisposed && runRequest.isLatest(requestId)) runError.value = getErrorMessage(error, '加载评测结果失败')
   } finally {
     if (runRequest.isLatest(requestId)) runLoading.value = false
+  }
+}
+
+const handleGenerationEvaluated = (runId: number, evalResult: RagGenerationEval) => {
+  if (lastRun.value?.id === runId) {
+    lastRun.value = { ...lastRun.value, generationEval: evalResult }
   }
 }
 
@@ -619,6 +703,7 @@ void loadDatasets()
 
 onUnmounted(() => {
   viewDisposed = true
+  stopRunPolling()
   datasetRequest.invalidate()
   sampleRequest.invalidate()
   runHistoryRequest.invalidate()

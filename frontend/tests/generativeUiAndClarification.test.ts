@@ -6,7 +6,6 @@ import AssistantGenerativeCards from '@/components/assistant/AssistantGenerative
 const mocks = vi.hoisted(() => ({
   importResource: vi.fn(),
   submitCheckin: vi.fn(),
-  updatePlanTask: vi.fn(),
   msgSuccess: vi.fn(),
   msgError: vi.fn()
 }))
@@ -28,10 +27,6 @@ vi.mock('@/api/modules/checkin', () => ({
   submitDailyCheckinApi: mocks.submitCheckin
 }))
 
-vi.mock('@/api/modules/studyPlan', () => ({
-  updateStudyPlanTaskStatusApi: mocks.updatePlanTask
-}))
-
 beforeEach(() => {
   mocks.importResource.mockResolvedValue({ data: { data: { materialId: 99 } } })
   mocks.submitCheckin.mockResolvedValue({
@@ -44,7 +39,6 @@ beforeEach(() => {
       }
     }
   })
-  mocks.updatePlanTask.mockResolvedValue({ data: { data: {} } })
 })
 
 describe('AssistantClarificationCard 结构化反问单选/多选卡片', () => {

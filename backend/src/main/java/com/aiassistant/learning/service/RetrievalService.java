@@ -16,6 +16,7 @@ public interface RetrievalService {
     String STRATEGY_TEXT = "TEXT";
     String STRATEGY_VECTOR_ONLY = "VECTOR_ONLY";
     String STRATEGY_VECTOR_RERANK = "VECTOR_RERANK";
+    String STRATEGY_HYBRID_RRF = "HYBRID_RRF";
 
     /**
      * 在指定资料范围内检索与问题最相关的分段，并返回检索方式、是否降级等信息。
@@ -36,6 +37,22 @@ public interface RetrievalService {
      * 返回值中的 strategy 记录实际执行方案，调用方另行保存请求方案以区分降级。
      */
     RetrievalResult retrieve(Long userId, Long materialId, String queryText, Integer limit, String strategy);
+
+    /**
+     * 跨多份个人资料联合检索（materialIds 为空时检索当前用户所有已解析资料）。
+     */
+    default RetrievalResult retrieveAcrossMaterials(
+            Long userId,
+            List<Long> materialIds,
+            String queryText,
+            Integer limit,
+            String strategy
+    ) {
+        if (materialIds != null && materialIds.size() == 1) {
+            return retrieve(userId, materialIds.get(0), queryText, limit, strategy);
+        }
+        throw new UnsupportedOperationException("跨资料联合检索尚未实现");
+    }
 
     /**
      * 在指定资料范围内检索与问题最相关的分段。
@@ -101,10 +118,20 @@ public interface RetrievalService {
             RetrievedSegment segment,
             /** 向量相似度；文本检索时为 null。 */
             Double semanticScore,
-            /** 词面覆盖分，问题中的词在分段里出现得越多越高。 */
+            /** 词面覆盖/BM25 得分，问题中的词在分段里出现得越多越高。 */
             double lexicalScore,
             /** 排序用的综合得分。 */
-            double relevanceScore
+            double relevanceScore,
+            /** 所属资料标题（跨资料检索时用于精确标注每条片段出处）。 */
+            String materialTitle
     ) {
+        public RetrievalHit(
+                RetrievedSegment segment,
+                Double semanticScore,
+                double lexicalScore,
+                double relevanceScore
+        ) {
+            this(segment, semanticScore, lexicalScore, relevanceScore, null);
+        }
     }
 }

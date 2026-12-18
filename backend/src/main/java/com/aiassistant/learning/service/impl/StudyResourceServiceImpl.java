@@ -55,9 +55,11 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class StudyResourceServiceImpl implements StudyResourceService {
@@ -279,6 +281,24 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         if (resourceMapper.updateStatus(resourceId, request.getStatus(), note, userId) != 1) {
             throw new BusinessException(409, "资源状态更新失败，请重试");
         }
+    }
+
+    @Override
+    public boolean verifyHostedFileAccess(Long userId, String slug) {
+        if (slug == null || !slug.matches("^[a-z0-9-]+$")) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        String status = resourceMapper.findStatusByHostedSlug(slug);
+        if (PUBLISHED.equals(status)) {
+            return true;
+        }
+        if (status != null && userId != null) {
+            SysUser user = userMapper.selectById(userId);
+            if (user != null && UserRoles.isAdmin(user) && Integer.valueOf(1).equals(user.getStatus())) {
+                return false;
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 
     @Override

@@ -136,11 +136,13 @@ public class StudyResourceController {
                 resourceService.adminUpload(UserContext.getCurrentUserId(), request, file, coverFile));
     }
 
+    @OptionalAuth
     @GetMapping("/files/{slug}/{filename:.+}")
     public ResponseEntity<Resource> hostedFile(@PathVariable String slug, @PathVariable String filename) {
         if (slug == null || !slug.matches(SLUG_PATTERN) || filename == null || !filename.matches(FILENAME_PATTERN)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        boolean publicPublished = resourceService.verifyHostedFileAccess(UserContext.getCurrentUserId(), slug);
         try {
             Path rootDir = Path.of(fileStorageProperties.getUploadDir(), "resources")
                     .toAbsolutePath()
@@ -151,9 +153,12 @@ public class StudyResourceController {
             }
             Resource resource = new UrlResource(target.toUri());
             MediaType mediaType = resolveHostedMediaType(filename);
+            CacheControl cacheControl = publicPublished
+                    ? CacheControl.maxAge(Duration.ofDays(30)).cachePublic()
+                    : CacheControl.noStore();
             return ResponseEntity.ok()
                     .contentType(mediaType)
-                    .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+                    .cacheControl(cacheControl)
                     .body(resource);
         } catch (MalformedURLException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found", ex);

@@ -41,7 +41,7 @@
               <span class="landing-title__accent">所学</span>
             </h1>
             <p class="landing-desc">
-              你的 AI 智能学习助手：基于你信赖的教材与讲义，提供 RAG 溯源问答、自动出题、错题复盘与学习计划支持。
+              你的 AI 智能学习助手：基于你信赖的教材与讲义，提供 RAG 溯源问答、自动出题、错题复盘与个人笔记支持。
             </p>
             <div class="landing-actions">
               <button type="button" class="landing-cta" @click="enterAuth('login')">
@@ -96,7 +96,7 @@
             </div>
 
             <div class="flow-source flow-source--4">
-              <span class="flow-source__badge flow-source__badge--amber">计划</span>
+              <span class="flow-source__badge flow-source__badge--amber">总结</span>
               <div class="flow-source__bars">
                 <i style="width: 66%" />
                 <i style="width: 60%" />
@@ -113,7 +113,7 @@
             </div>
             <div class="flow-pill flow-pill--3">
               <span>将薄弱点转化为</span>
-              <strong>每日计划</strong>
+              <strong>错题复盘</strong>
             </div>
 
             <div class="flow-hub">

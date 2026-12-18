@@ -221,7 +221,7 @@ const railEntries = computed<RailEntry[]>(() => {
           ]
         },
         {
-          title: '练习与计划',
+          title: '练习与复盘',
           column: 1,
           items: [
             {
@@ -244,13 +244,6 @@ const railEntries = computed<RailEntry[]>(() => {
               icon: 'wrong',
               to: '/wrong-questions',
               match: () => route.path === '/wrong-questions'
-            },
-            {
-              key: 'study-plan',
-              label: '学习计划',
-              icon: 'plan',
-              to: '/study-plan',
-              match: () => route.path === '/study-plan'
             }
           ]
         }
@@ -303,12 +296,12 @@ const railEntries = computed<RailEntry[]>(() => {
   if (userStore.isAdmin) {
     entries.push({
       key: 'ai',
-      label: 'AI 配置',
+      label: '系统管理',
       icon: 'config',
       to: { path: '/ai-config', query: { tab: 'usage' } },
       groups: [
         {
-          title: 'AI 管理中心',
+          title: 'AI 与检索',
           column: 0,
           items: [
             {
@@ -338,6 +331,26 @@ const railEntries = computed<RailEntry[]>(() => {
               icon: 'eval',
               to: '/rag-eval',
               match: () => route.path === '/rag-eval'
+            }
+          ]
+        },
+        {
+          title: '用户与安全',
+          column: 1,
+          items: [
+            {
+              key: 'admin-users',
+              label: '用户管理',
+              icon: 'user',
+              to: { path: '/admin/system', query: { tab: 'users' } },
+              match: () => route.path === '/admin/system' && route.query.tab !== 'audit'
+            },
+            {
+              key: 'admin-audit',
+              label: '安全审计日志',
+              icon: 'lock',
+              to: { path: '/admin/system', query: { tab: 'audit' } },
+              match: () => route.path === '/admin/system' && route.query.tab === 'audit'
             }
           ]
         }
@@ -393,7 +406,7 @@ const activeRailKey = computed(() => {
   if (path === '/resources' || path === '/dashboard') return 'home'
   if (['/materials', '/summary', '/notes'].includes(path) || isPracticePath(path)) return 'content'
   if (['/analytics', '/mastery'].includes(path)) return 'insight'
-  if (['/ai-config', '/rag-eval'].includes(path)) return 'ai'
+  if (['/ai-config', '/rag-eval', '/admin/system'].includes(path)) return 'ai'
   if (['/profile', '/ai-tasks'].includes(path)) return 'account'
   return ''
 })

@@ -145,6 +145,9 @@ const syncTitle = () => {
     const titles: Record<string, string> = { overview: '学习概览', calendar: '学习日历', details: '详细统计' }
     label = titles[String(route.query.view)] || '我的学习'
   }
+  if (route.path === '/admin/system') {
+    label = route.query.tab === 'audit' ? '安全审计日志' : '用户管理'
+  }
   document.title = label ? `${label} · ${APP_NAME}` : APP_NAME
 }
 watch(() => route.fullPath, syncTitle)

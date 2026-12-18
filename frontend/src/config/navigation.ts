@@ -30,8 +30,7 @@ export const homeItem: NavigationItem = { path: '/resources', label: '首页', i
 const practiceItems: NavigationItem[] = [
   { path: '/quiz', label: '题集', icon: 'quiz', keywords: '题集 出题 生成 练习题' },
   { path: '/practice', label: '练习记录', icon: 'practice', keywords: '练习 作答 成绩 交卷' },
-  { path: '/wrong-questions', label: '错题本', icon: 'wrong', keywords: '错题 复习 重做' },
-  { path: '/study-plan', label: '学习计划', icon: 'calendar', keywords: '备考 计划 打卡 考试 日历 每日任务 study plan' }
+  { path: '/wrong-questions', label: '错题本', icon: 'wrong', keywords: '错题 复习 重做' }
 ]
 
 export const isPracticePath = (path: string) => practiceItems.some((item) => item.path === path)
@@ -93,7 +92,15 @@ export const navigationSections: NavigationSection[] = [
       },
       { path: '/ai-config', label: 'AI 配置', icon: 'config', keywords: '模型 api key 向量 设置', adminOnly: true },
       { path: '/ai-tasks', label: '任务中心', icon: 'tasks', keywords: '任务 进度 重试' },
-      { path: '/rag-eval', label: '检索评测', icon: 'eval', keywords: 'rag 评测 召回', adminOnly: true }
+      { path: '/rag-eval', label: '检索评测', icon: 'eval', keywords: 'rag 评测 召回', adminOnly: true },
+      {
+        path: '/admin/system',
+        query: { tab: 'users' },
+        label: '用户与安全',
+        icon: 'lock',
+        keywords: '用户 管理 禁用 强制下线 安全 审计 日志 管理员',
+        adminOnly: true
+      }
     ]
   }
 ]

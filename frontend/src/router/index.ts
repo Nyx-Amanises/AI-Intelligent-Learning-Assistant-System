@@ -54,8 +54,6 @@ const router = createRouter({
         { path: '/quiz', name: 'quiz', component: () => import('@/views/QuizView.vue'), meta: { requiresAuth: true } },
         { path: '/practice', name: 'practice', component: () => import('@/views/PracticeView.vue'), meta: { requiresAuth: true } },
         { path: '/wrong-questions', name: 'wrong-questions', component: () => import('@/views/WrongQuestionView.vue'), meta: { requiresAuth: true } },
-        { path: '/review', redirect: '/wrong-questions' },
-        { path: '/study-plan', name: 'study-plan', component: () => import('@/views/StudyPlanView.vue'), meta: { requiresAuth: true } },
         { path: '/mastery', name: 'mastery', component: () => import('@/views/KnowledgeMasteryView.vue'), meta: { requiresAuth: true } },
         { path: '/analytics', name: 'analytics', component: () => import('@/views/LearningAnalyticsView.vue'), meta: { requiresAuth: true } },
         { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { requiresAuth: true } },
@@ -63,6 +61,12 @@ const router = createRouter({
           path: '/ai-config',
           name: 'ai-config',
           component: () => import('@/views/AiConfigView.vue'),
+          meta: { requiresAuth: true, requiresAdmin: true }
+        },
+        {
+          path: '/admin/system',
+          name: 'system-admin',
+          component: () => import('@/views/SystemAdminView.vue'),
           meta: { requiresAuth: true, requiresAdmin: true }
         }
       ]

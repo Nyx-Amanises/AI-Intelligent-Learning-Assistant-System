@@ -17,16 +17,11 @@ import com.aiassistant.learning.entity.AssistantSession;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.StudyCheckinService;
-import com.aiassistant.learning.service.StudyPlanService;
 import com.aiassistant.learning.service.StudyResourceService;
 import com.aiassistant.learning.service.assistant.tool.AppNavigateTool;
 import com.aiassistant.learning.service.assistant.tool.StudyCheckinTool;
-import com.aiassistant.learning.service.assistant.tool.StudyPlanTool;
 import com.aiassistant.learning.service.assistant.tool.StudyResourceActionTool;
 import com.aiassistant.learning.vo.checkin.DailyCheckinOverviewVO;
-import com.aiassistant.learning.vo.plan.StudyPlanSummaryVO;
-import com.aiassistant.learning.vo.plan.StudyPlanTaskVO;
-import com.aiassistant.learning.vo.plan.StudyPlanTodayOverviewVO;
 import com.aiassistant.learning.vo.resource.ResourceVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -144,20 +139,7 @@ class AssistantEcosystemAndClarificationTest {
     }
 
     @Test
-    void studyPlanAndNavigateToolsReturnStructuredPayloads() {
-        StudyPlanService planService = mock(StudyPlanService.class);
-        when(planService.getTodayOverview(7L, null, null)).thenReturn(StudyPlanTodayOverviewVO.builder()
-                .activePlan(StudyPlanSummaryVO.builder().id(3L).title("期末冲刺").daysRemaining(7).progressPercent(40).build())
-                .todayTotalTasks(2).todayCompletedTasks(1).streakDays(4)
-                .todayTasks(List.of(StudyPlanTaskVO.builder().id(101L).title("精读第 3 章").status("PENDING").estimatedMinutes(25).build()))
-                .build());
-
-        StudyPlanTool planTool = new StudyPlanTool(planService, objectMapper);
-        AssistantTool.ToolExecutionResult planRes = planTool.execute(new AssistantTool.ToolContext(
-                7L, new AssistantSession(), "看看今天的学习计划", null, AssistantStructuredIntent.empty()));
-        assertEquals("SUCCESS", planRes.status());
-        assertTrue(planRes.toolResultJson().contains("精读第 3 章"));
-
+    void navigateToolReturnsAllowlistedTargetsAndBlocksAdminRoutes() {
         AppNavigateTool navTool = new AppNavigateTool(objectMapper);
         AssistantTool.ToolExecutionResult navRes = navTool.execute(new AssistantTool.ToolContext(
                 7L, new AssistantSession(), "打开错题本", null, AssistantStructuredIntent.empty()));

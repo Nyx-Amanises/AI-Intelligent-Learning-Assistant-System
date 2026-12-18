@@ -9,6 +9,7 @@ import com.aiassistant.learning.dto.rag.RagEvalRunRequest;
 import com.aiassistant.learning.dto.rag.RagEvalRunPageQuery;
 import com.aiassistant.learning.dto.rag.RagEvalSampleBatchCreateRequest;
 import com.aiassistant.learning.dto.rag.RagEvalSampleUpdateRequest;
+import com.aiassistant.learning.dto.rag.RagGenerationEvalRequest;
 import com.aiassistant.learning.service.RagEvalService;
 import com.aiassistant.learning.vo.page.PageVO;
 import com.aiassistant.learning.vo.rag.CmrcImportResultVO;
@@ -16,6 +17,7 @@ import com.aiassistant.learning.vo.rag.RagEvalDatasetVO;
 import com.aiassistant.learning.vo.rag.RagEvalRunVO;
 import com.aiassistant.learning.vo.rag.RagEvalComparisonVO;
 import com.aiassistant.learning.vo.rag.RagEvalSampleVO;
+import com.aiassistant.learning.vo.rag.RagGenerationEvalVO;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.MediaType;
@@ -168,14 +170,22 @@ public class RagEvalController {
 
     /**
      * 运行一次评测集，按样本逐条调用 RAG 检索并计算命中率、召回率、MRR 等指标。
+     *
+     * <p>传入 {@code async=true} 时在短事务内完成参数快照并立即返回 RUNNING 状态记录，
+     * 逐样本检索评测在后台线程池异步推进，前端通过 {@code GET /runs/{runId}} 轮询实时进度。</p>
      */
     @PostMapping("/datasets/{datasetId}/runs")
     public ApiResponse<RagEvalRunVO> runDataset(
             @PathVariable Long datasetId,
+            @RequestParam(defaultValue = "false") boolean async,
             @Valid @RequestBody(required = false) RagEvalRunRequest request
     ) {
         Long userId = UserContext.getCurrentUserId();
         RagEvalRunRequest resolvedRequest = request == null ? new RagEvalRunRequest() : request;
+        if (async) {
+            return ApiResponse.success("评测任务已提交，正在后台运行",
+                    ragEvalService.submitDatasetRun(userId, datasetId, resolvedRequest));
+        }
         return ApiResponse.success("评测运行完成", ragEvalService.runDataset(userId, datasetId, resolvedRequest));
     }
 
@@ -186,5 +196,19 @@ public class RagEvalController {
     public ApiResponse<RagEvalRunVO> getRun(@PathVariable Long runId) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success(ragEvalService.getRun(userId, runId));
+    }
+
+    /**
+     * 对已完成的评测运行执行生成端质量抽检（类 RAGAs：忠实度、相关性、引用支持度与拒答率）。
+     */
+    @PostMapping("/runs/{runId}/generation-eval")
+    public ApiResponse<RagGenerationEvalVO> evaluateRunGeneration(
+            @PathVariable Long runId,
+            @Valid @RequestBody(required = false) RagGenerationEvalRequest request
+    ) {
+        Long userId = UserContext.getCurrentUserId();
+        Integer sampleLimit = request == null ? null : request.getSampleLimit();
+        return ApiResponse.success("生成端质量抽检已完成",
+                ragEvalService.evaluateRunGeneration(userId, runId, sampleLimit));
     }
 }

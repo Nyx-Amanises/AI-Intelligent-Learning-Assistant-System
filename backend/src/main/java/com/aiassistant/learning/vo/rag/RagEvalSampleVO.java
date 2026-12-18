@@ -48,6 +48,9 @@ public class RagEvalSampleVO {
     /** 样本备注。 */
     private String note;
 
+    /** 是否为有答案样本；false 表示无答案负样本。 */
+    private Boolean answerable;
+
     /** 样本创建时间。 */
     private LocalDateTime createdAt;
 }

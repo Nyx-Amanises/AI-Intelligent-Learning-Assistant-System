@@ -106,16 +106,18 @@ export interface EmbeddingTaskPayload {
 
 export interface RetrievalPreviewSegment {
   segmentId: number
+  materialId?: number
+  materialTitle?: string
   segmentNo?: number
   pageNo?: number
   sectionTitle?: string
   contentText?: string
   keywords?: string
-  /** 综合得分（向量相似度与词面匹配加权）。 */
+  /** 综合得分（向量相似度与词面匹配加权 / RRF 融合分）。 */
   score?: number
   /** 向量相似度；文本检索时为空。 */
   semanticScore?: number | null
-  /** 词面覆盖分。 */
+  /** 词面覆盖/BM25 分。 */
   lexicalScore?: number
 }
 
@@ -161,6 +163,21 @@ export const submitEmbeddingTaskApi = (materialId: number, data: EmbeddingTaskPa
 
 export const previewMaterialRetrievalApi = (materialId: number, params: Record<string, unknown>) =>
   http.get(`/rag/material/${materialId}/retrieve-preview`, { params })
+
+export const previewAcrossMaterialsRetrievalApi = (params: {
+  materialIds?: number[]
+  queryText: string
+  limit?: number
+  strategy?: string
+}) =>
+  http.get('/rag/retrieve-preview', {
+    params: {
+      materialIds: params.materialIds?.length ? params.materialIds.join(',') : undefined,
+      queryText: params.queryText,
+      limit: params.limit,
+      strategy: params.strategy
+    }
+  })
 
 export const getAiTaskPageApi = (params: Record<string, unknown>) => http.get('/ai/tasks/page', { params })
 

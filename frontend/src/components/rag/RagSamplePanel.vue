@@ -39,7 +39,10 @@
           <div class="rag-sample-card__head">
             <div>
               <strong>{{ sample.queryText }}</strong>
-              <span>#{{ sample.id }} · {{ sample.tag || '未分类' }} · 难度 {{ sample.difficulty || 3 }}</span>
+              <span
+                >#{{ sample.id }} · {{ sample.answerable === false ? '无答案负样本' : '有答案样本' }} ·
+                {{ sample.tag || '未分类' }} · 难度 {{ sample.difficulty || 3 }}</span
+              >
             </div>
             <div class="workspace-action-row workspace-action-row--fit">
               <el-button link type="primary" @click="emit('edit-sample', sample)">编辑</el-button>
@@ -47,8 +50,13 @@
             </div>
           </div>
           <div class="rag-sample-card__meta">
-            <span>标准段落：{{ formatNumberList(sample.expectedSegmentIds) }}</span>
-            <span>标准页码：{{ formatNumberList(sample.expectedPageNos) }}</span>
+            <template v-if="sample.answerable === false">
+              <span>期望行为：触发依据不足拒答提示（不计入 Hit@K / MRR）</span>
+            </template>
+            <template v-else>
+              <span>标准段落：{{ formatNumberList(sample.expectedSegmentIds) }}</span>
+              <span>标准页码：{{ formatNumberList(sample.expectedPageNos) }}</span>
+            </template>
             <span>关键词：{{ sample.expectedKeywords || '未填写' }}</span>
           </div>
           <p v-if="sample.note" class="rag-sample-card__note">{{ sample.note }}</p>

@@ -68,6 +68,15 @@ public class RagEvalRunVO {
     /** 平均检索耗时，单位毫秒。 */
     private Double avgLatencyMs;
 
+    /** 无答案负样本数量。 */
+    private Integer unanswerableSamples;
+
+    /** 无答案负样本的依据不足提示触发率（0-1）。 */
+    private Double insufficientEvidenceRate;
+
+    /** 生成端质量抽检（类 RAGAs）结果。 */
+    private RagGenerationEvalVO generationEval;
+
     /** 运行级错误信息，通常用于提示部分样本失败。 */
     private String errorMessage;
 

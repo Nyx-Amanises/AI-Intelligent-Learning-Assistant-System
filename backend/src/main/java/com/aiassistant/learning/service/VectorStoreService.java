@@ -28,6 +28,21 @@ public interface VectorStoreService {
     List<RetrievedSegment> searchMaterialSegments(Long userId, Long materialId, List<Double> queryVector, int limit);
 
     /**
+     * 跨多份资料联合召回相似资料切片（materialIds 为空时检索当前用户全库）。
+     */
+    default List<RetrievedSegment> searchAcrossMaterials(
+            Long userId,
+            List<Long> materialIds,
+            List<Double> queryVector,
+            int limit
+    ) {
+        if (materialIds != null && materialIds.size() == 1) {
+            return searchMaterialSegments(userId, materialIds.get(0), queryVector, limit);
+        }
+        return List.of();
+    }
+
+    /**
      * 写入向量库时使用的资料切片向量。
      */
     record MaterialSegmentVector(
@@ -62,6 +77,8 @@ public interface VectorStoreService {
     record RetrievedSegment(
             /** 切片 ID。 */
             Long segmentId,
+            /** 所属资料 ID（单资料检索时可为空，跨资料检索时用于区分出处）。 */
+            Long materialId,
             /** 切片序号。 */
             Integer segmentNo,
             /** 页码。 */
@@ -75,5 +92,17 @@ public interface VectorStoreService {
             /** 相似度分数，越高通常表示越相关。 */
             Double score
     ) {
+        /** 兼容历史 7 参构造。 */
+        public RetrievedSegment(
+                Long segmentId,
+                Integer segmentNo,
+                Integer pageNo,
+                String sectionTitle,
+                String contentText,
+                String keywords,
+                Double score
+        ) {
+            this(segmentId, null, segmentNo, pageNo, sectionTitle, contentText, keywords, score);
+        }
     }
 }

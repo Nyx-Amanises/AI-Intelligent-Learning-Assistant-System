@@ -33,6 +33,8 @@ public class SecurityAuditService {
     public static final String EVENT_EMAIL_VERIFIED = "EMAIL_VERIFIED";
     public static final String EVENT_RATE_LIMIT_BLOCKED = "RATE_LIMIT_BLOCKED";
     public static final String EVENT_GLOBAL_AI_CONFIG_UPDATED = "GLOBAL_AI_CONFIG_UPDATED";
+    public static final String EVENT_ADMIN_USER_STATUS_UPDATED = "ADMIN_USER_STATUS_UPDATED";
+    public static final String EVENT_ADMIN_USER_TOKENS_REVOKED = "ADMIN_USER_TOKENS_REVOKED";
 
     public static final String RESULT_SUCCESS = "SUCCESS";
     public static final String RESULT_FAILURE = "FAILURE";
@@ -100,10 +102,23 @@ public class SecurityAuditService {
     }
 
     public PageVO<SecurityAuditLog> pageLogs(long current, long size, String eventType, String result) {
+        return pageLogs(current, size, eventType, result, null);
+    }
+
+    public PageVO<SecurityAuditLog> pageLogs(long current, long size, String eventType, String result, String keyword) {
         Page<SecurityAuditLog> page = new Page<>(Math.max(1L, current), Math.min(100L, Math.max(1L, size)));
+        String trimmedKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
         LambdaQueryWrapper<SecurityAuditLog> wrapper = new LambdaQueryWrapper<SecurityAuditLog>()
                 .eq(StringUtils.hasText(eventType), SecurityAuditLog::getEventType, eventType == null ? null : eventType.trim())
                 .eq(StringUtils.hasText(result), SecurityAuditLog::getResult, result == null ? null : result.trim())
+                .and(trimmedKeyword != null, q -> q
+                        .like(SecurityAuditLog::getUsername, trimmedKeyword)
+                        .or()
+                        .like(SecurityAuditLog::getClientIp, trimmedKeyword)
+                        .or()
+                        .like(SecurityAuditLog::getRequestPath, trimmedKeyword)
+                        .or()
+                        .like(SecurityAuditLog::getDetail, trimmedKeyword))
                 .orderByDesc(SecurityAuditLog::getId);
         Page<SecurityAuditLog> resultPage = auditLogMapper.selectPage(page, wrapper);
         return PageVO.<SecurityAuditLog>builder()

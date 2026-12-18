@@ -6,6 +6,7 @@ import com.aiassistant.learning.service.RetrievalService;
 import com.aiassistant.learning.service.RetrievalService.RetrievalResult;
 import com.aiassistant.learning.vo.rag.RetrievalPreviewVO;
 import com.aiassistant.learning.vo.rag.RetrievedSegmentVO;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,7 +39,26 @@ public class RagController {
     ) {
         Long userId = UserContext.getCurrentUserId();
         RetrievalResult result = retrievalService.retrieve(userId, materialId, queryText, limit, strategy);
-        return ApiResponse.success(RetrievalPreviewVO.builder()
+        return ApiResponse.success(toPreviewVO(materialId, queryText, limit, result));
+    }
+
+    /**
+     * 跨多份资料（或当前用户全部已解析资料）执行联合 RAG 检索预览。
+     */
+    @GetMapping("/retrieve-preview")
+    public ApiResponse<RetrievalPreviewVO> retrieveAcrossMaterialsPreview(
+            @RequestParam(required = false) List<Long> materialIds,
+            @RequestParam String queryText,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String strategy
+    ) {
+        Long userId = UserContext.getCurrentUserId();
+        RetrievalResult result = retrievalService.retrieveAcrossMaterials(userId, materialIds, queryText, limit, strategy);
+        return ApiResponse.success(toPreviewVO(result.materialId(), queryText, limit, result));
+    }
+
+    private RetrievalPreviewVO toPreviewVO(Long materialId, String queryText, Integer limit, RetrievalResult result) {
+        return RetrievalPreviewVO.builder()
                 .materialId(materialId)
                 .materialTitle(result.materialTitle())
                 .queryText(queryText)
@@ -53,6 +73,8 @@ public class RagController {
                 .segments(result.hits().stream()
                         .map(hit -> RetrievedSegmentVO.builder()
                                 .segmentId(hit.segment().segmentId())
+                                .materialId(hit.segment().materialId() != null ? hit.segment().materialId() : materialId)
+                                .materialTitle(hit.materialTitle() != null ? hit.materialTitle() : result.materialTitle())
                                 .segmentNo(hit.segment().segmentNo())
                                 .pageNo(hit.segment().pageNo())
                                 .sectionTitle(hit.segment().sectionTitle())
@@ -63,6 +85,6 @@ public class RagController {
                                 .lexicalScore(hit.lexicalScore())
                                 .build())
                         .toList())
-                .build());
+                .build();
     }
 }

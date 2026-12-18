@@ -22,7 +22,6 @@ public class AppNavigateTool extends AbstractAssistantTool {
     private record RouteTarget(String key, String path, Map<String, String> defaultQuery, String label, String description) {}
 
     private static final List<RouteTarget> ALLOWLIST = List.of(
-            new RouteTarget("dashboard", "/dashboard", Map.of(), "首页工作台", "查看每日打卡、今日学习计划与学习概览"),
             new RouteTarget("resources", "/resources", Map.of(), "找资料", "搜索公共课程教材、讲义并一键导入个人资料库"),
             new RouteTarget("materials", "/materials", Map.of("view", "library"), "个人资料库", "阅读已导入的 PDF/文档资料或上传新资料"),
             new RouteTarget("content_hub", "/materials", Map.of(), "我的内容", "内容中心总览：找资料、资料库、学习总结与我的笔记"),
@@ -31,7 +30,6 @@ public class AppNavigateTool extends AbstractAssistantTool {
             new RouteTarget("quiz", "/quiz", Map.of(), "题集出题", "按资料或知识点智能出题并开始练习"),
             new RouteTarget("practice", "/practice", Map.of(), "练习记录", "查看历史作答成绩、判分解析与继续答题"),
             new RouteTarget("wrong_questions", "/wrong-questions", Map.of(), "错题本", "集中复盘高频错题并针对性重做"),
-            new RouteTarget("study_plan", "/study-plan", Map.of(), "学习计划", "查看个性化备考日历与每日学习任务"),
             new RouteTarget("analytics", "/analytics", Map.of("view", "overview"), "学习统计", "查看近 7 天学习时长、练习次数与正确率趋势"),
             new RouteTarget("mastery", "/mastery", Map.of(), "知识掌握", "诊断各知识点掌握度并定位薄弱考点"),
             new RouteTarget("ai_tasks", "/ai-tasks", Map.of(), "任务中心", "查看后台 AI 总结与出题任务的执行进度"),
@@ -59,7 +57,7 @@ public class AppNavigateTool extends AbstractAssistantTool {
         RouteTarget target = findTarget(requested);
 
         Map<String, Object> args = new LinkedHashMap<>();
-        args.put("target", requested == null ? "dashboard" : requested);
+        args.put("target", requested == null ? "resources" : requested);
 
         if (target == null) {
             return failure(name(), args, "该页面不在安全快捷跳转范围内，请通过顶部导航手动访问。", startedAt);
@@ -99,14 +97,13 @@ public class AppNavigateTool extends AbstractAssistantTool {
         if (msg.contains("学习总结") || msg.contains("总结页")) return "summary";
         if (msg.contains("笔记")) return "notes";
         if (msg.contains("错题")) return "wrong_questions";
-        if (msg.contains("学习计划") || msg.contains("备考计划")) return "study_plan";
         if (msg.contains("题集") || msg.contains("出题")) return "quiz";
         if (msg.contains("练习记录")) return "practice";
         if (msg.contains("学习统计") || msg.contains("统计")) return "analytics";
         if (msg.contains("知识掌握") || msg.contains("掌握度")) return "mastery";
         if (msg.contains("任务中心")) return "ai_tasks";
         if (msg.contains("个人信息") || msg.contains("设置")) return "profile";
-        return "dashboard";
+        return "resources";
     }
 
     private RouteTarget findTarget(String key) {

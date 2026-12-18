@@ -164,12 +164,45 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
      */
     @Override
     public List<RetrievedSegment> searchMaterialSegments(Long userId, Long materialId, List<Double> queryVector, int limit) {
-        validateQdrantEnabled();
         if (userId == null || materialId == null) {
             throw new BusinessException("检索资料上下文缺少 userId 或 materialId");
         }
+        return executeVectorQuery(userId, List.of(materialId), queryVector, limit);
+    }
+
+    @Override
+    public List<RetrievedSegment> searchAcrossMaterials(
+            Long userId,
+            List<Long> materialIds,
+            List<Double> queryVector,
+            int limit
+    ) {
+        if (userId == null) {
+            throw new BusinessException("跨资料检索缺少 userId");
+        }
+        return executeVectorQuery(userId, materialIds, queryVector, limit);
+    }
+
+    private List<RetrievedSegment> executeVectorQuery(
+            Long userId,
+            List<Long> materialIds,
+            List<Double> queryVector,
+            int limit
+    ) {
+        validateQdrantEnabled();
         if (queryVector == null || queryVector.isEmpty()) {
             throw new BusinessException("检索向量不能为空");
+        }
+
+        List<Map<String, Object>> mustConditions = new ArrayList<>();
+        mustConditions.add(Map.of("key", "userId", "match", Map.of("value", userId)));
+        if (materialIds != null && !materialIds.isEmpty()) {
+            List<Long> distinctIds = materialIds.stream().distinct().toList();
+            if (distinctIds.size() == 1) {
+                mustConditions.add(Map.of("key", "materialId", "match", Map.of("value", distinctIds.get(0))));
+            } else {
+                mustConditions.add(Map.of("key", "materialId", "match", Map.of("any", distinctIds)));
+            }
         }
 
         try {
@@ -181,12 +214,7 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
                             "query", queryVector,
                             "limit", Math.max(1, limit),
                             "with_payload", true,
-                            "filter", Map.of(
-                                    "must", List.of(
-                                            Map.of("key", "userId", "match", Map.of("value", userId)),
-                                            Map.of("key", "materialId", "match", Map.of("value", materialId))
-                                    )
-                            )
+                            "filter", Map.of("must", mustConditions)
                     ))
                     .retrieve()
                     .body(Map.class);
@@ -204,6 +232,7 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
                 }
                 segments.add(new RetrievedSegment(
                         toLong(payload.get("segmentId")),
+                        toLong(payload.get("materialId")),
                         toInteger(payload.get("segmentNo")),
                         toInteger(payload.get("pageNo")),
                         toText(payload.get("sectionTitle")),

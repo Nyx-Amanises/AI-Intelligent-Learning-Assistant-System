@@ -11,9 +11,11 @@ import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.config.FileStorageProperties;
+import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.controller.StudyResourceController;
 import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourcePageQuery;
+import com.aiassistant.learning.dto.resource.ResourceStatusRequest;
 import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.mapper.StudyResourceMapper;
 import com.aiassistant.learning.mapper.StudyResourceUserMapper;
@@ -129,6 +131,7 @@ class AdminResourceUploadAndStatsTest {
 
     @AfterEach
     void tearDown() {
+        UserContext.clear();
         if (session != null) session.close();
     }
 
@@ -221,6 +224,74 @@ class AdminResourceUploadAndStatsTest {
         assertTrue(uploaded.getDocumentUrl().endsWith("/full.txt"));
         assertTrue(uploaded.getCoverUrl().endsWith("/cover.png"));
         assertTrue(uploaded.getContentLength() > 10);
+    }
+
+    @Test
+    void hostedFilesEnforcePublicationStatusAndAllowAdminPreviewWithoutPublicCache() throws Exception {
+        byte[] pdfBytes = createSamplePdf(2);
+        MockMultipartFile pdfFile = new MockMultipartFile(
+                "file", "未发布讲义.pdf", "application/pdf", pdfBytes);
+
+        AdminResourceUploadRequest draftReq = new AdminResourceUploadRequest();
+        draftReq.setTitle("内部审校草稿");
+        draftReq.setAuthor("教研室");
+        draftReq.setSubject("计算机网络");
+        draftReq.setResourceKind("TEXTBOOK");
+        draftReq.setPublishNow(false);
+
+        ResourceVO draft = service.adminUpload(1L, draftReq, pdfFile, null);
+        assertEquals("DRAFT", draft.getStatus());
+        String slug = draft.getDocumentUrl().split("/")[4];
+
+        // 1. DRAFT 状态：匿名访客与普通用户均不可读取（返回 404），防止越权探测
+        UserContext.clear();
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> controller.hostedFile(slug, "book.pdf")).getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> controller.hostedFile(slug, "cover.jpg")).getStatusCode());
+
+        UserContext.setCurrentUserId(2L);
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> controller.hostedFile(slug, "book.pdf")).getStatusCode());
+
+        // 2. DRAFT 状态：管理员可预览，但响应头必须禁止公共缓存（no-store）
+        UserContext.setCurrentUserId(1L);
+        var adminDraftResp = controller.hostedFile(slug, "book.pdf");
+        assertEquals(HttpStatus.OK, adminDraftResp.getStatusCode());
+        assertTrue(String.valueOf(adminDraftResp.getHeaders().getCacheControl()).contains("no-store"));
+
+        // 3. 发布为 PUBLISHED 后：匿名与普通用户均可访问，并启用公共缓存
+        ResourceStatusRequest publishReq = new ResourceStatusRequest();
+        publishReq.setStatus("PUBLISHED");
+        service.updateStatus(1L, draft.getId(), publishReq);
+
+        UserContext.clear();
+        var publishedResp = controller.hostedFile(slug, "book.pdf");
+        assertEquals(HttpStatus.OK, publishedResp.getStatusCode());
+        assertTrue(String.valueOf(publishedResp.getHeaders().getCacheControl()).contains("public"));
+
+        // 4. 下架为 WITHDRAWN 后：匿名与普通用户立刻失去访问权，仅管理员可看
+        ResourceStatusRequest withdrawReq = new ResourceStatusRequest();
+        withdrawReq.setStatus("WITHDRAWN");
+        service.updateStatus(1L, draft.getId(), withdrawReq);
+
+        UserContext.clear();
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> controller.hostedFile(slug, "book.pdf")).getStatusCode());
+        UserContext.setCurrentUserId(2L);
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> controller.hostedFile(slug, "book.pdf")).getStatusCode());
+        UserContext.setCurrentUserId(1L);
+        var adminWithdrawnResp = controller.hostedFile(slug, "book.pdf");
+        assertEquals(HttpStatus.OK, adminWithdrawnResp.getStatusCode());
+        assertTrue(String.valueOf(adminWithdrawnResp.getHeaders().getCacheControl()).contains("no-store"));
+
+        // 5. 孤儿文件（无数据库记录）：即便管理员也返回 404
+        Path orphanDir = tempDir.resolve("resources").resolve("book-orphan12345678");
+        Files.createDirectories(orphanDir);
+        Files.write(orphanDir.resolve("full.txt"), "secret".getBytes(StandardCharsets.UTF_8));
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> controller.hostedFile("book-orphan12345678", "full.txt")).getStatusCode());
     }
 
     private static byte[] createSamplePdf(int pages) throws Exception {

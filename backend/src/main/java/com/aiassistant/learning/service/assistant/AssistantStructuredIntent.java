@@ -106,12 +106,6 @@ public class AssistantStructuredIntent {
     /** 打卡心得文本。 */
     private String checkinNote;
 
-    /** 学习计划操作：OVERVIEW / COMPLETE_TASK / REOPEN_TASK。 */
-    private String studyPlanAction;
-
-    /** 学习计划任务 ID。 */
-    private Long studyPlanTaskId;
-
     /** 页面安全导航目标 key。 */
     private String navigateTarget;
 

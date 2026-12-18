@@ -115,9 +115,6 @@ public class AssistantToolExecutionSupport {
         if (interactionMode == AssistantInteractionMode.CHECKIN_ACTION) {
             addPlan(plan, toolNames, "study_checkin.manage", "查询学习打卡记录或完成今日学习打卡");
         }
-        if (interactionMode == AssistantInteractionMode.STUDY_PLAN_ACTION) {
-            addPlan(plan, toolNames, "study_plan.manage", "查看活跃学习计划与今日任务或更新任务打卡状态");
-        }
         if (interactionMode == AssistantInteractionMode.ANALYTICS_OVERVIEW) {
             addPlan(plan, toolNames, "learning_analytics.overview", "汇总近 7 天学习统计与薄弱知识点掌握度");
         }
@@ -325,14 +322,6 @@ public class AssistantToolExecutionSupport {
             setIfPresent(args, "studyNote", intent::setCheckinNote);
             return;
         }
-        if ("study_plan.manage".equals(toolName)) {
-            setIfPresent(args, "action", intent::setStudyPlanAction);
-            Long taskId = AssistantToolSupport.readPracticeId(args.get("taskId"));
-            if (taskId != null && taskId > 0) {
-                intent.setStudyPlanTaskId(taskId);
-            }
-            return;
-        }
         if ("app.navigate".equals(toolName)) {
             setIfPresent(args, "target", intent::setNavigateTarget);
             setIfPresent(args, "keyword", intent::setNavigateKeyword);
@@ -432,8 +421,6 @@ public class AssistantToolExecutionSupport {
                 .checkinAction(structuredIntent == null ? null : structuredIntent.getCheckinAction())
                 .checkinMoodTag(structuredIntent == null ? null : structuredIntent.getCheckinMoodTag())
                 .checkinNote(structuredIntent == null ? null : structuredIntent.getCheckinNote())
-                .studyPlanAction(structuredIntent == null ? null : structuredIntent.getStudyPlanAction())
-                .studyPlanTaskId(structuredIntent == null ? null : structuredIntent.getStudyPlanTaskId())
                 .navigateTarget(structuredIntent == null ? null : structuredIntent.getNavigateTarget())
                 .navigateKeyword(structuredIntent == null ? null : structuredIntent.getNavigateKeyword())
                 .chapterBrowse(structuredIntent == null ? null : structuredIntent.getChapterBrowse())

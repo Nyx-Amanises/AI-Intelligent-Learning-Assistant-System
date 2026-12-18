@@ -803,6 +803,171 @@ class RagEvalServiceImplTest {
         verify(studyMaterialService, never()).save(any(StudyMaterial.class));
     }
 
+    @Test
+    void runDatasetCommitsSnapshotTransactionBeforeCallingExternalRetrieval() throws Exception {
+        assertNull(RagEvalServiceImpl.class
+                .getMethod("runDataset", Long.class, Long.class, RagEvalRunRequest.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class),
+                "runDataset 不能在外部检索循环期间持有一个长事务");
+
+        List<String> timeline = new ArrayList<>();
+        org.springframework.transaction.PlatformTransactionManager txManager =
+                new org.springframework.transaction.PlatformTransactionManager() {
+                    private int seq = 0;
+
+                    @Override
+                    public org.springframework.transaction.TransactionStatus getTransaction(
+                            org.springframework.transaction.TransactionDefinition definition) {
+                        timeline.add("tx-begin-" + (++seq));
+                        return new org.springframework.transaction.support.SimpleTransactionStatus();
+                    }
+
+                    @Override
+                    public void commit(org.springframework.transaction.TransactionStatus status) {
+                        timeline.add("tx-commit-" + seq);
+                    }
+
+                    @Override
+                    public void rollback(org.springframework.transaction.TransactionStatus status) {
+                        timeline.add("tx-rollback-" + seq);
+                    }
+                };
+        RagEvalServiceImpl txService = new RagEvalServiceImpl(
+                datasets, samples, runs, runItems, segments, studyMaterialService, retrievalService, aiTaskService,
+                new ObjectMapper(), txManager, Runnable::run);
+
+        when(samples.selectList(any())).thenReturn(List.of(storedSample(1L, "外调问题", "[11]", null)));
+        when(retrievalService.retrieve(eq(USER_ID), eq(MATERIAL_ID), eq("外调问题"), anyInt(), anyString()))
+                .thenAnswer(inv -> {
+                    timeline.add("external-retrieve");
+                    return vectorResult(List.of(segment(11L, 1)));
+                });
+
+        RagEvalRunVO result = txService.runDataset(USER_ID, DATASET_ID, new RagEvalRunRequest());
+
+        assertEquals("SUCCESS", result.getStatus());
+        assertEquals(
+                List.of("tx-begin-1", "tx-commit-1", "external-retrieve", "tx-begin-2", "tx-commit-2"),
+                timeline,
+                "FOR SHARE 快照短事务必须在调用外部检索之前提交并释放锁"
+        );
+    }
+
+    @Test
+    void submitDatasetRunReturnsRunningImmediatelyAndCompletesAsynchronously() {
+        List<Runnable> queuedTasks = new ArrayList<>();
+        RagEvalServiceImpl asyncService = new RagEvalServiceImpl(
+                datasets, samples, runs, runItems, segments, studyMaterialService, retrievalService, aiTaskService,
+                new ObjectMapper(), null, queuedTasks::add);
+
+        when(samples.selectList(any())).thenReturn(List.of(storedSample(1L, "异步样本", "[11]", null)));
+        when(retrievalService.retrieve(eq(USER_ID), eq(MATERIAL_ID), eq("异步样本"), anyInt(), anyString()))
+                .thenReturn(vectorResult(List.of(segment(11L, 1))));
+
+        RagEvalRunVO submitted = asyncService.submitDatasetRun(USER_ID, DATASET_ID, new RagEvalRunRequest());
+
+        assertEquals("RUNNING", submitted.getStatus());
+        assertEquals(1, submitted.getTotalSamples());
+        assertEquals(0, submitted.getEvaluatedSamples());
+        assertEquals(1, queuedTasks.size());
+        verifyNoInteractions(retrievalService);
+
+        queuedTasks.get(0).run();
+
+        verify(retrievalService).retrieve(eq(USER_ID), eq(MATERIAL_ID), eq("异步样本"), anyInt(), anyString());
+        ArgumentCaptor<RagEvalRun> finished = ArgumentCaptor.forClass(RagEvalRun.class);
+        verify(runs).updateById(finished.capture());
+        assertEquals("SUCCESS", finished.getValue().getStatus());
+        assertEquals(1, finished.getValue().getEvaluatedSamples());
+        assertEquals(1D, finished.getValue().getHitAt1(), 1e-9);
+    }
+
+    @Test
+    void recoverInterruptedRunsMarksOrphanedRunningRecordsAsFailed() {
+        when(runs.update(eq(null), any())).thenReturn(2);
+
+        int recovered = service.recoverInterruptedRuns();
+
+        assertEquals(2, recovered);
+        verify(runs).update(eq(null), any());
+    }
+
+    @Test
+    void unanswerableSamplesAreExcludedFromHitMrrAndTrackedForInsufficientEvidenceRate() {
+        RagEvalSampleCreateRequest negativeReq = sample("量子引力在细胞膜中的作用是什么？", null, null);
+        negativeReq.setAnswerable(false);
+        List<RagEvalSampleVO> created = service.addSamples(USER_ID, DATASET_ID, batch(negativeReq));
+        assertEquals(1, created.size());
+        assertEquals(false, created.get(0).getAnswerable());
+
+        RagEvalSample answerableSample = storedSample(1L, "细胞膜成分", "[11]", null);
+        answerableSample.setAnswerable(true);
+        RagEvalSample negativeSample = storedSample(2L, "完全无关问题", "[]", "[]");
+        negativeSample.setAnswerable(false);
+        when(samples.selectList(any())).thenReturn(List.of(answerableSample, negativeSample));
+
+        when(retrievalService.retrieve(eq(USER_ID), eq(MATERIAL_ID), eq("细胞膜成分"), anyInt(), anyString()))
+                .thenReturn(new RetrievalResult(MATERIAL_ID, "资料", RetrievalService.MODE_VECTOR, false, null, false,
+                        List.of(new RetrievalHit(segment(11L, 1), 0.85, 0.70, 0.90)), "HYBRID_RRF", "emb"));
+        when(retrievalService.retrieve(eq(USER_ID), eq(MATERIAL_ID), eq("完全无关问题"), anyInt(), anyString()))
+                .thenReturn(new RetrievalResult(MATERIAL_ID, "资料", RetrievalService.MODE_VECTOR, false, null, false,
+                        List.of(new RetrievalHit(segment(12L, 3), 0.12, 0.0, 0.05)), "HYBRID_RRF", "emb"));
+
+        RagEvalRunRequest runReq = new RagEvalRunRequest();
+        runReq.setStrategy("HYBRID_RRF");
+        runReq.setLimit(5);
+        RagEvalRunVO run = service.runDataset(USER_ID, DATASET_ID, runReq);
+
+        assertEquals("SUCCESS", run.getStatus());
+        assertEquals("HYBRID_RRF", run.getStrategy());
+        assertEquals(2, run.getTotalSamples());
+        assertEquals(1, run.getUnanswerableSamples());
+        // Hit@1 与 MRR 仅在 1 条有答案样本上计算，应为 1.0，不被无答案负样本拉低
+        assertEquals(1.0D, run.getHitAt1(), 1e-9);
+        assertEquals(1.0D, run.getMrr(), 1e-9);
+        // 无答案样本最高语义 0.12 < 0.45 且词面 0.0 < 0.15，正确触发依据不足提示（100%）
+        assertEquals(1.0D, run.getInsufficientEvidenceRate(), 1e-9);
+        assertEquals(false, run.getItems().get(1).getAnswerable());
+        assertEquals(false, run.getItems().get(1).getSufficientEvidence());
+        assertNull(run.getItems().get(1).getReciprocalRank());
+    }
+
+    @Test
+    void evaluateRunGenerationAuditsFaithfulnessRelevanceCitationAndAbstention() {
+        RagEvalRun finishedRun = comparableRun(77L);
+        finishedRun.setStatus("SUCCESS");
+        when(runs.selectOne(any())).thenReturn(finishedRun);
+
+        RagEvalRunItem ansItem = new RagEvalRunItem();
+        ansItem.setId(1L);
+        ansItem.setRunId(77L);
+        ansItem.setSampleId(10L);
+        ansItem.setQueryText("细胞膜由什么构成？");
+        ansItem.setAnswerable(true);
+        ansItem.setSufficientEvidence(true);
+        ansItem.setRetrievedSnapshotJson("[{\"segment\":{\"segmentId\":11,\"pageNo\":1,\"contentText\":\"细胞膜由磷脂双分子层和蛋白质构成。\"},\"semanticScore\":0.88,\"lexicalScore\":0.75,\"relevanceScore\":0.92}]");
+
+        RagEvalRunItem negItem = new RagEvalRunItem();
+        negItem.setId(2L);
+        negItem.setRunId(77L);
+        negItem.setSampleId(11L);
+        negItem.setQueryText("暗物质的组成是什么？");
+        negItem.setAnswerable(false);
+        negItem.setSufficientEvidence(false);
+        negItem.setRetrievedSnapshotJson("[{\"segment\":{\"segmentId\":12,\"pageNo\":3,\"contentText\":\"酶是生物催化剂。\"},\"semanticScore\":0.10,\"lexicalScore\":0.0,\"relevanceScore\":0.04}]");
+
+        when(runItems.selectList(any())).thenReturn(List.of(ansItem, negItem));
+
+        var genEval = service.evaluateRunGeneration(USER_ID, 77L, 10);
+
+        assertEquals(2, genEval.getEvaluatedCount());
+        assertEquals(1, genEval.getUnanswerableCount());
+        assertTrue(genEval.isMockMode());
+        assertNotNull(genEval.getAvgFaithfulness());
+        assertEquals(1.0D, genEval.getUnanswerableAbstentionRate(), 1e-9);
+        verify(runs).update(eq(null), any());
+    }
+
     private RagEvalSampleBatchCreateRequest batch(RagEvalSampleCreateRequest... items) {
         RagEvalSampleBatchCreateRequest request = new RagEvalSampleBatchCreateRequest();
         request.setSamples(List.of(items));

@@ -142,7 +142,7 @@ public class AssistantToolPlanner {
                 只输出一个 JSON 对象，不要解释，不要输出 Markdown 代码块。
 
                 你必须遵守：
-                1. interactionMode 仅允许：TASK_CREATE、TASK_CONFIG_REPLY、MATERIAL_SELECTION、MATERIAL_BROWSE、TASK_BROWSE、QUESTION_SET_BROWSE、PRACTICE_BROWSE、PRACTICE_QA、NOTE_ACTION、WRONG_QUESTION_ANALYSIS、RESOURCE_RECOMMEND、RESOURCE_ACTION、CHECKIN_ACTION、STUDY_PLAN_ACTION、ANALYTICS_OVERVIEW、APP_NAVIGATE、CHAPTER_BROWSE、CONTEXT_CHALLENGE、STUDY_QA、CHAT、UNSUPPORTED、UNKNOWN。
+                1. interactionMode 仅允许：TASK_CREATE、TASK_CONFIG_REPLY、MATERIAL_SELECTION、MATERIAL_BROWSE、TASK_BROWSE、QUESTION_SET_BROWSE、PRACTICE_BROWSE、PRACTICE_QA、NOTE_ACTION、WRONG_QUESTION_ANALYSIS、RESOURCE_RECOMMEND、RESOURCE_ACTION、CHECKIN_ACTION、ANALYTICS_OVERVIEW、APP_NAVIGATE、CHAPTER_BROWSE、CONTEXT_CHALLENGE、STUDY_QA、CHAT、UNSUPPORTED、UNKNOWN。
                 2. replyStrategy 仅允许：EXECUTE_TOOLS、ASK_CLARIFICATION、DIRECT_REPLY、USE_MODEL、UNSUPPORTED、FALLBACK。
                 3. toolName 仅允许使用下面工具：
                    - material.search：按标题/关键词定位个人资料库资料。参数：queryText。
@@ -153,9 +153,8 @@ public class AssistantToolPlanner {
                    - study_resource.recommend：搜索或推荐「找资料」公共学习资源库里的教材、讲义、课程包与章节。参数：keyword（或 knowledgePoint）、subject。用户说“找资料/找教材/有没有某科资料”时，必须同时考虑规划 study_resource.recommend 与 material.list，不要只搜个人资料库。
                    - study_resource.action：对「找资料」公共资源执行安全操作（导入个人资料库或收藏/取消收藏）。参数：action（IMPORT / BOOKMARK / UNBOOKMARK）、resourceId、keyword。
                    - study_checkin.manage：查询每日学习打卡状态/连胜天数，或帮用户完成今日学习打卡。参数：action（STATUS / CHECKIN）、moodTag（专注/复习/刷题/整理）、studyNote。
-                   - study_plan.manage：查看当前活跃学习计划与今日任务，或将指定计划任务标记已完成/待完成。参数：action（OVERVIEW / COMPLETE_TASK / REOPEN_TASK）、taskId。
                    - learning_analytics.overview：查询近 7 天学习统计、做题正确率、学习时长与薄弱知识点诊断。参数：无。
-                   - app.navigate：生成前往系统安全页面的快捷跳转卡片。参数：target（dashboard/resources/materials/content_hub/summary/notes/quiz/practice/wrong_questions/study_plan/analytics/mastery/ai_tasks/profile）、keyword（可选筛选词）。
+                   - app.navigate：生成前往系统安全页面的快捷跳转卡片。参数：target（resources/materials/content_hub/summary/notes/quiz/practice/wrong_questions/analytics/mastery/ai_tasks/profile）、keyword（可选筛选词）。
                    - task.submit_summary：创建 AI 总结任务。参数：materialQuery、summaryType(STANDARD/OUTLINE/EXAM)、saveAsNote。
                    - task.submit_question_generate：创建 AI 出题任务。参数：materialQuery、questionCount、singleCount、multipleCount、judgeCount、shortAnswerCount、difficultyLevel、knowledgePoints。multipleCount 为多选题数量；knowledgePoints 是用户明确指定的知识点字符串数组（最多 5 个、每个最多 80 字）；未提及时省略，明确改成整份资料用 []。保留知识点原文，不要写成字符串或从资料名推断。
                    - task.list：查看任务列表。参数：taskTypeFilter、taskStatusFilter。
@@ -177,7 +176,7 @@ public class AssistantToolPlanner {
                 12. 本轮显式更改优先于历史配置和旧建议，例如“这次改为整份资料”应清除旧知识点范围；“谢谢、明白了”不得再次创建上一轮任务，可用 DIRECT_REPLY 并返回空 toolCalls。
                 13. 对“它、刚才那个、为什么、继续解释”等追问，使用历史解析指代；规划 rag.retrieve 时必须把 queryText 补成可独立检索的完整问题，包含已确定的对象和本轮问题，不能仅传原始代词或复用上一轮问题。
                 14. 查询练习历史/列表时用 PRACTICE_BROWSE + practice.list；指定/当前练习复盘、为什么错、评分结果用 PRACTICE_QA + practice.detail，优先于泛化的 STUDY_QA。
-                15. 当用户要求帮找资料（不限个人资料库或公共资源库）时，可同时调用 material.list 与 study_resource.recommend；当用户明确要求导入或收藏某份「找资料」资源时，调用 study_resource.action；当用户要打卡或查连续打卡天数时，调用 study_checkin.manage；当用户要查学习计划或勾选完成今日任务时，调用 study_plan.manage；当用户要看学习统计或薄弱知识点时，调用 learning_analytics.overview；当用户说“打开/跳转到某页面”时，调用 app.navigate。
+                15. 当用户要求帮找资料（不限个人资料库或公共资源库）时，可同时调用 material.list 与 study_resource.recommend；当用户明确要求导入或收藏某份「找资料」资源时，调用 study_resource.action；当用户要打卡或查连续打卡天数时，调用 study_checkin.manage；当用户要看学习统计或薄弱知识点时，调用 learning_analytics.overview；当用户说“打开/跳转到某页面”时，调用 app.navigate。
 
                 输出 JSON schema：
                 {
@@ -279,7 +278,7 @@ public class AssistantToolPlanner {
                 ),
                 new AiChatService.ToolDefinition(
                         "dispatch_assistant_plan",
-                        "当用户意图明确时，规划本轮需要执行的系统工具（找资料、个人资料库、导入资源、每日打卡、学习计划、个人笔记、错题本、学习统计、页面跳转等）或直接回答策略。",
+                        "当用户意图明确时，规划本轮需要执行的系统工具（找资料、个人资料库、导入资源、每日打卡、个人笔记、错题本、学习统计、页面跳转等）或直接回答策略。",
                         planParams
                 )
         );

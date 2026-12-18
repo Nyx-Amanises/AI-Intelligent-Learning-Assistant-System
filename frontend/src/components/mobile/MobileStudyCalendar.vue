@@ -52,7 +52,7 @@
           loading
             ? '正在读取学习记录…'
             : selectedDate
-              ? `${Number(selectedDate.slice(5, 7))} 月 ${Number(selectedDate.slice(-2))} 日 · ${isManualCheckedIn(selectedDate) ? '已打卡 · ' : ''}${countForDate(selectedDate)} 次练习${planPlannedForDate(selectedDate) ? ` · 计划打卡 ${planCompletedForDate(selectedDate)}/${planPlannedForDate(selectedDate)}` : ''}`
+              ? `${Number(selectedDate.slice(5, 7))} 月 ${Number(selectedDate.slice(-2))} 日 · ${isManualCheckedIn(selectedDate) ? '已打卡 · ' : ''}${countForDate(selectedDate)} 次练习`
               : '选择日期查看打卡与练习记录'
         }}
       </p>
@@ -80,7 +80,6 @@ import StudyCalendarDates from '@/components/StudyCalendarDates.vue'
 import { calendarWeekDates } from '@/utils/studyCalendar'
 import { getDailyCheckinOverviewApi, submitDailyCheckinApi, type DailyCheckinOverview } from '@/api/modules/checkin'
 import { getLearningAnalyticsOverviewApi, type PracticeCountTrend } from '@/api/modules/learningAnalytics'
-import { getStudyPlanTodayApi, type StudyPlanCalendarDay } from '@/api/modules/studyPlan'
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const router = useRouter()
@@ -97,7 +96,6 @@ const selectedDate = ref(today)
 const loading = ref(false)
 const error = ref(false)
 const trend = ref<PracticeCountTrend | null>(null)
-const planDays = ref<StudyPlanCalendarDay[]>([])
 const checkinOverview = ref<DailyCheckinOverview | null>(null)
 const checkinSubmitting = ref(false)
 let requestId = 0
@@ -124,10 +122,6 @@ const counts = computed(
     )
 )
 const countForDate = (date: string) => counts.value.get(date) || 0
-const planDayMap = computed(() => new Map(planDays.value.map((day) => [day.date, day])))
-const planPlannedForDate = (date: string) => planDayMap.value.get(date)?.plannedCount || 0
-const planCompletedForDate = (date: string) => planDayMap.value.get(date)?.completedCount || 0
-const isPlanCheckedIn = (date: string) => Boolean(planDayMap.value.get(date)?.checkedIn)
 const manualCheckinSet = computed(() => {
   const set = new Set<string>()
   for (const day of checkinOverview.value?.checkinDays || []) {
@@ -148,20 +142,18 @@ const calendarCells = computed(() =>
     const count = countForDate(date)
     const checked = isManualCheckedIn(date)
     const summary =
-      loading.value || error.value
-        ? ''
-        : `，${checked ? '已打卡，' : ''}${count} 次练习，计划打卡 ${planCompletedForDate(date)}/${planPlannedForDate(date)}`
+      loading.value || error.value ? '' : `，${checked ? '已打卡，' : ''}${count} 次练习`
     return {
       date,
       label: `${date}${date === today ? '，今天' : ''}${summary}`,
-      marked: checked || count > 0 || isPlanCheckedIn(date)
+      marked: checked || count > 0
     }
   })
 )
 const activeDays = computed(
   () =>
     displayedDates.value.filter(
-      (date) => Boolean(date) && date <= today && (isManualCheckedIn(date) || countForDate(date) > 0 || isPlanCheckedIn(date))
+      (date) => Boolean(date) && date <= today && (isManualCheckedIn(date) || countForDate(date) > 0)
     ).length
 )
 const totalCount = computed(() => [...counts.value.values()].reduce((sum, count) => sum + count, 0))
@@ -170,26 +162,23 @@ const loadCalendar = async () => {
   loading.value = true
   error.value = false
   trend.value = null
-  planDays.value = []
   const dates = displayedDates.value.filter(Boolean)
   const startDate = dates[0]
   const lastDate = dates[dates.length - 1]
   const endDate = lastDate > today ? today : lastDate
   try {
-    const [response, planResponse, checkinResponse] = await Promise.all([
+    const [response, checkinResponse] = await Promise.all([
       getLearningAnalyticsOverviewApi({
         startDate,
         endDate,
         trendLimit: 5
       }),
-      getStudyPlanTodayApi({ startDate, endDate }).catch(() => null),
       getDailyCheckinOverviewApi().catch(() => null)
     ])
     if (currentRequest !== requestId) return
     const result = response.data.data.practiceCountTrend as PracticeCountTrend | null
     if (!result || result.granularity !== 'DAY') throw new Error('Daily practice data unavailable')
     trend.value = result
-    planDays.value = planResponse?.data?.data?.calendarDays || []
     if (checkinResponse?.data?.data) {
       checkinOverview.value = checkinResponse.data.data
     }

@@ -17,6 +17,7 @@ export interface MaterialDetail {
 
 export interface RagSampleDraft {
   queryText: string
+  answerable?: boolean
   expectedSegmentIdsText: string
   expectedPageNosText: string
   expectedKeywords: string
@@ -99,17 +100,19 @@ export const buildSampleFormPayload = (
   form: RagSampleDraft
 ): { payload: RagEvalSampleForm; error?: undefined } | { payload?: undefined; error: string } => {
   const queryText = form.queryText.trim()
-  const expectedSegmentIds = parseNumberList(form.expectedSegmentIdsText)
-  const expectedPageNos = parseNumberList(form.expectedPageNosText)
+  const answerable = form.answerable !== false
+  const expectedSegmentIds = answerable ? parseNumberList(form.expectedSegmentIdsText) : []
+  const expectedPageNos = answerable ? parseNumberList(form.expectedPageNosText) : []
   if (!queryText) {
     return { error: '请填写检索问题' }
   }
-  if (!expectedSegmentIds.length && !expectedPageNos.length) {
-    return { error: '请至少填写标准相关段落 ID 或标准相关页码' }
+  if (answerable && !expectedSegmentIds.length && !expectedPageNos.length) {
+    return { error: '有答案样本请至少填写标准相关段落 ID 或标准相关页码' }
   }
   return {
     payload: {
       queryText,
+      answerable,
       expectedSegmentIds,
       expectedPageNos,
       expectedKeywords: form.expectedKeywords.trim() || undefined,

@@ -102,6 +102,7 @@ describe('ragEvalHelpers', () => {
     })
     expect(valid.payload).toEqual({
       queryText: '细胞膜的主要成分是什么？',
+      answerable: true,
       expectedSegmentIds: [12, 13],
       expectedPageNos: [18],
       expectedKeywords: '脂质',
@@ -109,6 +110,28 @@ describe('ragEvalHelpers', () => {
       difficulty: 2,
       sourceType: 'HUMAN',
       note: undefined
+    })
+
+    const unanswerable = buildSampleFormPayload({
+      queryText: ' 暗物质在细胞膜中的作用是什么？ ',
+      answerable: false,
+      expectedSegmentIdsText: '',
+      expectedPageNosText: '',
+      expectedKeywords: '',
+      tag: '无答案',
+      difficulty: 3,
+      note: '用于测试依据不足提示'
+    })
+    expect(unanswerable.payload).toEqual({
+      queryText: '暗物质在细胞膜中的作用是什么？',
+      answerable: false,
+      expectedSegmentIds: [],
+      expectedPageNos: [],
+      expectedKeywords: undefined,
+      tag: '无答案',
+      difficulty: 3,
+      sourceType: 'HUMAN',
+      note: '用于测试依据不足提示'
     })
   })
 })

@@ -103,11 +103,15 @@ const submit = async () => {
   const dataset = props.dataset
   const data = { limit: form.limit, strategy: form.strategy, name: form.name.trim() || undefined }
   try {
-    const res = await runRagEvalDatasetApi(dataset.id, data)
+    const res = await runRagEvalDatasetApi(dataset.id, data, { async: true })
     if (disposed) return
     const result = res.data.data as RagEvalRun
     visible.value = false
-    ElMessage.success(`评测运行已结束：${formatRunStatus(result.status)}`)
+    if (result.status === 'RUNNING') {
+      ElMessage.success('评测已在后台启动，正在实时刷新进度')
+    } else {
+      ElMessage.success(`评测运行已结束：${formatRunStatus(result.status)}`)
+    }
     emit('completed', dataset, result)
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '运行评测失败'))

@@ -27,6 +27,7 @@ export interface RagEvalSample {
   materialId: number
   materialTitle?: string
   queryText: string
+  answerable?: boolean
   expectedSegmentIds: number[]
   expectedPageNos: number[]
   expectedKeywords?: string
@@ -40,6 +41,7 @@ export interface RagEvalSample {
 export interface RagEvalSampleForm {
   materialId?: number
   queryText: string
+  answerable?: boolean
   expectedSegmentIds?: number[]
   expectedPageNos?: number[]
   expectedKeywords?: string
@@ -49,11 +51,39 @@ export interface RagEvalSampleForm {
   note?: string
 }
 
+export interface RagGenerationEvalItem {
+  sampleId: number
+  queryText: string
+  answerable: boolean
+  generatedAnswer: string
+  faithfulness?: number | null
+  answerRelevance?: number | null
+  citationSupport?: number | null
+  abstained: boolean
+  rationale?: string | null
+}
+
+export interface RagGenerationEval {
+  evaluatedCount: number
+  unanswerableCount: number
+  mockMode: boolean
+  judgeModel?: string | null
+  evaluatedAt?: string | null
+  avgFaithfulness?: number | null
+  avgAnswerRelevance?: number | null
+  avgCitationSupport?: number | null
+  unanswerableAbstentionRate?: number | null
+  items: RagGenerationEvalItem[]
+}
+
 export interface RagEvalRunItem {
   id: number
   sampleId: number
   materialId: number
   queryText: string
+  answerable?: boolean
+  sufficientEvidence?: boolean | null
+  topScore?: number | null
   expectedSegmentIds: number[]
   expectedPageNos: number[]
   retrievedSegmentIds: number[]
@@ -87,7 +117,7 @@ export interface RagRetrievedHit {
   relevanceScore?: number | null
 }
 
-export type RagRetrievalStrategy = 'TEXT' | 'VECTOR_ONLY' | 'VECTOR_RERANK'
+export type RagRetrievalStrategy = 'TEXT' | 'VECTOR_ONLY' | 'VECTOR_RERANK' | 'HYBRID_RRF'
 
 export interface RagMaterialSnapshot {
   materialId: number
@@ -141,6 +171,9 @@ export interface RagEvalRun {
   recallAt5?: number
   mrr?: number
   avgLatencyMs?: number
+  unanswerableSamples?: number
+  insufficientEvidenceRate?: number | null
+  generationEval?: RagGenerationEval | null
   errorMessage?: string
   startedAt?: string
   finishedAt?: string
@@ -164,7 +197,8 @@ export interface RagEvalComparison {
 export const RAG_STRATEGY_LABELS: Record<RagRetrievalStrategy, string> = {
   TEXT: '文本检索',
   VECTOR_ONLY: '纯向量检索',
-  VECTOR_RERANK: '向量检索 + 词面重排'
+  VECTOR_RERANK: '向量检索 + 词面重排',
+  HYBRID_RRF: 'BM25 + 向量混合 (RRF)'
 }
 
 export const formatRagStrategy = (strategy?: string | null) =>
@@ -203,8 +237,12 @@ export const deleteRagEvalSampleApi = (datasetId: number, sampleId: number) =>
 
 export const runRagEvalDatasetApi = (
   datasetId: number,
-  data: { limit?: number; sampleIds?: number[]; strategy?: RagRetrievalStrategy; name?: string } = {}
-) => http.post(`/rag/eval/datasets/${datasetId}/runs`, data)
+  data: { limit?: number; sampleIds?: number[]; strategy?: RagRetrievalStrategy; name?: string } = {},
+  options?: { async?: boolean }
+) =>
+  http.post(`/rag/eval/datasets/${datasetId}/runs`, data, {
+    params: options?.async ? { async: true } : undefined
+  })
 
 export const getRagEvalRunsApi = (datasetId: number, params: { current: number; size: number }) =>
   http.get(`/rag/eval/datasets/${datasetId}/runs`, { params })
@@ -213,6 +251,9 @@ export const compareRagEvalRunsApi = (datasetId: number, runIds: number[]) =>
   http.get(`/rag/eval/datasets/${datasetId}/compare`, { params: { runIds: runIds.join(',') } })
 
 export const getRagEvalRunApi = (runId: number) => http.get(`/rag/eval/runs/${runId}`)
+
+export const evaluateRagRunGenerationApi = (runId: number, data: { sampleLimit?: number } = {}) =>
+  http.post(`/rag/eval/runs/${runId}/generation-eval`, data)
 
 export const importCmrc2018Api = (data: {
   file: File

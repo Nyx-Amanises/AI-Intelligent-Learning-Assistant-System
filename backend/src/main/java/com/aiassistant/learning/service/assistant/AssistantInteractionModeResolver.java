@@ -72,10 +72,6 @@ public class AssistantInteractionModeResolver {
     private static final List<String> CHECKIN_ACTION_KEYWORDS = List.of(
             "帮我打卡", "今天打卡", "今日打卡", "学习打卡", "每日打卡", "打个卡", "打卡记录", "连续打卡", "签到"
     );
-    /** 学习计划查询与任务勾选关键词。 */
-    private static final List<String> STUDY_PLAN_KEYWORDS = List.of(
-            "学习计划", "今日计划", "备考计划", "计划任务", "今天有什么计划", "今日学习任务", "完成计划任务"
-    );
     /** 学习统计与薄弱知识点诊断关键词。 */
     private static final List<String> ANALYTICS_OVERVIEW_KEYWORDS = List.of(
             "学习统计", "学习数据", "学习时长", "近期正确率", "做题正确率", "薄弱知识点", "知识掌握", "掌握度"
@@ -83,13 +79,13 @@ public class AssistantInteractionModeResolver {
     /** 页面导航跳转关键词。 */
     private static final List<String> APP_NAVIGATE_KEYWORDS = List.of(
             "打开首页", "去首页", "打开找资料", "去找资料", "打开资料库", "去资料库", "打开我的笔记", "去我的笔记",
-            "打开学习总结", "去学习总结", "打开错题本", "去错题本", "打开学习计划", "去学习计划", "打开题集", "去出题",
+            "打开学习总结", "去学习总结", "打开错题本", "去错题本", "打开题集", "去出题",
             "打开练习记录", "打开学习统计", "打开知识掌握", "打开任务中心", "带我去", "跳转到"
     );
     /** 高危破坏性或账号敏感操作（安全边界：禁止 AI 自动执行）。 */
     private static final List<String> GUARDED_SENSITIVE_ACTION_KEYWORDS = List.of(
             "删除资料", "删掉资料", "清空资料库", "删除笔记", "删掉笔记", "清空笔记", "删除错题", "清空错题",
-            "删除学习计划", "删除计划", "修改密码", "改密码", "重置密码", "退出登录", "注销账号",
+            "修改密码", "改密码", "重置密码", "退出登录", "注销账号",
             "修改ai配置", "修改 api key", "改api key", "更换api key", "删除会话", "清空聊天记录"
     );
 
@@ -218,9 +214,6 @@ public class AssistantInteractionModeResolver {
         }
         if (looksLikeCheckinAction(userMessage, structuredIntent)) {
             return AssistantInteractionMode.CHECKIN_ACTION;
-        }
-        if (looksLikeStudyPlanAction(userMessage, structuredIntent)) {
-            return AssistantInteractionMode.STUDY_PLAN_ACTION;
         }
         if (looksLikeAnalyticsOverview(userMessage, structuredIntent)) {
             return AssistantInteractionMode.ANALYTICS_OVERVIEW;
@@ -435,7 +428,6 @@ public class AssistantInteractionModeResolver {
                 || looksLikeWrongQuestionAnalysis(userMessage, structuredIntent)
                 || looksLikeResourceAction(userMessage, structuredIntent)
                 || looksLikeCheckinAction(userMessage, structuredIntent)
-                || looksLikeStudyPlanAction(userMessage, structuredIntent)
                 || looksLikeAnalyticsOverview(userMessage, structuredIntent)
                 || looksLikeAppNavigate(userMessage, structuredIntent)
                 || looksLikeStudyResourceRecommend(userMessage, structuredIntent)
@@ -477,13 +469,6 @@ public class AssistantInteractionModeResolver {
             return true;
         }
         return AssistantToolSupport.containsAnyIgnoreCase(userMessage, CHECKIN_ACTION_KEYWORDS);
-    }
-
-    private boolean looksLikeStudyPlanAction(String userMessage, AssistantStructuredIntent intent) {
-        if (intent != null && (StringUtils.hasText(intent.getStudyPlanAction()) || intent.getStudyPlanTaskId() != null)) {
-            return true;
-        }
-        return AssistantToolSupport.containsAnyIgnoreCase(userMessage, STUDY_PLAN_KEYWORDS);
     }
 
     private boolean looksLikeAnalyticsOverview(String userMessage, AssistantStructuredIntent intent) {

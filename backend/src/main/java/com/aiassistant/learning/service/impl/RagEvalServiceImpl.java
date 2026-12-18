@@ -34,13 +34,16 @@ import com.aiassistant.learning.vo.rag.RagEvalComparisonVO;
 import com.aiassistant.learning.vo.rag.RagEvalRunItemVO;
 import com.aiassistant.learning.vo.rag.RagEvalRunVO;
 import com.aiassistant.learning.vo.rag.RagEvalSampleVO;
+import com.aiassistant.learning.vo.rag.RagGenerationEvalVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.aiassistant.learning.context.UserContext;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -57,8 +60,18 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -71,8 +84,13 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class RagEvalServiceImpl implements RagEvalService {
 
+    private static final Logger log = LoggerFactory.getLogger(RagEvalServiceImpl.class);
+
     /** 默认每个问题检索 5 条结果。 */
     private static final int DEFAULT_LIMIT = 5;
+    /** 依据充分性判定阈值（与 RagRetrieveAssistantTool 保持一致）。 */
+    private static final double MIN_LEXICAL_EVIDENCE = 0.15D;
+    private static final double MIN_SEMANTIC_EVIDENCE = 0.45D;
 
     /** 评测集 Mapper。 */
     private final RagEvalDatasetMapper datasetMapper;
@@ -92,6 +110,12 @@ public class RagEvalServiceImpl implements RagEvalService {
     private final AiTaskService aiTaskService;
     /** JSON 工具，用于读写列表字段和解析 CMRC2018 文件。 */
     private final ObjectMapper objectMapper;
+    /** 编程式短事务模板，仅用于参数快照建单与结束汇总，避免跨外部 HTTP 调用持锁。 */
+    private final TransactionTemplate shortTxTemplate;
+    /** 后台评测线程池，复用应用有界 aiTaskExecutor。 */
+    private final Executor ragEvalExecutor;
+    /** 生成端质量抽检器（类 RAGAs）。 */
+    private final RagGenerationEvaluator generationEvaluator;
 
     public RagEvalServiceImpl(
             RagEvalDatasetMapper datasetMapper,
@@ -104,6 +128,44 @@ public class RagEvalServiceImpl implements RagEvalService {
             AiTaskService aiTaskService,
             ObjectMapper objectMapper
     ) {
+        this(datasetMapper, sampleMapper, runMapper, runItemMapper, materialSegmentMapper,
+                studyMaterialService, retrievalService, aiTaskService, objectMapper, null, Runnable::run,
+                new RagGenerationEvaluator(null, null, objectMapper));
+    }
+
+    public RagEvalServiceImpl(
+            RagEvalDatasetMapper datasetMapper,
+            RagEvalSampleMapper sampleMapper,
+            RagEvalRunMapper runMapper,
+            RagEvalRunItemMapper runItemMapper,
+            MaterialSegmentMapper materialSegmentMapper,
+            StudyMaterialService studyMaterialService,
+            RetrievalService retrievalService,
+            AiTaskService aiTaskService,
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager,
+            Executor ragEvalExecutor
+    ) {
+        this(datasetMapper, sampleMapper, runMapper, runItemMapper, materialSegmentMapper,
+                studyMaterialService, retrievalService, aiTaskService, objectMapper, transactionManager, ragEvalExecutor,
+                new RagGenerationEvaluator(null, null, objectMapper));
+    }
+
+    @Autowired
+    public RagEvalServiceImpl(
+            RagEvalDatasetMapper datasetMapper,
+            RagEvalSampleMapper sampleMapper,
+            RagEvalRunMapper runMapper,
+            RagEvalRunItemMapper runItemMapper,
+            MaterialSegmentMapper materialSegmentMapper,
+            StudyMaterialService studyMaterialService,
+            RetrievalService retrievalService,
+            AiTaskService aiTaskService,
+            ObjectMapper objectMapper,
+            @Autowired(required = false) PlatformTransactionManager transactionManager,
+            @Autowired(required = false) @Qualifier("aiTaskExecutor") Executor ragEvalExecutor,
+            @Autowired(required = false) RagGenerationEvaluator generationEvaluator
+    ) {
         this.datasetMapper = datasetMapper;
         this.sampleMapper = sampleMapper;
         this.runMapper = runMapper;
@@ -113,6 +175,18 @@ public class RagEvalServiceImpl implements RagEvalService {
         this.retrievalService = retrievalService;
         this.aiTaskService = aiTaskService;
         this.objectMapper = objectMapper;
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.shortTxTemplate = template;
+        } else {
+            this.shortTxTemplate = null;
+        }
+        this.ragEvalExecutor = ragEvalExecutor == null ? Runnable::run : ragEvalExecutor;
+        this.generationEvaluator = generationEvaluator != null
+                ? generationEvaluator
+                : new RagGenerationEvaluator(null, null, objectMapper);
     }
 
     /**
@@ -231,12 +305,16 @@ public class RagEvalServiceImpl implements RagEvalService {
         RagEvalDataset dataset = getUserOwnedDataset(userId, datasetId);
         RagEvalSample sample = getUserOwnedSample(userId, dataset.getId(), sampleId);
         Long materialId = request.getMaterialId() == null ? dataset.getMaterialId() : request.getMaterialId();
-        validateSampleTarget(userId, materialId, request.getExpectedSegmentIds(), request.getExpectedPageNos());
+        boolean answerable = !Boolean.FALSE.equals(request.getAnswerable());
+        List<Long> expectedSegments = answerable ? request.getExpectedSegmentIds() : List.of();
+        List<Integer> expectedPages = answerable ? request.getExpectedPageNos() : List.of();
+        validateSampleTarget(userId, materialId, expectedSegments, expectedPages, answerable);
 
         sample.setMaterialId(materialId);
         sample.setQueryText(request.getQueryText().trim());
-        sample.setExpectedSegmentIds(writeJson(request.getExpectedSegmentIds()));
-        sample.setExpectedPageNos(writeJson(request.getExpectedPageNos()));
+        sample.setAnswerable(answerable);
+        sample.setExpectedSegmentIds(writeJson(expectedSegments));
+        sample.setExpectedPageNos(writeJson(expectedPages));
         sample.setExpectedKeywords(trimToNull(request.getExpectedKeywords()));
         sample.setTag(trimToNull(request.getTag()));
         sample.setDifficulty(request.getDifficulty() == null ? 3 : request.getDifficulty());
@@ -261,44 +339,160 @@ public class RagEvalServiceImpl implements RagEvalService {
     }
 
     /**
-     * 执行一次评测运行。
+     * 同步执行一次评测运行。
      *
-     * <p>每条样本都会调用一次 RAG 检索，然后记录样本级明细，最后汇总成整次运行指标。</p>
+     * <p>刻意拆分为三段：短事务快照建单（释放 FOR SHARE 行锁） -> 非事务逐样本 HTTP 检索评测 -> 短事务汇总落库，
+     * 避免在外部 Embedding / Qdrant 调用期间长期占用数据库连接和行锁。</p>
      */
     @Override
-    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public RagEvalRunVO runDataset(Long userId, Long datasetId, RagEvalRunRequest request) {
-        RagEvalDataset dataset = getUserOwnedDataset(userId, datasetId);
-        List<RagEvalSample> samples = selectRunSamples(userId, dataset.getId(), request.getSampleIds());
-        if (samples.isEmpty()) {
-            throw new BusinessException("评测集暂无样本，请先添加人工标注样本");
-        }
-        if (!CollectionUtils.isEmpty(request.getSampleIds())
-                && !new HashSet<>(request.getSampleIds()).equals(
-                        samples.stream().map(RagEvalSample::getId).collect(java.util.stream.Collectors.toSet()))) {
-            throw new BusinessException("指定样本不存在或不属于当前评测集，请刷新后重试");
-        }
+        PreparedRun prepared = prepareDatasetRun(userId, datasetId, request);
+        return executePreparedRun(prepared);
+    }
 
-        int retrievalLimit = resolveLimit(request.getLimit());
-        String strategy = StringUtils.hasText(request.getStrategy()) ? request.getStrategy().trim() : "VECTOR_RERANK";
-        if (!Set.of("TEXT", "VECTOR_ONLY", "VECTOR_RERANK").contains(strategy)) {
-            throw new BusinessException("不支持的检索方案");
+    /**
+     * 异步提交一次评测运行：短事务快照建单后立即返回 RUNNING 记录，逐样本检索在后台线程池推进。
+     */
+    @Override
+    public RagEvalRunVO submitDatasetRun(Long userId, Long datasetId, RagEvalRunRequest request) {
+        PreparedRun prepared = prepareDatasetRun(userId, datasetId, request);
+        try {
+            ragEvalExecutor.execute(() -> executePreparedRunSafely(prepared));
+        } catch (RejectedExecutionException exception) {
+            markRunAborted(prepared, "评测线程池繁忙，任务未能启动，请稍后重试");
+            throw new BusinessException(503, "评测队列繁忙，请稍后再试");
         }
-        if (request.getName() != null && request.getName().length() > 80) {
-            throw new BusinessException("方案名称最多80字");
-        }
-        Map<String, Object> snapshot = buildParameterSnapshot(userId, samples, strategy, retrievalLimit);
-        RagEvalRun run = createRunningRun(userId, dataset, samples.size(), retrievalLimit, request.getName(), strategy, snapshot);
-        List<EvaluatedSample> evaluatedSamples = samples.stream()
-                .map(sample -> evaluateSample(userId, run, sample, retrievalLimit))
-                .toList();
-        List<RagEvalRunItem> runItems = evaluatedSamples.stream().map(EvaluatedSample::item).toList();
+        return toRunVO(prepared.run(), List.of());
+    }
 
-        finishRun(run, evaluatedSamples);
-        dataset.setLastRunId(run.getId());
-        dataset.setLastRunAt(run.getFinishedAt());
-        datasetMapper.updateById(dataset);
-        return toRunVO(run, runItems);
+    /**
+     * 回收上次进程异常退出遗留的 RUNNING 评测记录，避免页面永久显示运行中。
+     */
+    @Override
+    public int recoverInterruptedRuns() {
+        return executeInShortTx(() -> runMapper.update(null, new LambdaUpdateWrapper<RagEvalRun>()
+                .eq(RagEvalRun::getStatus, "RUNNING")
+                .set(RagEvalRun::getStatus, "FAILED")
+                .set(RagEvalRun::getFinishedAt, LocalDateTime.now())
+                .set(RagEvalRun::getErrorMessage, "服务重启导致评测运行中断，请重新发起评测")));
+    }
+
+    private PreparedRun prepareDatasetRun(Long userId, Long datasetId, RagEvalRunRequest request) {
+        return executeInShortTx(() -> {
+            RagEvalDataset dataset = getUserOwnedDataset(userId, datasetId);
+            List<RagEvalSample> samples = selectRunSamples(userId, dataset.getId(), request.getSampleIds());
+            if (samples.isEmpty()) {
+                throw new BusinessException("评测集暂无样本，请先添加人工标注样本");
+            }
+            if (!CollectionUtils.isEmpty(request.getSampleIds())
+                    && !new HashSet<>(request.getSampleIds()).equals(
+                            samples.stream().map(RagEvalSample::getId).collect(java.util.stream.Collectors.toSet()))) {
+                throw new BusinessException("指定样本不存在或不属于当前评测集，请刷新后重试");
+            }
+
+            int retrievalLimit = resolveLimit(request.getLimit());
+            String strategy = StringUtils.hasText(request.getStrategy()) ? request.getStrategy().trim() : "VECTOR_RERANK";
+            if (!Set.of("TEXT", "VECTOR_ONLY", "VECTOR_RERANK", "HYBRID_RRF").contains(strategy)) {
+                throw new BusinessException("不支持的检索方案");
+            }
+            if (request.getName() != null && request.getName().length() > 80) {
+                throw new BusinessException("方案名称最多80字");
+            }
+            Map<String, Object> snapshot = buildParameterSnapshot(userId, samples, strategy, retrievalLimit);
+            RagEvalRun run = createRunningRun(userId, dataset, samples.size(), retrievalLimit,
+                    request.getName(), strategy, snapshot);
+            return new PreparedRun(userId, dataset, run, List.copyOf(samples), retrievalLimit);
+        });
+    }
+
+    private void executePreparedRunSafely(PreparedRun prepared) {
+        try {
+            executePreparedRun(prepared);
+        } catch (Throwable throwable) {
+            log.error("后台 RAG 评测运行失败 runId={} datasetId={}",
+                    prepared.run().getId(), prepared.dataset().getId(), throwable);
+        } finally {
+            UserContext.clear();
+        }
+    }
+
+    private RagEvalRunVO executePreparedRun(PreparedRun prepared) {
+        RagEvalRun run = prepared.run();
+        List<EvaluatedSample> evaluatedSamples = new ArrayList<>(prepared.samples().size());
+        int evaluatedCount = 0;
+        int failedCount = 0;
+        try {
+            for (RagEvalSample sample : prepared.samples()) {
+                EvaluatedSample evaluated = evaluateSample(prepared.userId(), run, sample, prepared.retrievalLimit());
+                evaluatedSamples.add(evaluated);
+                if (StringUtils.hasText(evaluated.item().getErrorMessage())) {
+                    failedCount++;
+                } else {
+                    evaluatedCount++;
+                }
+                updateRunProgress(run.getId(), evaluatedCount, failedCount);
+            }
+            completeRun(prepared, evaluatedSamples);
+            List<RagEvalRunItem> runItems = evaluatedSamples.stream().map(EvaluatedSample::item).toList();
+            return toRunVO(run, runItems);
+        } catch (Throwable throwable) {
+            markRunAborted(prepared, "评测执行异常中断：" + truncate(throwable.getMessage(), 500));
+            throw throwable;
+        }
+    }
+
+    private void updateRunProgress(Long runId, int evaluatedSamples, int failedSamples) {
+        if (runId == null) {
+            return;
+        }
+        runMapper.update(null, new LambdaUpdateWrapper<RagEvalRun>()
+                .eq(RagEvalRun::getId, runId)
+                .eq(RagEvalRun::getStatus, "RUNNING")
+                .set(RagEvalRun::getEvaluatedSamples, evaluatedSamples)
+                .set(RagEvalRun::getFailedSamples, failedSamples));
+    }
+
+    private void completeRun(PreparedRun prepared, List<EvaluatedSample> evaluatedSamples) {
+        executeInShortTx(() -> {
+            RagEvalRun run = prepared.run();
+            RagEvalDataset dataset = prepared.dataset();
+            finishRun(run, evaluatedSamples);
+            dataset.setLastRunId(run.getId());
+            dataset.setLastRunAt(run.getFinishedAt());
+            datasetMapper.updateById(dataset);
+            return null;
+        });
+    }
+
+    private void markRunAborted(PreparedRun prepared, String errorMessage) {
+        try {
+            executeInShortTx(() -> {
+                RagEvalRun run = prepared.run();
+                run.setStatus("FAILED");
+                run.setFinishedAt(LocalDateTime.now());
+                run.setErrorMessage(truncate(errorMessage, 1500));
+                runMapper.updateById(run);
+                return null;
+            });
+        } catch (Exception exception) {
+            log.error("标记中断 RAG 评测失败 runId={}", prepared.run().getId(), exception);
+        }
+    }
+
+    private <T> T executeInShortTx(Supplier<T> action) {
+        if (shortTxTemplate == null) {
+            return action.get();
+        }
+        return shortTxTemplate.execute(status -> action.get());
+    }
+
+    private record PreparedRun(
+            Long userId,
+            RagEvalDataset dataset,
+            RagEvalRun run,
+            List<RagEvalSample> samples,
+            int retrievalLimit
+    ) {
     }
 
     /**
@@ -318,6 +512,41 @@ public class RagEvalServiceImpl implements RagEvalService {
                 .eq(RagEvalRunItem::getUserId, userId)
                 .orderByAsc(RagEvalRunItem::getId));
         return toRunVO(run, items);
+    }
+
+    /**
+     * 对已完成的评测运行执行生成端质量抽检（类 RAGAs），并持久化结果快照。
+     */
+    @Override
+    public RagGenerationEvalVO evaluateRunGeneration(Long userId, Long runId, Integer sampleLimit) {
+        RagEvalRun run = runMapper.selectOne(new LambdaQueryWrapper<RagEvalRun>()
+                .eq(RagEvalRun::getId, runId)
+                .eq(RagEvalRun::getUserId, userId)
+                .last("limit 1"));
+        if (run == null) {
+            throw new BusinessException(404, "评测运行记录不存在");
+        }
+        if ("RUNNING".equalsIgnoreCase(run.getStatus())) {
+            throw new BusinessException(409, "评测仍在运行中，请等待检索完成后再执行生成端抽检");
+        }
+        List<RagEvalRunItem> items = runItemMapper.selectList(new LambdaQueryWrapper<RagEvalRunItem>()
+                .eq(RagEvalRunItem::getRunId, run.getId())
+                .eq(RagEvalRunItem::getUserId, userId)
+                .orderByAsc(RagEvalRunItem::getId));
+        if (items.isEmpty()) {
+            throw new BusinessException("该次评测运行没有可抽检的样本明细");
+        }
+        int limit = sampleLimit == null ? 10 : Math.max(1, Math.min(20, sampleLimit));
+        RagGenerationEvalVO evalResult = generationEvaluator.evaluate(userId, items, limit);
+        String evalJson = writeJson(evalResult);
+        executeInShortTx(() -> {
+            runMapper.update(null, new LambdaUpdateWrapper<RagEvalRun>()
+                    .eq(RagEvalRun::getId, run.getId())
+                    .eq(RagEvalRun::getUserId, userId)
+                    .set(RagEvalRun::getGenerationEvalJson, evalJson));
+            return null;
+        });
+        return evalResult;
     }
 
     @Override
@@ -397,6 +626,9 @@ public class RagEvalServiceImpl implements RagEvalService {
                     .collect(java.util.stream.Collectors.toSet());
             for (RagEvalSample sample : samples) {
                 if (!materialId.equals(sample.getMaterialId())) continue;
+                if (Boolean.FALSE.equals(sample.getAnswerable())) {
+                    continue;
+                }
                 List<Long> expectedIds = parseLongList(sample.getExpectedSegmentIds());
                 List<Integer> expectedPages = parseIntList(sample.getExpectedPageNos());
                 if ((expectedIds.isEmpty() && expectedPages.isEmpty()) || !segmentIds.containsAll(expectedIds)
@@ -427,7 +659,7 @@ public class RagEvalServiceImpl implements RagEvalService {
         snapshot.put("version", "retrieval-v2");
         snapshot.put("strategy", strategy);
         snapshot.put("limit", limit);
-        if (!"VECTOR_ONLY".equals(strategy)) {
+        if ("TEXT".equals(strategy) || "VECTOR_RERANK".equals(strategy)) {
             snapshot.put("lexicalWeight", 0.90);
             snapshot.put("titleBoost", 0.12);
             snapshot.put("exactBoost", 0.18);
@@ -437,9 +669,17 @@ public class RagEvalServiceImpl implements RagEvalService {
             snapshot.put("minCandidates", 12);
             snapshot.put("semanticWeight", 0.72);
         }
+        if ("HYBRID_RRF".equals(strategy)) {
+            snapshot.put("oversampleFactor", 3);
+            snapshot.put("minCandidates", 12);
+            snapshot.put("bm25K1", 1.5);
+            snapshot.put("bm25B", 0.75);
+            snapshot.put("rrfK", 60);
+        }
         snapshot.put("materials", materials);
         snapshot.put("sampleFingerprint", fingerprint(samples.stream().sorted(Comparator.comparing(RagEvalSample::getId))
                 .map(sample -> java.util.Arrays.asList(sample.getId(), sample.getMaterialId(), sample.getQueryText(),
+                        !Boolean.FALSE.equals(sample.getAnswerable()),
                         parseLongList(sample.getExpectedSegmentIds()).stream().sorted().toList(),
                         parseIntList(sample.getExpectedPageNos()).stream().sorted().toList())).toList()));
         snapshot.put("corpusFingerprint", fingerprint(corpus));
@@ -546,6 +786,7 @@ public class RagEvalServiceImpl implements RagEvalService {
             sample.setMaterialId(material.getId());
             sample.setQueryText(sampleDraft.question());
             sample.setExpectedSegmentIds(writeJson(List.of(sampleDraft.context().segmentId())));
+            sample.setAnswerable(true);
             sample.setExpectedKeywords(joinAnswers(sampleDraft.answerTexts()));
             sample.setTag("CMRC2018");
             sample.setDifficulty(3);
@@ -578,15 +819,19 @@ public class RagEvalServiceImpl implements RagEvalService {
      */
     private RagEvalSample createSample(Long userId, RagEvalDataset dataset, RagEvalSampleCreateRequest request) {
         Long materialId = request.getMaterialId() == null ? dataset.getMaterialId() : request.getMaterialId();
-        validateSampleTarget(userId, materialId, request.getExpectedSegmentIds(), request.getExpectedPageNos());
+        boolean answerable = !Boolean.FALSE.equals(request.getAnswerable());
+        List<Long> expectedSegments = answerable ? request.getExpectedSegmentIds() : List.of();
+        List<Integer> expectedPages = answerable ? request.getExpectedPageNos() : List.of();
+        validateSampleTarget(userId, materialId, expectedSegments, expectedPages, answerable);
 
         RagEvalSample sample = new RagEvalSample();
         sample.setDatasetId(dataset.getId());
         sample.setUserId(userId);
         sample.setMaterialId(materialId);
         sample.setQueryText(request.getQueryText().trim());
-        sample.setExpectedSegmentIds(writeJson(request.getExpectedSegmentIds()));
-        sample.setExpectedPageNos(writeJson(request.getExpectedPageNos()));
+        sample.setAnswerable(answerable);
+        sample.setExpectedSegmentIds(writeJson(expectedSegments));
+        sample.setExpectedPageNos(writeJson(expectedPages));
         sample.setExpectedKeywords(trimToNull(request.getExpectedKeywords()));
         sample.setTag(trimToNull(request.getTag()));
         sample.setDifficulty(request.getDifficulty() == null ? 3 : request.getDifficulty());
@@ -599,19 +844,23 @@ public class RagEvalServiceImpl implements RagEvalService {
     /**
      * 校验样本标注是否有效。
      *
-     * <p>每条样本至少要标注相关段落或相关页码；如果标注了段落 ID，还要确认这些段落属于当前资料。</p>
+     * <p>有答案样本至少需要标注相关段落或相关页码；无答案负样本允许不标注段落与页码，专门用于依据不足拒答测试。</p>
      */
     private void validateSampleTarget(
             Long userId,
             Long materialId,
             List<Long> expectedSegmentIds,
-            List<Integer> expectedPageNos
+            List<Integer> expectedPageNos,
+            boolean answerable
     ) {
         getUserOwnedMaterial(userId, materialId);
+        if (!answerable) {
+            return;
+        }
         boolean hasSegments = !CollectionUtils.isEmpty(expectedSegmentIds);
         boolean hasPages = !CollectionUtils.isEmpty(expectedPageNos);
         if (!hasSegments && !hasPages) {
-            throw new BusinessException("每条评测样本至少需要标注相关段落ID或相关页码");
+            throw new BusinessException("有答案评测样本至少需要标注相关段落ID或相关页码");
         }
         if (hasPages && expectedPageNos.stream().anyMatch(pageNo -> pageNo == null || pageNo <= 0)) {
             throw new BusinessException("相关页码必须大于0");
@@ -657,6 +906,7 @@ public class RagEvalServiceImpl implements RagEvalService {
      */
     private EvaluatedSample evaluateSample(Long userId, RagEvalRun run, RagEvalSample sample, int retrievalLimit) {
         long startTime = System.currentTimeMillis();
+        boolean answerable = !Boolean.FALSE.equals(sample.getAnswerable());
         RagEvalRunItem item = new RagEvalRunItem();
         item.setRunId(run.getId());
         item.setDatasetId(run.getDatasetId());
@@ -664,6 +914,7 @@ public class RagEvalServiceImpl implements RagEvalService {
         item.setUserId(userId);
         item.setMaterialId(sample.getMaterialId());
         item.setQueryText(sample.getQueryText());
+        item.setAnswerable(answerable);
         item.setExpectedSegmentIds(sample.getExpectedSegmentIds());
         item.setExpectedPageNos(sample.getExpectedPageNos());
         String degradeReason = null;
@@ -688,28 +939,52 @@ public class RagEvalServiceImpl implements RagEvalService {
             List<RetrievedSegment> retrieved = retrieval.segments();
             List<Long> retrievedSegmentIds = retrieved.stream().map(RetrievedSegment::segmentId).toList();
             List<Integer> retrievedPageNos = retrieved.stream().map(RetrievedSegment::pageNo).filter(Objects::nonNull).toList();
-            List<Long> expectedSegmentIds = parseLongList(sample.getExpectedSegmentIds());
-            List<Integer> expectedPageNos = parseIntList(sample.getExpectedPageNos());
 
-            // 将实际检索结果和样本级指标写入明细，方便后续定位哪些问题检索失败。
             item.setRetrievedSegmentIds(writeJson(retrievedSegmentIds));
             item.setRetrievedPageNos(writeJson(retrievedPageNos));
-            item.setHitRank(findHitRank(retrieved, expectedSegmentIds, expectedPageNos));
-            item.setReciprocalRank(item.getHitRank() == null ? 0D : 1D / item.getHitRank());
-            item.setRecallAt1(computeRecallAtK(retrieved, expectedSegmentIds, expectedPageNos, 1));
-            item.setRecallAt3(computeRecallAtK(retrieved, expectedSegmentIds, expectedPageNos, 3));
-            item.setRecallAt5(computeRecallAtK(retrieved, expectedSegmentIds, expectedPageNos, 5));
+            item.setSufficientEvidence(hasSufficientEvidence(retrieval));
+            item.setTopScore(retrieval.hits().isEmpty() ? 0D : retrieval.hits().get(0).relevanceScore());
+
+            if (answerable) {
+                List<Long> expectedSegmentIds = parseLongList(sample.getExpectedSegmentIds());
+                List<Integer> expectedPageNos = parseIntList(sample.getExpectedPageNos());
+                item.setHitRank(findHitRank(retrieved, expectedSegmentIds, expectedPageNos));
+                item.setReciprocalRank(item.getHitRank() == null ? 0D : 1D / item.getHitRank());
+                item.setRecallAt1(computeRecallAtK(retrieved, expectedSegmentIds, expectedPageNos, 1));
+                item.setRecallAt3(computeRecallAtK(retrieved, expectedSegmentIds, expectedPageNos, 3));
+                item.setRecallAt5(computeRecallAtK(retrieved, expectedSegmentIds, expectedPageNos, 5));
+            } else {
+                // 无答案样本不参与有答案指标（Hit/Recall/MRR），单独考察依据不足提示触发率。
+                item.setHitRank(null);
+                item.setReciprocalRank(null);
+                item.setRecallAt1(null);
+                item.setRecallAt3(null);
+                item.setRecallAt5(null);
+            }
         } catch (Exception exception) {
             item.setErrorMessage(truncate(exception.getMessage(), 1500));
-            item.setReciprocalRank(0D);
-            item.setRecallAt1(0D);
-            item.setRecallAt3(0D);
-            item.setRecallAt5(0D);
+            if (answerable) {
+                item.setReciprocalRank(0D);
+                item.setRecallAt1(0D);
+                item.setRecallAt3(0D);
+                item.setRecallAt5(0D);
+            }
         } finally {
             item.setLatencyMs(System.currentTimeMillis() - startTime);
             runItemMapper.insert(item);
         }
         return new EvaluatedSample(item, degradeReason, mockEmbedding);
+    }
+
+    private boolean hasSufficientEvidence(RetrievalResult retrieval) {
+        if (retrieval == null || retrieval.hits() == null || retrieval.hits().isEmpty()) {
+            return false;
+        }
+        return retrieval.hits().stream().anyMatch(hit ->
+                hit.lexicalScore() >= MIN_LEXICAL_EVIDENCE
+                        || (!retrieval.mockEmbedding()
+                                && hit.semanticScore() != null
+                                && hit.semanticScore() >= MIN_SEMANTIC_EVIDENCE));
     }
 
     /**
@@ -741,13 +1016,34 @@ public class RagEvalServiceImpl implements RagEvalService {
                 .filter(Objects::nonNull).distinct().sorted().toList()));
         run.setMockEmbedding(evaluatedSamples.stream().anyMatch(EvaluatedSample::mockEmbedding));
         run.setDegradedSamples((int) evaluatedSamples.stream().filter(item -> StringUtils.hasText(item.degradeReason())).count());
-        run.setHitAt1(computeHitAtK(runItems, 1));
-        run.setHitAt3(computeHitAtK(runItems, 3));
-        run.setHitAt5(computeHitAtK(runItems, 5));
-        run.setRecallAt1(average(runItems.stream().map(RagEvalRunItem::getRecallAt1).toList()));
-        run.setRecallAt3(average(runItems.stream().map(RagEvalRunItem::getRecallAt3).toList()));
-        run.setRecallAt5(average(runItems.stream().map(RagEvalRunItem::getRecallAt5).toList()));
-        run.setMrr(average(runItems.stream().map(RagEvalRunItem::getReciprocalRank).toList()));
+
+        // 有答案样本用于计算 Hit@K / Recall@K / MRR；无答案负样本单独统计“依据不足提示触发率”。
+        List<RagEvalRunItem> answerableItems = runItems.stream()
+                .filter(item -> !Boolean.FALSE.equals(item.getAnswerable()))
+                .toList();
+        List<RagEvalRunItem> unanswerableEvaluated = runItems.stream()
+                .filter(item -> Boolean.FALSE.equals(item.getAnswerable()) && !StringUtils.hasText(item.getErrorMessage()))
+                .toList();
+        int unanswerableTotal = (int) runItems.stream()
+                .filter(item -> Boolean.FALSE.equals(item.getAnswerable()))
+                .count();
+        run.setUnanswerableSamples(unanswerableTotal);
+        if (unanswerableEvaluated.isEmpty()) {
+            run.setInsufficientEvidenceRate(null);
+        } else {
+            long triggered = unanswerableEvaluated.stream()
+                    .filter(item -> Boolean.FALSE.equals(item.getSufficientEvidence()))
+                    .count();
+            run.setInsufficientEvidenceRate((double) triggered / unanswerableEvaluated.size());
+        }
+
+        run.setHitAt1(computeHitAtK(answerableItems, 1));
+        run.setHitAt3(computeHitAtK(answerableItems, 3));
+        run.setHitAt5(computeHitAtK(answerableItems, 5));
+        run.setRecallAt1(average(answerableItems.stream().map(RagEvalRunItem::getRecallAt1).toList()));
+        run.setRecallAt3(average(answerableItems.stream().map(RagEvalRunItem::getRecallAt3).toList()));
+        run.setRecallAt5(average(answerableItems.stream().map(RagEvalRunItem::getRecallAt5).toList()));
+        run.setMrr(average(answerableItems.stream().map(RagEvalRunItem::getReciprocalRank).toList()));
         run.setAvgLatencyMs(average(runItems.stream()
                 .map(RagEvalRunItem::getLatencyMs)
                 .filter(Objects::nonNull)
@@ -999,6 +1295,7 @@ public class RagEvalServiceImpl implements RagEvalService {
                 .difficulty(sample.getDifficulty())
                 .sourceType(sample.getSourceType())
                 .note(sample.getNote())
+                .answerable(!Boolean.FALSE.equals(sample.getAnswerable()))
                 .createdAt(sample.getCreatedAt())
                 .build();
     }
@@ -1030,6 +1327,9 @@ public class RagEvalServiceImpl implements RagEvalService {
                 .recallAt5(run.getRecallAt5())
                 .mrr(run.getMrr())
                 .avgLatencyMs(run.getAvgLatencyMs())
+                .unanswerableSamples(run.getUnanswerableSamples())
+                .insufficientEvidenceRate(run.getInsufficientEvidenceRate())
+                .generationEval(parseGenerationEval(run.getGenerationEvalJson()))
                 .errorMessage(run.getErrorMessage())
                 .startedAt(run.getStartedAt())
                 .finishedAt(run.getFinishedAt())
@@ -1062,7 +1362,21 @@ public class RagEvalServiceImpl implements RagEvalService {
                 .recallAt5(item.getRecallAt5())
                 .latencyMs(item.getLatencyMs())
                 .errorMessage(item.getErrorMessage())
+                .answerable(!Boolean.FALSE.equals(item.getAnswerable()))
+                .sufficientEvidence(item.getSufficientEvidence())
+                .topScore(item.getTopScore())
                 .build();
+    }
+
+    private RagGenerationEvalVO parseGenerationEval(String json) {
+        if (!StringUtils.hasText(json)) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, RagGenerationEvalVO.class);
+        } catch (JsonProcessingException exception) {
+            return null;
+        }
     }
 
     /**

@@ -1,265 +1,130 @@
-# AI Intelligent Learning Assistant System
+# XingYue (星阅) · AI Intelligent Learning Assistant System
 
-**语言**: [中文](README.md) | English
+**Language**: [中文](README.md) | English
 
-> A full-stack AI learning loop built around material management -> RAG retrieval -> AI summary and question generation -> online practice -> mistake review -> learning analytics -> agent-based study assistant.  
-> This project is suitable as a reference case for **AI application practice, RAG engineering, agent tool calling, graduation projects, course projects, and portfolio projects**.
+> A full-stack AI learning assistant designed for self-directed study and course review: **Open Course Resource Library & PDF Reader -> Personal Material Parsing & Multimodal OCR -> BM25+RRF Hybrid RAG -> AI Summary & Quiz Generation -> Online Practice & Mistake Review -> Yuque-style Notes -> Agent Tool Orchestration -> Retrieval & Generation Evaluation**.
 
-![AI Intelligent Learning Assistant System Social Preview](docs/images/social-preview.png)
+![XingYue AI Intelligent Learning Assistant System Social Preview](docs/images/social-preview.png)
 
 ## Highlights
 
-- **Complete AI learning loop**: material parsing, RAG retrieval, AI summaries, AI question generation, online practice, mistake review, and learning analytics.
-- **Engineering-oriented RAG**: Qdrant-based vector retrieval with page references, similarity scores, section metadata, and Hit@K / Recall@K / MRR evaluation.
-- **Agent tool calling**: the study assistant supports SSE streaming and can query system context such as materials, question sets, practice records, and task status.
-- **Portfolio-friendly full stack**: Spring Boot, Vue3, MySQL, Redis, Qdrant, Docker, Nginx, and GitHub Actions in one reproducible project.
+- **Open Course Library & Immersive PDF Reader**: 500+ curated university & CS open textbooks (portrait book-cover grid, multi-subject filtering, view/bookmark stats) with continuous-scroll virtualized PDF reading, outline navigation, reflow mode, selection-to-AI Q&A, and one-click note capture. Hosted static files strictly enforce publication status (`PUBLISHED` / `DRAFT` / `WITHDRAWN`).
+- **Engineering-Grade RAG & Dual Evaluation**: Powered by Qdrant + Okapi BM25 with 4 retrieval strategies (`TEXT`, `VECTOR_ONLY`, `VECTOR_RERANK`, `HYBRID_RRF`) and **cross-material joint retrieval**. Asynchronous evaluation runner prevents long-transaction locks and tracks **Hit@K, Recall@K, MRR, unanswerable abstention trigger rate, and RAGAs-style generation audit (faithfulness, relevance, citation support, abstention rate)** with grouped comparison charts and Markdown/CSV export.
+- **Multimodal OCR & Learning Loop**: Supports PDF / DOCX / TXT / MD parsing and configurable sliding-window chunking, with automatic vision-LLM OCR fallback (up to 8 pages) for scanned PDFs and photos. Connects AI summaries, question sets, online practice, AI short-answer grading, mistake collection, and knowledge mastery analytics.
+- **Agent Study Assistant & 3-Pane Notes**: SSE streaming responses, bounded multi-turn context, structured clarification cards, generative UI cards (`ui:quiz`, `ui:steps`, `ui:cards`), and 20 permission-scoped tools; plus a full-screen 3-pane Tiptap rich-text notebook with optimistic conflict detection and inline AI writing assistance.
+- **Zero-Config User Experience & Admin Governance**: Regular learners use AI features out-of-the-box (password, passwordless email code, and OAuth login). Administrators centrally manage multi-profile model/API keys, live token & cost analytics, user status/force-logout governance, and 13 types of security audit logs.
 
-## Contact
+## Live Demo & Repository
 
-If you have questions or suggestions about this project, you can email: `3111471949@qq.com`
-
-> Note: advertising or promotional messages may not receive a reply. Please include "AI Learning System + your purpose" in the email subject.
-
-## Repository
-
-Register a regular account to try the system. Public demo accounts must use the USER role; never share administrator credentials.
-
+- Live Demo: [https://8.137.192.55](https://8.137.192.55)
 - GitHub Repository: [https://github.com/Nyx-Amanises/AI-Intelligent-Learning-Assistant-System](https://github.com/Nyx-Amanises/AI-Intelligent-Learning-Assistant-System)
+
+> Register a regular account (`USER` role) to explore the full learning workflow. Model credentials and system governance are centrally managed by administrators so learners enjoy zero-config AI capabilities.
 
 Production is automatically deployed to **Aliyun ECS (Nginx + systemd)** via **GitHub Actions** (see [`.github/workflows/deploy-ecs.yml`](.github/workflows/deploy-ecs.yml)).
 
+## Contact
+
+For questions or suggestions, email: `3111471949@qq.com`
+> Note: Please include "AI Learning System + your purpose" in the subject line.
+
 ## Screenshots
 
-| Home / Learning Overview | Agent Study Assistant |
+| Welcome & Auth Portal | Course Resource Library |
 | --- | --- |
-| ![主页](docs/images/home.png) | ![Agent Study Assistant](docs/images/agent.png) |
+| ![Welcome](docs/images/login.png) | ![Resource Library](docs/images/home.png) |
 
-| Material Management | RAG Evaluation |
+| Immersive PDF Reader | Agent Study Assistant |
 | --- | --- |
-| ![Material Management](docs/images/materials.png) | ![RAG Evaluation](docs/images/rag-eval.png) |
+| ![PDF Reader](docs/images/reader.png) | ![Agent Study Assistant](docs/images/agent.png) |
 
-| Learning Analytics | AI Configuration |
+| Personal Materials | RAG Retrieval & Generation Evaluation |
 | --- | --- |
-| ![Learning Analytics](docs/images/analytics.png) | ![AI Configuration](docs/images/ai-config.png) |
+| ![Materials](docs/images/materials.png) | ![RAG Evaluation](docs/images/rag-eval.png) |
 
-## Core Features
+| Learning Analytics | Admin AI Console & Usage Dashboard |
+| --- | --- |
+| ![Learning Analytics](docs/images/analytics.png) | ![AI Config](docs/images/ai-config.png) |
 
-### Material-Driven Learning Loop
+## Core Capabilities
 
-- Upload or create learning materials, with support for TXT, PDF, DOCX, and other parsed content.
-- TXT files are decoded as UTF-8 first, with GBK / GB18030 compatibility. Invalid encoding or empty content is marked as a parsing failure, with the reason retained on material cards and details. Scanned PDFs require OCR conversion to searchable PDF or text before upload; PDFs without a text layer are not marked as successfully parsed.
-- Generate AI summaries, review outlines, and practice questions from materials.
-- Support online practice, automatic scoring, mistake collection, and knowledge mastery statistics.
-- Written answers support up to 5,000 characters per question, with matching page and API validation. Oversized answers identify the question and preserve the draft. Migration V15 expands answer storage to TEXT so answers above the former 500-character limit are saved in full.
-- Summarize accuracy, mistake count, weak knowledge points, and practice trends in the learning analytics dashboard.
+### 1. Resource Library & Material-Driven Learning Loop
 
-### RAG and Vector Retrieval
+- Browse open textbooks and official course references across 20+ disciplines (see [Learning Resource Catalog](docs/learning-resource-catalog.md)); admins can upload PDF/TXT/MD books with automatic cover extraction and strict status-based file access control.
+- Upload PDF / DOCX / TXT / MD or import web pages; scanned PDFs and images automatically fall back to vision-LLM OCR when a live model is configured.
+- Configurable chunking (200–4000 chars, 0–500 overlap) with PDF page/section provenance and automatic stale-index detection.
+- Asynchronous AI summaries, quiz generation, online practice (5,000-char written answers + AI grading), mistake review, mastery statistics, and 3-pane Tiptap personal notebooks.
 
-- Split material content into chunks and generate embeddings.
-- Store material vectors in Qdrant and support semantic retrieval.
-- Preview RAG retrieval results with similarity score, page number, paragraph, and section metadata.
-- Manage RAG evaluation datasets and calculate Hit@K, Recall@K, MRR, and latency.
-- Choose text search, vector-only search, or vector recall with lexical reranking. Runs retain their parameters, corpus/sample versions and retrieved evidence, with paginated history and side-by-side comparison of 2–3 runs. Mock, fallback, failure or changed evaluation data is flagged; metrics beyond the requested Top K are not presented as fully evaluated.
-- Material parsing supports 200–4000-character chunks and 0–500-character overlap (smaller than the chunk size). Rechunking reads the original file or preserved full text; rebuild embeddings and update segment-ID annotations afterward. PDF page annotations can remain stable across chunk sizes. Old text without a preserved original must be recreated; CMRC imports keep their original contexts. Historical parameter values remain unknown.
-- Embedding indexes retain the actual model and Mock/live provenance. Incompatible, incomplete or older unclassified indexes fall back to text search with a reason; regenerate those indexes before evaluating real vector search.
-- Evaluated samples can be deleted from future runs while historical metrics, original sample IDs, annotations and retrieved snapshots remain available for comparison.
-- Import the CMRC2018 dataset for batch retrieval quality evaluation.
+### 2. Hybrid RAG & Dual Evaluation Suite
 
-### Agent Study Assistant
+- **4 Retrieval Strategies**: `TEXT`, `VECTOR_ONLY`, `VECTOR_RERANK`, and `HYBRID_RRF` (Qdrant dense vectors + Okapi BM25 fused via Reciprocal Rank Fusion `k=60`), plus **cross-material joint retrieval** (`/api/rag/retrieve-preview`) with per-hit source attribution and automatic fallback notices.
+- **Async Non-Blocking Evaluation**: Short-transaction snapshot creation -> background bounded-pool sample execution -> short-transaction aggregation, with live frontend polling and startup recovery for interrupted runs.
+- **Unanswerable & Generation Audit**: Supports `answerable=false` negative samples (excluded from Hit@K/MRR and scored separately on insufficient-evidence trigger rate) and one-click RAGAs-style generation quality auditing (`POST /api/rag/eval/runs/{runId}/generation-eval`).
+- **Experiment Comparison & Export**: Side-by-side comparison of 2–3 runs with SHA-256 corpus/sample comparability guards, grouped metric bar charts, and one-click Markdown/CSV report export, plus CMRC2018 batch import.
 
-- Support general study conversations and SSE streaming responses.
-- Support session lists, new conversations, conversation deletion, and tool-call traces.
-- Query system context such as materials, question sets, practice records, and task status.
-- New conversations do not automatically bind to materials by default. Users can explicitly specify a material title or ID in the message.
-- Display a notice when the current AI configuration is running in mock mode.
+### 3. Agent Study Assistant
 
-### AI Configuration and Task Center
+- SSE streaming chat with numbered RAG citations `[1][2]`, bounded multi-turn history (up to 10 turns / 24,000 chars), and user learning preference memory.
+- Structured clarification cards, generative UI blocks (`ui:quiz`, `ui:steps`, `ui:cards`), task confirmation workflow for long-running generations, and strict guardrails blocking destructive actions.
 
-- Configure chat models and embedding models separately.
-- Support OpenAI-compatible APIs, DeepSeek, Doubao Ark, and similar compatible providers.
-- Support mock mode for demonstrating the workflow without a real model API key.
-- Summaries, question sets and their practice/wrong-answer records retain generation provenance and display a simulated-data badge for Mock output. Changing the current AI setting does not relabel existing content; older records without provenance are shown as unknown.
-- Route long-running operations such as AI summaries, AI question generation, short-answer grading, and embedding into the task center.
-- Track task status, view details, retry failures, redispatch tasks, and delete task records.
+### 4. Admin Console & Security Governance
+
+- **Centralized AI Profiles & Usage Analytics**: Multi-profile Chat/Embedding key management (encrypted at rest, masked in UI), live connectivity tests, token/cost charts, paginated call logs, and Mock mode with immutable provenance badges.
+- **User Governance & Security Audit Logs**: Search/filter registered users, enable/disable accounts (self-protection & last-admin protection, instant JWT revocation via `tokenVersion`), force logout, and searchable audit trail across 13 security event types.
+- **Async Task Center**: Bounded executor queue for summaries, quizzes, short-answer grading, and embeddings with retry, redispatch, and startup recovery.
 
 ## Tech Stack
 
 | Layer | Technologies |
 | --- | --- |
-| Frontend | Vue 3, TypeScript, Vite, Pinia, Vue Router, Element Plus, Axios |
-| Backend | Spring Boot 3.3, Java 17, MyBatis Plus, JWT, Bean Validation |
-| Database | MySQL 8, Redis |
-| RAG | Qdrant, Embedding API, material chunking, Hit@K / Recall@K / MRR evaluation |
-| AI | OpenAI-compatible Chat API, SSE streaming, mock mode |
-| Deployment | Docker Compose, Nginx, systemd, GitHub Actions (Aliyun ECS) |
-
-## Project Structure
-
-```text
-AI-Intelligent-Learning-Assistant-System
-├─ backend/                  # Spring Boot backend
-│  ├─ src/main/java/          # Business code
-│  ├─ src/main/resources/     # Configuration files
-│  └─ Dockerfile
-├─ frontend/                 # Vue 3 frontend
-│  ├─ src/api/                # API clients
-│  ├─ src/components/         # Shared components
-│  ├─ src/views/              # Page views
-│  └─ Dockerfile
-├─ db/                        # Legacy schema dump (reference only; schema is managed by Flyway)
-├─ .github/workflows/        # CI and Aliyun ECS deployment workflows
-├─ docker/mysql/init/         # MySQL container initialization scripts
-├─ docs/images/               # README screenshots and social preview
-├─ runtime/                   # AI runtime config, sensitive values are not committed by default
-├─ docker-compose.yml         # One-command local startup
-├─ README.md                  # Chinese README
-└─ README.en.md               # English README
-```
+| Frontend | Vue 3, TypeScript, Vite, Pinia, Vue Router, Element Plus, Axios, Tiptap, PDF.js |
+| Backend | Spring Boot 3.3, Java 17, MyBatis Plus, Flyway, JWT, Bean Validation, PDFBox, Apache POI |
+| Data & Cache | MySQL 8, Redis |
+| RAG & Eval | Qdrant, Embedding API, Okapi BM25 + RRF, Hit@K / Recall@K / MRR & RAGAs-style Audit |
+| AI | OpenAI-compatible Chat / Vision OCR API, SSE Streaming, Function Calling, Mock Mode |
+| DevOps | Docker Compose, Nginx, systemd, GitHub Actions (CI + Aliyun ECS CD) |
 
 ## Quick Start
 
-For initial administrator access, set `APP_BOOTSTRAP_ADMIN_PASSWORD` to a privately generated password (at least 12 characters, at most 72 UTF-8 bytes, containing letters and digits), then start the backend. Docker Compose reads it from `.env`; for manual startup, set it in your shell or IDE environment (Spring Boot does not automatically read the root `.env`). Log in as `admin` with your chosen password. Without this setting, the historical default administrator stays locked; regular users can still register.
-
-Upgrades lock administrators still using the historical public password and revoke their existing tokens. The same environment variable initializes a private password for the original `admin`. Accounts with an already changed password are never reset, and deliberately disabled accounts are not reactivated. Remove the variable after successful initialization; use the profile page for later password changes. If a live deployment exposed administrator credentials while holding real AI keys, rotate those provider keys and change the administrator password. Removing credentials from this README alone does not secure an older running deployment.
+For initial administrator access, set `APP_BOOTSTRAP_ADMIN_PASSWORD` to a private password (12–72 UTF-8 bytes, containing letters and digits) before starting the backend (in `.env` for Docker Compose, or in your shell/IDE environment for manual startup). Log in as `admin`; leaving it unset keeps the historical default admin locked while regular users can still register.
 
 ### Option 1: Docker Compose
 
-1. Prepare environment variables:
-
 ```powershell
 Copy-Item .env.example .env
-```
-
-2. Start all services:
-
-```powershell
 docker compose up -d --build
 ```
 
-3. Open services:
+Services: Frontend `http://localhost:5173`, Backend `http://localhost:8083`, MySQL `localhost:3307`, Redis `localhost:6379`, Qdrant `http://localhost:6333`.
 
-- Frontend: http://localhost:5173
-- Backend: http://localhost:8083
-- MySQL: localhost:3307
-- Redis: localhost:6379
-- Qdrant: http://localhost:6333
-
-4. View logs:
+### Option 2: Manual Startup
 
 ```powershell
-docker compose logs -f backend
-docker compose logs -f frontend
-```
-
-5. Stop services:
-
-```powershell
-docker compose down
-```
-
-### Option 2: Manual Local Startup
-
-Backend:
-
-```powershell
+# Backend (JDK 17+)
 Set-Location backend
 mvn spring-boot:run
-```
 
-Frontend:
-
-```powershell
+# Frontend (Node.js 20+)
 Set-Location frontend
 npm install
 npm run dev
 ```
 
-If vector retrieval is needed, start Qdrant as well:
-
-```powershell
-docker run -d --name qdrant -p 6333:6333 -p 6334:6334 -v qdrant_storage:/qdrant/storage qdrant/qdrant
-```
-
-## Core Configuration
-
-Database schema is managed by Flyway (`backend/src/main/resources/db/migration`) and applied automatically on backend startup; existing databases are baselined at version 1, so no manual SQL import is needed.
-
-The backend supports overriding configuration through environment variables, following the **"local runnable by default, production explicitly strict"** design:
-- **Local Development (Default)**: Works out-of-the-box without manual configuration. MySQL password defaults to `123456789` (aligned with Docker Compose), JWT secret is generated randomly in memory (tokens expire across restarts), and the secret encryption passphrase is auto-generated and persisted to `runtime/secret-encryption.key` for cross-restart reuse.
-- **Production Environment** (activated via `prod` profile or `app.security.require-explicit-secrets=true`): `SPRING_DATASOURCE_PASSWORD`, `APP_JWT_SECRET` and `APP_SECRET_ENCRYPTION_KEY` must be explicitly provided and meet length requirements; startup will abort immediately if any is missing or unresolved (see `.env.example`).
-
-| Variable |描述|
-| --- | --- |
-| `SPRING_DATASOURCE_URL` | MySQL connection URL |
-| `SPRING_DATASOURCE_USERNAME` | MySQL username |
-| `SPRING_DATASOURCE_PASSWORD` | MySQL password (required in production; defaults to `123456789` locally) |
-| `SPRING_REDIS_HOST` | Redis host |
-| `SPRING_REDIS_SSL_ENABLED` | Whether Redis / Valkey TLS is enabled |
-| `APP_AI_ENABLED` | Whether AI capabilities are enabled |
-| `APP_AI_MOCK_MODE` | Whether mock mode is enabled |
-| `APP_AI_CHAT_PROVIDER_TYPE` | Chat model provider |
-| `APP_AI_BASE_URL` | Chat API base URL |
-| `APP_AI_CHAT_PATH` | Chat API path |
-| `APP_AI_API_KEY` | Chat API key |
-| `APP_AI_DEFAULT_MODEL` | Default chat model |
-| `APP_AI_EMBEDDING_BASE_URL` | Embedding API base URL |
-| `APP_AI_EMBEDDING_API_KEY` | Embedding API key |
-| `APP_AI_DEFAULT_EMBEDDING_MODEL` | Default embedding model |
-| `APP_QDRANT_BASE_URL` | Qdrant base URL |
-| `APP_QDRANT_API_KEY` | Qdrant API key |
-| `APP_QDRANT_COLLECTION_NAME` | Qdrant collection name |
-| `APP_JWT_SECRET` | JWT secret (required in prod, >= 32 chars; auto-generated locally) |
-| `APP_BOOTSTRAP_ADMIN_PASSWORD` | Private initial administrator password (>= 12 chars, <= 72 UTF-8 bytes, letters and digits; empty keeps the default administrator locked) |
-| `APP_SECRET_ENCRYPTION_KEY` | Encryption passphrase for stored AI API keys (required in prod, >= 16 chars; auto-generated to runtime/ locally) |
-| `APP_FILE_UPLOAD_DIR` | Upload directory, defaults to `./uploads` |
-| `VITE_API_BASE_URL` | Frontend production API base URL |
-
-Runtime AI configuration saved from the AI configuration page is written to:
-
-```text
-runtime/ai-config.json
-```
+Database schema is managed automatically by Flyway (`V1`–`V44`). Production environments (`prod` profile or `app.security.require-explicit-secrets=true`) require explicit `SPRING_DATASOURCE_PASSWORD`, `APP_JWT_SECRET` (>= 32 chars), and `APP_SECRET_ENCRYPTION_KEY` (>= 16 chars); see `.env.example`.
 
 ## Common APIs
 
 | Module | Example APIs |
 | --- | --- |
-| Auth | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/user/profile` |
-| Materials | `POST /api/material/upload`, `GET /api/material/page`, `POST /api/material/{id}/parse` |
+| Auth & Profile | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/login/email`, `GET /api/user/profile` |
+| Resource Library | `GET /api/resources/page`, `POST /api/resources/{id}/import`, `POST /api/resources/admin/upload`, `GET /api/resources/files/{slug}/{filename}` |
+| Materials & Notes | `POST /api/material/upload`, `POST /api/material/{id}/parse`, `GET /api/notes/page` |
 | AI Tasks | `POST /api/ai/tasks/material/{materialId}/summary`, `POST /api/ai/tasks/material/{materialId}/question-set` |
-| Practice | `POST /api/practice/start`, `POST /api/practice/submit`, `GET /api/practice/page` |
-| Analytics | `GET /api/wrong-questions/page`, `GET /api/knowledge-mastery/overview`, `GET /api/learning-analytics/overview` |
-| RAG | `GET /api/rag/material/{materialId}/retrieve-preview`, `POST /api/rag-eval/datasets/{datasetId}/run` |
-| Agent | `POST /api/assistant/sessions`, `POST /api/assistant/sessions/{sessionId}/messages/stream` |
-
-## Deployment Notes
-
-Production uses **GitHub Actions automated deployment to Aliyun ECS** (see [`.github/workflows/deploy-ecs.yml`](.github/workflows/deploy-ecs.yml)):
-
-- Pushing to `master` builds the Spring Boot JAR and Vue production bundle, updates `/opt/ai-learning-assistant` on ECS, restarts the `ai-learning-backend` systemd service, and reloads `nginx`.
-- Server credentials and OAuth secrets (`APP_OAUTH_*`) are stored in **GitHub Actions Secrets** and synced to the server during deployment instead of committing plaintext secrets to Git.
-
-Frontend production build:
-
-```powershell
-Set-Location frontend
-npm run build
-```
-
-Backend production build:
-
-```powershell
-Set-Location backend
-mvn -DskipTests package
-```
-
-## Roadmap
-
-- Add more complete agent tool orchestration and permission control.
-- Add hybrid retrieval, reranking models, and RAG A/B testing.
-- Add study plans, spaced repetition, and personalized recommendations.
-- Add model call cost statistics and request logs.
+| Practice & Analytics | `POST /api/practice/start`, `POST /api/practice/submit`, `GET /api/wrong-questions/page`, `GET /api/learning-analytics/overview` |
+| RAG & Evaluation | `GET /api/rag/retrieve-preview`, `POST /api/rag/eval/datasets/{datasetId}/runs?async=true`, `POST /api/rag/eval/runs/{runId}/generation-eval` |
+| Agent Assistant | `POST /api/assistant/sessions`, `POST /api/assistant/sessions/{sessionId}/messages/stream` |
+| Admin Governance | `GET /api/ai/admin/profiles`, `GET /api/ai/admin/usage/overview`, `GET /api/admin/users/page`, `GET /api/admin/security-audit/page` |
 
 ## License
 
-This project is intended for learning, course projects, and portfolio showcases. For commercial use, please verify the licenses of all dependencies and model providers first.
+For educational, graduation project, and portfolio use. Verify third-party dependency and LLM provider licenses before commercial deployment.
