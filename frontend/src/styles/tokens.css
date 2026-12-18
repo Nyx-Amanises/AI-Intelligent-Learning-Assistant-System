@@ -33,17 +33,17 @@
   --text-secondary: #374151;
   --muted: #6b7280;
 
-  /* 主品牌色：深松烟绿 */
-  --brand: #1b5e4b;
-  --brand-hover: #144a3b;
-  --brand-ink: #0f3b2e;
-  --brand-soft: #e4f0ec;
-  --brand-light: #f1f7f5;
-  --brand-bar-muted: #b6d2c8;
+  /* 主品牌色：星阅深海蓝（统一清除偏绿 AI 味底色） */
+  --brand: #1677ff;
+  --brand-hover: #0958d9;
+  --brand-ink: #0f3f8c;
+  --brand-soft: #eef5ff;
+  --brand-light: #f5f9ff;
+  --brand-bar-muted: #bdd8ff;
   --on-brand: #ffffff;
 
-  --mobile-accent: #1b5e4b;
-  --mobile-accent-hover: #144a3b;
+  --mobile-accent: #1677ff;
+  --mobile-accent-hover: #0958d9;
   --mobile-on-accent: #ffffff;
   --cinnabar: #c24938;
   --topbar-bg: rgb(255 255 255 / 92%);
@@ -88,9 +88,9 @@
 
   /* Element Plus：主色及其深浅 */
   --el-color-primary: var(--brand);
-  --el-color-primary-light-3: #4e8776;
-  --el-color-primary-light-5: #7db0a0;
-  --el-color-primary-light-7: #b4d4c9;
+  --el-color-primary-light-3: #4096ff;
+  --el-color-primary-light-5: #69b1ff;
+  --el-color-primary-light-7: #91caff;
   --el-color-primary-light-8: var(--brand-soft);
   --el-color-primary-light-9: var(--brand-light);
   --el-color-primary-dark-2: var(--brand-hover);
@@ -170,16 +170,16 @@
   --text: #eceef2;
   --text-secondary: #b4b7c3;
   --muted: #8c909e;
-  --brand: #3ca37e;
-  --brand-hover: #4bb690;
-  --brand-ink: #72cca9;
-  --brand-soft: rgb(60 163 126 / 16%);
-  --brand-light: rgb(60 163 126 / 10%);
-  --brand-bar-muted: #264b3f;
-  --on-brand: #091410;
-  --mobile-accent: #3ca37e;
-  --mobile-accent-hover: #4bb690;
-  --mobile-on-accent: #091410;
+  --brand: #60a5fa;
+  --brand-hover: #93c5fd;
+  --brand-ink: #bfdbfe;
+  --brand-soft: rgb(59 130 246 / 16%);
+  --brand-light: rgb(59 130 246 / 10%);
+  --brand-bar-muted: #1e3a5f;
+  --on-brand: #09111f;
+  --mobile-accent: #60a5fa;
+  --mobile-accent-hover: #93c5fd;
+  --mobile-on-accent: #09111f;
   --cinnabar: #e27866;
   --topbar-bg: rgb(11 12 14 / 86%);
   --accent: #e5b567;
@@ -197,12 +197,12 @@
   --shadow-lg: 0 4px 10px rgb(0 0 0 / 42%), 0 24px 48px -14px rgb(0 0 0 / 70%);
   --shadow-xl: 0 10px 20px rgb(0 0 0 / 50%), 0 32px 64px -16px rgb(0 0 0 / 76%);
 
-  --el-color-primary-light-3: #338a6b;
-  --el-color-primary-light-5: #296d55;
-  --el-color-primary-light-7: #1f4f3f;
-  --el-color-primary-light-8: rgb(60 163 126 / 16%);
-  --el-color-primary-light-9: rgb(60 163 126 / 10%);
-  --el-color-primary-dark-2: #4bb690;
+  --el-color-primary-light-3: #3b82f6;
+  --el-color-primary-light-5: #2563eb;
+  --el-color-primary-light-7: #1d4ed8;
+  --el-color-primary-light-8: rgb(59 130 246 / 16%);
+  --el-color-primary-light-9: rgb(59 130 246 / 10%);
+  --el-color-primary-dark-2: #93c5fd;
   --el-color-success-light-9: rgb(67 176 136 / 14%);
   --el-color-warning-light-9: rgb(229 181 103 / 14%);
   --el-color-danger-light-9: rgb(226 120 102 / 14%);

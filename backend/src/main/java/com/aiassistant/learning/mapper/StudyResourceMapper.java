@@ -2,6 +2,8 @@ package com.aiassistant.learning.mapper;
 
 import com.aiassistant.learning.entity.StudyResource;
 import java.util.List;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
@@ -10,7 +12,7 @@ public interface StudyResourceMapper {
     String COLUMNS = "SELECT r.id, r.title, r.summary, r.subject, r.knowledge_points, r.difficulty_level, "
             + "r.estimated_minutes, r.resource_type, r.source_name, r.source_url, r.author, "
             + "r.resource_kind, r.language_code, r.coverage_note, r.download_url, r.cover_url, "
-            + "r.document_url, r.page_count, r.full_char_count, "
+            + "r.document_url, r.page_count, r.full_char_count, r.view_count, "
             + "COALESCE(r.full_char_count, CHAR_LENGTH(r.content_text)) AS content_length, "
             + "r.access_mode, r.isbn, r.publisher, r.education_level, r.publication_year, "
             + "r.license_code, r.license_url, r.license_note, r.status FROM study_resource r ";
@@ -100,4 +102,27 @@ public interface StudyResourceMapper {
             """)
     int updateStatus(@Param("id") Long id, @Param("status") String status,
             @Param("reviewNote") String reviewNote, @Param("reviewedBy") Long reviewedBy);
+
+    @Update("UPDATE study_resource SET view_count = view_count + 1 WHERE id = #{id}")
+    int incrementViewCount(@Param("id") Long id);
+
+    @Insert("""
+            INSERT INTO study_resource (
+              title, summary, subject, knowledge_points, difficulty_level, estimated_minutes,
+              resource_type, resource_kind, access_mode, isbn, publisher, education_level,
+              publication_year, language_code, coverage_note, download_url, cover_url,
+              document_url, page_count, full_char_count, view_count, source_name, source_url,
+              author, license_code, license_url, license_note, content_text, status,
+              review_note, reviewed_by, reviewed_at
+            ) VALUES (
+              #{title}, #{summary}, #{subject}, #{knowledgePoints}, #{difficultyLevel}, #{estimatedMinutes},
+              #{resourceType}, #{resourceKind}, #{accessMode}, #{isbn}, #{publisher}, #{educationLevel},
+              #{publicationYear}, #{languageCode}, #{coverageNote}, #{downloadUrl}, #{coverUrl},
+              #{documentUrl}, #{pageCount}, #{fullCharCount}, #{viewCount}, #{sourceName}, #{sourceUrl},
+              #{author}, #{licenseCode}, #{licenseUrl}, #{licenseNote}, #{contentText}, #{status},
+              #{reviewNote}, #{reviewedBy}, #{reviewedAt}
+            )
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertResource(StudyResource resource);
 }

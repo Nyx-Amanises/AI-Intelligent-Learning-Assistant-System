@@ -1,7 +1,7 @@
 <template>
   <Teleport :to="portalTarget">
     <button
-      v-show="!launcherHidden"
+      v-show="!launcherHidden && (docked || !collapsed)"
       ref="buttonRef"
       type="button"
       class="floating-assistant"
@@ -30,21 +30,73 @@
       @click="handleClick"
       @keydown="handleKeydown"
     >
-      <AssistantMark :size="docked ? 21 : 28" />
-      <span v-if="!docked" class="floating-assistant__label">{{ ASSISTANT_NAME }}</span>
+      <AppIcon name="assistant" :size="docked ? 20 : 25" />
+    </button>
+
+    <button
+      v-if="!docked && !collapsed && !launcherHidden && !dragging"
+      type="button"
+      class="floating-assistant__collapse"
+      :style="collapseBtnStyle"
+      :aria-label="`收起${ASSISTANT_NAME}悬浮球`"
+      title="收起到屏幕边缘"
+      @click.stop="collapseBall"
+    >
+      <svg
+        width="11"
+        height="11"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path v-if="currentSide === 'right'" d="m9 6 6 6-6 6" />
+        <path v-else d="m15 6-6 6 6 6" />
+      </svg>
+    </button>
+
+    <button
+      v-if="!docked && collapsed && !launcherHidden"
+      ref="collapsedRef"
+      type="button"
+      class="floating-assistant-edge"
+      :class="`floating-assistant-edge--${currentSide}`"
+      :style="edgeStyle"
+      :aria-label="`展开${ASSISTANT_NAME}悬浮球`"
+      :title="`展开${ASSISTANT_NAME}`"
+      @click="expandBall"
+    >
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path v-if="currentSide === 'right'" d="m15 6-6 6 6 6" />
+        <path v-else d="m9 6 6 6-6 6" />
+      </svg>
     </button>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import AssistantMark from '@/components/assistant/AssistantMark.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { isSurfaceVisible as isVisible, topVisibleDialog } from '@/utils/dialogSurface'
 
 const props = defineProps<{ open: boolean; suppressed?: boolean }>()
 const emit = defineEmits<{ (event: 'open'): void }>()
 const buttonRef = ref<HTMLButtonElement | null>(null)
+const collapsedRef = ref<HTMLButtonElement | null>(null)
 const portalTarget = shallowRef<string | HTMLElement>('body')
 const inDialog = computed(() => portalTarget.value !== 'body')
 const docked = computed(
@@ -58,19 +110,56 @@ const launcherHidden = computed(
   () => props.open || props.suppressed || confirmationOpen.value || searchSurfaceOpen.value
 )
 const dragging = ref(false)
+const collapsed = ref(false)
+const currentSide = ref<'left' | 'right'>('right')
 const position = reactive({ x: 0, y: 0 })
-const WIDTH = 56
-const HEIGHT = 60
-const GAP = 12
+const WIDTH = 48
+const HEIGHT = 48
+const GAP = 14
 const STORAGE_KEY = 'learning-assistant-position'
-let side: 'left' | 'right' = 'right'
-let verticalRatio = 0.7
+let verticalRatio = 0.72
 let pointer: { id: number; x: number; y: number; originX: number; originY: number } | null = null
 let observer: MutationObserver | null = null
 let resizeObserver: ResizeObserver | null = null
 let frame = 0
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
+
+const edgeStyle = computed(() => ({
+  zIndex: floatingZIndex.value,
+  top: `${Math.round(position.y + 4)}px`
+}))
+
+const collapseBtnStyle = computed(() => {
+  const offsetX = currentSide.value === 'right' ? position.x + WIDTH - 14 : position.x - 6
+  const offsetY = position.y - 6
+  return {
+    transform: `translate3d(${offsetX}px, ${offsetY}px, 0)`,
+    zIndex: floatingZIndex.value + 1
+  }
+})
+
+function persistPrefs() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ side: currentSide.value, verticalRatio, collapsed: collapsed.value })
+    )
+  } catch {
+    // 无存储权限时忽略
+  }
+}
+
+function collapseBall() {
+  collapsed.value = true
+  persistPrefs()
+}
+
+function expandBall() {
+  collapsed.value = false
+  persistPrefs()
+  snapToEdge()
+}
 
 function bounds() {
   const viewport = window.visualViewport
@@ -93,7 +182,6 @@ function bounds() {
   const maxX = Math.min(left + width, rect?.right ?? width) - GAP - WIDTH - originX
   const minY = Math.max(top + safeTop + GAP, rect ? rect.top + 60 : top + 80) - originY
   let bottom = Math.min(top + height - safeBottom - GAP, rect ? rect.bottom - GAP : Infinity)
-  // 页面底栏与练习操作留出触控空间；详情弹层则使用其自身的可视范围。
   if (!host) {
     bottom = Math.min(bottom, top + height - (width <= 760 ? 100 + safeBottom : 28))
     for (const bar of document.querySelectorAll<HTMLElement>('.bottom-nav, .practice-paper-submit__actions')) {
@@ -108,28 +196,22 @@ function bounds() {
 function snapToEdge() {
   if (docked.value) return
   const box = bounds()
-  position.x = side === 'left' ? box.minX : box.maxX
+  position.x = currentSide.value === 'left' ? box.minX : box.maxX
   position.y = box.minY + (box.maxY - box.minY) * verticalRatio
 }
 
 function savePosition() {
   if (docked.value) return
   const box = bounds()
-  side = position.x < (box.minX + box.maxX) / 2 ? 'left' : 'right'
-  verticalRatio = box.maxY > box.minY ? clamp((position.y - box.minY) / (box.maxY - box.minY), 0, 1) : 0.7
+  currentSide.value = position.x < (box.minX + box.maxX) / 2 ? 'left' : 'right'
+  verticalRatio = box.maxY > box.minY ? clamp((position.y - box.minY) / (box.maxY - box.minY), 0, 1) : 0.72
   snapToEdge()
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ side, verticalRatio }))
-  } catch {
-    // 无存储权限时仍可在本次使用中调整位置。
-  }
+  persistPrefs()
 }
 
 async function syncSurface() {
   frame = 0
   confirmationOpen.value = Array.from(document.querySelectorAll<HTMLElement>('.el-message-box')).some(isVisible)
-  // Search owns focus until its closing transition ends. Never move the launcher into
-  // its short dialog, or measure/persist drag coordinates relative to that dialog.
   searchSurfaceOpen.value = Array.from(
     document.querySelectorAll<HTMLElement>('.workspace-search-overlay, .el-dialog.search-palette')
   ).some(isVisible)
@@ -138,14 +220,20 @@ async function syncSurface() {
     return
   }
   const { element: topDialog, zIndex: topZ } = topVisibleDialog()
-  floatingZIndex.value = topZ > 0 ? Math.max(100, topZ + 10) : 100
+  // 同时兼顾全屏笔记工作台层级，确保打开笔记时悬浮球始终可点击
+  let maxLayer = topZ
+  for (const el of document.querySelectorAll<HTMLElement>('.note-modal-overlay, .note-workspace-layer')) {
+    if (!isVisible(el)) continue
+    const layer = Number(getComputedStyle(el).zIndex) || 0
+    if (layer > maxLayer) maxLayer = layer
+  }
+  floatingZIndex.value = maxLayer > 0 ? Math.max(100, maxLayer + 10) : 100
   const readingSlot =
     topDialog?.classList.contains('resource-source-dialog--reading') ||
     topDialog?.classList.contains('resource-source-drawer--reading') ||
     topDialog?.classList.contains('material-library-modal--book')
       ? topDialog.querySelector<HTMLElement>('.resource-reader-assistant-slot')
       : null
-  // 仅全屏 PDF 阅读器停靠进工具栏；其余普通弹窗（如阅读总结等）不再困住悬浮球，保持全局自由拖动并位于弹窗之上。
   const target = readingSlot && isVisible(readingSlot) ? readingSlot : 'body'
   if (portalTarget.value !== target) {
     cancelDrag()
@@ -196,7 +284,6 @@ function endDrag(event: PointerEvent) {
   if (moved) {
     savePosition()
   } else {
-    // 触摸拖动后的首次轻点可能不合成 click，直接在有效的指针抬起时打开。
     buttonRef.value?.focus({ preventScroll: true })
     emit('open')
   }
@@ -213,7 +300,6 @@ function cancelDrag() {
 
 function handleClick(event: MouseEvent) {
   if (launcherHidden.value) return
-  // 停靠按钮使用原生激活；浮窗的指针激活已由 pointerup 处理。
   if (docked.value || event.detail === 0) emit('open')
 }
 
@@ -243,8 +329,9 @@ watch(
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
-    if (saved?.side === 'left' || saved?.side === 'right') side = saved.side
+    if (saved?.side === 'left' || saved?.side === 'right') currentSide.value = saved.side
     if (Number.isFinite(saved?.verticalRatio)) verticalRatio = clamp(saved.verticalRatio, 0, 1)
+    if (typeof saved?.collapsed === 'boolean') collapsed.value = saved.collapsed
   } catch {
     // 旧的偏好不可读时使用默认停靠位置。
   }
@@ -253,7 +340,8 @@ onMounted(() => {
     if (
       records.some(
         (record) =>
-          !(record.target instanceof Element) || !record.target.closest('.floating-assistant, .assistant-overlay')
+          !(record.target instanceof Element) ||
+          !record.target.closest('.floating-assistant, .floating-assistant__collapse, .floating-assistant-edge, .assistant-overlay')
       )
     )
       scheduleSync()
@@ -290,11 +378,10 @@ defineExpose({ buttonRef })
 .floating-assistant {
   --assistant-safe-top: env(safe-area-inset-top, 0px);
   --assistant-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --assistant-ink: #1296db;
+  --assistant-ink: var(--nav-active, #1677ff);
   --assistant-surface: var(--panel);
-  --assistant-tint: color-mix(in srgb, #1296db 9%, var(--panel));
-  --assistant-border: color-mix(in srgb, #1296db 26%, var(--line));
-  --assistant-highlight: color-mix(in srgb, var(--panel) 78%, transparent);
+  --assistant-tint: color-mix(in srgb, var(--nav-active, #1677ff) 8%, var(--panel));
+  --assistant-border: color-mix(in srgb, var(--nav-active, #1677ff) 24%, var(--line));
   position: fixed;
   top: 0;
   left: 0;
@@ -303,18 +390,14 @@ defineExpose({ buttonRef })
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: 1px;
   width: var(--assistant-width);
   height: var(--assistant-height);
-  padding: 6px 7px 7px;
+  padding: 0;
   border: 1px solid var(--assistant-border);
-  border-radius: 16px;
-  background: linear-gradient(155deg, var(--assistant-tint), var(--assistant-surface));
+  border-radius: 50%;
+  background: var(--assistant-surface);
   color: var(--assistant-ink);
-  box-shadow:
-    var(--shadow),
-    inset 0 1px 0 var(--assistant-highlight);
+  box-shadow: var(--shadow-md);
   font-family: var(--font-sans);
   cursor: pointer;
   touch-action: none;
@@ -322,54 +405,130 @@ defineExpose({ buttonRef })
   -webkit-tap-highlight-color: transparent;
   transition:
     transform 180ms var(--ease-out),
-    box-shadow 180ms ease;
+    box-shadow 180ms ease,
+    background-color 160ms ease;
 }
+
 .floating-assistant--in-dialog {
   position: absolute;
 }
+
 .floating-assistant--docked {
   position: static;
   z-index: auto;
   flex-shrink: 0;
-  padding: 4px;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
   box-shadow: none;
   touch-action: manipulation;
-  transition: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
 }
+
+.floating-assistant--docked:hover {
+  background: rgb(0 0 0 / 6%);
+  color: var(--nav-active, #1677ff);
+  box-shadow: none;
+}
+
 .floating-assistant--dragging {
   cursor: grabbing;
   transition: none;
 }
-.floating-assistant:hover {
-  box-shadow: var(--shadow-md);
-}
-.floating-assistant:active {
+
+.floating-assistant:hover:not(.floating-assistant--docked) {
   background: var(--assistant-tint);
+  box-shadow: var(--shadow-lg);
 }
-.floating-assistant:focus-visible {
-  outline: 3px solid var(--assistant-ink);
-  outline-offset: 3px;
+
+.floating-assistant:focus-visible,
+.floating-assistant-edge:focus-visible,
+.floating-assistant__collapse:focus-visible {
+  outline: 2px solid var(--assistant-ink);
+  outline-offset: 2px;
 }
-.floating-assistant__label {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 650;
-  letter-spacing: 0.12em;
-  text-indent: 0.12em;
-  white-space: nowrap;
-  pointer-events: none;
+
+.floating-assistant__collapse {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--muted);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  opacity: 0.72;
+  transition:
+    opacity 160ms ease,
+    color 150ms ease,
+    background-color 150ms ease;
 }
-:global([data-theme='dark'] .floating-assistant),
-:global(.dark .floating-assistant) {
-  --assistant-ink: #66c2f0;
-  --assistant-surface: #18232c;
-  --assistant-tint: #1d2d3a;
-  --assistant-border: #31536b;
-  --assistant-highlight: rgb(102 194 240 / 12%);
+
+.floating-assistant:hover + .floating-assistant__collapse,
+.floating-assistant__collapse:hover,
+.floating-assistant__collapse:focus-visible {
+  opacity: 1;
 }
+
+.floating-assistant__collapse:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.floating-assistant-edge {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--nav-active, #1677ff);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition:
+    width 160ms var(--ease-out),
+    background-color 150ms ease;
+}
+
+.floating-assistant-edge--right {
+  right: 0;
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+}
+
+.floating-assistant-edge--left {
+  left: var(--shell-sidebar-width, 82px);
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+}
+
+.floating-assistant-edge:hover {
+  width: 28px;
+  background: var(--nav-active-soft, #eef5ff);
+}
+
+@media (max-width: 760px) {
+  .floating-assistant-edge--left {
+    left: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .floating-assistant {
+  .floating-assistant,
+  .floating-assistant-edge {
     transition: none;
   }
 }

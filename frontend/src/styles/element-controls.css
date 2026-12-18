@@ -45,15 +45,15 @@
   font-size: 13px;
 }
 :root .el-button--primary:not(.is-plain, .is-text, .is-link) {
-  --el-button-text-color: var(--brand);
+  --el-button-text-color: var(--nav-active, #1677ff);
   --el-button-bg-color: var(--panel);
-  --el-button-border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong));
-  --el-button-hover-text-color: var(--brand-hover);
-  --el-button-hover-bg-color: var(--brand-light);
-  --el-button-hover-border-color: var(--brand);
-  --el-button-active-text-color: var(--brand-hover);
-  --el-button-active-bg-color: var(--brand-soft);
-  --el-button-active-border-color: var(--brand);
+  --el-button-border-color: color-mix(in srgb, var(--nav-active, #1677ff) 38%, var(--line-strong));
+  --el-button-hover-text-color: var(--nav-active, #1677ff);
+  --el-button-hover-bg-color: var(--nav-active-soft, #eef5ff);
+  --el-button-hover-border-color: var(--nav-active, #1677ff);
+  --el-button-active-text-color: var(--nav-active, #1677ff);
+  --el-button-active-bg-color: color-mix(in srgb, var(--nav-active, #1677ff) 14%, var(--panel));
+  --el-button-active-border-color: var(--nav-active, #1677ff);
   --el-button-disabled-text-color: var(--muted);
   --el-button-disabled-bg-color: var(--bg-secondary);
   --el-button-disabled-border-color: var(--line);
@@ -64,11 +64,17 @@
   box-shadow: none;
 }
 :root .el-button--primary.is-plain {
-  --el-button-border-color: var(--el-color-primary-light-7);
+  --el-button-text-color: var(--nav-active, #1677ff);
+  --el-button-bg-color: var(--panel);
+  --el-button-border-color: color-mix(in srgb, var(--nav-active, #1677ff) 34%, var(--line-strong));
+  --el-button-hover-text-color: var(--nav-active, #1677ff);
+  --el-button-hover-bg-color: var(--nav-active-soft, #eef5ff);
+  --el-button-hover-border-color: var(--nav-active, #1677ff);
 }
 :root .el-button--primary.is-link,
 :root .el-button--primary.is-text {
-  --el-button-hover-link-text-color: var(--brand-hover);
+  --el-button-text-color: var(--nav-active, #1677ff);
+  --el-button-hover-link-text-color: var(--nav-active, #1677ff);
 }
 :root .el-button--danger.is-link,
 :root .el-button--danger.is-text {

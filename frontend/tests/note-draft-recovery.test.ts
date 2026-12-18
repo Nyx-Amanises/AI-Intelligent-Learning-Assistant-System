@@ -34,6 +34,7 @@ vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
   return {
     ...actual,
+    useRoute: () => ({ path: '/notes', query: {} }),
     useRouter: () => ({ push: mockRouterPush })
   }
 })
@@ -47,6 +48,7 @@ vi.mock('@/api/modules/note', async (importOriginal) => {
   return {
     ...actual,
     getNoteApi: (...args: unknown[]) => mockGetNoteApi(...args),
+    getNotesApi: () => Promise.resolve({ data: { data: { records: [], total: 0, current: 1, size: 50, pages: 0 } } }),
     createNoteApi: (...args: unknown[]) => mockCreateNoteApi(...args),
     updateNoteApi: (...args: unknown[]) => mockUpdateNoteApi(...args),
     getNotebooksApi: (...args: unknown[]) => mockGetNotebooksApi(...args),

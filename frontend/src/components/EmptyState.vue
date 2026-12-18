@@ -54,10 +54,11 @@ const resolvedIcon = computed(() => (props.variant === 'error' ? 'alert' : props
   width: 52px;
   height: 52px;
   margin-bottom: 18px;
+  border: 1px solid var(--line);
   border-radius: 14px;
-  color: var(--brand);
-  background: var(--brand-light);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 12%, transparent);
+  color: var(--text-secondary);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
 }
 .empty-state__title {
   margin: 0 0 8px;

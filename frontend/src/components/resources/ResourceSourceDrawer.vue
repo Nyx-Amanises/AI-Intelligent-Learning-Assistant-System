@@ -110,10 +110,13 @@
             :fill="detail.bookmarked ? 'currentColor' : 'none'"
             stroke="currentColor"
             stroke-width="1.8"
+            stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
+            <path
+              d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+            />
           </svg>
         </button>
 
@@ -394,6 +397,10 @@
           <dt>作者</dt>
           <dd>{{ detail.author || '未注明' }}</dd>
         </div>
+        <div v-if="typeof detail.viewCount === 'number' || typeof detail.bookmarkCount === 'number'">
+          <dt>热度</dt>
+          <dd>浏览 {{ detail.viewCount ?? 0 }} 次 · {{ detail.bookmarkCount ?? 0 }} 人收藏</dd>
+        </div>
         <div>
           <dt>{{ detail.licenseCode === 'LINK_ONLY' ? '获取' : '许可' }}</dt>
           <dd>
@@ -513,11 +520,14 @@
             viewBox="0 0 24 24"
             :fill="detail.bookmarked ? 'currentColor' : 'none'"
             stroke="currentColor"
-            stroke-width="1.7"
+            stroke-width="1.8"
+            stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
+            <path
+              d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+            />
           </svg>
         </button>
       </div>
@@ -927,8 +937,9 @@ onUnmounted(() => {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 28px 20px 64px;
+  padding: 28px clamp(20px, 5vw, 56px) 64px;
   overscroll-behavior: contain;
+  background: var(--panel);
 }
 .resource-text-reader__loading {
   display: grid;
@@ -1001,13 +1012,13 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 .resource-text-reader__sheet {
-  max-width: 820px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 32px 40px 44px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
-  box-shadow: var(--shadow-sm);
+  padding: 12px 12px 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .resource-text-reader__hero {
   display: flex;
@@ -1098,7 +1109,7 @@ onUnmounted(() => {
   cursor: default;
 }
 .resource-bookmark.is-active {
-  color: var(--brand);
+  color: #ef4444;
 }
 :root .el-button.resource-soft-button {
   --el-button-text-color: var(--blue);
@@ -1153,9 +1164,10 @@ onUnmounted(() => {
   height: 13px;
 }
 .resource-empty :deep(.empty-state__icon) {
-  background: var(--blue-soft);
-  color: var(--blue);
-  box-shadow: none;
+  background: var(--panel);
+  color: var(--text-secondary);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
 }
 .resource-empty :deep(.empty-state__title) {
   margin-bottom: 16px;

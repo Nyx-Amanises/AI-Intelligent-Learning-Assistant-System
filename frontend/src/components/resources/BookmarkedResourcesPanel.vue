@@ -151,7 +151,7 @@ onUnmounted(() => {
 }
 .saved-resources__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
   gap: 14px;
   margin: 0;
   padding: 0;
@@ -162,7 +162,8 @@ onUnmounted(() => {
     padding: 12px;
   }
   .saved-resources__grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 </style>

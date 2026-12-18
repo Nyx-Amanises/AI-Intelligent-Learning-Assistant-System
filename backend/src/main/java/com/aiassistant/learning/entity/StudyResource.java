@@ -32,6 +32,7 @@ public class StudyResource {
     private String documentUrl;
     private Integer pageCount;
     private Integer fullCharCount;
+    private Long viewCount;
     @TableField(exist = false)
     private Integer contentLength;
     private String sourceName;

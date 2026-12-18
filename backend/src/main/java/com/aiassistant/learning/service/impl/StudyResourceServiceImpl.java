@@ -2,8 +2,12 @@ package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.UserRoles;
+import com.aiassistant.learning.common.util.MaterialFileParser;
+import com.aiassistant.learning.common.util.MaterialTextChunker;
+import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.dto.mastery.KnowledgeMasteryQuery;
 import com.aiassistant.learning.dto.material.MaterialCreateRequest;
+import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
 import com.aiassistant.learning.dto.resource.ResourcePageQuery;
 import com.aiassistant.learning.dto.resource.ResourceStatusRequest;
@@ -20,30 +24,53 @@ import com.aiassistant.learning.service.StudyResourceService;
 import com.aiassistant.learning.vo.mastery.KnowledgeMasteryItemVO;
 import com.aiassistant.learning.vo.mastery.KnowledgeMasteryOverviewVO;
 import com.aiassistant.learning.vo.page.PageVO;
+import com.aiassistant.learning.vo.resource.ResourceBookmarkCount;
 import com.aiassistant.learning.vo.resource.ResourceVO;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
+import java.util.stream.Stream;
+import javax.imageio.ImageIO;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
-@RequiredArgsConstructor
 public class StudyResourceServiceImpl implements StudyResourceService {
+    private static final Logger log = LoggerFactory.getLogger(StudyResourceServiceImpl.class);
     private static final String PUBLISHED = "PUBLISHED";
     private static final Set<String> STATUSES = Set.of(PUBLISHED, "WITHDRAWN", "DRAFT");
     private static final Set<String> RESOURCE_KINDS = Set.of("TEXTBOOK", "COURSE_PACK", "REVIEW_PACK", "KNOWLEDGE_CARD");
     private static final String OPEN_RESOURCE = "OPEN_RESOURCE";
     private static final String CATALOG_ONLY = "CATALOG_ONLY";
     private static final Set<String> ACCESS_MODES = Set.of(OPEN_RESOURCE, CATALOG_ONLY);
+    private static final long MAX_UPLOAD_BOOK_BYTES = 100L * 1024 * 1024;
+    private static final long MAX_UPLOAD_COVER_BYTES = 5L * 1024 * 1024;
+    private static final int MAX_STORED_TEXT_CHARS = 500_000;
     // INTERNAL describes hosting; the licence separately records the actual rights in the work.
     private static final Set<String> HOSTED_LICENSES = Set.of("INTERNAL", "CC-BY-4.0", "CC-BY-SA-4.0",
             "CC-BY-NC-SA-4.0", "CC-BY-NC-3.0", "CC-BY-SA-3.0-US", "GFDL-1.2-or-later", "GFDL-1.3-or-later");
@@ -52,6 +79,38 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     private final StudyMaterialService materialService;
     private final KnowledgeMasteryService masteryService;
     private final SysUserMapper userMapper;
+    private final FileStorageProperties fileStorageProperties;
+
+    public StudyResourceServiceImpl(
+            StudyResourceMapper resourceMapper,
+            StudyResourceUserMapper userResourceMapper,
+            StudyMaterialService materialService,
+            KnowledgeMasteryService masteryService,
+            SysUserMapper userMapper) {
+        this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper, defaultStorageProperties());
+    }
+
+    @Autowired
+    public StudyResourceServiceImpl(
+            StudyResourceMapper resourceMapper,
+            StudyResourceUserMapper userResourceMapper,
+            StudyMaterialService materialService,
+            KnowledgeMasteryService masteryService,
+            SysUserMapper userMapper,
+            FileStorageProperties fileStorageProperties) {
+        this.resourceMapper = resourceMapper;
+        this.userResourceMapper = userResourceMapper;
+        this.materialService = materialService;
+        this.masteryService = masteryService;
+        this.userMapper = userMapper;
+        this.fileStorageProperties = fileStorageProperties == null ? defaultStorageProperties() : fileStorageProperties;
+    }
+
+    private static FileStorageProperties defaultStorageProperties() {
+        FileStorageProperties props = new FileStorageProperties();
+        props.setUploadDir("./uploads");
+        return props;
+    }
 
     @Override
     public PageVO<ResourceVO> page(Long userId, ResourcePageQuery query) {
@@ -72,7 +131,12 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         requireId(resourceId);
         StudyResource resource = requirePublished(includeContent ? resourceMapper.findPublishedById(resourceId)
                 : resourceMapper.findPublishedMetadata(resourceId));
-        return toVO(resource, visibleLinks(userId, List.of(resource)).get(resourceId), includeContent, null);
+        resourceMapper.incrementViewCount(resourceId);
+        resource.setViewCount((resource.getViewCount() == null ? 0L : resource.getViewCount()) + 1L);
+        List<StudyResource> single = List.of(resource);
+        Map<Long, Long> counts = bookmarkCounts(single);
+        return toVO(resource, visibleLinks(userId, single).get(resourceId), counts.getOrDefault(resourceId, 0L),
+                includeContent, null);
     }
 
     @Override
@@ -169,11 +233,12 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             terms = List.of();
         }
         Map<Long, StudyResourceUser> links = visibleLinks(userId, resources);
+        Map<Long, Long> counts = bookmarkCounts(resources);
         List<String> matchingTerms = terms;
         return resources.stream().map(resource -> {
             String matched = matchingTerms.stream().filter(term -> matches(resource, term)).findFirst().orElse(null);
             String reason = matched == null ? "精选资源" : (personalized ? "薄弱知识点：" : "知识点：") + matched;
-            return toVO(resource, links.get(resource.getId()), false, reason);
+            return toVO(resource, links.get(resource.getId()), counts.getOrDefault(resource.getId(), 0L), false, reason);
         }).toList();
     }
 
@@ -191,7 +256,10 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         requireId(resourceId);
         StudyResource resource = resourceMapper.findById(resourceId);
         if (resource == null) throw new BusinessException(404, "资源不存在");
-        ResourceVO detail = toVO(resource, visibleLinks(userId, List.of(resource)).get(resourceId), true, null);
+        List<StudyResource> single = List.of(resource);
+        Map<Long, Long> counts = bookmarkCounts(single);
+        ResourceVO detail = toVO(resource, visibleLinks(userId, single).get(resourceId),
+                counts.getOrDefault(resourceId, 0L), true, null);
         // Reviewers must also see an invalid external body so it can be removed before publication.
         detail.setContentText(resource.getContentText());
         return detail;
@@ -213,6 +281,325 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         }
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResourceVO adminUpload(Long userId, AdminResourceUploadRequest request, MultipartFile file, MultipartFile coverFile) {
+        requireAdmin(userId);
+        if (request == null) throw new BusinessException("请填写书籍信息");
+        if (file == null || file.isEmpty()) throw new BusinessException("请选择需要上传的书籍文件（支持 PDF / TXT / MD）");
+        if (file.getSize() > MAX_UPLOAD_BOOK_BYTES) {
+            throw new BusinessException("书籍文件大小不能超过 100MB");
+        }
+        String originalName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().trim();
+        String lowerName = originalName.toLowerCase(Locale.ROOT);
+        String fileType;
+        if (lowerName.endsWith(".pdf")) {
+            fileType = "PDF";
+        } else if (lowerName.endsWith(".md")) {
+            fileType = "MD";
+        } else if (lowerName.endsWith(".txt")) {
+            fileType = "TXT";
+        } else {
+            throw new BusinessException("仅支持上传 PDF、TXT 或 Markdown(.md) 格式书籍");
+        }
+
+        String title = optionalText(request.getTitle(), 200, "书名");
+        if (title == null) {
+            title = inferTitleFromFilename(originalName);
+        }
+        if (title == null || title.isBlank()) {
+            throw new BusinessException("请填写书名");
+        }
+        String subject = optionalText(request.getSubject(), 100, "学科");
+        if (subject == null) {
+            throw new BusinessException("请选择或填写所属学科");
+        }
+        String resourceKind = optionalText(request.getResourceKind(), 32, "资源类别");
+        if (resourceKind == null) {
+            resourceKind = "TEXTBOOK";
+        }
+        requireResourceKind(resourceKind);
+
+        String author = optionalText(request.getAuthor(), 200, "作者");
+        if (author == null) author = "管理员上传";
+        String publisher = optionalText(request.getPublisher(), 200, "出版社");
+        String sourceName = optionalText(request.getSourceName(), 200, "来源");
+        if (sourceName == null) sourceName = publisher != null ? publisher : "学习资料库 · 管理员上传";
+        String educationLevel = optionalText(request.getEducationLevel(), 40, "教育层次");
+        String languageCode = optionalText(request.getLanguageCode(), 35, "资料语言");
+        if (languageCode == null) languageCode = "zh-CN";
+        String coverageNote = optionalText(request.getCoverageNote(), 1000, "课程覆盖范围");
+        if (coverageNote == null) coverageNote = subject + "完整学习资料";
+        String knowledgePoints = optionalText(request.getKnowledgePoints(), 500, "知识点");
+        if (knowledgePoints == null) knowledgePoints = subject;
+        String isbn = normalizeOptionalIsbn(request.getIsbn());
+        int difficulty = request.getDifficultyLevel() == null ? 3 : request.getDifficultyLevel();
+        if (difficulty < 1 || difficulty > 5) throw new BusinessException("难度等级应为 1 至 5");
+        int estimatedMinutes = request.getEstimatedMinutes() == null ? 60 : request.getEstimatedMinutes();
+        if (estimatedMinutes < 1 || estimatedMinutes > 10080) {
+            throw new BusinessException("预计学习时长应为 1 至 10080 分钟");
+        }
+        boolean publishNow = !Boolean.FALSE.equals(request.getPublishNow());
+
+        String slug = "book-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        Path resourceDir = resolveResourcesRootDir().resolve(slug);
+        try {
+            Files.createDirectories(resourceDir);
+            String documentUrl;
+            String coverUrl = null;
+            Integer pageCount = null;
+            int fullCharCount;
+            String storedContentText;
+
+            if ("PDF".equals(fileType)) {
+                Path pdfPath = resourceDir.resolve("book.pdf");
+                try (InputStream in = file.getInputStream()) {
+                    Files.copy(in, pdfPath, StandardCopyOption.REPLACE_EXISTING);
+                }
+                if (!hasPdfHeader(pdfPath)) {
+                    throw new BusinessException("上传文件不是有效的 PDF 文档，请确认文件未损坏");
+                }
+                PdfInspection inspection = inspectUploadedPdf(pdfPath, resourceDir, coverFile == null || coverFile.isEmpty());
+                pageCount = inspection.pageCount();
+                if (inspection.generatedCoverName() != null) {
+                    coverUrl = "/api/resources/files/" + slug + "/" + inspection.generatedCoverName();
+                }
+                String extracted = inspection.extractedText();
+                if (extracted == null || extracted.isBlank()) {
+                    String fallback = title + "\n" + (request.getSummary() == null || request.getSummary().isBlank()
+                            ? "本站托管 PDF 教材（共 " + pageCount + " 页），支持直接在线阅读。"
+                            : request.getSummary().strip());
+                    storedContentText = fallback;
+                    fullCharCount = fallback.length();
+                } else {
+                    fullCharCount = extracted.length();
+                    storedContentText = truncate(extracted, MAX_STORED_TEXT_CHARS);
+                }
+                documentUrl = "/api/resources/files/" + slug + "/book.pdf";
+            } else {
+                Path tempSource = resourceDir.resolve("upload-source." + fileType.toLowerCase(Locale.ROOT));
+                try (InputStream in = file.getInputStream()) {
+                    Files.copy(in, tempSource, StandardCopyOption.REPLACE_EXISTING);
+                }
+                MaterialFileParser.ParsedFile parsed = MaterialFileParser.parse(tempSource, fileType);
+                Files.deleteIfExists(tempSource);
+                String normalizedText = parsed.text();
+                Path fullTxtPath = resourceDir.resolve("full.txt");
+                Files.writeString(fullTxtPath, normalizedText, StandardCharsets.UTF_8);
+                fullCharCount = normalizedText.length();
+                storedContentText = truncate(normalizedText, MAX_STORED_TEXT_CHARS);
+                documentUrl = "/api/resources/files/" + slug + "/full.txt";
+            }
+
+            if (coverFile != null && !coverFile.isEmpty()) {
+                String savedCoverName = storeUploadedCover(coverFile, resourceDir);
+                coverUrl = "/api/resources/files/" + slug + "/" + savedCoverName;
+            }
+
+            String summary = optionalText(request.getSummary(), 500, "简介");
+            if (summary == null) {
+                summary = buildDefaultSummary(title, subject, author, pageCount, storedContentText);
+            }
+
+            StudyResource entity = new StudyResource();
+            entity.setTitle(title);
+            entity.setSummary(summary);
+            entity.setSubject(subject);
+            entity.setKnowledgePoints(knowledgePoints);
+            entity.setDifficultyLevel(difficulty);
+            entity.setEstimatedMinutes(estimatedMinutes);
+            entity.setResourceType("INTERNAL");
+            entity.setResourceKind(resourceKind);
+            entity.setAccessMode(OPEN_RESOURCE);
+            entity.setIsbn(isbn);
+            entity.setPublisher(publisher);
+            entity.setEducationLevel(educationLevel);
+            entity.setPublicationYear(request.getPublicationYear());
+            entity.setLanguageCode(languageCode);
+            entity.setCoverageNote(coverageNote);
+            entity.setCoverUrl(coverUrl);
+            entity.setDocumentUrl(documentUrl);
+            entity.setPageCount(pageCount);
+            entity.setFullCharCount(fullCharCount);
+            entity.setViewCount(0L);
+            entity.setSourceName(sourceName);
+            entity.setAuthor(author);
+            entity.setLicenseCode("INTERNAL");
+            entity.setLicenseNote("本站管理员上传的学习资料，仅供站内学习与检索使用。");
+            entity.setContentText(storedContentText);
+            entity.setStatus(publishNow ? PUBLISHED : "DRAFT");
+            entity.setReviewNote(publishNow ? "管理员上传并直接上架" : "管理员上传至草稿箱");
+            entity.setReviewedBy(userId);
+            entity.setReviewedAt(LocalDateTime.now());
+
+            validatePublication(entity);
+            if (resourceMapper.insertResource(entity) != 1 || entity.getId() == null) {
+                throw new BusinessException(500, "书籍保存失败，请重试");
+            }
+            return toVO(entity, null, 0L, false, null);
+        } catch (BusinessException ex) {
+            cleanupDirectoryQuietly(resourceDir);
+            throw ex;
+        } catch (Exception ex) {
+            cleanupDirectoryQuietly(resourceDir);
+            log.error("管理员上传学习资料失败", ex);
+            throw new BusinessException(500, "书籍上传处理失败，请确认文件未损坏后重试");
+        }
+    }
+
+    private Path resolveResourcesRootDir() {
+        try {
+            Path base = Path.of(fileStorageProperties.getUploadDir()).toAbsolutePath().normalize();
+            Path dir = base.resolve("resources").normalize();
+            if (!dir.startsWith(base)) {
+                throw new BusinessException(500, "文件存储目录配置异常");
+            }
+            Files.createDirectories(dir);
+            return dir;
+        } catch (IOException ex) {
+            throw new BusinessException(500, "无法初始化资料文件目录");
+        }
+    }
+
+    private static boolean hasPdfHeader(Path path) throws IOException {
+        byte[] head = new byte[5];
+        try (InputStream in = Files.newInputStream(path)) {
+            int read = in.read(head);
+            return read == 5 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F' && head[4] == '-';
+        }
+    }
+
+    private record PdfInspection(int pageCount, String extractedText, String generatedCoverName) {
+    }
+
+    private static PdfInspection inspectUploadedPdf(Path pdfPath, Path resourceDir, boolean generateCover) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdfPath.toFile())) {
+            int pageCount = document.getNumberOfPages();
+            if (pageCount < 1) {
+                throw new BusinessException("PDF 文档没有任何页面");
+            }
+            String generatedCoverName = null;
+            if (generateCover) {
+                try {
+                    var box = document.getPage(0).getCropBox();
+                    float edge = Math.max(box.getWidth(), box.getHeight());
+                    if (Float.isFinite(edge) && edge > 0) {
+                        PDFRenderer renderer = new PDFRenderer(document);
+                        renderer.setSubsamplingAllowed(true);
+                        var image = renderer.renderImage(0, 640f / edge);
+                        try {
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            ImageIO.write(image, "jpeg", out);
+                            Files.write(resourceDir.resolve("cover.jpg"), out.toByteArray());
+                            generatedCoverName = "cover.jpg";
+                        } finally {
+                            image.flush();
+                        }
+                    }
+                } catch (Exception coverEx) {
+                    log.warn("自动生成 PDF 首页封面失败，将回退至学科默认封面: {}", coverEx.getMessage());
+                }
+            }
+            String extractedText = null;
+            try {
+                PDFTextStripper stripper = new PDFTextStripper();
+                // 超大教材仅提取前 200 页文本用于站内搜索与导入，避免上传接口超时。
+                stripper.setStartPage(1);
+                stripper.setEndPage(Math.min(pageCount, 200));
+                String raw = MaterialTextChunker.normalize(stripper.getText(document));
+                if (raw != null && !raw.isBlank()) {
+                    extractedText = raw;
+                }
+            } catch (Exception textEx) {
+                log.warn("提取上传 PDF 文本层失败，将仅保留 PDF 原件阅读: {}", textEx.getMessage());
+            }
+            return new PdfInspection(pageCount, extractedText, generatedCoverName);
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BusinessException("PDF 文件无法解析，请确认文件未加密且未损坏");
+        }
+    }
+
+    private static String storeUploadedCover(MultipartFile coverFile, Path resourceDir) throws IOException {
+        if (coverFile.getSize() > MAX_UPLOAD_COVER_BYTES) {
+            throw new BusinessException("封面图片不能超过 5MB");
+        }
+        byte[] bytes = coverFile.getBytes();
+        String ext = detectImageExtension(bytes);
+        if (ext == null) {
+            throw new BusinessException("封面图片仅支持 JPG、PNG 或 WebP 格式");
+        }
+        String fileName = "cover." + ext;
+        Files.write(resourceDir.resolve(fileName), bytes);
+        return fileName;
+    }
+
+    private static String detectImageExtension(byte[] bytes) {
+        if (bytes == null || bytes.length < 12) return null;
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return "jpg";
+        }
+        if ((bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') {
+            return "png";
+        }
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return "webp";
+        }
+        return null;
+    }
+
+    private static String inferTitleFromFilename(String filename) {
+        if (filename == null || filename.isBlank()) return null;
+        String base = Path.of(filename).getFileName().toString();
+        int dot = base.lastIndexOf('.');
+        String stem = dot > 0 ? base.substring(0, dot) : base;
+        stem = stem.replace('_', ' ').strip();
+        return truncate(stem, 200);
+    }
+
+    private static String normalizeOptionalIsbn(String isbn) {
+        if (isbn == null || isbn.isBlank()) return null;
+        String compact = isbn.replaceAll("[\\s-]", "");
+        return compact.isEmpty() ? null : compact;
+    }
+
+    private static String buildDefaultSummary(String title, String subject, String author, Integer pageCount, String text) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("《").append(title).append("》");
+        if (author != null && !author.isBlank() && !"管理员上传".equals(author)) {
+            sb.append("，作者：").append(author);
+        }
+        sb.append("，归属学科：").append(subject);
+        if (pageCount != null && pageCount > 0) {
+            sb.append("，共 ").append(pageCount).append(" 页完整 PDF");
+        }
+        sb.append("。");
+        if (text != null && !text.isBlank()) {
+            String snippet = text.replaceAll("\\s+", " ").strip();
+            if (!snippet.startsWith(title) && snippet.length() > 12) {
+                sb.append(" ").append(truncate(snippet, 160));
+            }
+        }
+        return truncate(sb.toString(), 500);
+    }
+
+    private static void cleanupDirectoryQuietly(Path dir) {
+        if (dir == null || !Files.exists(dir)) return;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // best effort cleanup
+                }
+            });
+        } catch (IOException ignored) {
+            // best effort cleanup
+        }
+    }
+
     private static String resolveImportedMaterialType(StudyResource resource) {
         String documentUrl = resource == null ? null : resource.getDocumentUrl();
         if (documentUrl != null && documentUrl.trim().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
@@ -229,9 +616,11 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         List<StudyResource> resources = resourceMapper.findPage(userId, status, query.getKeyword(), subject,
                 bookmarkedOnly, (query.getCurrent() - 1) * size, size, admin, query.getResourceKind(), query.getAccessMode());
         Map<Long, StudyResourceUser> links = visibleLinks(userId, resources);
+        Map<Long, Long> counts = bookmarkCounts(resources);
         return PageVO.<ResourceVO>builder().current(query.getCurrent()).size(size).total(total)
                 .pages(total / size + (total % size == 0 ? 0 : 1))
-                .records(resources.stream().map(resource -> toVO(resource, links.get(resource.getId()), false, null)).toList())
+                .records(resources.stream().map(resource -> toVO(resource, links.get(resource.getId()),
+                        counts.getOrDefault(resource.getId(), 0L), false, null)).toList())
                 .build();
     }
 
@@ -242,7 +631,22 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 .collect(Collectors.toMap(StudyResourceUser::getResourceId, Function.identity()));
     }
 
-    private ResourceVO toVO(StudyResource resource, StudyResourceUser link, boolean detail, String reason) {
+    private Map<Long, Long> bookmarkCounts(List<StudyResource> resources) {
+        if (resources == null || resources.isEmpty()) return Map.of();
+        List<Long> ids = resources.stream().map(StudyResource::getId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        List<ResourceBookmarkCount> rows = userResourceMapper.countBookmarkedByResourceIds(ids);
+        if (rows == null || rows.isEmpty()) return Map.of();
+        return rows.stream()
+                .filter(row -> row != null && row.getResourceId() != null)
+                .collect(Collectors.toMap(
+                        ResourceBookmarkCount::getResourceId,
+                        row -> row.getBookmarkCount() == null ? 0L : Math.max(0L, row.getBookmarkCount()),
+                        Long::sum));
+    }
+
+    private ResourceVO toVO(StudyResource resource, StudyResourceUser link, long bookmarkCount, boolean detail, String reason) {
+        long views = resource.getViewCount() == null ? 0L : Math.max(0L, resource.getViewCount());
         return ResourceVO.builder().id(resource.getId()).title(resource.getTitle()).summary(resource.getSummary())
                 .subject(resource.getSubject()).knowledgePoints(splitPoints(resource.getKnowledgePoints()))
                 .difficultyLevel(resource.getDifficultyLevel()).estimatedMinutes(resource.getEstimatedMinutes())
@@ -257,6 +661,8 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 .licenseNote(resource.getLicenseNote()).status(resource.getStatus())
                 .contentText(detail && "INTERNAL".equals(resource.getResourceType()) ? resource.getContentText() : null)
                 .bookmarked(link != null && Boolean.TRUE.equals(link.getBookmarked()))
+                .viewCount(views)
+                .bookmarkCount(Math.max(0L, bookmarkCount))
                 .materialId(link == null ? null : link.getMaterialId()).recommendationReason(reason).build();
     }
 
@@ -442,9 +848,11 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         }
         String documentUrl = optionalText(resource.getDocumentUrl(), 255, "本站教材路径");
         if (documentUrl == null) return;
+        boolean validStaticPath = documentUrl.matches("^/open-books/[a-z0-9-]+/(?:book\\.pdf|full\\.txt)$");
+        boolean validUploadedPath = documentUrl.matches("^/api/resources/files/[a-z0-9-]+/(?:book\\.pdf|full\\.txt)$");
         if (!isImportable(resource) || !OPEN_RESOURCE.equals(accessMode(resource))
                 || !documentUrl.equals(resource.getDocumentUrl())
-                || !documentUrl.matches("^/open-books/[a-z0-9-]+/(?:book\\.pdf|full\\.txt)$")) {
+                || (!validStaticPath && !validUploadedPath)) {
             throw new BusinessException("本站教材仅支持已核验许可的完整 PDF 或全文文件路径");
         }
     }

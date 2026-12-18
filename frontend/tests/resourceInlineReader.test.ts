@@ -143,7 +143,14 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
 
     const card = mount(ResourceCard, {
       props: {
-        item: { ...d2lResource, documentUrl: '/open-books/classic-shiji/full.txt', contentLength: 526000 },
+        item: {
+          ...d2lResource,
+          documentUrl: '/api/resources/files/book-abc12345/book.pdf',
+          pageCount: 348,
+          viewCount: 4870,
+          bookmarkCount: 16,
+          bookmarked: true
+        },
         isAdminTab: false,
         isAdmin: false,
         bookmarkLoading: false,
@@ -151,7 +158,10 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
       },
       global: { stubs: { ResourceCover: true, ElButton: true } }
     })
-    expect(card.get('.resource-card__volume').text()).toBe('完整版 · 约 52.6 万字')
+    expect(card.get('.resource-card__media .resource-card__volume').text()).toBe('348 页 PDF')
+    expect(card.get('.resource-card__stats').text()).toContain('4870')
+    expect(card.get('.resource-card__stats').text()).toContain('16')
+    expect(card.get('.resource-bookmark').classes()).toContain('is-active')
     card.unmount()
   })
 

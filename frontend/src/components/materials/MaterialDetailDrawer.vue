@@ -1,13 +1,13 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    :width="documentUrl ? '100vw' : 'min(920px, calc(100vw - 32px))'"
-    :fullscreen="Boolean(documentUrl)"
+    width="100vw"
+    :fullscreen="true"
     align-center
     append-to-body
     modal-class="material-detail-overlay"
     class="material-library-modal material-detail-dialog"
-    :class="{ 'material-library-modal--book': documentUrl }"
+    :class="{ 'material-library-modal--book': true, 'material-library-modal--pdf': Boolean(documentUrl) }"
     title="资料详情"
     header-class="material-library-detail__header"
     :show-close="false"
@@ -25,15 +25,22 @@
           :aria-label="returnToHome ? '返回首页' : returnToResources ? '返回找资料' : '返回资料库'"
           @click="closeDetail()"
         >
-          <MobileIcon name="back" :size="24" />
+          <MobileIcon name="back" :size="22" />
         </button>
-        <h2 :id="titleId" class="material-library-detail__title">资料详情</h2>
-        <button type="button" class="material-library-detail__back" aria-label="关闭资料详情" @click="closeDetail()">
-          <AppIcon name="close" :size="20" />
-        </button>
+        <h2 :id="titleId" class="material-library-detail__title">{{ detail?.title || '资料阅读' }}</h2>
+        <div class="material-library-detail__nav-end">
+          <span class="resource-reader-assistant-slot" />
+          <button type="button" class="material-library-detail__back" aria-label="关闭资料详情" @click="closeDetail()">
+            <AppIcon name="close" :size="20" />
+          </button>
+        </div>
       </div>
     </template>
-    <div ref="materialReader" class="material-library-detail" :class="{ 'material-library-detail--book': documentUrl }">
+    <div
+      ref="materialReader"
+      class="material-library-detail"
+      :class="{ 'material-library-detail--book': documentUrl, 'material-library-detail--text-full': !documentUrl }"
+    >
       <div v-if="loading" class="material-library-detail__loading" role="status">
         <span class="material-detail-spinner"></span>
         <p>正在打开资料…</p>
@@ -321,7 +328,7 @@ watch(
 
 const documentUrl = computed(() => {
   const url = props.detail?.documentUrl
-  return url && /^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
+  return url && /^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
 })
 
 const readableText = computed(() => {
@@ -496,24 +503,33 @@ const closeDetail = (done?: () => void) => {
   padding: 8px 14px;
   border-bottom: 1px solid var(--line);
 }
-:global(:root .el-dialog.material-library-modal--book .el-dialog__header) {
+:global(:root .el-dialog.material-library-modal--pdf .el-dialog__header) {
   display: none;
 }
 :global(:root .el-dialog.material-detail-dialog .el-dialog__body) {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 20px 28px 28px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  contain: layout paint;
-  will-change: scroll-position;
-}
-:global(:root .el-dialog.material-library-modal--book .el-dialog__body) {
-  display: flex;
-  flex-direction: column;
   padding: 0;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.material-library-detail--text-full {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px clamp(20px, 5vw, 56px) 56px;
+  background: var(--bg);
+}
+.material-library-detail--text-full > * {
+  max-width: 960px;
+  margin-inline: auto;
+}
+.material-library-detail__nav-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
 @media (min-width: 1100px) {
   :global(body.note-split-open .el-dialog.material-detail-dialog) {
@@ -540,17 +556,21 @@ const closeDetail = (done?: () => void) => {
 }
 .material-library-detail__navigation {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   width: 100%;
+  gap: 8px;
 }
 .material-library-detail__title {
   margin: 0;
+  overflow: hidden;
   color: var(--text);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.45;
   text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .material-library-detail__back {
   display: grid;

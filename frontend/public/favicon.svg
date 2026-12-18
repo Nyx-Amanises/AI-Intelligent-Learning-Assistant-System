@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-  <title>智能学习助手系统</title>
-  <rect x="4" y="4" width="56" height="56" rx="16" fill="#1677FF"/>
-  <path d="M18 22.5c0-2.5 2-4.5 4.5-4.5h9.5v26H22.5a4.5 4.5 0 0 0-4.5 4.5v-26Z" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="round"/>
-  <path d="M46 22.5c0-2.5-2-4.5-4.5-4.5H32v26h9.5a4.5 4.5 0 0 1 4.5 4.5v-26Z" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="round"/>
-  <circle cx="44" cy="18" r="3" fill="#93C5FD"/>
-</svg>

@@ -14,7 +14,7 @@
     />
     <a class="skip-to-content" href="#workspace-content">跳到主要内容</a>
 
-    <WorkspaceSidebar @open-assistant="openAssistant()" />
+    <WorkspaceSidebar @open-assistant="openAssistant({ fullscreen: true })" />
 
     <div class="learning-shell__main">
       <WorkspaceTopbar :scrolled="scrolled" @search="searchVisible = true" />
@@ -42,13 +42,13 @@
     <WorkspaceBottomNav />
     <WorkspaceSearchDialog v-model="searchVisible" />
     <LoginPromptDialog />
-    <NoteEditorDrawer v-if="noteRequest" />
+    <NoteEditorDrawer v-if="noteRequest" @ask-assistant="openAssistant" />
     <SelectionAssistant @ask="openAssistant" />
     <FloatingAssistant
       ref="floatingAssistantRef"
       :open="assistantVisible"
       :suppressed="searchVisible"
-      @open="openAssistant"
+      @open="openAssistant({ fullscreen: false })"
     />
     <AssistantDrawer
       ref="assistantDrawerRef"
@@ -95,7 +95,7 @@ const scrollSentinel = ref<HTMLElement | null>(null)
 const scrolled = ref(false)
 let sentinelObserver: IntersectionObserver | null = null
 
-function openAssistant(request?: { practiceSessionId?: number; prompt?: string } | Event) {
+function openAssistant(request?: { practiceSessionId?: number; prompt?: string; fullscreen?: boolean } | Event) {
   if (!userStore.token) {
     openLoginPrompt({
       title: '登录后使用 AI 助教',
@@ -113,7 +113,8 @@ function openAssistant(request?: { practiceSessionId?: number; prompt?: string }
     void assistantDrawerRef.value?.openWithPrompt(request.prompt)
     return
   }
-  assistantVisible.value = true
+  const fullscreen = Boolean(request && 'fullscreen' in request && request.fullscreen)
+  assistantDrawerRef.value?.openWithMode(fullscreen)
 }
 
 function handleShortcut(event: KeyboardEvent) {

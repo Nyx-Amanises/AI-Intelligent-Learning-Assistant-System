@@ -1,75 +1,126 @@
 <template>
   <li class="resource-card">
-    <ResourceCover
-      class="resource-card__cover"
-      :subject="item.subject"
-      :title="item.title"
-      :resource-kind="item.resourceKind"
-      :cover-url="item.coverUrl"
-    />
-    <div class="resource-card__body">
-      <div class="resource-card__heading">
-        <h2>
-          <button
-            type="button"
-            class="resource-card__open"
-            :aria-label="`打开：${item.title}`"
-            @click="emit('open', item)"
+    <div class="resource-card__media">
+      <ResourceCover
+        class="resource-card__cover"
+        :subject="item.subject"
+        :title="item.title"
+        :resource-kind="item.resourceKind"
+        :cover-url="item.coverUrl"
+      />
+
+      <div class="resource-card__top-bar">
+        <button
+          type="button"
+          class="resource-overlay-btn resource-card__info"
+          :aria-label="`查看详情：${item.title}`"
+          title="查看资料详情"
+          @click.stop="emit('info', item)"
+        >
+          <AppIcon name="info" :size="15" />
+        </button>
+
+        <button
+          v-if="!isAdminTab"
+          type="button"
+          class="resource-overlay-btn resource-bookmark"
+          :class="{ 'is-active': item.bookmarked }"
+          :aria-label="`${bookmarkLoading ? '正在保存' : item.bookmarked ? '取消收藏' : '收藏并加入资料库'}：${item.title}`"
+          :title="bookmarkLoading ? '正在保存…' : item.bookmarked ? '已收藏，点击取消收藏' : '收藏并加入资料库'"
+          :aria-pressed="item.bookmarked"
+          :aria-busy="bookmarkLoading"
+          :disabled="bookmarkLoading"
+          @click.stop="emit('toggle-bookmark', item)"
+        >
+          <svg
+            v-if="bookmarkLoading"
+            class="resource-bookmark__spinner"
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
           >
-            {{ item.title }}
-          </button>
-        </h2>
-        <div class="resource-card__actions">
-          <button
-            type="button"
-            class="resource-icon-button resource-card__info"
-            :aria-label="`查看详情：${item.title}`"
-            title="查看资料详情"
-            @click.stop="emit('info', item)"
+            <circle cx="12" cy="12" r="8" stroke-dasharray="36 15" />
+          </svg>
+          <svg
+            v-else
+            class="resource-bookmark__heart"
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            :fill="item.bookmarked ? 'currentColor' : 'none'"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
           >
-            <AppIcon name="info" :size="18" />
-          </button>
-          <button
-            v-if="!isAdminTab"
-            type="button"
-            class="resource-icon-button resource-bookmark"
-            :class="{ 'is-active': item.bookmarked }"
-            :aria-label="`${bookmarkLoading ? '正在保存' : item.bookmarked ? '取消收藏' : '收藏并加入资料库'}：${item.title}`"
-            :title="bookmarkLoading ? '正在保存…' : item.bookmarked ? '已加入资料库，点击取消收藏' : '收藏并加入资料库'"
-            :aria-pressed="item.bookmarked"
-            :aria-busy="bookmarkLoading"
-            :disabled="bookmarkLoading"
-            @click.stop="emit('toggle-bookmark', item)"
-          >
+            <path
+              d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+            />
+          </svg>
+        </button>
+      </div>
+
+      <div class="resource-card__scrim">
+        <div class="resource-card__stats">
+          <span class="resource-card__stat" :title="`浏览量 ${item.viewCount ?? 0}`">
             <svg
-              v-if="bookmarkLoading"
-              class="resource-bookmark__spinner"
-              width="20"
-              height="20"
+              width="13"
+              height="13"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               stroke-width="2"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="8" stroke-dasharray="36 15" />
-            </svg>
-            <svg
-              v-else
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              :fill="item.bookmarked ? 'currentColor' : 'none'"
-              stroke="currentColor"
-              stroke-width="1.7"
+              stroke-linecap="round"
               stroke-linejoin="round"
               aria-hidden="true"
             >
-              <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
+              <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
+              <circle cx="12" cy="12" r="2.8" />
             </svg>
-          </button>
+            <span>{{ formatCompactCount(item.viewCount) }}</span>
+          </span>
+          <span class="resource-card__stat" :title="`收藏人数 ${item.bookmarkCount ?? 0}`">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              :fill="item.bookmarked ? '#f87171' : 'none'"
+              :stroke="item.bookmarked ? '#f87171' : 'currentColor'"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+              />
+            </svg>
+            <span>{{ formatCompactCount(item.bookmarkCount) }}</span>
+          </span>
         </div>
+
+        <span v-if="volumeBadge" class="resource-card__volume" :title="volumeBadge.label">
+          {{ volumeBadge.label }}
+        </span>
       </div>
+    </div>
+
+    <div class="resource-card__body">
+      <h2>
+        <button
+          type="button"
+          class="resource-card__open"
+          :aria-label="`打开：${item.title}`"
+          @click="emit('open', item)"
+        >
+          {{ item.title }}
+        </button>
+      </h2>
       <p v-if="item.author" class="resource-card__author" :title="item.author">{{ item.author }}</p>
       <p
         v-if="item.publisher || item.sourceName"
@@ -78,17 +129,12 @@
       >
         {{ item.publisher || item.sourceName }}
       </p>
-      <div v-if="volumeBadge" class="resource-card__badges">
-        <span class="resource-card__volume" :class="`resource-card__volume--${volumeBadge.tone}`">
-          {{ volumeBadge.label }}
-        </span>
-      </div>
       <el-button
         v-if="isAdminTab && isAdmin"
         class="resource-soft-button resource-card__status"
         :loading="statusLoading"
         :disabled="statusLoading"
-        @click="emit('change-status', item, item.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
+        @click.stop="emit('change-status', item, item.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
       >
         {{ item.status === 'PUBLISHED' ? '下架' : '上架' }}
       </el-button>
@@ -101,7 +147,7 @@ import { computed } from 'vue'
 import type { ResourceStatus, ResourceVO } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
 import ResourceCover from './ResourceCover.vue'
-import { formatResourceVolume } from './resourceHelpers'
+import { formatCompactCount, formatResourceVolume } from './resourceHelpers'
 
 const props = defineProps<{
   item: ResourceVO
@@ -124,99 +170,114 @@ const emit = defineEmits<{
 <style scoped>
 .resource-card {
   position: relative;
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: start;
-  column-gap: 12px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--panel);
-}
-.resource-card__cover {
-  width: 72px;
-  margin-top: 3px;
-}
-.resource-card__body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.resource-card__heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-.resource-card__heading h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 14px;
-}
-.resource-card__open {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  width: 100%;
   overflow: hidden;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  line-height: 1.5;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  transition: color var(--duration-fast) ease;
-}
-.resource-card__open:hover,
-.resource-card:hover .resource-card__open {
-  color: var(--nav-active, #1677ff);
-}
-.resource-card__open::after {
-  position: absolute;
-  inset: 0;
-  border-radius: 14px;
-  content: '';
-}
-.resource-card__open:focus-visible {
-  outline: none;
-}
-.resource-card__open:focus-visible::after {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-.resource-icon-button {
-  display: inline-flex;
-  flex: 0 0 44px;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
+  background: var(--panel);
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform 0.14s var(--ease-out);
 }
-.resource-icon-button:hover:not(:disabled) {
+.resource-card:hover {
+  border-color: color-mix(in srgb, var(--nav-active, #1677ff) 36%, var(--line));
+  box-shadow: var(--shadow);
+}
+.resource-card:active {
+  transform: scale(0.985);
+}
+
+.resource-card__media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
   background: var(--bg-secondary);
 }
-.resource-icon-button:disabled {
-  opacity: 0.45;
+
+.resource-card__cover {
+  --resource-cover-width: 100%;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.resource-card:hover .resource-card__cover {
+  transform: scale(1.03);
+}
+
+.resource-card__top-bar {
+  position: absolute;
+  top: 8px;
+  inset-inline: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.resource-overlay-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition:
+    transform 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    opacity 0.16s ease;
+}
+.resource-overlay-btn:disabled {
+  opacity: 0.6;
   cursor: default;
 }
-.resource-icon-button:focus-visible {
+.resource-overlay-btn:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
+
+.resource-card__info {
+  width: 28px;
+  height: 28px;
+  background: rgb(15 23 42 / 46%);
+  color: rgb(255 255 255 / 92%);
+}
+.resource-card__info:hover {
+  background: rgb(15 23 42 / 68%);
+  color: #fff;
+  transform: scale(1.06);
+}
+
+.resource-bookmark {
+  width: 32px;
+  height: 32px;
+  background: rgb(255 255 255 / 88%);
+  color: #262626;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
+}
+.resource-bookmark:hover:not(:disabled) {
+  background: #ffffff;
+  color: #ef4444;
+  transform: scale(1.08);
+}
 .resource-bookmark.is-active {
-  color: var(--brand);
+  color: #ef4444;
+}
+.resource-bookmark__heart {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.resource-bookmark.is-active .resource-bookmark__heart {
+  transform: scale(1.06);
 }
 .resource-bookmark__spinner {
   animation: resource-bookmark-spin 0.9s linear infinite;
@@ -230,93 +291,136 @@ const emit = defineEmits<{
   .resource-bookmark__spinner {
     animation: none;
   }
+  .resource-card:hover .resource-card__cover {
+    transform: none;
+  }
 }
-.resource-card__actions {
-  position: relative;
+
+.resource-card__scrim {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 26px 9px 7px;
+  background: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / 54%) 52%, rgb(0 0 0 / 82%) 100%);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+.resource-card__stats {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   flex-shrink: 0;
-  gap: 0;
-  margin-top: -7px;
-  margin-bottom: -6px;
-  margin-right: -6px;
+  font-variant-numeric: tabular-nums;
 }
-.resource-card__actions .resource-icon-button {
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+
+.resource-card__stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: rgb(255 255 255 / 95%);
 }
-.resource-card__info:hover {
-  color: var(--brand);
+
+.resource-card__volume {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(255 255 255 / 94%);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
+
+.resource-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px 11px 11px;
+}
+
+.resource-card__body h2 {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.resource-card__open {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  width: 100%;
+  min-height: 2.8em;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: color var(--duration-fast) ease;
+}
+.resource-card__open:hover,
+.resource-card:hover .resource-card__open {
+  color: var(--nav-active, #1677ff);
+}
+.resource-card__open::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  content: '';
+}
+.resource-card__open:focus-visible {
+  outline: none;
+}
+.resource-card__open:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
 .resource-card__author,
 .resource-card__publisher {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   overflow: hidden;
-  margin: 6px 0 0;
+  margin: 0;
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .resource-card__author {
+  margin-top: 5px;
   color: var(--text-secondary);
 }
 .resource-card__publisher {
   margin-top: 2px;
   color: var(--muted);
+  font-size: 11.5px;
 }
-.resource-card__badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 7px;
-}
-.resource-card__volume {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
-}
-.resource-card__volume--pdf {
-  background: color-mix(in srgb, #2b6cb0 12%, var(--panel));
-  color: #2b6cb0;
-}
-.resource-card__volume--full {
-  background: color-mix(in srgb, #208b78 12%, var(--panel));
-  color: #1c7c6b;
-}
-.resource-card__volume--medium {
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-}
-.resource-card__volume--brief {
-  background: color-mix(in srgb, #b7791f 13%, var(--panel));
-  color: #9c6213;
-}
-:global(html[data-theme='dark'] .resource-card__volume--pdf) {
-  color: #7cc0ff;
-}
-:global(html[data-theme='dark'] .resource-card__volume--full) {
-  color: #6ee7c8;
-}
-:global(html[data-theme='dark'] .resource-card__volume--brief) {
-  color: #f6c478;
-}
+
 .resource-card__status {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   align-self: flex-start;
-  margin-top: 6px;
+  margin-top: 8px;
 }
+
 :root .el-button.resource-soft-button {
   --el-button-text-color: var(--blue);
   --el-button-bg-color: var(--blue-soft);
@@ -327,37 +431,24 @@ const emit = defineEmits<{
   --el-button-active-text-color: var(--blue);
   --el-button-active-bg-color: color-mix(in srgb, var(--blue) 20%, var(--panel));
   --el-button-active-border-color: transparent;
-  height: 44px;
-  min-height: 44px;
+  height: 34px;
+  min-height: 34px;
   margin: 0;
-  padding-inline: 16px;
-  border-radius: 10px;
-  font-size: 13px;
+  padding-inline: 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
   box-shadow: none;
 }
-@media (max-width: 760px) {
-  .resource-card {
-    padding: 12px;
-  }
+
+:global(html[data-theme='dark'] .resource-bookmark) {
+  background: rgb(24 27 34 / 82%);
+  color: #e5e7eb;
 }
-@media (min-width: 761px) {
-  .resource-card {
-    min-height: 142px;
-    padding: 16px;
-    border-radius: 18px;
-  }
-  .resource-card:hover {
-    border-color: var(--line-strong);
-  }
-  .resource-card__heading h2 {
-    font-size: 15px;
-  }
-  .resource-card__author,
-  .resource-card__publisher {
-    font-size: 13px;
-  }
-  .resource-card__open::after {
-    border-radius: 18px;
-  }
+:global(html[data-theme='dark'] .resource-bookmark:hover:not(:disabled)) {
+  background: rgb(30 34 44 / 96%);
+  color: #f87171;
+}
+:global(html[data-theme='dark'] .resource-bookmark.is-active) {
+  color: #ef4444;
 }
 </style>

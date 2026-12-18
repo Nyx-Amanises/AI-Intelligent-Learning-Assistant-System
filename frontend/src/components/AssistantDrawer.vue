@@ -509,14 +509,20 @@ const {
   externalFocusTrap: true,
   isModal: () => !readerHost.value,
   onOpen: () => {
+    const requestedMax = pendingOpenMaximized
+    pendingOpenMaximized = null
     const { element } = topVisibleDialog()
-    const reader = element?.matches('.resource-source-dialog, .material-detail-dialog') ? element : null
+    const reader =
+      !requestedMax && element?.matches('.resource-source-dialog, .material-detail-dialog') ? element : null
     if (reader || readerHost.value) {
       panelSize.width = null
       panelSize.height = null
       panelMaximized.value = false
     }
     readerHost.value = reader
+    if (!reader && requestedMax !== null) {
+      panelMaximized.value = requestedMax
+    }
     if (reader) {
       readerSidebarCollapsed.value = true
       // Element Plus hides dialogs after their leave transition and can keep their content mounted.
@@ -715,10 +721,18 @@ const handleAssistantEscape = (event?: KeyboardEvent) => {
 }
 
 const openingPractice = ref(false)
+let pendingOpenMaximized: boolean | null = null
+
+const openWithMode = (maximized: boolean) => {
+  pendingOpenMaximized = maximized
+  openPanel()
+}
+
 const openPracticeAnalysis = async (practiceSessionId: number) => {
   if (openingPractice.value) return
   if (sendingMessage.value) {
     ElMessage.info('助手正在回复，请先停止生成，再分析这次练习。')
+    pendingOpenMaximized = false
     openPanel()
     return
   }
@@ -728,6 +742,7 @@ const openPracticeAnalysis = async (practiceSessionId: number) => {
   }
   openingPractice.value = true
   try {
+    pendingOpenMaximized = false
     openPanel()
     await nextTick()
     if (currentBinding.value.payload.practiceSessionId !== practiceSessionId) return
@@ -741,6 +756,7 @@ const openPracticeAnalysis = async (practiceSessionId: number) => {
 }
 
 const openWithPrompt = async (prompt?: string) => {
+  pendingOpenMaximized = false
   openPanel()
   const trimmed = prompt?.trim()
   if (!trimmed) return
@@ -758,7 +774,7 @@ const openWithPrompt = async (prompt?: string) => {
   fillPrompt(combined)
 }
 
-defineExpose({ openPracticeAnalysis, openWithPrompt })
+defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt })
 </script>
 
 <style scoped>

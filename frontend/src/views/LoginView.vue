@@ -6,7 +6,7 @@
         <header class="landing-header">
           <RouterLink to="/resources" class="landing-brand" :aria-label="APP_NAME + '，返回资料库'">
             <span class="landing-brand__mark" aria-hidden="true">
-              <AppIcon name="book-open" :size="20" />
+              <img :src="xingyueMark" alt="" class="landing-brand__img" />
             </span>
             <strong>{{ APP_NAME }}</strong>
           </RouterLink>
@@ -135,7 +135,7 @@
             </button>
 
             <div class="google-mark" aria-hidden="true">
-              <AppIcon name="book-open" :size="24" />
+              <img :src="xingyueMark" alt="" class="google-mark__img" />
             </div>
 
             <h1 id="login-form-title" class="google-title">{{ cardHeading }}</h1>
@@ -600,6 +600,7 @@ import {
 import { useUserStore } from '@/stores/user'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { APP_NAME } from '@/config/brand'
+import xingyueMark from '@/assets/brand/xingyue-mark.png'
 import AppIcon from '@/components/AppIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -1164,11 +1165,19 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 .landing-brand__mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
-  background: var(--nav-active-soft, #eef5ff);
-  color: #1677ff;
+  overflow: hidden;
+  background: transparent;
+}
+.landing-brand__img,
+.google-mark__img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: inherit;
 }
 
 .landing-header__right {
@@ -1557,11 +1566,11 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 .google-mark {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
-  background: var(--nav-active-soft, #eef5ff);
-  color: var(--nav-active, #1677ff);
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: transparent;
 }
 
 .google-title {

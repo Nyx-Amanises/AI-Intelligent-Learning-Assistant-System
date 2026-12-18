@@ -8,7 +8,7 @@ export interface MutationOverride<T> {
   pending: boolean
 }
 
-export const RESOURCE_PAGE_SIZE = 12
+export const RESOURCE_PAGE_SIZE = 18
 
 export const RESOURCE_BROWSE_KINDS: { value: ResourceKind; label: string }[] = [
   { value: 'TEXTBOOK', label: '教材' },
@@ -89,10 +89,16 @@ export const formatReadingLabel = (item: Pick<ResourceVO, 'accessMode' | 'resour
         : '进入课程'
 
 export const resolveOpenBookPdfUrl = (url?: string | null) =>
-  url && /^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
+  url && /^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined
 
 export const resolveOpenBookTextUrl = (url?: string | null) =>
-  url && /^\/open-books\/[a-z0-9-]+\/full\.txt$/.test(url) ? url : undefined
+  url && /^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/full\.txt$/.test(url) ? url : undefined
+
+export const formatCompactCount = (value?: number | null) => {
+  const n = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+  if (n >= 10000) return `${(n / 10000).toFixed(1).replace(/\.0$/, '')}万`
+  return String(n)
+}
 
 export const isOpenStaxSourceUrl = (url?: string | null) => /^https:\/\/github\.com\/openstax\//i.test(url || '')
 

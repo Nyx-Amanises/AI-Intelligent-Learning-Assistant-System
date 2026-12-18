@@ -72,6 +72,8 @@ class StudyResourceMigrationTest {
 
         // The historical seed assertions above remain about V18-V24; current mapper SQL needs the latest schema.
         runMigration(dataSource, "V27__add_hosted_book_document.sql");
+        runMigration(dataSource, "V37__add_resource_full_char_count.sql");
+        runMigration(dataSource, "V43__add_resource_view_and_bookmark_stats.sql");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("full-catalog", new JdbcTransactionFactory(), dataSource));
@@ -261,6 +263,8 @@ class StudyResourceMigrationTest {
         assertTrue(Boolean.TRUE.equals(jdbc.queryForObject("SELECT bookmarked FROM study_resource_user WHERE user_id=7 AND resource_id=?", Boolean.class, cardId)));
 
         runMigration(dataSource, "V27__add_hosted_book_document.sql");
+        runMigration(dataSource, "V37__add_resource_full_char_count.sql");
+        runMigration(dataSource, "V43__add_resource_view_and_bookmark_stats.sql");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("migration", new JdbcTransactionFactory(), dataSource));

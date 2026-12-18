@@ -39,6 +39,8 @@ public class ResourceVO {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String contentText;
     private boolean bookmarked;
+    private long viewCount;
+    private long bookmarkCount;
     private Long materialId;
     private String recommendationReason;
 }

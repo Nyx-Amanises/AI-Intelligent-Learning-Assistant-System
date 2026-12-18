@@ -43,6 +43,6 @@ public class SecurityProtectionProperties {
         /** 发件人邮箱地址。 */
         private String from = "";
         /** 发件人显示名称。 */
-        private String fromName = "知序 · AI 智能学习助手";
+        private String fromName = "星阅 · AI 智能学习助手";
     }
 }

@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AdminResourceUploadDialog: typeof import('./components/resources/AdminResourceUploadDialog.vue')['default']
     AiProfilesPanel: typeof import('./components/ai/AiProfilesPanel.vue')['default']
     AiUsageChart: typeof import('./components/ai/AiUsageChart.vue')['default']
     AiUsageDashboard: typeof import('./components/ai/AiUsageDashboard.vue')['default']
@@ -66,6 +67,7 @@ declare module 'vue' {
     ElRadio: typeof import('element-plus/es')['ElRadio']
     ElRadioButton: typeof import('element-plus/es')['ElRadioButton']
     ElRadioGroup: typeof import('element-plus/es')['ElRadioGroup']
+    ElRate: typeof import('element-plus/es')['ElRate']
     ElSelect: typeof import('element-plus/es')['ElSelect']
     ElSkeleton: typeof import('element-plus/es')['ElSkeleton']
     ElSlider: typeof import('element-plus/es')['ElSlider']

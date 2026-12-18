@@ -3,7 +3,9 @@ package com.aiassistant.learning.controller;
 import com.aiassistant.learning.common.result.ApiResponse;
 import com.aiassistant.learning.common.security.OptionalAuth;
 import com.aiassistant.learning.common.security.RequireAdmin;
+import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.context.UserContext;
+import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
 import com.aiassistant.learning.dto.resource.ResourceBookmarkRequest;
 import com.aiassistant.learning.dto.resource.ResourcePageQuery;
@@ -16,10 +18,22 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
+import java.net.MalformedURLException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -27,13 +41,34 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 @Validated
 @RestController
 @RequestMapping("/api/resources")
-@RequiredArgsConstructor
 public class StudyResourceController {
+    private static final String SLUG_PATTERN = "^[a-z0-9-]+$";
+    private static final String FILENAME_PATTERN = "^(book\\.pdf|full\\.txt|cover\\.(?:jpg|jpeg|png|webp))$";
+
     private final StudyResourceService resourceService;
+    private final FileStorageProperties fileStorageProperties;
+
+    public StudyResourceController(StudyResourceService resourceService) {
+        this(resourceService, defaultStorageProperties());
+    }
+
+    @Autowired
+    public StudyResourceController(StudyResourceService resourceService, FileStorageProperties fileStorageProperties) {
+        this.resourceService = resourceService;
+        this.fileStorageProperties = fileStorageProperties == null ? defaultStorageProperties() : fileStorageProperties;
+    }
+
+    private static FileStorageProperties defaultStorageProperties() {
+        FileStorageProperties props = new FileStorageProperties();
+        props.setUploadDir("./uploads");
+        return props;
+    }
 
     @OptionalAuth
     @GetMapping("/page")
@@ -89,5 +124,51 @@ public class StudyResourceController {
     public ApiResponse<Void> updateStatus(@PathVariable @Min(1) Long id, @Valid @RequestBody ResourceStatusRequest request) {
         resourceService.updateStatus(UserContext.getCurrentUserId(), id, request);
         return ApiResponse.success(null);
+    }
+
+    @RequireAdmin
+    @PostMapping(value = "/admin/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<ResourceVO> adminUpload(
+            @ModelAttribute AdminResourceUploadRequest request,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "coverFile", required = false) MultipartFile coverFile) {
+        return ApiResponse.success("书籍已上传至学习资料库",
+                resourceService.adminUpload(UserContext.getCurrentUserId(), request, file, coverFile));
+    }
+
+    @GetMapping("/files/{slug}/{filename:.+}")
+    public ResponseEntity<Resource> hostedFile(@PathVariable String slug, @PathVariable String filename) {
+        if (slug == null || !slug.matches(SLUG_PATTERN) || filename == null || !filename.matches(FILENAME_PATTERN)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        try {
+            Path rootDir = Path.of(fileStorageProperties.getUploadDir(), "resources")
+                    .toAbsolutePath()
+                    .normalize();
+            Path target = rootDir.resolve(slug).resolve(filename).normalize();
+            if (!target.startsWith(rootDir) || !Files.exists(target) || !Files.isRegularFile(target)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            Resource resource = new UrlResource(target.toUri());
+            MediaType mediaType = resolveHostedMediaType(filename);
+            return ResponseEntity.ok()
+                    .contentType(mediaType)
+                    .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+                    .body(resource);
+        } catch (MalformedURLException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found", ex);
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found", ex);
+        }
+    }
+
+    private static MediaType resolveHostedMediaType(String filename) {
+        if (filename.endsWith(".pdf")) return MediaType.APPLICATION_PDF;
+        if (filename.endsWith(".txt")) return new MediaType("text", "plain", StandardCharsets.UTF_8);
+        if (filename.endsWith(".png")) return MediaType.IMAGE_PNG;
+        if (filename.endsWith(".webp")) return MediaType.parseMediaType("image/webp");
+        return MediaType.IMAGE_JPEG;
     }
 }

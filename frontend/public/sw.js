@@ -6,7 +6,7 @@ const SHELL_URLS = [
   '/index.html',
   '/offline.html',
   '/manifest.webmanifest',
-  '/favicon.svg',
+  '/favicon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png'
@@ -52,7 +52,7 @@ const isSameOrigin = (url) => url.origin === self.location.origin
 const isStaticAsset = (pathname) =>
   pathname.startsWith('/assets/') ||
   pathname.startsWith('/icons/') ||
-  pathname === '/favicon.svg' ||
+  pathname === '/favicon.png' ||
   pathname === '/manifest.webmanifest'
 
 self.addEventListener('fetch', (event) => {

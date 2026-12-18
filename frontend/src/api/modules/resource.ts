@@ -36,6 +36,8 @@ export interface ResourceVO {
   status: ResourceStatus
   contentText?: string
   bookmarked: boolean
+  viewCount?: number
+  bookmarkCount?: number
   materialId?: number
   recommendationReason?: string
 }
@@ -97,3 +99,9 @@ export const getResourceAdminDetailApi = (id: number) =>
 
 export const setResourceStatusApi = (id: number, data: { status: ResourceStatus; reviewNote?: string }) =>
   http.put(`/resources/admin/${id}/status`, data)
+
+export const uploadAdminResourceApi = (data: FormData) =>
+  http.post<ResourceResponse<ResourceVO>>('/resources/admin/upload', data, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 180000
+  })

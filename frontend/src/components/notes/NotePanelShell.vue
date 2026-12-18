@@ -19,17 +19,13 @@
     <transition name="note-modal-fade">
       <div
         v-if="modelValue"
-        class="note-modal-overlay"
-        :class="{ 'note-modal-overlay--fullscreen': fullscreen }"
-        :style="{ zIndex }"
-        @click.self="beforeClose()"
+        class="note-workspace-layer"
+        :style="{ zIndex: layerZIndex }"
       >
         <section
-          class="note-editor-drawer note-desktop-modal"
-          :class="{ 'note-desktop-modal--fullscreen': fullscreen }"
-          role="dialog"
-          aria-modal="true"
-          aria-label="学习笔记"
+          class="note-editor-drawer note-desktop-workspace"
+          role="region"
+          aria-label="学习笔记工作台"
           tabindex="-1"
           @keydown.esc.stop="beforeClose()"
         >
@@ -44,7 +40,6 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useZIndex } from 'element-plus'
 
 const props = withDefaults(
   defineProps<{
@@ -53,15 +48,16 @@ const props = withDefaults(
     fullscreen?: boolean
     beforeClose: (done?: () => void) => void | Promise<void>
   }>(),
-  { fullscreen: false }
+  { fullscreen: true }
 )
-const { nextZIndex } = useZIndex()
-const zIndex = ref(nextZIndex())
+
+// 层级低于左侧导航栏（45）与 AI 助教浮层/悬浮球（100+），
+// 这样打开全屏笔记时既可无障碍操作左侧菜单切换页面，也能随时点开悬浮球 AI 助教。
+const layerZIndex = 38
 const viewportHeight = ref(window.innerHeight)
 const viewportTop = ref(0)
 function syncViewport() {
   const viewport = window.visualViewport
-  // Keep the mobile formatting bar above the on-screen keyboard; leave pinch zoom to the browser.
   viewportHeight.value = viewport && viewport.scale === 1 ? viewport.height : window.innerHeight
   viewportTop.value = viewport && viewport.scale === 1 ? viewport.offsetTop : 0
 }
@@ -69,7 +65,6 @@ watch(
   () => [props.modelValue, props.compact],
   () => {
     syncViewport()
-    if (props.modelValue && !props.compact) zIndex.value = nextZIndex()
   },
   { immediate: true }
 )
@@ -87,82 +82,58 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
-.note-modal-overlay {
+.note-workspace-layer {
   position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgb(15 23 20 / 32%);
-  backdrop-filter: blur(2px);
-}
-.note-modal-overlay--fullscreen {
-  padding: 0;
-}
-.note-desktop-modal {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--shell-sidebar-width, 82px);
   display: flex;
   flex-direction: column;
-  width: min(940px, calc(100vw - 48px));
-  height: min(88dvh, 860px);
-  max-width: 100%;
-  max-height: 100%;
-  border: 1px solid var(--line);
-  border-radius: 18px;
   background: var(--panel);
-  box-shadow: var(--shadow-xl);
+}
+.note-desktop-workspace {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--panel);
   overflow: hidden;
   outline: none;
   box-sizing: border-box;
-  transition:
-    width 0.18s var(--ease-out),
-    height 0.18s var(--ease-out),
-    border-radius 0.18s var(--ease-out);
 }
-.note-desktop-modal--fullscreen {
-  width: 100vw;
-  height: 100dvh;
-  border: 0;
-  border-radius: 0;
-}
-.note-desktop-modal > .el-drawer__header {
+.note-desktop-workspace > .el-drawer__header {
   flex: 0 0 auto;
   margin-bottom: 0;
-  padding: 12px 22px;
+  padding: 0 20px;
+  height: 54px;
+  display: flex;
+  align-items: center;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
-.note-desktop-modal > .el-drawer__body {
+.note-desktop-workspace > .el-drawer__body {
   flex: 1;
   min-height: 0;
-  padding: 24px 32px 40px;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   background: var(--panel);
 }
-.note-desktop-modal > .el-drawer__footer {
+.note-desktop-workspace > .el-drawer__footer {
   flex: 0 0 auto;
-  padding: 10px 22px;
+  padding: 0;
   border-top: 1px solid var(--line);
   background: var(--panel);
 }
-.note-desktop-modal .note-editor-document {
-  max-width: 760px;
-  margin-inline: auto;
-}
 .note-modal-fade-enter-active,
 .note-modal-fade-leave-active {
-  transition: opacity 0.16s ease;
+  transition: opacity 0.18s ease, transform 0.2s var(--ease-out);
 }
 .note-modal-fade-enter-from,
 .note-modal-fade-leave-to {
   opacity: 0;
-}
-.note-modal-fade-enter-active .note-desktop-modal,
-.note-modal-fade-leave-active .note-desktop-modal {
-  transition: transform 0.18s var(--ease-out);
-}
-.note-modal-fade-enter-from .note-desktop-modal,
-.note-modal-fade-leave-to .note-desktop-modal {
-  transform: translateY(8px) scale(0.985);
+  transform: translate3d(0, 10px, 0);
 }
 </style>

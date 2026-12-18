@@ -5,12 +5,15 @@
     @mouseleave="scheduleClosePopover"
   >
     <div class="rail">
+      <RouterLink to="/resources" class="rail__brand" :aria-label="`${APP_NAME}首页`" :title="APP_NAME">
+        <img :src="xingyueMark" :alt="APP_NAME" class="rail__brand-img" />
+      </RouterLink>
       <nav class="rail__nav" aria-label="主导航菜单">
         <template v-for="entry in railEntries" :key="entry.key">
           <button
             v-if="entry.action === 'assistant'"
             type="button"
-            class="rail__item rail__item--accent"
+            class="rail__item"
             :aria-label="`打开${ASSISTANT_NAME}`"
             @mouseenter="cancelAndClosePopover"
             @click="emit('open-assistant')"
@@ -98,7 +101,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import { ASSISTANT_NAME } from '@/config/brand'
+import xingyueMark from '@/assets/brand/xingyue-mark.png'
+import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
 import { isPracticePath } from '@/config/navigation'
 import { useUserStore } from '@/stores/user'
 
@@ -163,6 +167,13 @@ const railEntries = computed<RailEntry[]>(() => {
       label: '首页',
       icon: 'home',
       to: '/resources'
+    },
+    {
+      key: 'assistant',
+      label: 'AI 助教',
+      icon: 'assistant',
+      to: '/resources',
+      action: 'assistant'
     },
     {
       key: 'content',
@@ -368,14 +379,6 @@ const railEntries = computed<RailEntry[]>(() => {
     ]
   })
 
-  entries.push({
-    key: 'assistant',
-    label: 'AI 助教',
-    icon: 'assistant',
-    to: '/resources',
-    action: 'assistant'
-  })
-
   return entries
 })
 
@@ -481,9 +484,32 @@ onBeforeUnmount(() => {
   align-items: center;
   width: var(--shell-sidebar-width, 82px);
   height: 100%;
-  padding: 16px 6px 16px;
+  padding: 14px 6px 16px;
   border-right: 1px solid var(--line);
   background: var(--sidebar-bg);
+}
+
+.rail__brand {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: transform var(--duration-fast) ease;
+}
+
+.rail__brand:hover {
+  transform: scale(1.04);
+}
+
+.rail__brand-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
 }
 
 .rail__nav {

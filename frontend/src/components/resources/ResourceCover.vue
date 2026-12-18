@@ -125,6 +125,7 @@ const publisherCovers: Record<string, string> = {
 const storedCover = computed(() => {
   if (!props.coverUrl?.trim()) return ''
   if (/^\/open-books\/[a-z0-9-]+\/cover\.webp$/.test(props.coverUrl)) return props.coverUrl
+  if (/^\/api\/resources\/files\/[a-z0-9-]+\/cover\.(?:jpg|jpeg|png|webp)$/.test(props.coverUrl)) return props.coverUrl
   try {
     const url = new URL(props.coverUrl.trim())
     return ['https:', 'http:', 'blob:'].includes(url.protocol) ? url.href : ''

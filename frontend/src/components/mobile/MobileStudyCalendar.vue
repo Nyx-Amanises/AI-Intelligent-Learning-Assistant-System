@@ -286,20 +286,27 @@ onUnmounted(() => {
 .mobile-study-calendar__checkin-btn {
   position: absolute;
   right: 0;
-  height: 32px;
-  padding: 0 15px;
+  height: 36px;
+  padding: 0 20px;
   border: 0;
   border-radius: 999px;
-  background: #f97316;
+  background: linear-gradient(135deg, #ff8a2b 0%, #f97316 100%);
   color: #ffffff;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 12px -4px rgb(249 115 22 / 48%);
   cursor: pointer;
-  transition: background-color var(--duration-fast) ease, transform var(--duration-fast) ease;
+  transition:
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    filter var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
 }
 .mobile-study-calendar__checkin-btn:hover:not(:disabled) {
-  background: #ea580c;
+  filter: brightness(1.06);
+  box-shadow: 0 6px 16px -4px rgb(249 115 22 / 56%);
 }
 .mobile-study-calendar__checkin-btn:active:not(:disabled) {
   transform: scale(0.96);
@@ -307,6 +314,7 @@ onUnmounted(() => {
 .mobile-study-calendar__checkin-btn.is-done {
   background: color-mix(in srgb, #f97316 14%, var(--panel));
   color: #ea580c;
+  box-shadow: none;
   cursor: default;
 }
 .mobile-study-calendar__month h2 {
@@ -316,18 +324,26 @@ onUnmounted(() => {
   font-size: 16px;
   font-weight: 500;
 }
-.mobile-study-calendar__month button {
+.mobile-study-calendar__month-nav button {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
   padding: 0;
   border: 0;
+  border-radius: 50%;
   background: transparent;
   color: var(--muted);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
-.mobile-study-calendar__month button:disabled {
+.mobile-study-calendar__month-nav button:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.mobile-study-calendar__month-nav button:disabled {
   color: var(--line-strong);
+  cursor: default;
 }
 .mobile-study-calendar__previous {
   transform: rotate(180deg);
@@ -420,9 +436,9 @@ onUnmounted(() => {
   .mobile-study-calendar__note {
     font-size: 12px;
   }
-  .mobile-study-calendar__month button {
-    width: 44px;
-    height: 44px;
+  .mobile-study-calendar__month-nav button {
+    width: 40px;
+    height: 40px;
   }
   .mobile-study-calendar--compact {
     padding: 12px 20px 20px;

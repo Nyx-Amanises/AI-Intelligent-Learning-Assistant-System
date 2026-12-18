@@ -1,6 +1,7 @@
 package com.aiassistant.learning.mapper;
 
 import com.aiassistant.learning.entity.StudyResourceUser;
+import com.aiassistant.learning.vo.resource.ResourceBookmarkCount;
 import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
@@ -8,6 +9,16 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 public interface StudyResourceUserMapper {
+    @Select("""
+            <script>
+            SELECT resource_id, COUNT(*) AS bookmark_count
+            FROM study_resource_user
+            WHERE bookmarked = TRUE AND resource_id IN
+              <foreach collection="resourceIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            GROUP BY resource_id
+            </script>
+            """)
+    List<ResourceBookmarkCount> countBookmarkedByResourceIds(@Param("resourceIds") List<Long> resourceIds);
     // A stale/corrupt association must never disclose a deleted material or another user's material ID.
     @Select("""
             <script>

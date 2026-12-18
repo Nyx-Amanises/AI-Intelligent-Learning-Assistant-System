@@ -30,7 +30,13 @@ const selected = ref<SelectedReadingText>()
 const position = reactive({ left: 0, top: 0 })
 let dragging = false
 let frame = 0
-const ignored = 'input, textarea, select, [contenteditable], button, .assistant-panel, .note-editor-drawer'
+const ignored = 'input, textarea, select, button, .assistant-panel'
+const isIgnoredTarget = (el: Element) => {
+  if (el.closest(ignored)) return true
+  // 允许在笔记富文本编辑区内划词唤起 AI 助手，其余 contenteditable 控件仍忽略
+  if (el.closest('[contenteditable]') && !el.closest('.note-rich-editor')) return true
+  return false
+}
 const elementOf = (node: Node | null) =>
   node?.nodeType === Node.ELEMENT_NODE ? (node as Element) : node?.parentElement
 const hide = () => {
@@ -52,8 +58,8 @@ function updateSelection() {
     !text ||
     !anchor ||
     !focus ||
-    anchor.closest(ignored) ||
-    focus.closest(ignored)
+    isIgnoredTarget(anchor) ||
+    isIgnoredTarget(focus)
   ) {
     hide()
     return

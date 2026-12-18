@@ -21,4 +21,6 @@ it('uses local PDF first-page covers directly for OpenStax books and retries loc
   expect(cover.get('svg').isVisible()).toBe(true)
   await cover.setProps({ coverUrl: 'blob:https://example.org/custom-cover' })
   expect(cover.get('img').attributes('src')).toBe('blob:https://example.org/custom-cover')
+  await cover.setProps({ coverUrl: '/api/resources/files/book-1234abcd/cover.jpg' })
+  expect(cover.get('img').attributes('src')).toBe('/api/resources/files/book-1234abcd/cover.jpg')
 })

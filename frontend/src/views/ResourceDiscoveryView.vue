@@ -49,6 +49,15 @@
       </nav>
       <div class="resource-toolbar__actions">
         <button
+          v-if="userStore.isAdmin"
+          class="resource-upload-btn"
+          type="button"
+          @click="uploadDialogVisible = true"
+        >
+          <AppIcon name="upload" :size="15" />
+          <span>上传书籍</span>
+        </button>
+        <button
           class="resource-icon-button"
           type="button"
           aria-label="刷新资源"
@@ -92,12 +101,11 @@
     </nav>
 
     <div v-if="loading" class="resource-grid" role="status" aria-label="正在加载资源">
-      <div v-for="item in 4" :key="item" class="resource-card resource-card--loading" aria-hidden="true">
+      <div v-for="item in 6" :key="item" class="resource-card resource-card--loading" aria-hidden="true">
         <span class="skeleton resource-skeleton-cover" />
         <div class="resource-card__body">
-          <span class="skeleton resource-skeleton-title" /><span class="skeleton resource-skeleton-line" /><span
-            class="skeleton resource-skeleton-action"
-          />
+          <span class="skeleton resource-skeleton-title" />
+          <span class="skeleton resource-skeleton-line" />
         </div>
       </div>
     </div>
@@ -159,6 +167,12 @@
       @toggle-bookmark="toggleBookmark"
       @change-status="changeResourceStatus"
     />
+
+    <AdminResourceUploadDialog
+      v-if="userStore.isAdmin"
+      v-model="uploadDialogVisible"
+      @uploaded="handleAdminUploaded"
+    />
   </section>
 </template>
 
@@ -169,6 +183,7 @@ import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from 'vue-rout
 import AppIcon from '@/components/AppIcon.vue'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import AdminResourceUploadDialog from '@/components/resources/AdminResourceUploadDialog.vue'
 import ResourceCard from '@/components/resources/ResourceCard.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
 import {
@@ -290,6 +305,7 @@ const detailTargetId = ref<number | null>(null)
 const detailInitialInfo = ref(false)
 const detailLoading = ref(false)
 const detailError = ref(false)
+const uploadDialogVisible = ref(false)
 const importingId = ref<number | null>(null)
 const bookmarkPending = reactive(new Set<number>())
 const statusPending = reactive(new Set<number>())
@@ -432,10 +448,44 @@ const loadResources = async () => {
   }
 }
 
-const updateBookmark = (id: number, bookmarked: boolean, pending: boolean) => {
+const updateBookmark = (id: number, bookmarked: boolean, pending: boolean, countDelta = 0) => {
   bookmarkOverrides.set(id, { value: bookmarked, version: ++mutationVersion, pending })
-  resources.value = resources.value.map((item) => (item.id === id ? { ...item, bookmarked } : item))
-  if (detail.value?.id === id) detail.value = { ...detail.value, bookmarked }
+  resources.value = resources.value.map((item) =>
+    item.id === id
+      ? {
+          ...item,
+          bookmarked,
+          bookmarkCount: Math.max(0, (item.bookmarkCount ?? 0) + countDelta)
+        }
+      : item
+  )
+  if (detail.value?.id === id) {
+    detail.value = {
+      ...detail.value,
+      bookmarked,
+      bookmarkCount: Math.max(0, (detail.value.bookmarkCount ?? 0) + countDelta)
+    }
+  }
+}
+
+const syncItemMetrics = (updated: ResourceVO) => {
+  resources.value = resources.value.map((item) =>
+    item.id === updated.id
+      ? {
+          ...item,
+          viewCount: updated.viewCount ?? item.viewCount,
+          bookmarkCount: updated.bookmarkCount ?? item.bookmarkCount
+        }
+      : item
+  )
+}
+
+const handleAdminUploaded = async (created: ResourceVO) => {
+  if (created.status === 'DRAFT' && activeTab.value !== 'admin') {
+    await updateQuery({ tab: 'admin', status: 'DRAFT', page: undefined })
+    return
+  }
+  await loadResources()
 }
 
 const reloadAfterRemoval = async (id: number) => {
@@ -459,12 +509,13 @@ const toggleBookmark = async (item: ResourceVO) => {
   }
   if (bookmarkPending.has(item.id) || disposed) return
   const previous = item.bookmarked
+  const delta = previous ? -1 : 1
   bookmarkPending.add(item.id)
-  updateBookmark(item.id, !previous, true)
+  updateBookmark(item.id, !previous, true, delta)
   try {
     await setResourceBookmarkApi(item.id, !previous)
     if (disposed) return
-    updateBookmark(item.id, !previous, false)
+    updateBookmark(item.id, !previous, false, 0)
     ElMessage.success(
       previous
         ? item.resourceType === 'INTERNAL'
@@ -480,7 +531,7 @@ const toggleBookmark = async (item: ResourceVO) => {
     }
   } catch {
     if (disposed) return
-    updateBookmark(item.id, previous, false)
+    updateBookmark(item.id, previous, false, -delta)
     ElMessage.error('收藏未保存，请重试')
   } finally {
     bookmarkPending.delete(item.id)
@@ -558,18 +609,23 @@ const loadDetail = async (id: number, knownItem?: ResourceVO) => {
       )
       const response = hasStaticDoc ? await getResourceMetadataApi(id) : await getResourceDetailApi(id)
       if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
-      detail.value = hydrateResource(response.data.data, requestVersion)
+      const hydrated = hydrateResource(response.data.data, requestVersion)
+      detail.value = hydrated
+      syncItemMetrics(hydrated)
       return
     }
 
     const metaResponse = await getResourceMetadataApi(id)
     if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
     const meta = hydrateResource(metaResponse.data.data, requestVersion)
+    syncItemMetrics(meta)
     const metaHasStaticDoc = Boolean(resolveOpenBookPdfUrl(meta.documentUrl) || resolveOpenBookTextUrl(meta.documentUrl))
     if (!metaHasStaticDoc && meta.resourceType === 'INTERNAL') {
       const fullResponse = await getResourceDetailApi(id)
       if (disposed || !sourceVisible.value || !detailRequest.isLatest(requestId)) return
-      detail.value = hydrateResource(fullResponse.data.data, requestVersion)
+      const hydrated = hydrateResource(fullResponse.data.data, requestVersion)
+      detail.value = hydrated
+      syncItemMetrics(hydrated)
       return
     }
     detail.value = meta
@@ -753,7 +809,32 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  gap: 2px;
+  gap: 8px;
+}
+.resource-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--nav-active, #1677ff);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    opacity var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+.resource-upload-btn:hover {
+  opacity: 0.9;
+}
+.resource-upload-btn:active {
+  transform: scale(0.96);
 }
 .resource-search__count {
   flex-shrink: 0;
@@ -896,39 +977,25 @@ onUnmounted(() => {
 }
 .resource-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.resource-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: start;
-  column-gap: 12px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--panel);
-  transition:
-    border-color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease,
-    transform 0.14s var(--ease-out);
-}
-.resource-card:hover {
-  border-color: color-mix(in srgb, var(--nav-active, #1677ff) 36%, var(--line));
-  box-shadow: var(--shadow);
-}
-.resource-card:active {
-  transform: scale(0.985);
-}
-.resource-card__body {
+.resource-card--loading {
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.resource-card--loading .resource-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px 12px;
 }
 :root .el-button.resource-soft-button {
   --el-button-text-color: var(--blue);
@@ -952,39 +1019,27 @@ onUnmounted(() => {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-.resource-card--loading {
-  min-height: 140px;
-}
-.resource-card--loading .resource-card__body {
-  gap: 13px;
-  padding-top: 4px;
-}
 .resource-skeleton-cover {
-  width: 72px;
-  height: 96px;
-  border-radius: 7px;
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 0;
 }
 .resource-skeleton-title {
   display: block;
-  width: 70%;
-  height: 20px;
+  width: 82%;
+  height: 16px;
 }
 .resource-skeleton-line {
   display: block;
-  width: 94%;
-  height: 13px;
-}
-.resource-skeleton-action {
-  display: block;
-  width: 92px;
-  height: 38px;
-  margin-top: 6px;
-  border-radius: 10px;
+  width: 56%;
+  height: 12px;
 }
 .resource-empty :deep(.empty-state__icon) {
-  background: var(--blue-soft);
-  color: var(--blue);
-  box-shadow: none;
+  background: var(--panel);
+  color: var(--text-secondary);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
 }
 .resource-empty :deep(.empty-state__title) {
   margin-bottom: 16px;
@@ -1002,17 +1057,19 @@ onUnmounted(() => {
     display: none;
   }
   .resource-grid {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .resource-card {
-    padding: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
   .resource-search {
     margin-bottom: 10px;
   }
   .resource-tabs button {
     padding-inline: 10px;
+  }
+}
+@media (min-width: 600px) {
+  .resource-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (min-width: 761px) {
@@ -1051,15 +1108,20 @@ onUnmounted(() => {
   .resource-grid {
     gap: 16px;
   }
-  .resource-card {
-    min-height: 142px;
-    padding: 16px;
-    border-radius: 18px;
+}
+@media (min-width: 900px) {
+  .resource-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 @media (min-width: 1180px) {
   .resource-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1420px) {
+  .resource-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 </style>

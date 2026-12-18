@@ -48,7 +48,7 @@ public class EmailDeliveryService {
      * @param expireMinutes 有效期（分钟）
      */
     public void sendVerificationCode(String toEmail, String purposeLabel, String code, int expireMinutes) {
-        String subject = "【知序】" + purposeLabel + "验证码：" + code;
+        String subject = "【星阅】" + purposeLabel + "验证码：" + code;
         if (!isRealMailEnabled()) {
             log.info(
                     "[MAIL_MOCK] to={} purpose={} code={} expireMinutes={}（未开启真实 SMTP 发信，仅记录日志）",
@@ -66,7 +66,7 @@ public class EmailDeliveryService {
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, false, StandardCharsets.UTF_8.name());
             String fromAddress = mail.getFrom().trim();
-            String fromName = StringUtils.hasText(mail.getFromName()) ? mail.getFromName().trim() : "知序学习助手";
+            String fromName = StringUtils.hasText(mail.getFromName()) ? mail.getFromName().trim() : "星阅学习助手";
             helper.setFrom(new InternetAddress(fromAddress, fromName, StandardCharsets.UTF_8.name()));
             helper.setTo(toEmail.trim());
             helper.setSubject(subject);
@@ -100,15 +100,15 @@ public class EmailDeliveryService {
         return """
                 <div style="margin:0;padding:28px 16px;background:#f5f6f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:#1f2a24;">
                   <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e3e8e2;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(31,42,36,0.06);">
-                    <div style="padding:22px 28px;background:linear-gradient(135deg,#2b6150 0%%,#3d7b67 100%%);color:#ffffff;">
-                      <div style="font-size:20px;font-weight:700;letter-spacing:0.04em;">知序 · AI 智能学习助手</div>
+                    <div style="padding:22px 28px;background:linear-gradient(135deg,#2b4c7e 0%%,#1677ff 100%%);color:#ffffff;">
+                      <div style="font-size:20px;font-weight:700;letter-spacing:0.04em;">星阅 · AI 智能学习助手</div>
                       <div style="margin-top:4px;font-size:13px;opacity:0.9;">账号安全验证通知</div>
                     </div>
                     <div style="padding:28px;">
                       <p style="margin:0 0 14px;font-size:15px;line-height:1.7;">你好，</p>
                       <p style="margin:0 0 20px;font-size:15px;line-height:1.7;">你正在进行<strong>%s</strong>操作，本次邮箱验证码为：</p>
-                      <div style="margin:0 0 22px;padding:18px;text-align:center;background:#f2f7f4;border:1px dashed #2b6150;border-radius:12px;">
-                        <span style="font-size:32px;font-weight:700;letter-spacing:0.28em;color:#2b6150;">%s</span>
+                      <div style="margin:0 0 22px;padding:18px;text-align:center;background:#eef5ff;border:1px dashed #1677ff;border-radius:12px;">
+                        <span style="font-size:32px;font-weight:700;letter-spacing:0.28em;color:#1677ff;">%s</span>
                       </div>
                       <p style="margin:0 0 10px;font-size:13px;line-height:1.7;color:#55635c;">
                         验证码 <strong>%d 分钟</strong>内有效，且仅可使用一次。请勿将验证码泄露给他人。

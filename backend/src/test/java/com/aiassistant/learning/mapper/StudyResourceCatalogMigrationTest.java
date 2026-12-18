@@ -545,7 +545,8 @@ class StudyResourceCatalogMigrationTest {
             for (String migration : List.of("V18__create_study_resource_library.sql", "V19__seed_learning_resources.sql",
                     "V20__classify_course_resources.sql", "V21__seed_full_course_catalog.sql", "V22__add_resource_cover_url.sql",
                     "V23__seed_verified_resource_covers.sql", "V24__add_resource_catalog_metadata.sql",
-                    "V27__add_hosted_book_document.sql")) {
+                    "V27__add_hosted_book_document.sql", "V37__add_resource_full_char_count.sql",
+                    "V43__add_resource_view_and_bookmark_stats.sql")) {
                 migrate(migration);
             }
             MybatisConfiguration configuration = new MybatisConfiguration();

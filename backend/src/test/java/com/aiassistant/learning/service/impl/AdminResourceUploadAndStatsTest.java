@@ -1,0 +1,235 @@
+package com.aiassistant.learning.service.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.config.FileStorageProperties;
+import com.aiassistant.learning.controller.StudyResourceController;
+import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
+import com.aiassistant.learning.dto.resource.ResourcePageQuery;
+import com.aiassistant.learning.entity.SysUser;
+import com.aiassistant.learning.mapper.StudyResourceMapper;
+import com.aiassistant.learning.mapper.StudyResourceUserMapper;
+import com.aiassistant.learning.mapper.SysUserMapper;
+import com.aiassistant.learning.service.KnowledgeMasteryService;
+import com.aiassistant.learning.service.StudyMaterialService;
+import com.aiassistant.learning.vo.resource.ResourceVO;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.SqlSession;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.h2.jdbcx.JdbcDataSource;
+import org.h2.tools.RunScript;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+class AdminResourceUploadAndStatsTest {
+
+    @TempDir
+    Path tempDir;
+
+    private SqlSession session;
+    private StudyResourceServiceImpl service;
+    private StudyResourceController controller;
+    private SysUserMapper userMapper;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:admin_upload_" + UUID.randomUUID()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("""
+                CREATE TABLE study_material (
+                  id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL,
+                  deleted INT NOT NULL DEFAULT 0, title VARCHAR(200),
+                  source_text CLOB, description VARCHAR(500)
+                )
+                """);
+        for (String migration : List.of(
+                "V18__create_study_resource_library.sql",
+                "V20__classify_course_resources.sql",
+                "V22__add_resource_cover_url.sql",
+                "V24__add_resource_catalog_metadata.sql",
+                "V27__add_hosted_book_document.sql",
+                "V37__add_resource_full_char_count.sql",
+                "V43__add_resource_view_and_bookmark_stats.sql"
+        )) {
+            try (Connection conn = dataSource.getConnection();
+                    var reader = new InputStreamReader(
+                            Objects.requireNonNull(getClass().getResourceAsStream("/db/migration/" + migration)),
+                            StandardCharsets.UTF_8)) {
+                RunScript.execute(conn, reader);
+            }
+        }
+        MybatisConfiguration configuration = new MybatisConfiguration();
+        configuration.setMapUnderscoreToCamelCase(true);
+        configuration.setEnvironment(new Environment("admin-upload-test", new JdbcTransactionFactory(), dataSource));
+        configuration.addMapper(StudyResourceMapper.class);
+        configuration.addMapper(StudyResourceUserMapper.class);
+        session = new SqlSessionFactoryBuilder().build(configuration).openSession(true);
+
+        StudyResourceMapper resourceMapper = session.getMapper(StudyResourceMapper.class);
+        StudyResourceUserMapper userResourceMapper = session.getMapper(StudyResourceUserMapper.class);
+        StudyMaterialService materialService = mock(StudyMaterialService.class);
+        when(materialService.createTextMaterial(anyLong(), any())).thenAnswer(inv -> {
+            long id = 500L + (long) inv.getArgument(0);
+            jdbc.update("MERGE INTO study_material (id, user_id, deleted, title) VALUES (?, ?, 0, 'imported')",
+                    id, inv.getArgument(0));
+            return id;
+        });
+
+        userMapper = mock(SysUserMapper.class);
+        SysUser admin = new SysUser();
+        admin.setId(1L);
+        admin.setRoleCode("ADMIN");
+        admin.setStatus(1);
+        when(userMapper.selectById(1L)).thenReturn(admin);
+
+        SysUser student = new SysUser();
+        student.setId(2L);
+        student.setRoleCode("USER");
+        student.setStatus(1);
+        when(userMapper.selectById(2L)).thenReturn(student);
+
+        FileStorageProperties props = new FileStorageProperties();
+        props.setUploadDir(tempDir.toString());
+
+        service = new StudyResourceServiceImpl(
+                resourceMapper, userResourceMapper, materialService,
+                mock(KnowledgeMasteryService.class), userMapper, props);
+        controller = new StudyResourceController(service, props);
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (session != null) session.close();
+    }
+
+    @Test
+    void adminUploadPdfGeneratesCoverTracksViewsAndCountsBookmarks() throws Exception {
+        byte[] pdfBytes = createSamplePdf(3);
+        MockMultipartFile pdfFile = new MockMultipartFile(
+                "file", "操作系统导论.pdf", "application/pdf", pdfBytes);
+
+        AdminResourceUploadRequest req = new AdminResourceUploadRequest();
+        req.setTitle("操作系统导论（精编版）");
+        req.setAuthor("Remzi Arpaci-Dusseau");
+        req.setSubject("操作系统");
+        req.setResourceKind("TEXTBOOK");
+        req.setPublisher("开源教材社");
+        req.setPublishNow(true);
+
+        // 普通用户禁止上传
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> service.adminUpload(2L, req, pdfFile, null)).getCode());
+
+        // 管理员上传 PDF：自动提取页数与首页封面
+        ResourceVO uploaded = service.adminUpload(1L, req, pdfFile, null);
+        assertNotNull(uploaded.getId());
+        assertEquals("操作系统导论（精编版）", uploaded.getTitle());
+        assertEquals(3, uploaded.getPageCount());
+        assertEquals("PUBLISHED", uploaded.getStatus());
+        assertEquals(0L, uploaded.getViewCount());
+        assertEquals(0L, uploaded.getBookmarkCount());
+        assertTrue(uploaded.getDocumentUrl().matches("^/api/resources/files/book-[a-f0-9]{16}/book\\.pdf$"));
+        assertTrue(uploaded.getCoverUrl().matches("^/api/resources/files/book-[a-f0-9]{16}/cover\\.jpg$"));
+
+        String slug = uploaded.getDocumentUrl().split("/")[4];
+        assertTrue(Files.isRegularFile(tempDir.resolve("resources").resolve(slug).resolve("book.pdf")));
+        assertTrue(Files.isRegularFile(tempDir.resolve("resources").resolve(slug).resolve("cover.jpg")));
+
+        // 托管文件访问校验：合法文件返回 200 + 正确 MediaType，非法文件名返回 404
+        var pdfResp = controller.hostedFile(slug, "book.pdf");
+        assertEquals(HttpStatus.OK, pdfResp.getStatusCode());
+        assertEquals(MediaType.APPLICATION_PDF, pdfResp.getHeaders().getContentType());
+
+        var coverResp = controller.hostedFile(slug, "cover.jpg");
+        assertEquals(HttpStatus.OK, coverResp.getStatusCode());
+        assertEquals(MediaType.IMAGE_JPEG, coverResp.getHeaders().getContentType());
+
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> controller.hostedFile(slug, "../secret.txt")).getStatusCode());
+
+        // 浏览量自增验证
+        ResourceVO detail1 = service.detail(null, uploaded.getId(), false);
+        assertEquals(1L, detail1.getViewCount());
+        ResourceVO detail2 = service.detail(2L, uploaded.getId(), false);
+        assertEquals(2L, detail2.getViewCount());
+
+        // 收藏人数统计验证
+        service.bookmark(1L, uploaded.getId(), true);
+        service.bookmark(2L, uploaded.getId(), true);
+
+        ResourcePageQuery query = new ResourcePageQuery();
+        query.setCurrent(1L);
+        query.setSize(18L);
+        var page = service.page(2L, query);
+        assertEquals(1, page.getRecords().size());
+        ResourceVO listed = page.getRecords().get(0);
+        assertEquals(2L, listed.getViewCount());
+        assertEquals(2L, listed.getBookmarkCount());
+        assertTrue(listed.isBookmarked());
+
+        // 取消收藏后人数同步减少
+        service.bookmark(2L, uploaded.getId(), false);
+        var pageAfter = service.page(null, query);
+        assertEquals(1L, pageAfter.getRecords().get(0).getBookmarkCount());
+    }
+
+    @Test
+    void adminUploadMarkdownBookWithCustomCoverWorks() {
+        String markdown = "# 线性代数核心概念\n\n矩阵乘法与特征值分解是线性代数的基石。";
+        MockMultipartFile mdFile = new MockMultipartFile(
+                "file", "线性代数讲义.md", "text/markdown", markdown.getBytes(StandardCharsets.UTF_8));
+        byte[] fakePng = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0};
+        MockMultipartFile coverFile = new MockMultipartFile("coverFile", "cover.png", "image/png", fakePng);
+
+        AdminResourceUploadRequest req = new AdminResourceUploadRequest();
+        req.setSubject("线性代数");
+        req.setResourceKind("COURSE_PACK");
+        req.setPublishNow(true);
+
+        ResourceVO uploaded = service.adminUpload(1L, req, mdFile, coverFile);
+        assertEquals("线性代数讲义", uploaded.getTitle());
+        assertTrue(uploaded.getDocumentUrl().endsWith("/full.txt"));
+        assertTrue(uploaded.getCoverUrl().endsWith("/cover.png"));
+        assertTrue(uploaded.getContentLength() > 10);
+    }
+
+    private static byte[] createSamplePdf(int pages) throws Exception {
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            for (int i = 0; i < pages; i++) {
+                doc.addPage(new PDPage());
+            }
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
+}
