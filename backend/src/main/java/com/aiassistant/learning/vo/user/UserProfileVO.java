@@ -49,6 +49,11 @@ public class UserProfileVO {
     private String roleCode;
 
     /**
+     * 是否已设置登录密码（第三方或邮箱免密注册的新用户初始为 false）。
+     */
+    private Boolean hasPassword;
+
+    /**
      * 最近一次登录时间。
      */
     private LocalDateTime lastLoginTime;

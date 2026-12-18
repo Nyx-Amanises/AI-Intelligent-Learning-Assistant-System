@@ -583,11 +583,16 @@ watch(
 .statistics-detail-heading > a {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background: var(--panel);
+  background: transparent;
   color: var(--text-secondary);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+}
+.statistics-detail-heading > a:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
 }
 .statistics-page {
   padding-bottom: 24px;

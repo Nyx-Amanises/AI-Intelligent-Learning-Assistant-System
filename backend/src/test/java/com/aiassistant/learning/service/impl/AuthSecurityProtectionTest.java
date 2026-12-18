@@ -11,8 +11,13 @@ import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.dto.auth.ChangePasswordRequest;
+import com.aiassistant.learning.dto.auth.EmailLoginRequest;
+import com.aiassistant.learning.dto.auth.EmailRegisterRequest;
+import com.aiassistant.learning.dto.auth.InitPasswordRequest;
 import com.aiassistant.learning.dto.auth.LoginRequest;
 import com.aiassistant.learning.dto.auth.ResetPasswordRequest;
+import com.aiassistant.learning.dto.auth.SendEmailLoginCodeRequest;
+import com.aiassistant.learning.dto.auth.SendEmailRegisterCodeRequest;
 import com.aiassistant.learning.dto.auth.SendPasswordResetCodeRequest;
 import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.service.SysUserService;
@@ -184,5 +189,91 @@ class AuthSecurityProtectionTest {
 
         assertEquals("direct-token", auth.changePassword(10L, req).getToken());
         verify(users).update(any(Wrapper.class));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void emailRegisterAutoGeneratesAccountAndInitPasswordEnablesPasswordLogin() {
+        SysUserService users = mock(SysUserService.class);
+        PasswordEncoder encoder = new BCryptPasswordEncoder(4);
+        JwtTokenUtil jwt = mock(JwtTokenUtil.class);
+        RedisRateLimitService rateLimit = mock(RedisRateLimitService.class);
+        EmailVerificationCodeService emailCode = mock(EmailVerificationCodeService.class);
+        SecurityAuditService audit = mock(SecurityAuditService.class);
+
+        AuthServiceImpl auth = new AuthServiceImpl(users, encoder, jwt, rateLimit, emailCode, audit);
+
+        when(users.getByEmail("newuser@qq.com")).thenReturn(null);
+        when(users.getByUsername(anyString())).thenReturn(null);
+        when(emailCode.sendCode(EmailVerificationCodeService.Purpose.EMAIL_REGISTER, "newuser@qq.com", "1.2.3.4"))
+                .thenReturn(new EmailVerificationCodeService.SendResult("ne***r@qq.com", 300, 60, true));
+
+        SendEmailRegisterCodeRequest sendReq = new SendEmailRegisterCodeRequest();
+        sendReq.setEmail("newuser@qq.com");
+        assertEquals("ne***r@qq.com", auth.sendEmailRegisterCode(sendReq, "1.2.3.4").getMaskedEmail());
+
+        org.mockito.ArgumentCaptor<SysUser> savedCaptor = org.mockito.ArgumentCaptor.forClass(SysUser.class);
+        when(users.save(savedCaptor.capture())).thenAnswer(inv -> {
+            SysUser u = inv.getArgument(0);
+            u.setId(55L);
+            return true;
+        });
+        when(jwt.createToken(eq(55L), anyString(), eq(0))).thenReturn("reg-token");
+
+        EmailRegisterRequest regReq = new EmailRegisterRequest();
+        regReq.setEmail("newuser@qq.com");
+        regReq.setCode("123456");
+        var regVO = auth.registerByEmail(regReq);
+
+        assertEquals("reg-token", regVO.getToken());
+        assertEquals(false, regVO.getHasPassword());
+        assertEquals(true, regVO.getUsername().startsWith("stu_"));
+        assertEquals(false, savedCaptor.getValue().getPasswordInitialized());
+        verify(emailCode).verifyAndConsume(EmailVerificationCodeService.Purpose.EMAIL_REGISTER, "newuser@qq.com", "123456");
+
+        // 未设置密码前尝试邮箱+密码登录会被友好拦截，但支持邮箱验证码免密登录
+        SysUser created = savedCaptor.getValue();
+        created.setTokenVersion(0);
+        when(users.getByEmail("newuser@qq.com")).thenReturn(created);
+        LoginRequest earlyLogin = new LoginRequest();
+        earlyLogin.setUsername("newuser@qq.com");
+        earlyLogin.setPassword("InitPass2026");
+        assertEquals(401, assertThrows(BusinessException.class, () -> auth.login(earlyLogin)).getCode());
+
+        when(emailCode.sendCode(EmailVerificationCodeService.Purpose.EMAIL_LOGIN, "newuser@qq.com", "1.2.3.4"))
+                .thenReturn(new EmailVerificationCodeService.SendResult("ne***r@qq.com", 300, 60, true));
+        SendEmailLoginCodeRequest sendLoginCodeReq = new SendEmailLoginCodeRequest();
+        sendLoginCodeReq.setEmail("newuser@qq.com");
+        assertEquals("ne***r@qq.com", auth.sendEmailLoginCode(sendLoginCodeReq, "1.2.3.4").getMaskedEmail());
+
+        when(users.update(any(Wrapper.class))).thenReturn(true);
+        EmailLoginRequest emailCodeLogin = new EmailLoginRequest();
+        emailCodeLogin.setEmail("newuser@qq.com");
+        emailCodeLogin.setCode("654321");
+        var codeLoginVO = auth.loginByEmail(emailCodeLogin);
+        assertEquals("reg-token", codeLoginVO.getToken());
+        assertEquals(false, codeLoginVO.getHasPassword());
+        verify(emailCode).verifyAndConsume(EmailVerificationCodeService.Purpose.EMAIL_LOGIN, "newuser@qq.com", "654321");
+
+        // 首次设置密码（无需原密码）
+        when(users.getRequiredById(55L)).thenReturn(created);
+        when(users.update(any(Wrapper.class))).thenReturn(true);
+        when(jwt.createToken(eq(55L), eq(created.getUsername()), eq(1))).thenReturn("init-pass-token");
+
+        InitPasswordRequest initReq = new InitPasswordRequest();
+        initReq.setNewPassword("InitPass2026");
+        initReq.setConfirmPassword("InitPass2026");
+        var initVO = auth.initPassword(55L, initReq);
+        assertEquals("init-pass-token", initVO.getToken());
+        assertEquals(true, initVO.getHasPassword());
+
+        // 设置密码后可以用邮箱 + 密码登录
+        created.setPasswordHash(encoder.encode("InitPass2026"));
+        created.setPasswordInitialized(true);
+        created.setTokenVersion(1);
+        LoginRequest emailLogin = new LoginRequest();
+        emailLogin.setUsername("newuser@qq.com");
+        emailLogin.setPassword("InitPass2026");
+        assertEquals("init-pass-token", auth.login(emailLogin).getToken());
     }
 }

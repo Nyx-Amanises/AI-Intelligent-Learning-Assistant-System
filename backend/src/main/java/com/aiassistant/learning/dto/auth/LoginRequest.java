@@ -12,9 +12,9 @@ import lombok.Data;
 public class LoginRequest {
 
     /**
-     * 登录用户名，不能为空。
+     * 登录账号或已绑定邮箱，不能为空。
      */
-    @NotBlank(message = "用户名不能为空")
+    @NotBlank(message = "账号或邮箱不能为空")
     private String username;
 
     /**

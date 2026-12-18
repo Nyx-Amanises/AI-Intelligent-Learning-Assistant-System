@@ -29,6 +29,16 @@ public class LoginVO {
     private String nickname;
 
     /**
+     * 角色编码。
+     */
+    private String roleCode;
+
+    /**
+     * 是否已设置登录密码。
+     */
+    private Boolean hasPassword;
+
+    /**
      * JWT 登录令牌，前端后续访问受保护接口时需要携带它。
      */
     private String token;

@@ -411,16 +411,13 @@ public class OAuthServiceImpl implements OAuthService {
                 binding = null;
             }
         }
-        if (user == null && external.emailVerified() && StringUtils.hasText(external.email())) {
-            SysUser emailMatched = sysUserService.getByEmail(external.email());
-            if (emailMatched != null && Integer.valueOf(1).equals(emailMatched.getStatus())) {
-                user = emailMatched;
-            }
-        }
+        // 禁止按邮箱静默合并到老账号：未命中已有 OAuth 绑定时始终独立新建普通 USER 账号；
+        // 若第三方返回的邮箱已被站内其他账号占用，则留空邮箱以防冲突。
         if (user == null) {
             user = new SysUser();
             user.setUsername(generateUniqueUsername(provider, external.displayName()));
             user.setPasswordHash(passwordEncoder.encode("OAuth!" + UUID.randomUUID()));
+            user.setPasswordInitialized(false);
             user.setNickname(resolveNickname(provider, external.displayName()));
             if (StringUtils.hasText(external.email()) && sysUserService.getByEmail(external.email()) == null) {
                 user.setEmail(external.email());

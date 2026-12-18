@@ -9,8 +9,30 @@ export interface RegisterPayload {
   username: string
   password: string
   confirmPassword: string
-  nickname: string
-  email?: string
+  nickname?: string
+}
+
+export interface SendEmailRegisterCodePayload {
+  email: string
+}
+
+export interface EmailRegisterPayload {
+  email: string
+  code: string
+}
+
+export interface SendEmailLoginCodePayload {
+  email: string
+}
+
+export interface EmailLoginPayload {
+  email: string
+  code: string
+}
+
+export interface InitPasswordPayload {
+  newPassword: string
+  confirmPassword: string
 }
 
 export interface UpdateProfilePayload {
@@ -70,7 +92,19 @@ export interface UserOAuthBindingItem {
 
 export const loginApi = (data: LoginPayload) => http.post('/auth/login', data)
 
+export const sendEmailLoginCodeApi = (data: SendEmailLoginCodePayload) =>
+  http.post('/auth/login/email/send-code', data)
+
+export const loginByEmailApi = (data: EmailLoginPayload) => http.post('/auth/login/email', data)
+
 export const registerApi = (data: RegisterPayload) => http.post('/auth/register', data)
+
+export const sendEmailRegisterCodeApi = (data: SendEmailRegisterCodePayload) =>
+  http.post('/auth/register/email/send-code', data)
+
+export const registerByEmailApi = (data: EmailRegisterPayload) => http.post('/auth/register/email', data)
+
+export const initPasswordApi = (data: InitPasswordPayload) => http.post('/auth/password/init', data)
 
 export const getOAuthProvidersApi = () => http.get<{ code: number; data: OAuthProviderItem[] }>('/auth/oauth/providers')
 

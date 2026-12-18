@@ -555,14 +555,19 @@ const closeDetail = (done?: () => void) => {
 .material-library-detail__back {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--text);
+  color: var(--text-secondary);
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+}
+.material-library-detail__back:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
 }
 .material-library-detail__back:active {
   background: var(--bg-secondary);

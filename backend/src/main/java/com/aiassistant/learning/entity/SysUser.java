@@ -42,6 +42,11 @@ public class SysUser extends BaseLogicEntity {
     private String passwordHash;
 
     /**
+     * 是否已由用户本人设置登录密码：true=已设置，false=第三方或邮箱验证码创建尚未设置密码。
+     */
+    private Boolean passwordInitialized;
+
+    /**
      * 用户昵称，用于页面展示。
      */
     private String nickname;

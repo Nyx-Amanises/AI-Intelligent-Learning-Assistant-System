@@ -139,6 +139,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .phone(user.getPhone())
                 .avatarUrl(user.getAvatarUrl())
                 .roleCode(user.getRoleCode())
+                .hasPassword(!Boolean.FALSE.equals(user.getPasswordInitialized()))
                 .lastLoginTime(user.getLastLoginTime())
                 .build();
     }

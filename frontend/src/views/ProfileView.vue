@@ -147,9 +147,9 @@
               </RouterLink>
 
               <RouterLink :to="{ path: '/profile', query: { view: 'password' } }" class="profile-nav-item">
-                <span class="profile-nav-item__label">修改密码</span>
+                <span class="profile-nav-item__label">{{ hasPassword ? '修改密码' : '设置密码' }}</span>
                 <span class="profile-nav-item__value">
-                  <span class="profile-nav-item__placeholder">去修改</span>
+                  <span class="profile-nav-item__placeholder">{{ hasPassword ? '去修改' : '未设置' }}</span>
                   <AppIcon name="chevron-right" :size="16" />
                 </span>
               </RouterLink>
@@ -286,7 +286,7 @@
           </fieldset>
         </form>
 
-        <!-- 二级界面：修改密码（已绑邮箱需邮箱验证；未绑邮箱可直接验证原密码修改；禁止浏览器自动填充原密码） -->
+        <!-- 二级界面：修改密码 / 首次设置密码（根据 hasPassword 智能切换） -->
         <form
           v-else-if="loaded && activeView === 'password'"
           class="profile-card profile-subpage-card"
@@ -295,10 +295,16 @@
           :aria-busy="passwordSubmitting"
           @submit.prevent="submitPasswordChange"
         >
-          <p class="profile-section-desc">修改成功后，其他设备上的登录会失效，需要用新密码重新登录。</p>
+          <p class="profile-section-desc">
+            {{
+              hasPassword
+                ? '修改成功后，其他设备上的登录会失效，需要用新密码重新登录。'
+                : '设置密码后，可使用账号或已绑定邮箱 + 密码直接登录。'
+            }}
+          </p>
           <fieldset :disabled="busy">
-            <legend class="visually-hidden">修改登录密码</legend>
-            <div v-for="field in passwordFields" :key="field.name" class="profile-field">
+            <legend class="visually-hidden">{{ hasPassword ? '修改登录密码' : '设置登录密码' }}</legend>
+            <div v-for="field in visiblePasswordFields" :key="field.name" class="profile-field">
               <label :for="field.id">{{ field.label }}</label>
               <input
                 :id="field.id"
@@ -322,7 +328,7 @@
               </p>
             </div>
 
-            <div v-if="savedForm.email" class="profile-field">
+            <div v-if="hasPassword && savedForm.email" class="profile-field">
               <label for="profile-password-email-code">
                 邮箱验证码<span class="profile-label-detail">发送至 {{ savedForm.email }}</span>
               </label>
@@ -384,7 +390,15 @@
                 :loading="passwordSubmitting"
                 :disabled="!passwordDirty || busy"
               >
-                {{ passwordSubmitting ? '正在修改…' : '确认修改' }}
+                {{
+                  passwordSubmitting
+                    ? hasPassword
+                      ? '正在修改…'
+                      : '正在设置…'
+                    : hasPassword
+                      ? '确认修改'
+                      : '确认设置'
+                }}
               </el-button>
             </div>
           </fieldset>
@@ -403,6 +417,7 @@ import {
   getOAuthAuthorizeUrlApi,
   getProfileApi,
   getUserOAuthBindingsApi,
+  initPasswordApi,
   sendBindEmailCodeApi,
   sendChangePasswordCodeApi,
   unbindUserOAuthApi,
@@ -459,9 +474,15 @@ const activeView = computed<ProfileSubview>(() => {
   return 'preferences'
 })
 
+const hasPassword = computed(() => userStore.profile?.hasPassword !== false)
+
+const visiblePasswordFields = computed(() =>
+  hasPassword.value ? passwordFields : passwordFields.filter((f) => f.name !== 'oldPassword')
+)
+
 const headerTitle = computed(() => {
   if (activeView.value === 'email') return savedForm.email ? '更换邮箱' : '绑定邮箱'
-  if (activeView.value === 'password') return '修改密码'
+  if (activeView.value === 'password') return hasPassword.value ? '修改密码' : '设置密码'
   return '个人信息'
 })
 
@@ -664,16 +685,16 @@ function validatePasswordField(field: PasswordErrorFieldName) {
   const { oldPassword, newPassword, confirmPassword, emailCode } = passwordForm
   let message = ''
   if (field === 'oldPassword') {
-    message = oldPassword ? '' : '请输入原密码'
+    message = !hasPassword.value || oldPassword ? '' : '请输入原密码'
   } else if (field === 'newPassword') {
     if (!newPassword) message = '请输入新密码'
     else if (newPassword.length < 8 || newPassword.length > 20) message = '新密码需要 8–20 个字符'
     else if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) message = '新密码需同时包含字母和数字'
-    else if (newPassword === oldPassword) message = '新密码不能与原密码相同'
+    else if (hasPassword.value && newPassword === oldPassword) message = '新密码不能与原密码相同'
   } else if (field === 'confirmPassword') {
     if (!confirmPassword) message = '请再次输入新密码'
     else if (confirmPassword !== newPassword) message = '两次输入的新密码不一致'
-  } else if (savedForm.email) {
+  } else if (hasPassword.value && savedForm.email) {
     const trimmed = emailCode.trim()
     if (!trimmed) message = '请输入邮箱验证码'
     else if (!/^\d{6}$/.test(trimmed)) message = '请输入 6 位数字验证码'
@@ -738,8 +759,8 @@ async function sendPasswordChangeCode() {
 async function submitPasswordChange() {
   if (busy.value || !passwordDirty.value) return
   const checkFields: { name: PasswordErrorFieldName; id: string }[] = [
-    ...passwordFields.map((f) => ({ name: f.name, id: f.id })),
-    ...(savedForm.email ? [{ name: 'emailCode' as const, id: 'profile-password-email-code' }] : [])
+    ...visiblePasswordFields.value.map((f) => ({ name: f.name, id: f.id })),
+    ...(hasPassword.value && savedForm.email ? [{ name: 'emailCode' as const, id: 'profile-password-email-code' }] : [])
   ]
   const invalidField = checkFields.find((field) => !validatePasswordField(field.name))
   if (invalidField) {
@@ -750,21 +771,35 @@ async function submitPasswordChange() {
   passwordFeedback.value = null
   const requestToken = userStore.token
   try {
-    const response = await changePasswordApi({
-      oldPassword: passwordForm.oldPassword,
-      newPassword: passwordForm.newPassword,
-      confirmPassword: passwordForm.confirmPassword,
-      emailCode: savedForm.email ? passwordForm.emailCode.trim() : undefined
-    })
+    const response = hasPassword.value
+      ? await changePasswordApi({
+          oldPassword: passwordForm.oldPassword,
+          newPassword: passwordForm.newPassword,
+          confirmPassword: passwordForm.confirmPassword,
+          emailCode: savedForm.email ? passwordForm.emailCode.trim() : undefined
+        })
+      : await initPasswordApi({
+          newPassword: passwordForm.newPassword,
+          confirmPassword: passwordForm.confirmPassword
+        })
     const token = response.data.data?.token as string | undefined
-    if (!token) throw new Error('未能完成密码修改。')
-    if (userStore.token === requestToken) userStore.setToken(token)
+    if (!token) throw new Error(hasPassword.value ? '未能完成密码修改。' : '未能完成密码设置。')
+    if (userStore.token === requestToken) {
+      userStore.setToken(token)
+      if (userStore.profile) {
+        userStore.setProfile({ ...userStore.profile, hasPassword: true })
+      }
+    }
+    const wasInit = !hasPassword.value
     resetPasswordForm()
-    ElMessage.success('密码已修改，其他设备需要重新登录')
+    ElMessage.success(wasInit ? '密码设置成功，现在可使用账号或邮箱登录' : '密码已修改，其他设备需要重新登录')
     await router.replace({ path: '/profile', query: { view: 'account' } })
   } catch (error) {
     if (active && userStore.token === requestToken) {
-      passwordFeedback.value = { type: 'error', message: getErrorMessage(error, '密码修改失败，请重试。') }
+      passwordFeedback.value = {
+        type: 'error',
+        message: getErrorMessage(error, hasPassword.value ? '密码修改失败，请重试。' : '密码设置失败，请重试。')
+      }
     }
   } finally {
     passwordSubmitting.value = false

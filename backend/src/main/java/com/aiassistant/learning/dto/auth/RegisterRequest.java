@@ -20,9 +20,9 @@ public class RegisterRequest {
      *
      * <p>首尾空白在绑定时去掉，避免出现 " admin" 这种与已有账号看起来相同、实际不同的用户名。</p>
      */
-    @NotBlank(message = "用户名不能为空")
-    @Size(min = 4, max = 20, message = "用户名长度需在4到20位之间")
-    @Pattern(regexp = "^\\S+$", message = "用户名不能包含空格")
+    @NotBlank(message = "账号不能为空")
+    @Size(min = 4, max = 20, message = "账号长度需在4到20位之间")
+    @Pattern(regexp = "^\\S+$", message = "账号不能包含空格")
     private String username;
 
     /**
@@ -41,14 +41,13 @@ public class RegisterRequest {
     private String confirmPassword;
 
     /**
-     * 昵称，不能为空，页面展示时使用。
+     * 昵称（可选，留空时由系统分配默认昵称，用户后续可在个人中心修改）。
      */
-    @NotBlank(message = "昵称不能为空")
     @Size(max = 20, message = "昵称长度不能超过20位")
     private String nickname;
 
     /**
-     * 邮箱地址。允许为空，但如果填写就必须符合邮箱格式。
+     * 兼容历史字段；账号注册不再绑定邮箱。
      */
     @Email(message = "邮箱格式不正确")
     @Size(max = 100, message = "邮箱长度不能超过100位")

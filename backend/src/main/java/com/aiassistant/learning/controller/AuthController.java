@@ -5,9 +5,14 @@ import com.aiassistant.learning.common.security.ClientIpResolver;
 import com.aiassistant.learning.common.security.RateLimit;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.auth.ChangePasswordRequest;
+import com.aiassistant.learning.dto.auth.EmailLoginRequest;
+import com.aiassistant.learning.dto.auth.EmailRegisterRequest;
+import com.aiassistant.learning.dto.auth.InitPasswordRequest;
 import com.aiassistant.learning.dto.auth.LoginRequest;
 import com.aiassistant.learning.dto.auth.RegisterRequest;
 import com.aiassistant.learning.dto.auth.ResetPasswordRequest;
+import com.aiassistant.learning.dto.auth.SendEmailLoginCodeRequest;
+import com.aiassistant.learning.dto.auth.SendEmailRegisterCodeRequest;
 import com.aiassistant.learning.dto.auth.SendPasswordResetCodeRequest;
 import com.aiassistant.learning.service.AuthService;
 import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
@@ -59,6 +64,28 @@ public class AuthController {
     }
 
     /**
+     * 发送邮箱注册验证码。
+     */
+    @RateLimit(key = "auth:register-email-code", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.IP, message = "验证码请求过于频繁")
+    @PostMapping("/register/email/send-code")
+    public ApiResponse<EmailCodeSendVO> sendEmailRegisterCode(
+            @Valid @RequestBody SendEmailRegisterCodeRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String clientIp = ClientIpResolver.resolve(httpRequest);
+        return ApiResponse.success("验证码已发送至邮箱，请注意查收", authService.sendEmailRegisterCode(request, clientIp));
+    }
+
+    /**
+     * 校验邮箱验证码并自动创建账号直接登录。
+     */
+    @RateLimit(key = "auth:register-email", maxRequests = 10, windowSeconds = 3600, scope = RateLimit.Scope.IP, message = "注册请求过于频繁")
+    @PostMapping("/register/email")
+    public ApiResponse<LoginVO> registerByEmail(@Valid @RequestBody EmailRegisterRequest request) {
+        return ApiResponse.success("注册成功", authService.registerByEmail(request));
+    }
+
+    /**
      * 用户登录接口。
      *
      * @param request 前端提交的用户名和密码
@@ -68,6 +95,28 @@ public class AuthController {
     @PostMapping("/login")
     public ApiResponse<LoginVO> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.success(authService.login(request));
+    }
+
+    /**
+     * 发送邮箱登录验证码。
+     */
+    @RateLimit(key = "auth:login-email-code", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.IP, message = "验证码请求过于频繁")
+    @PostMapping("/login/email/send-code")
+    public ApiResponse<EmailCodeSendVO> sendEmailLoginCode(
+            @Valid @RequestBody SendEmailLoginCodeRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String clientIp = ClientIpResolver.resolve(httpRequest);
+        return ApiResponse.success("验证码已发送至邮箱，请注意查收", authService.sendEmailLoginCode(request, clientIp));
+    }
+
+    /**
+     * 校验邮箱验证码并免密登录。
+     */
+    @RateLimit(key = "auth:login-email", maxRequests = 20, windowSeconds = 60, scope = RateLimit.Scope.IP, message = "登录请求过于频繁")
+    @PostMapping("/login/email")
+    public ApiResponse<LoginVO> loginByEmail(@Valid @RequestBody EmailLoginRequest request) {
+        return ApiResponse.success(authService.loginByEmail(request));
     }
 
     /**
@@ -118,5 +167,15 @@ public class AuthController {
     public ApiResponse<LoginVO> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success("密码已修改", authService.changePassword(userId, request));
+    }
+
+    /**
+     * 首次设置登录密码（第三方 OAuth 或邮箱验证码注册的新用户专用）。
+     */
+    @RateLimit(key = "auth:init-password", maxRequests = 10, windowSeconds = 600, scope = RateLimit.Scope.USER, message = "设置密码过于频繁")
+    @PostMapping("/password/init")
+    public ApiResponse<LoginVO> initPassword(@Valid @RequestBody InitPasswordRequest request) {
+        Long userId = UserContext.getCurrentUserId();
+        return ApiResponse.success("密码设置成功", authService.initPassword(userId, request));
     }
 }

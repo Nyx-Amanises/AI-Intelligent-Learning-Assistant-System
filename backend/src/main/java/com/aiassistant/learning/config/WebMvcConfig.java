@@ -65,7 +65,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(
                         "/api/auth/register",
+                        "/api/auth/register/email/send-code",
+                        "/api/auth/register/email",
                         "/api/auth/login",
+                        "/api/auth/login/email/send-code",
+                        "/api/auth/login/email",
                         "/api/auth/password-reset/send-code",
                         "/api/auth/password-reset/confirm",
                         "/api/auth/oauth/providers",

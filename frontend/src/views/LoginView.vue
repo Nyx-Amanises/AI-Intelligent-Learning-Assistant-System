@@ -44,7 +44,7 @@
               <button type="button" class="landing-cta" @click="enterAuth('login')">
                 登录 {{ APP_NAME }}
               </button>
-              <RouterLink to="/resources" class="landing-browse">先浏览资料库</RouterLink>
+              <RouterLink to="/resources" class="landing-browse">浏览资料库</RouterLink>
             </div>
           </div>
 
@@ -124,21 +124,14 @@
             </div>
           </div>
         </div>
-
-        <footer class="landing-footer">
-          <span class="landing-footer__brand">{{ APP_NAME }}</span>
-          <span class="landing-footer__sep">·</span>
-          <span>支持资料库直读、RAG 溯源问答与自适应练习</span>
-        </footer>
       </section>
 
       <!-- 阶段 2：参考图 8 的 Google 风格水平双栏卡片 -->
       <section v-else key="auth" class="google-stage" aria-labelledby="login-form-title">
         <div class="google-card">
           <div class="google-card__left">
-            <button type="button" class="google-back-chip" @click="stage = 'landing'">
-              <AppIcon name="arrow-left" :size="15" />
-              <span>返回</span>
+            <button type="button" class="google-back-chip" aria-label="返回" title="返回" @click="stage = 'landing'">
+              <AppIcon name="arrow-left" :size="22" />
             </button>
 
             <div class="google-mark" aria-hidden="true">
@@ -147,10 +140,6 @@
 
             <h1 id="login-form-title" class="google-title">{{ cardHeading }}</h1>
             <p class="google-subtitle">{{ cardSubtitle }}</p>
-
-            <div v-if="mode !== 'reset'" class="google-oauth-hint">
-              <span>支持账号密码，或使用 Google / GitHub 快捷登录</span>
-            </div>
           </div>
 
           <div class="google-card__right">
@@ -266,56 +255,221 @@
             </div>
 
             <div v-else key="auth-panel">
-              <form class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
+              <div class="register-method-tabs" role="tablist" :aria-label="isRegister ? '注册方式' : '登录方式'">
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="isRegister ? registerMethod === 'account' : loginMethod === 'password'"
+                  :class="{ 'is-active': isRegister ? registerMethod === 'account' : loginMethod === 'password' }"
+                  :disabled="submitting"
+                  @click="isRegister ? switchRegisterMethod('account') : switchLoginMethod('password')"
+                >
+                  {{ isRegister ? '账号注册' : '密码登录' }}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="isRegister ? registerMethod === 'email' : loginMethod === 'email'"
+                  :class="{ 'is-active': isRegister ? registerMethod === 'email' : loginMethod === 'email' }"
+                  :disabled="submitting"
+                  @click="isRegister ? switchRegisterMethod('email') : switchLoginMethod('email')"
+                >
+                  {{ isRegister ? '邮箱验证码注册' : '邮箱验证码登录' }}
+                </button>
+              </div>
+
+              <!-- 邮箱验证码登录 -->
+              <form
+                v-if="!isRegister && loginMethod === 'email'"
+                key="email-login-form"
+                class="auth-form"
+                novalidate
+                :aria-busy="submitting"
+                @submit.prevent="submitEmailLogin"
+              >
+                <div class="g-field" :class="{ 'is-invalid': emailLoginErrors.email }">
+                  <label for="email-login-email">邮箱</label>
+                  <input
+                    id="email-login-email"
+                    ref="emailLoginInput"
+                    v-model="emailLoginForm.email"
+                    type="email"
+                    autocomplete="email"
+                    placeholder="请输入已注册或绑定的邮箱"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(emailLoginErrors.email)"
+                    @blur="validateEmailLoginField('email')"
+                    @input="emailLoginErrors.email && validateEmailLoginField('email')"
+                  />
+                  <p v-if="emailLoginErrors.email" class="g-error" role="alert">{{ emailLoginErrors.email }}</p>
+                </div>
+
+                <div class="g-field" :class="{ 'is-invalid': emailLoginErrors.code }">
+                  <label for="email-login-code">邮箱验证码</label>
+                  <div class="g-code-row">
+                    <input
+                      id="email-login-code"
+                      v-model="emailLoginForm.code"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="6"
+                      autocomplete="one-time-code"
+                      placeholder="6 位数字验证码"
+                      :disabled="submitting"
+                      :aria-invalid="Boolean(emailLoginErrors.code)"
+                      @blur="validateEmailLoginField('code')"
+                      @input="emailLoginErrors.code && validateEmailLoginField('code')"
+                    />
+                    <button
+                      type="button"
+                      class="auth-code-btn"
+                      :disabled="sendingEmailLoginCode || emailLoginCooldown > 0 || submitting"
+                      @click="sendEmailLoginCode"
+                    >
+                      {{ sendingEmailLoginCode ? '发送中…' : emailLoginCooldown > 0 ? `${emailLoginCooldown}s 后重发` : '获取验证码' }}
+                    </button>
+                  </div>
+                  <p v-if="emailLoginCodeSentTip" class="g-hint">{{ emailLoginCodeSentTip }}</p>
+                  <p v-if="emailLoginErrors.code" class="g-error" role="alert">{{ emailLoginErrors.code }}</p>
+                </div>
+
+                <div class="oauth-divider"><span>或使用第三方账号继续</span></div>
+                <div class="oauth-buttons">
+                  <button
+                    type="button"
+                    class="oauth-provider-btn"
+                    :disabled="submitting || oauthLoading !== null"
+                    @click="startOAuthLogin('GOOGLE')"
+                  >
+                    <AppIcon name="google" :size="18" />
+                    <span>{{ oauthLoading === 'GOOGLE' ? '跳转中…' : '使用 Google 继续' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="oauth-provider-btn"
+                    :disabled="submitting || oauthLoading !== null"
+                    @click="startOAuthLogin('GITHUB')"
+                  >
+                    <AppIcon name="github" :size="18" />
+                    <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
+                  </button>
+                </div>
+
+                <div class="google-form-footer">
+                  <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('register')">
+                    创建账号
+                  </button>
+                  <button type="submit" class="google-primary-btn" :disabled="submitting">
+                    {{ submitting ? '登录中…' : '登录' }}
+                  </button>
+                </div>
+              </form>
+
+              <!-- 邮箱验证码注册（无需填写账号密码，验证后自动生成并直接登录） -->
+              <form
+                v-else-if="isRegister && registerMethod === 'email'"
+                key="email-register-form"
+                class="auth-form"
+                novalidate
+                :aria-busy="submitting"
+                @submit.prevent="submitEmailRegister"
+              >
+                <div class="g-field" :class="{ 'is-invalid': emailRegErrors.email }">
+                  <label for="email-reg-email">邮箱</label>
+                  <input
+                    id="email-reg-email"
+                    ref="emailRegInput"
+                    v-model="emailRegForm.email"
+                    type="email"
+                    autocomplete="email"
+                    placeholder="请输入邮箱地址"
+                    :disabled="submitting"
+                    :aria-invalid="Boolean(emailRegErrors.email)"
+                    @blur="validateEmailRegField('email')"
+                    @input="emailRegErrors.email && validateEmailRegField('email')"
+                  />
+                  <p v-if="emailRegErrors.email" class="g-error" role="alert">{{ emailRegErrors.email }}</p>
+                </div>
+
+                <div class="g-field" :class="{ 'is-invalid': emailRegErrors.code }">
+                  <label for="email-reg-code">邮箱验证码</label>
+                  <div class="g-code-row">
+                    <input
+                      id="email-reg-code"
+                      v-model="emailRegForm.code"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="6"
+                      autocomplete="one-time-code"
+                      placeholder="6 位数字验证码"
+                      :disabled="submitting"
+                      :aria-invalid="Boolean(emailRegErrors.code)"
+                      @blur="validateEmailRegField('code')"
+                      @input="emailRegErrors.code && validateEmailRegField('code')"
+                    />
+                    <button
+                      type="button"
+                      class="auth-code-btn"
+                      :disabled="sendingEmailRegCode || emailRegCooldown > 0 || submitting"
+                      @click="sendEmailRegCode"
+                    >
+                      {{ sendingEmailRegCode ? '发送中…' : emailRegCooldown > 0 ? `${emailRegCooldown}s 后重发` : '获取验证码' }}
+                    </button>
+                  </div>
+                  <p v-if="emailRegCodeSentTip" class="g-hint">{{ emailRegCodeSentTip }}</p>
+                  <p v-if="emailRegErrors.code" class="g-error" role="alert">{{ emailRegErrors.code }}</p>
+                  <p v-else class="g-hint">验证通过后将自动生成账号并登录，后续可在个人中心查看账号与设置密码。</p>
+                </div>
+
+                <div class="oauth-divider"><span>或使用第三方账号继续</span></div>
+                <div class="oauth-buttons">
+                  <button
+                    type="button"
+                    class="oauth-provider-btn"
+                    :disabled="submitting || oauthLoading !== null"
+                    @click="startOAuthLogin('GOOGLE')"
+                  >
+                    <AppIcon name="google" :size="18" />
+                    <span>{{ oauthLoading === 'GOOGLE' ? '跳转中…' : '使用 Google 继续' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="oauth-provider-btn"
+                    :disabled="submitting || oauthLoading !== null"
+                    @click="startOAuthLogin('GITHUB')"
+                  >
+                    <AppIcon name="github" :size="18" />
+                    <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
+                  </button>
+                </div>
+
+                <div class="google-form-footer">
+                  <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('login')">
+                    已有账号？直接登录
+                  </button>
+                  <button type="submit" class="google-primary-btn" :disabled="submitting">
+                    {{ submitting ? '注册中…' : '验证并注册' }}
+                  </button>
+                </div>
+              </form>
+
+              <!-- 账号登录 / 账号注册 -->
+              <form v-else key="password-auth-form" class="auth-form" novalidate :aria-busy="submitting" @submit.prevent="submit">
               <div class="g-field" :class="{ 'is-invalid': errors.username }">
-                <label for="auth-username">用户名</label>
+                <label for="auth-username">{{ isRegister ? '账号' : '账号 / 邮箱' }}</label>
                 <input
                   id="auth-username"
                   ref="usernameInput"
                   v-model="form.username"
                   type="text"
                   autocomplete="username"
-                  :placeholder="isRegister ? '4–20 个字符，用于登录' : '请输入用户名'"
+                  :placeholder="isRegister ? '4–20 个字符，不能包含空格与 @' : '请输入账号或已绑定的邮箱'"
                   :disabled="submitting"
                   :aria-invalid="Boolean(errors.username)"
                   @blur="validateField('username')"
                   @input="errors.username && validateField('username')"
                 />
                 <p v-if="errors.username" class="g-error" role="alert">{{ errors.username }}</p>
-              </div>
-
-              <div v-if="isRegister" class="g-row-2">
-                <div class="g-field" :class="{ 'is-invalid': errors.nickname }">
-                  <label for="auth-nickname">昵称</label>
-                  <input
-                    id="auth-nickname"
-                    v-model="form.nickname"
-                    type="text"
-                    autocomplete="nickname"
-                    placeholder="用于页面展示"
-                    :disabled="submitting"
-                    :aria-invalid="Boolean(errors.nickname)"
-                    @blur="validateField('nickname')"
-                    @input="errors.nickname && validateField('nickname')"
-                  />
-                  <p v-if="errors.nickname" class="g-error" role="alert">{{ errors.nickname }}</p>
-                </div>
-
-                <div class="g-field" :class="{ 'is-invalid': errors.email }">
-                  <label for="auth-email">邮箱（选填）</label>
-                  <input
-                    id="auth-email"
-                    v-model="form.email"
-                    type="email"
-                    autocomplete="email"
-                    placeholder="用于找回密码"
-                    :disabled="submitting"
-                    :aria-invalid="Boolean(errors.email)"
-                    @blur="validateField('email')"
-                    @input="errors.email && validateField('email')"
-                  />
-                  <p v-if="errors.email" class="g-error" role="alert">{{ errors.email }}</p>
-                </div>
               </div>
 
               <div class="g-field" :class="{ 'is-invalid': errors.password }">
@@ -344,7 +498,6 @@
                   </button>
                 </div>
                 <p v-if="errors.password" id="auth-password-error" class="g-error" role="alert">{{ errors.password }}</p>
-                <p v-else-if="isRegister" id="auth-password-hint" class="g-hint">建议绑定邮箱以便忘记密码时找回，注册后也可随时在个人中心绑定。</p>
               </div>
 
               <div v-if="isRegister" class="g-field" :class="{ 'is-invalid': errors.confirmPassword }">
@@ -422,10 +575,6 @@
 
         <footer class="google-stage__footer">
           <span>简体中文</span>
-          <div class="google-stage__footer-links">
-            <RouterLink to="/resources">游客浏览资料</RouterLink>
-            <button type="button" @click="stage = 'landing'">了解系统</button>
-          </div>
         </footer>
       </section>
     </Transition>
@@ -439,8 +588,12 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   getOAuthAuthorizeUrlApi,
   loginApi,
+  loginByEmailApi,
   registerApi,
+  registerByEmailApi,
   resetPasswordApi,
+  sendEmailLoginCodeApi,
+  sendEmailRegisterCodeApi,
   sendPasswordResetCodeApi,
   type EmailCodeSendResult
 } from '@/api/modules/auth'
@@ -453,7 +606,10 @@ import { getErrorMessage } from '@/utils/errorMessage'
 
 type Stage = 'landing' | 'auth'
 type AuthMode = 'login' | 'register' | 'reset'
-type AuthField = 'username' | 'nickname' | 'email' | 'password' | 'confirmPassword'
+type LoginMethod = 'password' | 'email'
+type RegisterMethod = 'account' | 'email'
+type AuthField = 'username' | 'password' | 'confirmPassword'
+type EmailRegField = 'email' | 'code'
 type ResetField = 'account' | 'code' | 'newPassword' | 'confirmPassword'
 
 const router = useRouter()
@@ -479,6 +635,8 @@ const stage = ref<Stage>(initialStage)
 const mode = ref<AuthMode>(
   route.query.mode === 'register' ? 'register' : route.query.mode === 'reset' ? 'reset' : 'login'
 )
+const loginMethod = ref<LoginMethod>('password')
+const registerMethod = ref<RegisterMethod>('account')
 const isRegister = computed(() => mode.value === 'register')
 const submitting = ref(false)
 const oauthLoading = ref<'GOOGLE' | 'GITHUB' | null>(null)
@@ -486,21 +644,39 @@ const sendingResetCode = ref(false)
 const resetCooldown = ref(0)
 const resetCodeSentTip = ref('')
 let resetCooldownTimer: number | undefined
+const sendingEmailRegCode = ref(false)
+const emailRegCooldown = ref(0)
+const emailRegCodeSentTip = ref('')
+let emailRegCooldownTimer: number | undefined
+const sendingEmailLoginCode = ref(false)
+const emailLoginCooldown = ref(0)
+const emailLoginCodeSentTip = ref('')
+let emailLoginCooldownTimer: number | undefined
 const passwordVisible = ref(false)
 const confirmPasswordVisible = ref(false)
 const submitError = ref('')
 const registrationNotice = ref('')
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
+const emailRegInput = ref<HTMLInputElement | null>(null)
+const emailLoginInput = ref<HTMLInputElement | null>(null)
 const resetAccountInput = ref<HTMLInputElement | null>(null)
 
-const form = reactive({ username: '', email: '', password: '', confirmPassword: '', nickname: '' })
+const form = reactive({ username: '', password: '', confirmPassword: '' })
 const errors = reactive<Record<AuthField, string>>({
   username: '',
-  nickname: '',
-  email: '',
   password: '',
   confirmPassword: ''
+})
+const emailRegForm = reactive({ email: '', code: '' })
+const emailRegErrors = reactive<Record<EmailRegField, string>>({
+  email: '',
+  code: ''
+})
+const emailLoginForm = reactive({ email: '', code: '' })
+const emailLoginErrors = reactive<Record<EmailRegField, string>>({
+  email: '',
+  code: ''
 })
 const resetForm = reactive({ account: '', code: '', newPassword: '', confirmPassword: '' })
 const resetErrors = reactive<Record<ResetField, string>>({
@@ -543,26 +719,50 @@ const startResetCooldown = (seconds: number) => {
   }, 1000)
 }
 
+const startEmailRegCooldown = (seconds: number) => {
+  window.clearInterval(emailRegCooldownTimer)
+  emailRegCooldown.value = Math.max(1, seconds)
+  emailRegCooldownTimer = window.setInterval(() => {
+    if (emailRegCooldown.value <= 1) {
+      emailRegCooldown.value = 0
+      window.clearInterval(emailRegCooldownTimer)
+      emailRegCooldownTimer = undefined
+      return
+    }
+    emailRegCooldown.value -= 1
+  }, 1000)
+}
+
+const startEmailLoginCooldown = (seconds: number) => {
+  window.clearInterval(emailLoginCooldownTimer)
+  emailLoginCooldown.value = Math.max(1, seconds)
+  emailLoginCooldownTimer = window.setInterval(() => {
+    if (emailLoginCooldown.value <= 1) {
+      emailLoginCooldown.value = 0
+      window.clearInterval(emailLoginCooldownTimer)
+      emailLoginCooldownTimer = undefined
+      return
+    }
+    emailLoginCooldown.value -= 1
+  }, 1000)
+}
+
 onBeforeUnmount(() => {
   window.clearInterval(resetCooldownTimer)
+  window.clearInterval(emailRegCooldownTimer)
+  window.clearInterval(emailLoginCooldownTimer)
 })
 
-const passwordDescription = computed(
-  () =>
-    [isRegister.value ? 'auth-password-hint' : '', errors.password ? 'auth-password-error' : '']
-      .filter(Boolean)
-      .join(' ') || undefined
-)
+const passwordDescription = computed(() => (errors.password ? 'auth-password-error' : undefined))
 
 const validateField = (field: AuthField) => {
   let message = ''
   const value = form[field].trim()
   if (field === 'username') {
-    if (!value) message = '请输入用户名。'
-    else if (isRegister.value && (value.length < 4 || value.length > 20)) message = '用户名需要 4–20 个字符。'
-    else if (isRegister.value && /\s/.test(value)) message = '用户名不能包含空格。'
-  } else if (field === 'email' && isRegister.value) {
-    if (value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) message = '请输入有效的邮箱地址。'
+    if (!value) message = isRegister.value ? '请输入账号。' : '请输入账号或邮箱。'
+    else if (isRegister.value && (value.length < 4 || value.length > 20)) message = '账号需要 4–20 个字符。'
+    else if (isRegister.value && /\s/.test(value)) message = '账号不能包含空格。'
+    else if (isRegister.value && value.includes('@')) message = '账号不能包含 @，如需邮箱注册请切换至「邮箱验证码注册」。'
   } else if (field === 'password') {
     if (!value) message = '请输入密码。'
     else if (isRegister.value && (form.password.length < 8 || form.password.length > 20))
@@ -572,12 +772,92 @@ const validateField = (field: AuthField) => {
   } else if (field === 'confirmPassword' && isRegister.value) {
     if (!value) message = '请再次输入密码。'
     else if (form.confirmPassword !== form.password) message = '两次输入的密码不一致。'
-  } else if (field === 'nickname' && isRegister.value) {
-    if (!value) message = '请填写用于展示的昵称。'
-    else if (value.length > 20) message = '昵称请保持在 20 个字符以内。'
   }
   errors[field] = message
   return !message
+}
+
+const validateEmailRegField = (field: EmailRegField) => {
+  let message = ''
+  const value = emailRegForm[field].trim()
+  if (field === 'email') {
+    if (!value) message = '请输入邮箱地址。'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) message = '请输入有效的邮箱地址。'
+  } else if (field === 'code') {
+    if (!/^\d{6}$/.test(value)) message = '请输入 6 位数字验证码。'
+  }
+  emailRegErrors[field] = message
+  return !message
+}
+
+const switchRegisterMethod = async (next: RegisterMethod) => {
+  if (submitting.value || registerMethod.value === next) return
+  registerMethod.value = next
+  submitError.value = ''
+  registrationNotice.value = ''
+  for (const field of Object.keys(errors) as AuthField[]) errors[field] = ''
+  for (const field of Object.keys(emailRegErrors) as EmailRegField[]) emailRegErrors[field] = ''
+  await nextTick()
+  if (next === 'email') emailRegInput.value?.focus()
+  else usernameInput.value?.focus()
+}
+
+const sendEmailRegCode = async () => {
+  if (sendingEmailRegCode.value || emailRegCooldown.value > 0) return
+  submitError.value = ''
+  if (!validateEmailRegField('email')) {
+    emailRegInput.value?.focus()
+    return
+  }
+  sendingEmailRegCode.value = true
+  try {
+    const res = await sendEmailRegisterCodeApi({ email: emailRegForm.email.trim() })
+    const data = res.data?.data as EmailCodeSendResult | undefined
+    const masked = data?.maskedEmail || emailRegForm.email.trim()
+    const minutes = Math.max(1, Math.round((data?.expireSeconds || 300) / 60))
+    emailRegCodeSentTip.value = `验证码已发送至 ${masked}，${minutes} 分钟内有效。`
+    startEmailRegCooldown(data?.cooldownSeconds || 60)
+    ElMessage.success('验证码已发送，请查收邮件')
+  } catch (error) {
+    submitError.value = getErrorMessage(error, '发送验证码失败，请稍后重试。')
+  } finally {
+    sendingEmailRegCode.value = false
+  }
+}
+
+const submitEmailRegister = async () => {
+  if (submitting.value) return
+  submitError.value = ''
+  registrationNotice.value = ''
+  const fields: EmailRegField[] = ['email', 'code']
+  const invalidFields = fields.filter((field) => !validateEmailRegField(field))
+  if (invalidFields.length) {
+    await nextTick()
+    document.getElementById('email-reg-' + invalidFields[0])?.focus()
+    return
+  }
+  submitting.value = true
+  try {
+    const res = await registerByEmailApi({
+      email: emailRegForm.email.trim(),
+      code: emailRegForm.code.trim()
+    })
+    const data = res.data.data
+    userStore.setLogin(data.token, {
+      id: data.userId,
+      username: data.username,
+      nickname: data.nickname,
+      email: emailRegForm.email.trim(),
+      roleCode: data.roleCode,
+      hasPassword: data.hasPassword ?? false
+    })
+    ElMessage.success(`注册成功，已自动为你分配账号 ${data.username}`)
+    await router.replace(resolvePostLoginTarget())
+  } catch (error) {
+    submitError.value = getErrorMessage(error, '邮箱注册失败，请检查验证码。')
+  } finally {
+    submitting.value = false
+  }
 }
 
 const validateResetField = (field: ResetField) => {
@@ -600,9 +880,94 @@ const validateResetField = (field: ResetField) => {
   return !message
 }
 
+const validateEmailLoginField = (field: EmailRegField) => {
+  let message = ''
+  const value = emailLoginForm[field].trim()
+  if (field === 'email') {
+    if (!value) message = '请输入邮箱地址。'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) message = '请输入有效的邮箱地址。'
+  } else if (field === 'code') {
+    if (!/^\d{6}$/.test(value)) message = '请输入 6 位数字验证码。'
+  }
+  emailLoginErrors[field] = message
+  return !message
+}
+
+const switchLoginMethod = async (next: LoginMethod) => {
+  if (submitting.value || loginMethod.value === next) return
+  loginMethod.value = next
+  submitError.value = ''
+  registrationNotice.value = ''
+  for (const field of Object.keys(errors) as AuthField[]) errors[field] = ''
+  for (const field of Object.keys(emailLoginErrors) as EmailRegField[]) emailLoginErrors[field] = ''
+  await nextTick()
+  if (next === 'email') emailLoginInput.value?.focus()
+  else usernameInput.value?.focus()
+}
+
+const sendEmailLoginCode = async () => {
+  if (sendingEmailLoginCode.value || emailLoginCooldown.value > 0) return
+  submitError.value = ''
+  if (!validateEmailLoginField('email')) {
+    emailLoginInput.value?.focus()
+    return
+  }
+  sendingEmailLoginCode.value = true
+  try {
+    const res = await sendEmailLoginCodeApi({ email: emailLoginForm.email.trim() })
+    const data = res.data?.data as EmailCodeSendResult | undefined
+    const masked = data?.maskedEmail || emailLoginForm.email.trim()
+    const minutes = Math.max(1, Math.round((data?.expireSeconds || 300) / 60))
+    emailLoginCodeSentTip.value = `验证码已发送至 ${masked}，${minutes} 分钟内有效。`
+    startEmailLoginCooldown(data?.cooldownSeconds || 60)
+    ElMessage.success('验证码已发送，请查收邮件')
+  } catch (error) {
+    submitError.value = getErrorMessage(error, '发送验证码失败，请稍后重试。')
+  } finally {
+    sendingEmailLoginCode.value = false
+  }
+}
+
+const submitEmailLogin = async () => {
+  if (submitting.value) return
+  submitError.value = ''
+  registrationNotice.value = ''
+  const fields: EmailRegField[] = ['email', 'code']
+  const invalidFields = fields.filter((field) => !validateEmailLoginField(field))
+  if (invalidFields.length) {
+    await nextTick()
+    document.getElementById('email-login-' + invalidFields[0])?.focus()
+    return
+  }
+  submitting.value = true
+  try {
+    const res = await loginByEmailApi({
+      email: emailLoginForm.email.trim(),
+      code: emailLoginForm.code.trim()
+    })
+    const data = res.data.data
+    userStore.setLogin(data.token, {
+      id: data.userId,
+      username: data.username,
+      nickname: data.nickname,
+      email: emailLoginForm.email.trim(),
+      roleCode: data.roleCode,
+      hasPassword: data.hasPassword ?? true
+    })
+    ElMessage.success('欢迎回来')
+    await router.replace(resolvePostLoginTarget())
+  } catch (error) {
+    submitError.value = getErrorMessage(error, '邮箱验证码登录失败，请检查验证码。')
+  } finally {
+    submitting.value = false
+  }
+}
+
 const switchMode = async (nextMode: AuthMode) => {
   if (submitting.value || mode.value === nextMode) return
   mode.value = nextMode
+  if (nextMode === 'register') registerMethod.value = 'account'
+  if (nextMode === 'login') loginMethod.value = 'password'
   passwordVisible.value = false
   confirmPasswordVisible.value = false
   form.password = ''
@@ -610,6 +975,8 @@ const switchMode = async (nextMode: AuthMode) => {
   submitError.value = ''
   registrationNotice.value = ''
   for (const field of Object.keys(errors) as AuthField[]) errors[field] = ''
+  for (const field of Object.keys(emailRegErrors) as EmailRegField[]) emailRegErrors[field] = ''
+  for (const field of Object.keys(emailLoginErrors) as EmailRegField[]) emailLoginErrors[field] = ''
   for (const field of Object.keys(resetErrors) as ResetField[]) resetErrors[field] = ''
   if (nextMode === 'reset' && form.username.trim() && !resetForm.account.trim()) {
     resetForm.account = form.username.trim()
@@ -690,7 +1057,7 @@ const submit = async () => {
   submitError.value = ''
   registrationNotice.value = ''
   const fields: AuthField[] = isRegister.value
-    ? ['username', 'nickname', 'email', 'password', 'confirmPassword']
+    ? ['username', 'password', 'confirmPassword']
     : ['username', 'password']
   const invalidFields = fields.filter((field) => !validateField(field))
   if (invalidFields.length) {
@@ -704,9 +1071,7 @@ const submit = async () => {
       await registerApi({
         username: form.username.trim(),
         password: form.password,
-        confirmPassword: form.confirmPassword,
-        nickname: form.nickname.trim(),
-        email: form.email.trim() || undefined
+        confirmPassword: form.confirmPassword
       })
       mode.value = 'login'
       form.password = ''
@@ -723,12 +1088,13 @@ const submit = async () => {
       id: data.userId,
       username: data.username,
       nickname: data.nickname,
-      roleCode: data.roleCode
+      roleCode: data.roleCode,
+      hasPassword: data.hasPassword ?? true
     })
     ElMessage.success('欢迎回来')
     await router.replace(resolvePostLoginTarget())
   } catch (error) {
-    submitError.value = getErrorMessage(error, isRegister.value ? '注册失败，请检查填写信息。' : '登录失败，请检查用户名或密码。')
+    submitError.value = getErrorMessage(error, isRegister.value ? '注册失败，请检查填写信息。' : '登录失败，请检查账号或密码。')
   } finally {
     submitting.value = false
   }
@@ -1130,25 +1496,62 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 }
 
 .google-back-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 12px 0 9px;
-  margin-bottom: 22px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin-bottom: 18px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 50%;
   background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12.5px;
+  color: var(--text-secondary);
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
 }
 
 .google-back-chip:hover {
   background: var(--bg-secondary);
   color: var(--text);
+}
+
+.google-back-chip:active {
+  transform: scale(0.94);
+}
+
+.register-method-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+}
+
+.register-method-tabs button {
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.register-method-tabs button:hover {
+  color: var(--text);
+}
+
+.register-method-tabs button.is-active {
+  background: var(--panel);
+  color: var(--nav-active, #1677ff);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
 .google-mark {

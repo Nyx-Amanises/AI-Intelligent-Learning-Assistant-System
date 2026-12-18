@@ -615,11 +615,16 @@ const metrics = computed(() => {
   .learning-desktop-back {
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
-    background: var(--panel);
+    background: transparent;
     color: var(--text-secondary);
+    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  }
+  .learning-desktop-back:hover {
+    background: var(--bg-secondary);
+    color: var(--text);
   }
   .learning-desktop-detail-link {
     min-height: 44px;

@@ -24,7 +24,9 @@ public class EmailVerificationCodeService {
     public enum Purpose {
         PASSWORD_RESET("password-reset", "重置登录密码"),
         PASSWORD_CHANGE("password-change", "修改登录密码"),
-        BIND_EMAIL("bind-email", "绑定联系邮箱");
+        BIND_EMAIL("bind-email", "绑定联系邮箱"),
+        EMAIL_REGISTER("email-register", "邮箱注册账号"),
+        EMAIL_LOGIN("email-login", "邮箱验证码登录");
 
         private final String key;
         private final String label;

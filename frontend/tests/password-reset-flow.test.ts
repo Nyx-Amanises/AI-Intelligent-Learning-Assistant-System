@@ -39,7 +39,11 @@ vi.mock('element-plus', () => ({
 
 vi.mock('@/api/modules/auth', () => ({
   loginApi: (...args: unknown[]) => mockLoginApi(...args),
+  sendEmailLoginCodeApi: vi.fn(),
+  loginByEmailApi: vi.fn(),
   registerApi: (...args: unknown[]) => mockRegisterApi(...args),
+  sendEmailRegisterCodeApi: vi.fn(),
+  registerByEmailApi: vi.fn(),
   sendPasswordResetCodeApi: (...args: unknown[]) => mockSendPasswordResetCodeApi(...args),
   resetPasswordApi: (...args: unknown[]) => mockResetPasswordApi(...args),
   getOAuthAuthorizeUrlApi: vi.fn()

@@ -5,7 +5,7 @@
     :aria-label="resolved.label"
     :title="resolved.label"
   >
-    <AppIcon name="arrow-left" :size="18" />
+    <AppIcon name="arrow-left" :size="22" />
   </RouterLink>
 </template>
 
@@ -31,7 +31,7 @@ const resolved = computed<{ to: RouteLocationRaw; label: string }>(() => {
     return { to: resourceReturnPath(route.query), label: '返回找资料' }
   }
   if (route.query.from === 'home') {
-    return { to: '/dashboard', label: '返回首页' }
+    return { to: '/resources', label: '返回首页' }
   }
   if (route.path === '/resources' && route.query.from === 'mastery') {
     return { to: '/mastery', label: '返回知识掌握' }
@@ -46,33 +46,36 @@ const resolved = computed<{ to: RouteLocationRaw; label: string }>(() => {
   if (section?.key === 'account') {
     return { to: '/profile', label: '返回学习偏好' }
   }
-  return { to: '/dashboard', label: '返回首页' }
+  return { to: '/resources', label: '返回首页' }
 })
 </script>
 
 <style scoped>
 .page-back-btn {
   display: inline-grid;
-  flex: 0 0 36px;
+  flex: 0 0 38px;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   color: var(--text-secondary);
   text-decoration: none;
   transition:
-    border-color var(--duration-fast) ease,
     background-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
+    color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
 }
 
 .page-back-btn:hover {
-  border-color: var(--line-strong);
-  background: var(--panel-hover);
+  background: var(--bg-secondary);
   color: var(--text);
+}
+
+.page-back-btn:active {
+  transform: scale(0.94);
 }
 
 .page-back-btn:focus-visible {

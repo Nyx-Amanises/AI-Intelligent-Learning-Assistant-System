@@ -1,9 +1,14 @@
 package com.aiassistant.learning.service;
 
 import com.aiassistant.learning.dto.auth.ChangePasswordRequest;
+import com.aiassistant.learning.dto.auth.EmailLoginRequest;
+import com.aiassistant.learning.dto.auth.EmailRegisterRequest;
+import com.aiassistant.learning.dto.auth.InitPasswordRequest;
 import com.aiassistant.learning.dto.auth.LoginRequest;
 import com.aiassistant.learning.dto.auth.RegisterRequest;
 import com.aiassistant.learning.dto.auth.ResetPasswordRequest;
+import com.aiassistant.learning.dto.auth.SendEmailLoginCodeRequest;
+import com.aiassistant.learning.dto.auth.SendEmailRegisterCodeRequest;
 import com.aiassistant.learning.dto.auth.SendPasswordResetCodeRequest;
 import com.aiassistant.learning.vo.auth.EmailCodeSendVO;
 import com.aiassistant.learning.vo.auth.LoginVO;
@@ -17,53 +22,57 @@ import com.aiassistant.learning.vo.auth.LoginVO;
 public interface AuthService {
 
     /**
-     * 注册新用户。
-     *
-     * @param request 注册请求参数
+     * 账号密码注册新用户。
      */
     void register(RegisterRequest request);
 
     /**
-     * 用户登录。
-     *
-     * @param request 登录请求参数
-     * @return 登录成功后返回给前端的信息
+     * 发送邮箱注册验证码。
+     */
+    EmailCodeSendVO sendEmailRegisterCode(SendEmailRegisterCodeRequest request, String clientIp);
+
+    /**
+     * 通过邮箱验证码注册新用户（自动生成账号和默认昵称并直接登录）。
+     */
+    LoginVO registerByEmail(EmailRegisterRequest request);
+
+    /**
+     * 用户登录（支持账号或已绑定邮箱 + 密码）。
      */
     LoginVO login(LoginRequest request);
 
     /**
+     * 发送邮箱验证码登录码。
+     */
+    EmailCodeSendVO sendEmailLoginCode(SendEmailLoginCodeRequest request, String clientIp);
+
+    /**
+     * 校验邮箱验证码并登录。
+     */
+    LoginVO loginByEmail(EmailLoginRequest request);
+
+    /**
      * 向当前登录用户已绑定的邮箱发送修改密码验证码。
-     *
-     * @param userId 当前登录用户 ID
-     * @param clientIp 客户端 IP（用于限流和审计）
-     * @return 发送结果
      */
     EmailCodeSendVO sendChangePasswordCode(Long userId, String clientIp);
 
     /**
-     * 修改当前用户的密码。
-     *
-     * <p>修改成功后，此前签发的所有 token 都会失效；返回的新 token 供当前设备继续使用。</p>
-     *
-     * @param userId 当前登录用户 ID
-     * @param request 原密码、新密码、确认密码及邮箱验证码
-     * @return 携带新 token 的登录信息
+     * 修改当前用户的密码（需校验原密码）。
      */
     LoginVO changePassword(Long userId, ChangePasswordRequest request);
 
     /**
+     * 首次设置登录密码（仅适用于尚未初始化密码的第三方或邮箱验证码注册用户）。
+     */
+    LoginVO initPassword(Long userId, InitPasswordRequest request);
+
+    /**
      * 发送忘记密码邮箱验证码。
-     *
-     * @param request 用户名或已绑定邮箱
-     * @param clientIp 客户端 IP（用于限流和审计）
-     * @return 发送结果
      */
     EmailCodeSendVO sendPasswordResetCode(SendPasswordResetCodeRequest request, String clientIp);
 
     /**
      * 校验邮箱验证码并重置密码（递增 tokenVersion 使所有旧令牌失效，并解除登录锁定）。
-     *
-     * @param request 重置密码参数
      */
     void resetPassword(ResetPasswordRequest request);
 }

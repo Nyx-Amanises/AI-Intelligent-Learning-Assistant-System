@@ -94,7 +94,8 @@ class OAuthServiceImplTest {
         when(bindingMapper.selectOne(any())).thenReturn(null);
         when(sysUserService.getByEmail("alice@example.com")).thenReturn(null);
         when(sysUserService.getByUsername(any())).thenReturn(null);
-        when(sysUserService.save(any(SysUser.class))).thenAnswer(inv -> {
+        org.mockito.ArgumentCaptor<SysUser> userCaptor = org.mockito.ArgumentCaptor.forClass(SysUser.class);
+        when(sysUserService.save(userCaptor.capture())).thenAnswer(inv -> {
             SysUser u = inv.getArgument(0);
             u.setId(42L);
             return true;
@@ -107,7 +108,43 @@ class OAuthServiceImplTest {
         String redirect = service.handleCallback("google", "auth-code-123", state, null, "https://study.example.com");
         assertTrue(redirect.startsWith("https://study.example.com/oauth/callback#mode=login&provider=GOOGLE&token="));
         assertTrue(redirect.contains("redirect=%2Fnotes"));
+        assertFalse(userCaptor.getValue().getPasswordInitialized());
+        assertEquals("alice@example.com", userCaptor.getValue().getEmail());
         verify(bindingMapper).insert(any(UserOAuthBinding.class));
+    }
+
+    @Test
+    void callbackNeverSilentlyMergesExistingEmailAccountAndLeavesConflictingEmailEmpty() {
+        String authUrl = service.buildAuthorizeUrl("google", "login", null, "/resources", "https://study.example.com");
+        String state = extractQueryParam(authUrl, "state");
+
+        SysUser existingAdmin = new SysUser();
+        existingAdmin.setId(1L);
+        existingAdmin.setUsername("admin");
+        existingAdmin.setEmail("alice@example.com");
+        existingAdmin.setRoleCode("ADMIN");
+        existingAdmin.setStatus(1);
+
+        when(bindingMapper.selectOne(any())).thenReturn(null);
+        when(sysUserService.getByEmail("alice@example.com")).thenReturn(existingAdmin);
+        when(sysUserService.getByUsername(any())).thenReturn(null);
+        org.mockito.ArgumentCaptor<SysUser> userCaptor = org.mockito.ArgumentCaptor.forClass(SysUser.class);
+        when(sysUserService.save(userCaptor.capture())).thenAnswer(inv -> {
+            SysUser u = inv.getArgument(0);
+            u.setId(88L);
+            return true;
+        });
+        SysUser newlyCreated = new SysUser();
+        newlyCreated.setId(88L);
+        newlyCreated.setStatus(1);
+        when(sysUserService.getRequiredById(88L)).thenReturn(newlyCreated);
+
+        String redirect = service.handleCallback("google", "auth-code-123", state, null, "https://study.example.com");
+        assertTrue(redirect.startsWith("https://study.example.com/oauth/callback#mode=login&provider=GOOGLE&token="));
+        SysUser created = userCaptor.getValue();
+        assertEquals("USER", created.getRoleCode());
+        assertEquals(null, created.getEmail());
+        assertFalse(created.getPasswordInitialized());
     }
 
     @Test

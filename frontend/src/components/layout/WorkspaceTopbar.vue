@@ -146,7 +146,8 @@ const currentPageLabel = computed(() => {
     return titles[String(route.query.view)] || '学习概览'
   }
   if (route.path === '/profile') {
-    const profileTitles: Record<string, string> = { account: '个人信息', email: '绑定邮箱', password: '修改密码' }
+    const passwordLabel = userStore.profile?.hasPassword === false ? '设置密码' : '修改密码'
+    const profileTitles: Record<string, string> = { account: '个人信息', email: '绑定邮箱', password: passwordLabel }
     return profileTitles[String(route.query.view || '')] || '学习偏好'
   }
   return findNavigationItem(route.path)?.label || APP_NAME
@@ -160,7 +161,7 @@ const mobileTitle = computed(() => {
   }
   if (route.path === '/profile') {
     if (route.query.view === 'email') return '绑定邮箱'
-    if (route.query.view === 'password') return '修改密码'
+    if (route.query.view === 'password') return userStore.profile?.hasPassword === false ? '设置密码' : '修改密码'
     if (route.query.view === 'account') return '个人信息'
   }
   return findNavigationItem(route.path)?.label || APP_NAME

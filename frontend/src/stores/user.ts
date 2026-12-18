@@ -9,6 +9,7 @@ export interface UserProfile {
   phone?: string
   avatarUrl?: string
   roleCode?: string
+  hasPassword?: boolean
   lastLoginTime?: string
 }
 
