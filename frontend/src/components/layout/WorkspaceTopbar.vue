@@ -215,8 +215,6 @@ const handleCycleTheme = () => {
   height: var(--shell-header-height);
   border-bottom: 1px solid var(--line-subtle);
   background: var(--topbar-bg);
-  backdrop-filter: saturate(1.4) blur(14px);
-  -webkit-backdrop-filter: saturate(1.4) blur(14px);
   transition:
     border-color var(--duration) ease,
     box-shadow var(--duration) ease;
@@ -478,8 +476,6 @@ const handleCycleTheme = () => {
     border-bottom: 1px solid var(--line);
     background: var(--topbar-bg);
     color: var(--text);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
   }
   .mobile-topbar--home {
     padding: 0 12px;

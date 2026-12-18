@@ -42,8 +42,6 @@ const homeLinks = [
     padding: 6px 16px calc(8px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     background: var(--topbar-bg);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
   }
   .bottom-nav__item {
     display: grid;

@@ -1176,8 +1176,8 @@ onUnmounted(() => {
   font-weight: 500;
 }
 :global(:root .el-overlay.resource-source-overlay) {
-  backdrop-filter: blur(4px);
-  background-color: rgb(15 23 42 / 36%);
+  backdrop-filter: none;
+  background-color: rgb(15 23 42 / 48%);
 }
 :global(:root .el-dialog.resource-source-dialog) {
   display: flex;
@@ -1202,12 +1202,13 @@ onUnmounted(() => {
   max-height: 100dvh;
   margin: 0 !important;
   border-radius: 0;
-  will-change: transform, opacity;
 }
 :global(:root .dialog-fade-enter-active .el-dialog.resource-source-dialog--reading) {
+  will-change: transform, opacity;
   animation: reader-stage-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 :global(:root .dialog-fade-leave-active .el-dialog.resource-source-dialog--reading) {
+  will-change: transform, opacity;
   animation: reader-stage-out 0.18s cubic-bezier(0.4, 0, 1, 1) both;
 }
 @keyframes reader-stage-in {

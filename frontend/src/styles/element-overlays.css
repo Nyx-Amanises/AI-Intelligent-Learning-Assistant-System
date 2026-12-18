@@ -1,7 +1,8 @@
 /* Element Plus 浮层：对话框、抽屉、下拉菜单、消息提示、确认框。选择器加 :root 的原因见 element-controls.css。 */
 
+/* 遮罩不使用全屏 backdrop-filter 实时模糊，避免在书籍卡片等高密度页面弹窗时造成 GPU 掉帧。 */
 :root .el-overlay {
-  backdrop-filter: blur(2px);
+  backdrop-filter: none;
 }
 
 /* ---------- 对话框：从中心轻微放大淡入，取代默认的自上而下滑入 ---------- */

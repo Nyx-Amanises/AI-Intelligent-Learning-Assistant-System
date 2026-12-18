@@ -358,8 +358,9 @@ const submitUpload = async () => {
     ElMessage.success(form.publishNow ? '书籍已上传并上架至学习资料库' : '书籍已保存至草稿箱')
     visible.value = false
     emit('uploaded', created)
-  } catch (err: any) {
-    const msg = err?.response?.data?.message || err?.message || '上传失败，请检查文件后重试'
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { message?: string } }; message?: string }
+    const msg = e?.response?.data?.message || e?.message || '上传失败，请检查文件后重试'
     ElMessage.error(msg)
   } finally {
     submitting.value = false
@@ -372,6 +373,23 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+:global(:root .el-dialog.admin-book-upload-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88dvh, 780px);
+  overflow: hidden;
+}
+:global(:root .el-dialog.admin-book-upload-dialog .el-dialog__header),
+:global(:root .el-dialog.admin-book-upload-dialog .el-dialog__footer) {
+  flex: none;
+}
+:global(:root .el-dialog.admin-book-upload-dialog .el-dialog__body) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .upload-form {
   display: flex;
   flex-direction: column;

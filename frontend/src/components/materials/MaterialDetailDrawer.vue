@@ -466,12 +466,13 @@ const closeDetail = (done?: () => void) => {
   max-height: 100dvh;
   margin: 0 !important;
   border-radius: 0;
-  will-change: transform, opacity;
 }
 :global(:root .dialog-fade-enter-active .el-dialog.material-library-modal--book) {
+  will-change: transform, opacity;
   animation: material-reader-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 :global(:root .dialog-fade-leave-active .el-dialog.material-library-modal--book) {
+  will-change: transform, opacity;
   animation: material-reader-out 0.18s cubic-bezier(0.4, 0, 1, 1) both;
 }
 @keyframes material-reader-in {

@@ -46,7 +46,7 @@
   --mobile-accent-hover: #0958d9;
   --mobile-on-accent: #ffffff;
   --cinnabar: #c24938;
-  --topbar-bg: rgb(255 255 255 / 92%);
+  --topbar-bg: rgb(255 255 255 / 96%);
 
   /* 语义状态色 */
   --accent: #94641b;
@@ -140,7 +140,7 @@
   --el-disabled-bg-color: var(--bg-secondary);
   --el-disabled-text-color: #9ba5a1;
   --el-disabled-border-color: var(--line);
-  --el-overlay-color-lighter: rgb(18 26 23 / 36%);
+  --el-overlay-color-lighter: rgb(15 23 42 / 44%);
   --el-border-radius-base: 10px;
   --el-border-radius-small: 6px;
   --el-component-size: 40px;
@@ -181,7 +181,7 @@
   --mobile-accent-hover: #93c5fd;
   --mobile-on-accent: #09111f;
   --cinnabar: #e27866;
-  --topbar-bg: rgb(11 12 14 / 86%);
+  --topbar-bg: rgb(11 12 14 / 95%);
   --accent: #e5b567;
   --accent-soft: rgb(229 181 103 / 14%);
   --blue: #60a5fa;

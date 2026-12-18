@@ -316,24 +316,29 @@
       </article>
 
       <!-- 原版：连续上下滚动模式（虚拟按需渲染，接近浏览器原生 PDF 体验） -->
-      <div v-else-if="scrollMode" class="book-reader__continuous-stack">
+      <div
+        v-else-if="scrollMode"
+        class="book-reader__continuous-stack"
+        :class="{ 'is-scrolling': isScrolling }"
+        :style="continuousStackStyle"
+      >
         <div
           v-for="p in totalPages"
           :key="p"
           :ref="(el) => setContinuousPageRef(p, el as HTMLElement | null)"
+          v-memo="[Math.abs(p - pageNumber) <= 6, renderedContinuousPages.has(p), selectablePages.get(p)]"
           :data-page="p"
           class="book-reader__continuous-slot"
-          :style="continuousSlotStyle"
         >
           <canvas
-            v-if="Math.abs(p - pageNumber) <= 4"
+            v-if="Math.abs(p - pageNumber) <= 6"
             :ref="(el) => setContinuousCanvasRef(p, el as HTMLCanvasElement | null)"
             class="book-reader__page"
             role="img"
             :aria-label="`${title}，第 ${p} 页`"
           />
           <PdfTextLayer
-            v-if="!isScrolling && selectablePages.get(p)"
+            v-if="selectablePages.get(p)"
             :page="selectablePages.get(p)!.page"
             :scale="selectablePages.get(p)!.scale"
           />
@@ -475,6 +480,7 @@ let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let scrollRenderTimer: ReturnType<typeof setTimeout> | undefined
 let scrollIdleTimer: ReturnType<typeof setTimeout> | undefined
 let pageSideEffectTimer: ReturnType<typeof setTimeout> | undefined
+let idleTextTimers: ReturnType<typeof setTimeout>[] = []
 let scrollSyncFrame = 0
 let lastRenderedCenter = 0
 let programmaticScrollUntil = 0
@@ -501,11 +507,11 @@ const computeScale = (pageWidth: number, pageHeight: number) => {
   return baseScale * zoom.value
 }
 
-const continuousSlotStyle = computed(() => {
+const continuousStackStyle = computed(() => {
   const scale = computeScale(basePageSize.width, basePageSize.height)
   return {
-    width: `${Math.round(basePageSize.width * scale)}px`,
-    height: `${Math.round(basePageSize.height * scale)}px`
+    '--slot-w': `${Math.round(basePageSize.width * scale)}px`,
+    '--slot-h': `${Math.round(basePageSize.height * scale)}px`
   }
 })
 
@@ -724,6 +730,12 @@ const scrollToTextPage = async (targetPage: number) => {
   }
 }
 
+const clearIdleTextTimers = () => {
+  if (!idleTextTimers.length) return
+  for (const timer of idleTextTimers) clearTimeout(timer)
+  idleTextTimers = []
+}
+
 const cancelContinuousRenders = () => {
   ++continuousVersion
   lastRenderedCenter = 0
@@ -735,6 +747,7 @@ const cancelContinuousRenders = () => {
     clearTimeout(scrollIdleTimer)
     scrollIdleTimer = undefined
   }
+  clearIdleTextTimers()
   isScrolling.value = false
   for (const task of activeContinuousTasks.values()) task.cancel()
   activeContinuousTasks.clear()
@@ -744,20 +757,36 @@ const cancelContinuousRenders = () => {
     el.width = 0
     el.height = 0
   }
+  for (const slot of continuousSlotRefs.values()) {
+    slot.style.width = ''
+    slot.style.height = ''
+  }
 }
 
 const mountIdleTextLayers = (centerPage: number) => {
   const book = pdfDoc
   if (!book || loading.value || textMode.value || !scrollMode.value || disposed || isScrolling.value) return
+  clearIdleTextTimers()
   const version = continuousVersion
   for (const textPage of Array.from(selectablePages.keys())) {
     if (Math.abs(textPage - centerPage) > 1) {
       selectablePages.delete(textPage)
     }
   }
-  for (const nearPage of [centerPage, centerPage + 1, centerPage - 1]) {
-    if (nearPage < 1 || nearPage > book.numPages) continue
-    if (renderedContinuousPages.has(nearPage) && !selectablePages.has(nearPage)) {
+  const candidates = [centerPage, centerPage + 1, centerPage - 1].filter(
+    (p) => p >= 1 && p <= book.numPages && renderedContinuousPages.has(p) && !selectablePages.has(p)
+  )
+  // 停稳后分批错峰挂载文本选区层，避免同时测宽上百个字块抢占帧时间。
+  candidates.forEach((nearPage, index) => {
+    const timer = setTimeout(() => {
+      if (
+        version !== continuousVersion ||
+        disposed ||
+        isScrolling.value ||
+        book !== pdfDoc ||
+        Math.abs(nearPage - pageNumber.value) > 1
+      )
+        return
       void book
         .getPage(nearPage)
         .then((page) => {
@@ -773,8 +802,9 @@ const mountIdleTextLayers = (centerPage: number) => {
           selectablePages.set(nearPage, { page, scale: computeScale(base.width, base.height) })
         })
         .catch(() => {})
-    }
-  }
+    }, index * 65)
+    idleTextTimers.push(timer)
+  })
 }
 
 const scrollToContinuousPage = (targetPage: number, smooth = false) => {
@@ -792,45 +822,62 @@ const renderContinuousWindow = async (centerPage: number, centerOnly = false) =>
   const version = continuousVersion
   await nextTick()
   if (version !== continuousVersion || book !== pdfDoc || centerPage !== pageNumber.value || disposed) return
-  const keepMin = Math.max(1, centerPage - 4)
-  const keepMax = Math.min(book.numPages, centerPage + 4)
 
-  // 回收离当前视口较远的页面 Canvas，释放显存避免滚动变卡。
-  for (const existingPage of Array.from(renderedContinuousPages)) {
-    if (existingPage < keepMin || existingPage > keepMax) {
-      activeContinuousTasks.get(existingPage)?.cancel()
-      activeContinuousTasks.delete(existingPage)
-      renderedContinuousPages.delete(existingPage)
-      selectablePages.delete(existingPage)
-      const staleCanvas = continuousCanvasRefs.get(existingPage)
-      if (staleCanvas) {
-        staleCanvas.width = 0
-        staleCanvas.height = 0
+  // 仅在停稳后清理 ±6 页之外的画布，避免滚动过程中频繁拆删画布引发白屏或回流。
+  if (!centerOnly && !isScrolling.value) {
+    const keepMin = Math.max(1, centerPage - 6)
+    const keepMax = Math.min(book.numPages, centerPage + 6)
+    for (const existingPage of Array.from(renderedContinuousPages)) {
+      if (existingPage < keepMin || existingPage > keepMax) {
+        activeContinuousTasks.get(existingPage)?.cancel()
+        activeContinuousTasks.delete(existingPage)
+        renderedContinuousPages.delete(existingPage)
+        selectablePages.delete(existingPage)
+        const staleCanvas = continuousCanvasRefs.get(existingPage)
+        if (staleCanvas) {
+          staleCanvas.width = 0
+          staleCanvas.height = 0
+        }
       }
     }
   }
 
-  // 快速滚动中仅优先绘制当前正中这一页；停稳后再补邻页与懒加载文本选区层。
+  // 快速滚动中仅画当前页；停稳后预渲染前后邻页并让出帧控制权，用户重新滚动即刻让路。
   const renderOrder = (
-    centerOnly ? [centerPage] : [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2]
+    centerOnly
+      ? [centerPage]
+      : [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2, centerPage + 3, centerPage + 4]
   ).filter((p, idx, arr) => p >= 1 && p <= book.numPages && arr.indexOf(p) === idx)
 
   for (const p of renderOrder) {
-    if (version !== continuousVersion || disposed || book !== pdfDoc || centerPage !== pageNumber.value) return
+    if (
+      version !== continuousVersion ||
+      disposed ||
+      book !== pdfDoc ||
+      (!centerOnly && (centerPage !== pageNumber.value || isScrolling.value))
+    )
+      return
     if (renderedContinuousPages.has(p) || activeContinuousTasks.has(p)) continue
     const targetCanvas = continuousCanvasRefs.get(p)
     if (!targetCanvas) continue
     try {
       const page = await book.getPage(p)
-      if (version !== continuousVersion || disposed || book !== pdfDoc || targetCanvas !== continuousCanvasRefs.get(p)) return
+      if (
+        version !== continuousVersion ||
+        disposed ||
+        book !== pdfDoc ||
+        targetCanvas !== continuousCanvasRefs.get(p) ||
+        (!centerOnly && isScrolling.value)
+      )
+        return
       if (renderedContinuousPages.has(p) || activeContinuousTasks.has(p)) continue
       const base = page.getViewport({ scale: 1 })
       const scale = computeScale(base.width, base.height)
       const view = page.getViewport({ scale })
       const ratio = Math.min(
-        Math.max(window.devicePixelRatio || 1, 1.25),
-        1.75,
-        Math.sqrt(3200000 / Math.max(1, view.width * view.height))
+        Math.max(window.devicePixelRatio || 1, 1.15),
+        1.5,
+        Math.sqrt(2200000 / Math.max(1, view.width * view.height))
       )
       targetCanvas.width = Math.ceil(view.width * ratio)
       targetCanvas.height = Math.ceil(view.height * ratio)
@@ -838,10 +885,14 @@ const renderContinuousWindow = async (centerPage: number, centerOnly = false) =>
       targetCanvas.style.height = `${view.height}px`
       const slot = continuousSlotRefs.get(p)
       if (slot) {
-        const nextW = `${Math.round(view.width)}px`
-        const nextH = `${Math.round(view.height)}px`
-        if (slot.style.width !== nextW) slot.style.width = nextW
-        if (slot.style.height !== nextH) slot.style.height = nextH
+        const defaultW = Math.round(basePageSize.width * scale)
+        const defaultH = Math.round(basePageSize.height * scale)
+        const actualW = Math.round(view.width)
+        const actualH = Math.round(view.height)
+        if (Math.abs(actualW - defaultW) > 1 || Math.abs(actualH - defaultH) > 1) {
+          slot.style.width = `${actualW}px`
+          slot.style.height = `${actualH}px`
+        }
       }
       const task = page.render({
         canvas: targetCanvas,
@@ -853,10 +904,6 @@ const renderContinuousWindow = async (centerPage: number, centerOnly = false) =>
       if (activeContinuousTasks.get(p) === task) activeContinuousTasks.delete(p)
       if (version === continuousVersion && !disposed && targetCanvas === continuousCanvasRefs.get(p)) {
         renderedContinuousPages.add(p)
-        // 停稳态才挂载文本选区层，避免滚动中执行 PDF.js TextLayer.measureText 掉帧。
-        if (!isScrolling.value && Math.abs(p - centerPage) <= 1) {
-          selectablePages.set(p, { page, scale })
-        }
         // 让出一帧给主线程响应滚动与绘制，避免连续多页渲染把滚轮锁死。
         await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
       }
@@ -958,9 +1005,10 @@ const handleViewportScroll = () => {
       pageInput.value = String(bestPage)
     }
 
-    // 滚动期间暂停文本选区层挂载，停稳 280ms 后再懒加载邻页 Canvas 与当前页文本选区层。
+    // 滚动期间仅暂停命中与新建渲染，绝不销毁已建好的文本 DOM；停稳 220ms 后再懒加载邻页与选区层。
     if (!isScrolling.value) {
       isScrolling.value = true
+      clearIdleTextTimers()
     }
     if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
     const settledTarget = bestPage
@@ -971,7 +1019,7 @@ const handleViewportScroll = () => {
       const finalPage = pageNumber.value
       lastRenderedCenter = finalPage
       void renderContinuousWindow(finalPage, false)
-    }, 280)
+    }, 240)
 
     if (!renderedContinuousPages.has(settledTarget)) {
       if (scrollRenderTimer) clearTimeout(scrollRenderTimer)
@@ -980,7 +1028,7 @@ const handleViewportScroll = () => {
         if (disposed) return
         lastRenderedCenter = settledTarget
         void renderContinuousWindow(settledTarget, true)
-      }, 120)
+      }, 190)
     }
   })
 }
@@ -1422,6 +1470,7 @@ onBeforeUnmount(() => {
   if (resizeTimer) clearTimeout(resizeTimer)
   if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
   if (pageSideEffectTimer) clearTimeout(pageSideEffectTimer)
+  clearIdleTextTimers()
   if (scrollSyncFrame) window.cancelAnimationFrame(scrollSyncFrame)
   window.document.removeEventListener('pointerdown', handleDocumentPointerDown)
   observer?.disconnect()
@@ -1701,16 +1750,21 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 16px;
 }
+.book-reader__continuous-stack.is-scrolling :deep(.pdf-selectable-text) {
+  pointer-events: none;
+}
 .book-reader__continuous-slot {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
+  width: var(--slot-w);
+  height: var(--slot-h);
   background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
   border-radius: 2px;
-  box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
-  contain: layout style;
+  contain: layout paint style;
 }
 .book-reader__slot-placeholder {
   position: absolute;
@@ -1857,6 +1911,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 14px;
   flex: none;
+  contain: layout style;
   min-height: 28px;
   padding: 3px 12px max(3px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);

@@ -74,7 +74,7 @@ const STORAGE_KEY = 'learning-assistant-position'
 let verticalRatio = 0.72
 let pointer: { id: number; x: number; y: number; originX: number; originY: number } | null = null
 let bodyObserver: MutationObserver | null = null
-let overlayAttrObservers = new Map<HTMLElement, MutationObserver>()
+const overlayAttrObservers = new Map<HTMLElement, MutationObserver>()
 let resizeObserver: ResizeObserver | null = null
 let frame = 0
 
