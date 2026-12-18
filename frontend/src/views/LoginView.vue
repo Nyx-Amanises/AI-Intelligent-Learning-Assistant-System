@@ -8,7 +8,10 @@
             <span class="landing-brand__mark" aria-hidden="true">
               <img :src="xingyueMark" alt="" class="landing-brand__img" />
             </span>
-            <strong>{{ APP_NAME }}</strong>
+            <span class="landing-brand__info">
+              <strong>{{ APP_NAME }}</strong>
+              <small>你的AI智能学习助手</small>
+            </span>
           </RouterLink>
 
           <div class="landing-header__right">
@@ -333,6 +336,15 @@
                   <p v-if="emailLoginErrors.code" class="g-error" role="alert">{{ emailLoginErrors.code }}</p>
                 </div>
 
+                <div class="google-form-footer">
+                  <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('register')">
+                    创建账号
+                  </button>
+                  <button type="submit" class="google-primary-btn" :disabled="submitting">
+                    {{ submitting ? '登录中…' : '登录' }}
+                  </button>
+                </div>
+
                 <div class="oauth-divider"><span>或使用第三方账号继续</span></div>
                 <div class="oauth-buttons">
                   <button
@@ -352,15 +364,6 @@
                   >
                     <AppIcon name="github" :size="18" />
                     <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
-                  </button>
-                </div>
-
-                <div class="google-form-footer">
-                  <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('register')">
-                    创建账号
-                  </button>
-                  <button type="submit" class="google-primary-btn" :disabled="submitting">
-                    {{ submitting ? '登录中…' : '登录' }}
                   </button>
                 </div>
               </form>
@@ -421,6 +424,15 @@
                   <p v-else class="g-hint">验证通过后将自动生成账号并登录，后续可在个人中心查看账号与设置密码。</p>
                 </div>
 
+                <div class="google-form-footer">
+                  <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('login')">
+                    已有账号？直接登录
+                  </button>
+                  <button type="submit" class="google-primary-btn" :disabled="submitting">
+                    {{ submitting ? '注册中…' : '验证并注册' }}
+                  </button>
+                </div>
+
                 <div class="oauth-divider"><span>或使用第三方账号继续</span></div>
                 <div class="oauth-buttons">
                   <button
@@ -440,15 +452,6 @@
                   >
                     <AppIcon name="github" :size="18" />
                     <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
-                  </button>
-                </div>
-
-                <div class="google-form-footer">
-                  <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('login')">
-                    已有账号？直接登录
-                  </button>
-                  <button type="submit" class="google-primary-btn" :disabled="submitting">
-                    {{ submitting ? '注册中…' : '验证并注册' }}
                   </button>
                 </div>
               </form>
@@ -532,6 +535,20 @@
                 </button>
               </div>
 
+              <div class="google-form-footer">
+                <button
+                  type="button"
+                  class="google-text-btn"
+                  :disabled="submitting"
+                  @click="switchMode(isRegister ? 'login' : 'register')"
+                >
+                  {{ isRegister ? '已有账号？直接登录' : '创建账号' }}
+                </button>
+                <button type="submit" class="google-primary-btn" :disabled="submitting">
+                  {{ submitting ? (isRegister ? '创建中…' : '登录中…') : isRegister ? '注册' : '登录' }}
+                </button>
+              </div>
+
               <!-- 第三方快捷登录：Google & GitHub -->
               <div class="oauth-divider"><span>或使用第三方账号继续</span></div>
               <div class="oauth-buttons">
@@ -552,20 +569,6 @@
                 >
                   <AppIcon name="github" :size="18" />
                   <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
-                </button>
-              </div>
-
-              <div class="google-form-footer">
-                <button
-                  type="button"
-                  class="google-text-btn"
-                  :disabled="submitting"
-                  @click="switchMode(isRegister ? 'login' : 'register')"
-                >
-                  {{ isRegister ? '已有账号？直接登录' : '创建账号' }}
-                </button>
-                <button type="submit" class="google-primary-btn" :disabled="submitting">
-                  {{ submitting ? (isRegister ? '创建中…' : '登录中…') : isRegister ? '注册' : '登录' }}
                 </button>
               </div>
               </form>
@@ -1157,18 +1160,33 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   align-items: center;
   gap: 10px;
   color: var(--text);
+  text-decoration: none;
+}
+
+.landing-brand__info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.landing-brand__info strong {
   font-size: 18px;
   font-weight: 700;
-  text-decoration: none;
+  line-height: 1.2;
+}
+
+.landing-brand__info small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
 }
 
 .landing-brand__mark {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  overflow: hidden;
+  width: 46px;
+  height: 46px;
   background: transparent;
 }
 .landing-brand__img,
@@ -1176,8 +1194,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
-  border-radius: inherit;
+  object-fit: contain;
 }
 
 .landing-header__right {
@@ -1566,10 +1583,8 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 .google-mark {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  overflow: hidden;
+  width: 58px;
+  height: 58px;
   background: transparent;
 }
 

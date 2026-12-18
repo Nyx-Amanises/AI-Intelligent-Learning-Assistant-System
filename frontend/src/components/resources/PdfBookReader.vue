@@ -333,7 +333,7 @@
             :aria-label="`${title}，第 ${p} 页`"
           />
           <PdfTextLayer
-            v-if="selectablePages.get(p)"
+            v-if="!isScrolling && selectablePages.get(p)"
             :page="selectablePages.get(p)!.page"
             :scale="selectablePages.get(p)!.scale"
           />
@@ -473,9 +473,12 @@ let bookRequest: AbortController | undefined
 let observer: ResizeObserver | undefined
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let scrollRenderTimer: ReturnType<typeof setTimeout> | undefined
+let scrollIdleTimer: ReturnType<typeof setTimeout> | undefined
+let pageSideEffectTimer: ReturnType<typeof setTimeout> | undefined
 let scrollSyncFrame = 0
 let lastRenderedCenter = 0
 let programmaticScrollUntil = 0
+const isScrolling = ref(false)
 let loadVersion = 0
 let renderVersion = 0
 let continuousVersion = 0
@@ -728,6 +731,11 @@ const cancelContinuousRenders = () => {
     clearTimeout(scrollRenderTimer)
     scrollRenderTimer = undefined
   }
+  if (scrollIdleTimer) {
+    clearTimeout(scrollIdleTimer)
+    scrollIdleTimer = undefined
+  }
+  isScrolling.value = false
   for (const task of activeContinuousTasks.values()) task.cancel()
   activeContinuousTasks.clear()
   renderedContinuousPages.clear()
@@ -735,6 +743,37 @@ const cancelContinuousRenders = () => {
   for (const el of continuousCanvasRefs.values()) {
     el.width = 0
     el.height = 0
+  }
+}
+
+const mountIdleTextLayers = (centerPage: number) => {
+  const book = pdfDoc
+  if (!book || loading.value || textMode.value || !scrollMode.value || disposed || isScrolling.value) return
+  const version = continuousVersion
+  for (const textPage of Array.from(selectablePages.keys())) {
+    if (Math.abs(textPage - centerPage) > 1) {
+      selectablePages.delete(textPage)
+    }
+  }
+  for (const nearPage of [centerPage, centerPage + 1, centerPage - 1]) {
+    if (nearPage < 1 || nearPage > book.numPages) continue
+    if (renderedContinuousPages.has(nearPage) && !selectablePages.has(nearPage)) {
+      void book
+        .getPage(nearPage)
+        .then((page) => {
+          if (
+            version !== continuousVersion ||
+            disposed ||
+            isScrolling.value ||
+            book !== pdfDoc ||
+            Math.abs(nearPage - pageNumber.value) > 1
+          )
+            return
+          const base = page.getViewport({ scale: 1 })
+          selectablePages.set(nearPage, { page, scale: computeScale(base.width, base.height) })
+        })
+        .catch(() => {})
+    }
   }
 }
 
@@ -747,7 +786,7 @@ const scrollToContinuousPage = (targetPage: number, smooth = false) => {
   container.scrollTo({ top: targetTop, behavior: smooth ? 'smooth' : 'auto' })
 }
 
-const renderContinuousWindow = async (centerPage: number) => {
+const renderContinuousWindow = async (centerPage: number, centerOnly = false) => {
   const book = pdfDoc
   if (!book || loading.value || textMode.value || !scrollMode.value || disposed) return
   const version = continuousVersion
@@ -771,30 +810,10 @@ const renderContinuousWindow = async (centerPage: number) => {
     }
   }
 
-  // 清理非紧邻页的文本选区层，确保当前页与上下各 1 页随时可划词，同时保持轻量化 DOM。
-  for (const textPage of Array.from(selectablePages.keys())) {
-    if (Math.abs(textPage - centerPage) > 1) {
-      selectablePages.delete(textPage)
-    }
-  }
-  for (const nearPage of [centerPage, centerPage + 1, centerPage - 1]) {
-    if (nearPage < 1 || nearPage > book.numPages) continue
-    if (renderedContinuousPages.has(nearPage) && !selectablePages.has(nearPage)) {
-      void book
-        .getPage(nearPage)
-        .then((page) => {
-          if (version !== continuousVersion || disposed || book !== pdfDoc || Math.abs(nearPage - pageNumber.value) > 1) return
-          const base = page.getViewport({ scale: 1 })
-          selectablePages.set(nearPage, { page, scale: computeScale(base.width, base.height) })
-        })
-        .catch(() => {})
-    }
-  }
-
-  // 优先渲染当前页，然后预渲染相邻上下两页。
-  const renderOrder = [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2].filter(
-    (p, idx, arr) => p >= 1 && p <= book.numPages && arr.indexOf(p) === idx
-  )
+  // 快速滚动中仅优先绘制当前正中这一页；停稳后再补邻页与懒加载文本选区层。
+  const renderOrder = (
+    centerOnly ? [centerPage] : [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2]
+  ).filter((p, idx, arr) => p >= 1 && p <= book.numPages && arr.indexOf(p) === idx)
 
   for (const p of renderOrder) {
     if (version !== continuousVersion || disposed || book !== pdfDoc || centerPage !== pageNumber.value) return
@@ -834,8 +853,8 @@ const renderContinuousWindow = async (centerPage: number) => {
       if (activeContinuousTasks.get(p) === task) activeContinuousTasks.delete(p)
       if (version === continuousVersion && !disposed && targetCanvas === continuousCanvasRefs.get(p)) {
         renderedContinuousPages.add(p)
-        // 只为当前页与紧邻上下各 1 页挂载 DOM 文本选区层，减少大量 span 对滚动帧率的影响。
-        if (Math.abs(p - centerPage) <= 1) {
+        // 停稳态才挂载文本选区层，避免滚动中执行 PDF.js TextLayer.measureText 掉帧。
+        if (!isScrolling.value && Math.abs(p - centerPage) <= 1) {
           selectablePages.set(p, { page, scale })
         }
         // 让出一帧给主线程响应滚动与绘制，避免连续多页渲染把滚轮锁死。
@@ -847,6 +866,9 @@ const renderContinuousWindow = async (centerPage: number) => {
         // 单页偶发失败不中断其他页面滚动阅读。
       }
     }
+  }
+  if (!isScrolling.value && !centerOnly) {
+    mountIdleTextLayers(centerPage)
   }
 }
 
@@ -934,16 +956,31 @@ const handleViewportScroll = () => {
     if (bestPage !== pageNumber.value) {
       pageNumber.value = bestPage
       pageInput.value = String(bestPage)
-      saveReadingPosition(bestPage)
     }
-    if (lastRenderedCenter !== bestPage || !renderedContinuousPages.has(bestPage)) {
+
+    // 滚动期间暂停文本选区层挂载，停稳 280ms 后再懒加载邻页 Canvas 与当前页文本选区层。
+    if (!isScrolling.value) {
+      isScrolling.value = true
+    }
+    if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
+    const settledTarget = bestPage
+    scrollIdleTimer = setTimeout(() => {
+      scrollIdleTimer = undefined
+      if (disposed) return
+      isScrolling.value = false
+      const finalPage = pageNumber.value
+      lastRenderedCenter = finalPage
+      void renderContinuousWindow(finalPage, false)
+    }, 280)
+
+    if (!renderedContinuousPages.has(settledTarget)) {
       if (scrollRenderTimer) clearTimeout(scrollRenderTimer)
-      const targetPage = bestPage
       scrollRenderTimer = setTimeout(() => {
         scrollRenderTimer = undefined
-        lastRenderedCenter = targetPage
-        void renderContinuousWindow(targetPage)
-      }, renderedContinuousPages.has(targetPage) ? 90 : 30)
+        if (disposed) return
+        lastRenderedCenter = settledTarget
+        void renderContinuousWindow(settledTarget, true)
+      }, 120)
     }
   })
 }
@@ -1189,7 +1226,8 @@ const loadBook = async (usePageIndex = true) => {
     await loadingTask?.destroy()
     const pdf = await import('pdfjs-dist')
     if (version !== loadVersion || disposed) return
-    if (!/^\/open-books\/[a-z0-9-]+\/book\.pdf$/.test(props.url)) throw new Error('Invalid document path')
+    if (!/^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/book\.pdf$/.test(props.url))
+      throw new Error('Invalid document path')
     pdf.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
     const fallback = () => {
       if (version === loadVersion && !disposed) void loadBook(false)
@@ -1272,14 +1310,23 @@ const handleDocumentPointerDown = (event: PointerEvent) => {
 }
 
 watch(pageNumber, (value) => {
-  emit('pageChange', value)
   pageInput.value = String(value)
-  if (pdfDoc && !loading.value) saveReadingPosition(value)
   if (!scrollMode.value) {
+    emit('pageChange', value)
+    if (pdfDoc && !loading.value) saveReadingPosition(value)
     readingBlocks.value = []
     viewport.value?.scrollTo(0, 0)
     void renderActiveView()
+    return
   }
+  // 连续滚动模式将 emit('pageChange') 与 localStorage 持久化合并到停稳后执行，避免每切一页触发父组件联动刷新。
+  if (pageSideEffectTimer) clearTimeout(pageSideEffectTimer)
+  pageSideEffectTimer = setTimeout(() => {
+    pageSideEffectTimer = undefined
+    if (disposed) return
+    emit('pageChange', pageNumber.value)
+    if (pdfDoc && !loading.value) saveReadingPosition(pageNumber.value)
+  }, 260)
 })
 
 watch([textMode, scrollMode], () => {
@@ -1373,6 +1420,8 @@ onBeforeUnmount(() => {
   ++loadVersion
   ++renderVersion
   if (resizeTimer) clearTimeout(resizeTimer)
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
+  if (pageSideEffectTimer) clearTimeout(pageSideEffectTimer)
   if (scrollSyncFrame) window.cancelAnimationFrame(scrollSyncFrame)
   window.document.removeEventListener('pointerdown', handleDocumentPointerDown)
   observer?.disconnect()
@@ -1661,8 +1710,7 @@ onBeforeUnmount(() => {
   background: #ffffff;
   border-radius: 2px;
   box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
-  contain: layout paint style;
-  content-visibility: auto;
+  contain: layout style;
 }
 .book-reader__slot-placeholder {
   position: absolute;
@@ -1684,7 +1732,6 @@ onBeforeUnmount(() => {
   margin: 0 auto;
   background: #ffffff;
   box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
-  transform: translateZ(0);
 }
 .book-reader__continuous-slot .book-reader__page {
   box-shadow: none;

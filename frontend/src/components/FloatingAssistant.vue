@@ -1,17 +1,20 @@
 <template>
   <Teleport :to="portalTarget">
     <button
-      v-show="!launcherHidden && (docked || !collapsed)"
+      v-show="!launcherHidden"
       ref="buttonRef"
       type="button"
       class="floating-assistant"
       :class="{
         'floating-assistant--dragging': dragging,
         'floating-assistant--in-dialog': inDialog,
-        'floating-assistant--docked': docked
+        'floating-assistant--docked': docked,
+        'floating-assistant--tucked': !docked && tucked && !dragging,
+        'floating-assistant--left': !docked && currentSide === 'left',
+        'floating-assistant--right': !docked && currentSide === 'right'
       }"
       :style="{
-        transform: docked ? 'none' : `translate3d(${position.x}px, ${position.y}px, 0)`,
+        transform: docked ? 'none' : `translate3d(${renderX}px, ${position.y}px, 0)`,
         zIndex: docked ? undefined : floatingZIndex,
         '--assistant-width': `${docked ? 34 : WIDTH}px`,
         '--assistant-height': `${docked ? 34 : HEIGHT}px`
@@ -21,68 +24,18 @@
       aria-controls="global-assistant-panel"
       :aria-expanded="open"
       :disabled="launcherHidden"
-      :title="docked ? `打开${ASSISTANT_NAME}` : `打开${ASSISTANT_NAME} · 拖动可调整位置，方向键可移动`"
+      :title="docked ? `打开${ASSISTANT_NAME}` : `打开${ASSISTANT_NAME} · 拖到屏幕边缘可自动半隐藏`"
       @pointerdown="startDrag"
       @pointermove="moveDrag"
       @pointerup="endDrag"
       @pointercancel="cancelDrag"
       @lostpointercapture="cancelDrag"
+      @pointerenter="hovering = true"
+      @pointerleave="hovering = false"
       @click="handleClick"
       @keydown="handleKeydown"
     >
       <AppIcon name="assistant" :size="docked ? 20 : 25" />
-    </button>
-
-    <button
-      v-if="!docked && !collapsed && !launcherHidden && !dragging"
-      type="button"
-      class="floating-assistant__collapse"
-      :style="collapseBtnStyle"
-      :aria-label="`收起${ASSISTANT_NAME}悬浮球`"
-      title="收起到屏幕边缘"
-      @click.stop="collapseBall"
-    >
-      <svg
-        width="11"
-        height="11"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.4"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path v-if="currentSide === 'right'" d="m9 6 6 6-6 6" />
-        <path v-else d="m15 6-6 6 6 6" />
-      </svg>
-    </button>
-
-    <button
-      v-if="!docked && collapsed && !launcherHidden"
-      ref="collapsedRef"
-      type="button"
-      class="floating-assistant-edge"
-      :class="`floating-assistant-edge--${currentSide}`"
-      :style="edgeStyle"
-      :aria-label="`展开${ASSISTANT_NAME}悬浮球`"
-      :title="`展开${ASSISTANT_NAME}`"
-      @click="expandBall"
-    >
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path v-if="currentSide === 'right'" d="m15 6-6 6 6 6" />
-        <path v-else d="m9 6 6 6-6 6" />
-      </svg>
     </button>
   </Teleport>
 </template>
@@ -96,7 +49,6 @@ import { isSurfaceVisible as isVisible, topVisibleDialog } from '@/utils/dialogS
 const props = defineProps<{ open: boolean; suppressed?: boolean }>()
 const emit = defineEmits<{ (event: 'open'): void }>()
 const buttonRef = ref<HTMLButtonElement | null>(null)
-const collapsedRef = ref<HTMLButtonElement | null>(null)
 const portalTarget = shallowRef<string | HTMLElement>('body')
 const inDialog = computed(() => portalTarget.value !== 'body')
 const docked = computed(
@@ -110,55 +62,40 @@ const launcherHidden = computed(
   () => props.open || props.suppressed || confirmationOpen.value || searchSurfaceOpen.value
 )
 const dragging = ref(false)
-const collapsed = ref(false)
+const hovering = ref(false)
+const tucked = ref(false)
 const currentSide = ref<'left' | 'right'>('right')
 const position = reactive({ x: 0, y: 0 })
 const WIDTH = 48
 const HEIGHT = 48
 const GAP = 14
+const TUCK_OFFSET = 22
 const STORAGE_KEY = 'learning-assistant-position'
 let verticalRatio = 0.72
 let pointer: { id: number; x: number; y: number; originX: number; originY: number } | null = null
-let observer: MutationObserver | null = null
+let bodyObserver: MutationObserver | null = null
+let overlayAttrObservers = new Map<HTMLElement, MutationObserver>()
 let resizeObserver: ResizeObserver | null = null
 let frame = 0
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
 
-const edgeStyle = computed(() => ({
-  zIndex: floatingZIndex.value,
-  top: `${Math.round(position.y + 4)}px`
-}))
-
-const collapseBtnStyle = computed(() => {
-  const offsetX = currentSide.value === 'right' ? position.x + WIDTH - 14 : position.x - 6
-  const offsetY = position.y - 6
-  return {
-    transform: `translate3d(${offsetX}px, ${offsetY}px, 0)`,
-    zIndex: floatingZIndex.value + 1
-  }
+// 当处于自动贴边半隐藏且未悬停/拖动时，平滑半露在屏幕边缘；悬停或点击自动滑出。
+const renderX = computed(() => {
+  if (docked.value || dragging.value || !tucked.value || hovering.value) return position.x
+  const box = bounds()
+  return currentSide.value === 'right' ? box.maxX + GAP + TUCK_OFFSET : box.minX - GAP - TUCK_OFFSET
 })
 
 function persistPrefs() {
   try {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ side: currentSide.value, verticalRatio, collapsed: collapsed.value })
+      JSON.stringify({ side: currentSide.value, verticalRatio, tucked: tucked.value })
     )
   } catch {
     // 无存储权限时忽略
   }
-}
-
-function collapseBall() {
-  collapsed.value = true
-  persistPrefs()
-}
-
-function expandBall() {
-  collapsed.value = false
-  persistPrefs()
-  snapToEdge()
 }
 
 function bounds() {
@@ -200,17 +137,45 @@ function snapToEdge() {
   position.y = box.minY + (box.maxY - box.minY) * verticalRatio
 }
 
-function savePosition() {
+function savePosition(shouldTuck?: boolean) {
   if (docked.value) return
   const box = bounds()
   currentSide.value = position.x < (box.minX + box.maxX) / 2 ? 'left' : 'right'
   verticalRatio = box.maxY > box.minY ? clamp((position.y - box.minY) / (box.maxY - box.minY), 0, 1) : 0.72
+  if (typeof shouldTuck === 'boolean') tucked.value = shouldTuck
   snapToEdge()
   persistPrefs()
 }
 
+function syncOverlayAttrObservers() {
+  const activeOverlays = new Set<HTMLElement>()
+  for (const child of Array.from(document.body.children)) {
+    if (
+      child instanceof HTMLElement &&
+      (child.classList.contains('el-overlay') ||
+        child.classList.contains('el-dialog') ||
+        child.classList.contains('el-drawer') ||
+        child.classList.contains('note-workspace-layer'))
+    ) {
+      activeOverlays.add(child)
+      if (!overlayAttrObservers.has(child)) {
+        const attrObs = new MutationObserver(() => scheduleSync())
+        attrObs.observe(child, { attributes: true, attributeFilter: ['style', 'class'] })
+        overlayAttrObservers.set(child, attrObs)
+      }
+    }
+  }
+  for (const [el, obs] of overlayAttrObservers.entries()) {
+    if (!activeOverlays.has(el)) {
+      obs.disconnect()
+      overlayAttrObservers.delete(el)
+    }
+  }
+}
+
 async function syncSurface() {
   frame = 0
+  syncOverlayAttrObservers()
   confirmationOpen.value = Array.from(document.querySelectorAll<HTMLElement>('.el-message-box')).some(isVisible)
   searchSurfaceOpen.value = Array.from(
     document.querySelectorAll<HTMLElement>('.workspace-search-overlay, .el-dialog.search-palette')
@@ -220,7 +185,6 @@ async function syncSurface() {
     return
   }
   const { element: topDialog, zIndex: topZ } = topVisibleDialog()
-  // 同时兼顾全屏笔记工作台层级，确保打开笔记时悬浮球始终可点击
   let maxLayer = topZ
   for (const el of document.querySelectorAll<HTMLElement>('.note-modal-overlay, .note-workspace-layer')) {
     if (!isVisible(el)) continue
@@ -267,7 +231,7 @@ function moveDrag(event: PointerEvent) {
   if (!dragging.value && Math.hypot(deltaX, deltaY) < 8) return
   dragging.value = true
   const box = bounds()
-  position.x = clamp(pointer.originX + deltaX, box.minX, box.maxX)
+  position.x = clamp(pointer.originX + deltaX, box.minX - GAP, box.maxX + GAP)
   position.y = clamp(pointer.originY + deltaY, box.minY, box.maxY)
 }
 
@@ -278,12 +242,21 @@ function endDrag(event: PointerEvent) {
   }
   if (!pointer || pointer.id !== event.pointerId) return
   const moved = dragging.value || Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= 8
+  const finalX = position.x
   pointer = null
   dragging.value = false
   if (buttonRef.value?.hasPointerCapture(event.pointerId)) buttonRef.value.releasePointerCapture(event.pointerId)
   if (moved) {
-    savePosition()
+    const box = bounds()
+    // 拖至紧贴屏幕边缘（超出正常留白线）松手时自动半隐藏收起；拖回屏幕内侧时自动恢复完全展开。
+    const nearRightEdge = finalX >= box.maxX + 2
+    const nearLeftEdge = finalX <= box.minX - 2
+    savePosition(nearRightEdge || nearLeftEdge)
   } else {
+    if (tucked.value) {
+      tucked.value = false
+      persistPrefs()
+    }
     buttonRef.value?.focus({ preventScroll: true })
     emit('open')
   }
@@ -314,7 +287,7 @@ function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'ArrowRight') position.x = box.maxX
   if (event.key === 'ArrowUp') position.y = clamp(position.y - 32, box.minY, box.maxY)
   if (event.key === 'ArrowDown') position.y = clamp(position.y + 32, box.minY, box.maxY)
-  savePosition()
+  savePosition(false)
 }
 
 watch(
@@ -331,29 +304,27 @@ onMounted(() => {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
     if (saved?.side === 'left' || saved?.side === 'right') currentSide.value = saved.side
     if (Number.isFinite(saved?.verticalRatio)) verticalRatio = clamp(saved.verticalRatio, 0, 1)
-    if (typeof saved?.collapsed === 'boolean') collapsed.value = saved.collapsed
+    if (typeof saved?.tucked === 'boolean') tucked.value = saved.tucked
   } catch {
     // 旧的偏好不可读时使用默认停靠位置。
   }
   resizeObserver = new ResizeObserver(scheduleSync)
-  observer = new MutationObserver((records) => {
+  // 只监听 document.body 直接子节点的弹窗挂卸，不再全树 subtree 监听，彻底消除阅读器滚动时的上千次无效回调。
+  bodyObserver = new MutationObserver((records) => {
     if (
       records.some(
         (record) =>
           !(record.target instanceof Element) ||
-          !record.target.closest('.floating-assistant, .floating-assistant__collapse, .floating-assistant-edge, .assistant-overlay')
+          !record.target.closest('.floating-assistant, .assistant-overlay, .book-reader')
       )
-    )
+    ) {
       scheduleSync()
+    }
   })
-  observer.observe(document.body, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: ['style', 'class']
+  bodyObserver.observe(document.body, {
+    childList: true
   })
   window.addEventListener('resize', scheduleSync)
-  window.addEventListener('scroll', scheduleSync, { passive: true })
   document.addEventListener('transitionend', scheduleSync)
   window.visualViewport?.addEventListener('resize', scheduleSync)
   window.visualViewport?.addEventListener('scroll', scheduleSync)
@@ -361,11 +332,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  observer?.disconnect()
+  bodyObserver?.disconnect()
+  for (const obs of overlayAttrObservers.values()) obs.disconnect()
+  overlayAttrObservers.clear()
   resizeObserver?.disconnect()
   window.cancelAnimationFrame(frame)
   window.removeEventListener('resize', scheduleSync)
-  window.removeEventListener('scroll', scheduleSync)
   document.removeEventListener('transitionend', scheduleSync)
   window.visualViewport?.removeEventListener('resize', scheduleSync)
   window.visualViewport?.removeEventListener('scroll', scheduleSync)
@@ -404,9 +376,18 @@ defineExpose({ buttonRef })
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition:
-    transform 180ms var(--ease-out),
+    transform 220ms var(--ease-out),
     box-shadow 180ms ease,
+    opacity 180ms ease,
     background-color 160ms ease;
+}
+
+.floating-assistant--tucked {
+  opacity: 0.62;
+}
+
+.floating-assistant--tucked:hover {
+  opacity: 1;
 }
 
 .floating-assistant--in-dialog {
@@ -444,91 +425,13 @@ defineExpose({ buttonRef })
   box-shadow: var(--shadow-lg);
 }
 
-.floating-assistant:focus-visible,
-.floating-assistant-edge:focus-visible,
-.floating-assistant__collapse:focus-visible {
+.floating-assistant:focus-visible {
   outline: 2px solid var(--assistant-ink);
   outline-offset: 2px;
 }
 
-.floating-assistant__collapse {
-  position: fixed;
-  top: 0;
-  left: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--panel);
-  color: var(--muted);
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-  opacity: 0.72;
-  transition:
-    opacity 160ms ease,
-    color 150ms ease,
-    background-color 150ms ease;
-}
-
-.floating-assistant:hover + .floating-assistant__collapse,
-.floating-assistant__collapse:hover,
-.floating-assistant__collapse:focus-visible {
-  opacity: 1;
-}
-
-.floating-assistant__collapse:hover {
-  background: var(--bg-secondary);
-  color: var(--text);
-}
-
-.floating-assistant-edge {
-  position: fixed;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
-  color: var(--nav-active, #1677ff);
-  box-shadow: var(--shadow-md);
-  cursor: pointer;
-  transition:
-    width 160ms var(--ease-out),
-    background-color 150ms ease;
-}
-
-.floating-assistant-edge--right {
-  right: 0;
-  border-right: 0;
-  border-radius: 12px 0 0 12px;
-}
-
-.floating-assistant-edge--left {
-  left: var(--shell-sidebar-width, 82px);
-  border-left: 0;
-  border-radius: 0 12px 12px 0;
-}
-
-.floating-assistant-edge:hover {
-  width: 28px;
-  background: var(--nav-active-soft, #eef5ff);
-}
-
-@media (max-width: 760px) {
-  .floating-assistant-edge--left {
-    left: 0;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .floating-assistant,
-  .floating-assistant-edge {
+  .floating-assistant {
     transition: none;
   }
 }

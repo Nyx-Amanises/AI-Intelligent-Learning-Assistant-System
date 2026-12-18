@@ -22,6 +22,7 @@
         :class="{
           'assistant-overlay--short': viewport.height < 540,
           'assistant-overlay--maximized': panelMaximized,
+          'assistant-overlay--workspace': workspaceDocked,
           'assistant-overlay--reader': readerHost
         }"
         :style="overlayStyle"
@@ -132,6 +133,7 @@
                 :mobile-sidebar-open="mobileSidebarOpen"
                 :draggable="!isCompactLayout && !panelMaximized"
                 :maximized="panelMaximized"
+                :workspace-mode="workspaceDocked"
                 @open-menu="openMobileSidebar"
                 @expand-sidebar="desktopSidebarCollapsed = false"
                 @search-sessions="handleExpandAndSearch"
@@ -209,6 +211,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, useZIndex } from 'element-plus'
 import AssistantFocusTrap from 'element-plus/es/components/focus-trap/index.mjs'
 import { getAiConfigApi } from '@/api/modules/ai'
@@ -244,6 +247,7 @@ const emit = defineEmits<{
 }>()
 
 const userStore = useUserStore()
+const route = useRoute()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -283,6 +287,8 @@ const panelSize = reactive<{ width: number | null; height: number | null }>({ wi
 const panelDragging = ref(false)
 const panelResizing = ref(false)
 const panelMaximized = ref(false)
+/** 从左侧导航栏进入的全屏 AI 工作台模式：保留左侧 82px 导航栏且禁止缩小窗口。 */
+const workspaceDocked = ref(false)
 const PANEL_MIN_WIDTH = 560
 const PANEL_MIN_HEIGHT = 440
 const PANEL_PAD = 16
@@ -298,13 +304,25 @@ let panelResizeOrigin: {
   originX: number
   originY: number
 } | null = null
-const overlayStyle = computed(() => ({
-  zIndex: overlayZIndex.value,
-  top: `${viewport.top}px`,
-  left: `${viewport.left}px`,
-  width: `${viewport.width}px`,
-  height: `${viewport.height}px`
-}))
+const overlayStyle = computed(() => {
+  if (workspaceDocked.value && !isCompactLayout.value) {
+    const sidebarWidth = document.querySelector<HTMLElement>('.workspace-sidebar')?.getBoundingClientRect().width || 82
+    return {
+      zIndex: 42,
+      top: `${viewport.top}px`,
+      left: `${viewport.left + sidebarWidth}px`,
+      width: `${Math.max(0, viewport.width - sidebarWidth)}px`,
+      height: `${viewport.height}px`
+    }
+  }
+  return {
+    zIndex: overlayZIndex.value,
+    top: `${viewport.top}px`,
+    left: `${viewport.left}px`,
+    width: `${viewport.width}px`,
+    height: `${viewport.height}px`
+  }
+})
 const panelStyle = computed(() => {
   if (isCompactLayout.value || panelMaximized.value) return undefined
   const style: Record<string, string> = {}
@@ -507,7 +525,7 @@ const {
   launcherRef: focusLauncherRef,
   mobileMenuRef,
   externalFocusTrap: true,
-  isModal: () => !readerHost.value,
+  isModal: () => !readerHost.value && !workspaceDocked.value,
   onOpen: () => {
     const requestedMax = pendingOpenMaximized
     pendingOpenMaximized = null
@@ -520,8 +538,14 @@ const {
       panelMaximized.value = false
     }
     readerHost.value = reader
-    if (!reader && requestedMax !== null) {
-      panelMaximized.value = requestedMax
+    if (requestedMax === true && !reader) {
+      workspaceDocked.value = true
+      panelMaximized.value = true
+    } else {
+      workspaceDocked.value = false
+      if (!reader && requestedMax !== null) {
+        panelMaximized.value = requestedMax
+      }
     }
     if (reader) {
       readerSidebarCollapsed.value = true
@@ -552,14 +576,25 @@ const {
   }
 })
 
-const trapPanelFocus = computed(() => !readerHost.value || panelMaximized.value || mobileSidebarOpen.value)
+const trapPanelFocus = computed(
+  () => (!readerHost.value && !workspaceDocked.value) || mobileSidebarOpen.value
+)
 watch(visible, (open) => {
   if (open) return
+  workspaceDocked.value = false
   readerObserver?.disconnect()
   readerObserver = undefined
   stopPanelDrag()
   stopPanelResize()
 })
+watch(
+  () => route?.fullPath,
+  (nextPath, prevPath) => {
+    if (prevPath && nextPath !== prevPath && visible.value && workspaceDocked.value) {
+      closePanel()
+    }
+  }
+)
 
 const {
   sessionPage,
@@ -724,6 +759,16 @@ const openingPractice = ref(false)
 let pendingOpenMaximized: boolean | null = null
 
 const openWithMode = (maximized: boolean) => {
+  if (visible.value) {
+    if (maximized && !readerHost.value) {
+      workspaceDocked.value = true
+      panelMaximized.value = true
+    } else if (!maximized) {
+      workspaceDocked.value = false
+      panelMaximized.value = false
+    }
+    return
+  }
   pendingOpenMaximized = maximized
   openPanel()
 }
@@ -888,10 +933,17 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt })
 .assistant-overlay.assistant-overlay--maximized {
   padding: 0;
 }
+.assistant-overlay.assistant-overlay--workspace {
+  background: var(--panel);
+}
 .assistant-panel.assistant-panel--maximized {
   width: 100%;
   height: 100%;
   border-radius: 0;
+}
+.assistant-overlay--workspace .assistant-panel {
+  border: 0;
+  box-shadow: none;
 }
 .assistant-panel--dragging {
   transition: none !important;

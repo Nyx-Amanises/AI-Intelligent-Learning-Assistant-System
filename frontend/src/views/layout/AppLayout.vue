@@ -14,7 +14,10 @@
     />
     <a class="skip-to-content" href="#workspace-content">跳到主要内容</a>
 
-    <WorkspaceSidebar @open-assistant="openAssistant({ fullscreen: true })" />
+    <WorkspaceSidebar
+      :assistant-active="assistantVisible && assistantWorkspaceOpen"
+      @open-assistant="openAssistant({ fullscreen: true })"
+    />
 
     <div class="learning-shell__main">
       <WorkspaceTopbar :scrolled="scrolled" @search="searchVisible = true" />
@@ -88,6 +91,7 @@ const pageProgress = usePageProgress()
 const router = useRouter()
 const route = useRoute()
 const assistantVisible = ref(false)
+const assistantWorkspaceOpen = ref(false)
 const assistantDrawerRef = ref<InstanceType<typeof AssistantDrawer> | null>(null)
 const floatingAssistantRef = ref<InstanceType<typeof FloatingAssistant> | null>(null)
 const searchVisible = ref(false)
@@ -114,8 +118,13 @@ function openAssistant(request?: { practiceSessionId?: number; prompt?: string; 
     return
   }
   const fullscreen = Boolean(request && 'fullscreen' in request && request.fullscreen)
+  assistantWorkspaceOpen.value = fullscreen
   assistantDrawerRef.value?.openWithMode(fullscreen)
 }
+
+watch(assistantVisible, (open) => {
+  if (!open) assistantWorkspaceOpen.value = false
+})
 
 function handleShortcut(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !assistantVisible.value) {

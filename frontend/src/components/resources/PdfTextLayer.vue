@@ -108,17 +108,11 @@ onBeforeUnmount(() => {
   overflow: clip;
   text-align: initial;
   line-height: 1;
-  opacity: 0.28;
-  mix-blend-mode: multiply;
   -webkit-text-size-adjust: none;
   text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
   user-select: text;
-}
-:global(html[data-theme='dark'] .pdf-selectable-text) {
-  opacity: 0.36;
-  mix-blend-mode: screen;
 }
 .pdf-selectable-text :deep(:is(span, br)) {
   position: absolute;
@@ -156,12 +150,14 @@ onBeforeUnmount(() => {
   top: 0;
   z-index: 0;
 }
-/* 在整层 opacity 合成组内使用 100% 不透明纯蓝选区：
-   重叠 span 不再产生双重透明度叠深色条，且文字保持透明不出现重影。 */
+/* 去掉整层 mix-blend-mode 合成，直接用半透明选区高亮，保持文字透明且零混合开销。 */
 .pdf-selectable-text :deep(::selection) {
   color: transparent;
   -webkit-text-fill-color: transparent;
-  background: rgb(37 118 255);
+  background: rgb(37 118 255 / 28%);
+}
+:global(html[data-theme='dark'] .pdf-selectable-text ::selection) {
+  background: rgb(96 165 250 / 34%);
 }
 .pdf-selectable-text :deep(br::selection) {
   color: transparent;

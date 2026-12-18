@@ -25,16 +25,15 @@ withDefaults(defineProps<{ variant?: 'horizontal' | 'mark' }>(), {
 
 .brand-logo__img {
   display: block;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  object-fit: cover;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
   flex-shrink: 0;
 }
 
 .brand-logo--mark .brand-logo__img {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
 }
 
 .brand-logo__text {

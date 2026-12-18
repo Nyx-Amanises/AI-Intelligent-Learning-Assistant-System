@@ -14,6 +14,7 @@
             v-if="entry.action === 'assistant'"
             type="button"
             class="rail__item"
+            :class="{ 'is-active': assistantActive }"
             :aria-label="`打开${ASSISTANT_NAME}`"
             @mouseenter="cancelAndClosePopover"
             @click="emit('open-assistant')"
@@ -128,6 +129,10 @@ interface RailEntry {
   action?: 'assistant'
   groups?: SubMenuGroup[]
 }
+
+const props = defineProps<{
+  assistantActive?: boolean
+}>()
 
 const emit = defineEmits<{
   'open-assistant': []
@@ -383,6 +388,7 @@ const railEntries = computed<RailEntry[]>(() => {
 })
 
 const activeRailKey = computed(() => {
+  if (props.assistantActive) return 'assistant'
   const path = route.path
   if (path === '/resources' || path === '/dashboard') return 'home'
   if (['/materials', '/summary', '/notes'].includes(path) || isPracticePath(path)) return 'content'
@@ -492,24 +498,24 @@ onBeforeUnmount(() => {
 .rail__brand {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 12px;
-  border-radius: 12px;
-  overflow: hidden;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: transparent;
   flex-shrink: 0;
   transition: transform var(--duration-fast) ease;
 }
 
 .rail__brand:hover {
-  transform: scale(1.04);
+  transform: scale(1.05);
 }
 
 .rail__brand-img {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .rail__nav {

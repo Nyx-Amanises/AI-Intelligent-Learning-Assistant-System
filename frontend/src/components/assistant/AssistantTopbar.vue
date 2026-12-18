@@ -6,6 +6,16 @@
   >
     <div class="assistant-topbar__left">
       <button
+        v-if="workspaceMode"
+        type="button"
+        class="assistant-top-button assistant-top-button--back"
+        aria-label="返回"
+        title="返回"
+        @click="emit('close')"
+      >
+        <AppIcon name="arrow-left" :size="22" />
+      </button>
+      <button
         ref="menuButtonRef"
         type="button"
         class="assistant-topbar__menu-button"
@@ -83,6 +93,7 @@
 
     <div class="assistant-topbar__actions">
       <button
+        v-if="!workspaceMode"
         type="button"
         class="assistant-top-button"
         :aria-label="maximized ? '缩小 AI 助手窗口' : '放大 AI 助手窗口'"
@@ -106,6 +117,7 @@
         </svg>
       </button>
       <button
+        v-if="!workspaceMode"
         type="button"
         class="assistant-top-button assistant-top-button--close"
         :aria-label="`关闭${ASSISTANT_NAME}`"
@@ -132,6 +144,7 @@ const props = defineProps<{
   mobileSidebarOpen: boolean
   draggable?: boolean
   maximized?: boolean
+  workspaceMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -270,6 +283,11 @@ defineExpose({ menuButtonRef })
 .assistant-top-button:hover {
   background: var(--bg-secondary);
   color: var(--text);
+}
+
+.assistant-top-button--back {
+  border-radius: 50%;
+  color: var(--text-secondary);
 }
 
 .assistant-topbar__menu-button {

@@ -128,18 +128,6 @@ describe('笔记文档校验与本地草稿恢复', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(mockUpdateNoteApi).toHaveBeenCalledTimes(1)
 
-    await wrapper.find('[aria-label="收起笔记"]').trigger('click')
-    await flushPromises()
-    expect(workspace.visible.value).toBe(false)
-    expect(workspace.request.value?.id).toBe(42)
-    const resume = document.querySelector<HTMLButtonElement>('[aria-label="继续编辑笔记"]')
-    expect(resume).not.toBeNull()
-    resume!.click()
-    await flushPromises()
-    expect(workspace.visible.value).toBe(true)
-    expect(wrapper.find<HTMLInputElement>('input.note-title-input').element.value).toBe('手动保存的标题')
-    expect(mockGetNoteApi).toHaveBeenCalledTimes(1)
-
     await wrapper.find('[aria-label="关闭笔记"]').trigger('click')
     await flushPromises()
     expect(workspace.visible.value).toBe(false)

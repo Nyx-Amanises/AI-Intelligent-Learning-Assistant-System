@@ -6,9 +6,9 @@
           <button
             class="note-icon note-icon--back"
             type="button"
-            aria-label="收起笔记"
-            title="收起，稍后继续编辑"
-            @click="collapseEditor()"
+            aria-label="关闭笔记"
+            title="保存并返回"
+            @click="closeEditor()"
           >
             <MobileIcon name="back" :size="22" />
           </button>
@@ -19,19 +19,29 @@
         </div>
 
         <div class="note-editor-head__right">
-          <div class="note-ai-menu" @mouseleave="aiMenuOpen = false">
+          <div ref="aiMenuRef" class="note-ai-menu">
             <button
+              ref="aiTriggerRef"
               type="button"
               class="note-ai-trigger"
               aria-label="AI 实时协助当前笔记"
               title="AI 实时伴写助手：润色、总结、出题、解释"
               :aria-expanded="aiMenuOpen"
-              @click="aiMenuOpen = !aiMenuOpen"
+              @click.stop="toggleAiMenu"
             >
               <AppIcon name="assistant" :size="16" />
               <span>AI 帮写</span>
             </button>
-            <div v-if="aiMenuOpen" class="note-ai-popover" role="menu">
+          </div>
+
+          <Teleport to="body">
+            <div
+              v-if="aiMenuOpen && visible"
+              ref="aiPopoverRef"
+              class="note-ai-popover"
+              :style="aiPopoverStyle"
+              role="menu"
+            >
               <p class="note-ai-popover__hint">
                 {{ selectedExcerpt ? '已自动捕获选中段落' : '基于当前笔记全文提供帮助' }}
               </p>
@@ -52,7 +62,7 @@
                 <span>补齐遗漏的知识细节</span>
               </button>
             </div>
-          </div>
+          </Teleport>
 
           <button
             class="note-icon"
@@ -104,7 +114,7 @@
             class="note-icon"
             type="button"
             aria-label="笔记大纲"
-            title="展开或收起右侧大纲"
+            :title="showOutline ? '收起大纲' : '展开大纲'"
             :aria-expanded="showOutline"
             :aria-pressed="showOutline"
             @click="showOutline = !showOutline"
@@ -119,9 +129,6 @@
             @click="manualSave"
           >
             {{ saving ? '保存中' : '保存' }}
-          </button>
-          <button class="note-icon" type="button" aria-label="关闭笔记" title="保存并关闭笔记" @click="closeEditor()">
-            <AppIcon name="close" :size="18" />
           </button>
         </div>
       </div>
@@ -250,11 +257,34 @@
         </div>
       </div>
 
-      <!-- 右侧文档大纲与 AI 实时协助快捷栏（参照语雀大纲栏） -->
+      <!-- 右侧文档大纲栏（可收起/展开） -->
       <aside v-if="!compact && showOutline" class="note-yuque-outline" aria-label="文档大纲">
         <div class="note-yuque-outline__head">
           <span>大纲</span>
-          <span class="note-yuque-outline__count">{{ outline.length ? `${outline.length} 节` : '自动生成' }}</span>
+          <div class="note-yuque-outline__head-right">
+            <span class="note-yuque-outline__count">{{ outline.length ? `${outline.length} 节` : '自动生成' }}</span>
+            <button
+              type="button"
+              class="note-yuque-outline__collapse"
+              aria-label="收起大纲"
+              title="收起大纲"
+              @click="showOutline = false"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </button>
+          </div>
         </div>
         <nav v-if="outline.length" class="note-yuque-outline__list">
           <button
@@ -271,22 +301,30 @@
         <p v-else class="note-yuque-outline__empty">
           在正文中使用标题（标题 1 / 2 / 3）后，这里会自动生成目录大纲，点击即可定位。
         </p>
-
-        <div class="note-yuque-ai-card">
-          <div class="note-yuque-ai-card__title">
-            <AppIcon name="assistant" :size="15" />
-            <span>AI 实时协助</span>
-          </div>
-          <p class="note-yuque-ai-card__desc">
-            选中段落或基于全文，随时唤起悬浮 AI 助教解答与润色。
-          </p>
-          <div class="note-yuque-ai-card__actions">
-            <button type="button" @click="askAiOnNote('polish')">润色整理</button>
-            <button type="button" @click="askAiOnNote('explain')">解析难点</button>
-            <button type="button" @click="askAiOnNote('quiz')">生成自测题</button>
-          </div>
-        </div>
       </aside>
+      <button
+        v-else-if="!compact"
+        type="button"
+        class="note-yuque-outline-expand"
+        aria-label="展开大纲"
+        title="展开大纲"
+        @click="showOutline = true"
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m15 6-6 6 6 6" />
+        </svg>
+        <span>大纲</span>
+      </button>
     </div>
 
     <template #footer>
@@ -509,6 +547,32 @@ const notebooks = ref<NoteNotebook[]>([])
 const catalogNotes = ref<PersonalNote[]>([])
 const sidebarKeyword = ref('')
 const aiMenuOpen = ref(false)
+const aiMenuRef = ref<HTMLElement | null>(null)
+const aiTriggerRef = ref<HTMLButtonElement | null>(null)
+const aiPopoverRef = ref<HTMLElement | null>(null)
+const aiPopoverPos = reactive({ top: 56, right: 20 })
+const aiPopoverStyle = computed(() => ({
+  top: `${aiPopoverPos.top}px`,
+  right: `${aiPopoverPos.right}px`
+}))
+function toggleAiMenu() {
+  if (aiMenuOpen.value) {
+    aiMenuOpen.value = false
+    return
+  }
+  const rect = aiTriggerRef.value?.getBoundingClientRect()
+  if (rect) {
+    aiPopoverPos.top = Math.round(rect.bottom + 8)
+    aiPopoverPos.right = Math.max(12, Math.round(window.innerWidth - rect.right))
+  }
+  aiMenuOpen.value = true
+}
+function handleDocPointerDownForAi(event: PointerEvent) {
+  if (!aiMenuOpen.value) return
+  const target = event.target as Node | null
+  if (target && (aiMenuRef.value?.contains(target) || aiPopoverRef.value?.contains(target))) return
+  aiMenuOpen.value = false
+}
 const noteId = ref<number | null>(null)
 const source = ref<NoteContext>({ sourceType: 'GENERAL' })
 const form = reactive({
@@ -1156,6 +1220,7 @@ onMounted(() => {
   media.addEventListener('change', syncLayout)
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('online', handleOnlineReconnect)
+  document.addEventListener('pointerdown', handleDocPointerDownForAi)
 })
 onBeforeUnmount(() => {
   imageUploadController?.abort()
@@ -1165,6 +1230,7 @@ onBeforeUnmount(() => {
   media?.removeEventListener('change', syncLayout)
   window.removeEventListener('beforeunload', beforeUnload)
   window.removeEventListener('online', handleOnlineReconnect)
+  document.removeEventListener('pointerdown', handleDocPointerDownForAi)
 })
 </script>
 
@@ -1277,11 +1343,9 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--nav-active, #1677ff) 16%, var(--panel));
 }
 .note-ai-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 60;
-  width: 236px;
+  position: fixed;
+  z-index: 2600;
+  width: 244px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -1513,6 +1577,57 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 600;
 }
+.note-yuque-outline__head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.note-yuque-outline__collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.note-yuque-outline__collapse:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.note-yuque-outline-expand {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 34px;
+  align-self: flex-start;
+  margin: 18px 8px 0 0;
+  padding: 10px 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+.note-yuque-outline-expand span {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.14em;
+}
+.note-yuque-outline-expand:hover {
+  border-color: var(--nav-active, #1677ff);
+  background: var(--nav-active-soft, #eef5ff);
+  color: var(--nav-active, #1677ff);
+}
 .note-yuque-outline__count {
   color: var(--muted);
   font-size: 11.5px;
@@ -1561,48 +1676,6 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.65;
-}
-.note-yuque-ai-card {
-  margin-top: auto;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--bg);
-}
-.note-yuque-ai-card__title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--nav-active, #1677ff);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.note-yuque-ai-card__desc {
-  margin: 6px 0 10px;
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.55;
-}
-.note-yuque-ai-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.note-yuque-ai-card__actions button {
-  padding: 5px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
-}
-.note-yuque-ai-card__actions button:hover {
-  border-color: var(--nav-active, #1677ff);
-  background: var(--nav-active-soft, #eef5ff);
-  color: var(--nav-active, #1677ff);
 }
 
 .note-resume {

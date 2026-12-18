@@ -733,30 +733,28 @@ onUnmounted(() => {
 }
 @media (max-width: 760px) {
   :root .el-button.quiz-generate-button {
-    --el-button-text-color: var(--blue);
-    --el-button-bg-color: var(--blue-soft);
-    --el-button-border-color: transparent;
-    --el-button-hover-text-color: var(--blue);
-    --el-button-hover-bg-color: color-mix(in srgb, var(--blue) 15%, var(--panel));
-    --el-button-hover-border-color: transparent;
-    --el-button-active-text-color: var(--blue);
-    --el-button-active-bg-color: color-mix(in srgb, var(--blue) 20%, var(--panel));
-    --el-button-active-border-color: transparent;
+    --el-button-text-color: var(--nav-active, #1677ff);
+    --el-button-bg-color: var(--panel);
+    --el-button-border-color: color-mix(in srgb, var(--nav-active, #1677ff) 38%, var(--line-strong));
+    --el-button-hover-text-color: var(--nav-active, #1677ff);
+    --el-button-hover-bg-color: var(--nav-active-soft, #eef5ff);
+    --el-button-hover-border-color: var(--nav-active, #1677ff);
+    --el-button-active-text-color: var(--nav-active, #1677ff);
+    --el-button-active-bg-color: color-mix(in srgb, var(--nav-active, #1677ff) 14%, var(--panel));
+    --el-button-active-border-color: var(--nav-active, #1677ff);
     --el-button-disabled-text-color: var(--muted);
     --el-button-disabled-bg-color: var(--bg-secondary);
-    --el-button-disabled-border-color: transparent;
-    background-clip: padding-box;
-    box-shadow: none;
+    --el-button-disabled-border-color: var(--line);
+    box-shadow: var(--shadow-sm);
   }
   :root .el-button.quiz-generate-button,
   :root .quiz-view > .page-header .el-button.quiz-generate-button {
     min-width: 44px;
     height: 44px;
     min-height: 44px;
-    padding: 0 8px;
-    border-width: 5px;
-    border-radius: 14px;
-    font-size: 12px;
+    padding: 0 14px;
+    border-radius: 12px;
+    font-size: 13px;
   }
   :root .el-button.quiz-retry-button {
     height: 44px;
@@ -768,23 +766,24 @@ onUnmounted(() => {
 }
 @media (min-width: 761px) {
   :root .el-button.quiz-generate-button {
-    --el-button-text-color: var(--blue);
-    --el-button-bg-color: var(--blue-soft);
-    --el-button-border-color: transparent;
-    --el-button-hover-text-color: var(--blue);
-    --el-button-hover-bg-color: color-mix(in srgb, var(--blue) 15%, var(--panel));
-    --el-button-hover-border-color: transparent;
-    --el-button-active-text-color: var(--blue);
-    --el-button-active-bg-color: color-mix(in srgb, var(--blue) 20%, var(--panel));
-    --el-button-active-border-color: transparent;
+    --el-button-text-color: var(--nav-active, #1677ff);
+    --el-button-bg-color: var(--panel);
+    --el-button-border-color: color-mix(in srgb, var(--nav-active, #1677ff) 38%, var(--line-strong));
+    --el-button-hover-text-color: var(--nav-active, #1677ff);
+    --el-button-hover-bg-color: var(--nav-active-soft, #eef5ff);
+    --el-button-hover-border-color: var(--nav-active, #1677ff);
+    --el-button-active-text-color: var(--nav-active, #1677ff);
+    --el-button-active-bg-color: color-mix(in srgb, var(--nav-active, #1677ff) 14%, var(--panel));
+    --el-button-active-border-color: var(--nav-active, #1677ff);
     --el-button-disabled-text-color: var(--muted);
     --el-button-disabled-bg-color: var(--bg-secondary);
-    --el-button-disabled-border-color: transparent;
-    min-height: 44px;
-    padding-inline: 16px;
-    border-radius: 12px;
-    font-size: 13px;
-    box-shadow: none;
+    --el-button-disabled-border-color: var(--line);
+    height: 40px;
+    min-height: 40px;
+    padding-inline: 18px;
+    border-radius: 10px;
+    font-size: 14px;
+    box-shadow: var(--shadow-sm);
   }
   .quiz-view {
     max-width: none;

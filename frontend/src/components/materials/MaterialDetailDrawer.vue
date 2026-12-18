@@ -30,9 +30,6 @@
         <h2 :id="titleId" class="material-library-detail__title">{{ detail?.title || '资料阅读' }}</h2>
         <div class="material-library-detail__nav-end">
           <span class="resource-reader-assistant-slot" />
-          <button type="button" class="material-library-detail__back" aria-label="关闭资料详情" @click="closeDetail()">
-            <AppIcon name="close" :size="20" />
-          </button>
         </div>
       </div>
     </template>
