@@ -30,9 +30,21 @@ import org.springframework.util.StringUtils;
 public class OutboundUrlGuard {
 
     private final AiProperties aiProperties;
+    private final HostResolver hostResolver;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public OutboundUrlGuard(AiProperties aiProperties) {
+        this(aiProperties, InetAddress::getAllByName);
+    }
+
+    OutboundUrlGuard(AiProperties aiProperties, HostResolver hostResolver) {
         this.aiProperties = aiProperties;
+        this.hostResolver = hostResolver;
+    }
+
+    @FunctionalInterface
+    interface HostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
     /**
@@ -243,7 +255,7 @@ public class OutboundUrlGuard {
 
         InetAddress[] addresses;
         try {
-            addresses = InetAddress.getAllByName(host);
+            addresses = hostResolver.resolve(host);
         } catch (UnknownHostException exception) {
             if (requireResolvable) {
                 throw new BusinessException(label + "的域名无法解析：" + host);

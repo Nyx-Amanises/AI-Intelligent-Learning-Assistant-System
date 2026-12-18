@@ -545,7 +545,10 @@ class StudyResourceServiceTest {
         assertThrows(BusinessException.class, () -> service.page(7L, query));
         assertThrows(BusinessException.class, () -> service.recommendations(7L, "长".repeat(101), 3));
         assertThrows(BusinessException.class, () -> service.recommendations(7L, null, 13));
-        assertEquals(401, assertThrows(BusinessException.class, () -> service.page(null, query)).getCode());
+        // 匿名访客仅在筛选「我的收藏」时要求登录（返回 401）；普通公开浏览允许匿名访问。
+        ResourcePageQuery bookmarkedQuery = new ResourcePageQuery();
+        bookmarkedQuery.setBookmarkedOnly(true);
+        assertEquals(401, assertThrows(BusinessException.class, () -> service.page(null, bookmarkedQuery)).getCode());
         verifyNoInteractions(resources, mastery);
     }
 

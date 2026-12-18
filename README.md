@@ -43,9 +43,13 @@
 | --- | --- |
 | ![资料管理](docs/images/materials.png) | ![RAG 评测](docs/images/rag-eval.png) |
 
-| 学习分析与掌握度 | 管理员 AI 配置与用量中心 |
+| 学习分析与掌握度 | 管理员 AI 用量分析中心 |
 | --- | --- |
-| ![学习分析](docs/images/analytics.png) | ![AI 配置](docs/images/ai-config.png) |
+| ![学习分析](docs/images/analytics.png) | ![AI 用量分析](docs/images/ai-config.png) |
+
+| 管理员用户治理与安全审计后台 | |
+| --- | --- |
+| ![用户与安全后台](docs/images/admin-security.png) | |
 
 ## 核心能力
 

@@ -42,9 +42,13 @@ For questions or suggestions, email: `3111471949@qq.com`
 | --- | --- |
 | ![Materials](docs/images/materials.png) | ![RAG Evaluation](docs/images/rag-eval.png) |
 
-| Learning Analytics | Admin AI Console & Usage Dashboard |
+| Learning Analytics | Admin AI Usage Console |
 | --- | --- |
-| ![Learning Analytics](docs/images/analytics.png) | ![AI Config](docs/images/ai-config.png) |
+| ![Learning Analytics](docs/images/analytics.png) | ![AI Usage](docs/images/ai-config.png) |
+
+| Admin User Governance & Security Audit | |
+| --- | --- |
+| ![User & Security Console](docs/images/admin-security.png) | |
 
 ## Core Capabilities
 

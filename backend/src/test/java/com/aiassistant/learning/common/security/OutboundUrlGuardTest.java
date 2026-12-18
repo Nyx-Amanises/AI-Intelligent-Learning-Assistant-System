@@ -73,10 +73,13 @@ class OutboundUrlGuardTest {
 
     @Test
     void unresolvableDomainsCanBeSavedButAreRejectedWhenRequested() {
-        assertDoesNotThrow(() -> guard.validateConfiguredUrl("https://model.nothing-here.invalid", "聊天服务地址"));
+        OutboundUrlGuard deterministicGuard = new OutboundUrlGuard(properties, host -> {
+            throw new java.net.UnknownHostException(host);
+        });
+        assertDoesNotThrow(() -> deterministicGuard.validateConfiguredUrl("https://model.nothing-here.invalid", "聊天服务地址"));
 
         BusinessException exception = assertThrows(BusinessException.class,
-                () -> guard.checkRequestTarget(URI.create("https://model.nothing-here.invalid/v1"), "AI 接口地址"));
+                () -> deterministicGuard.checkRequestTarget(URI.create("https://model.nothing-here.invalid/v1"), "AI 接口地址"));
         assertTrue(exception.getMessage().contains("无法解析"));
     }
 

@@ -18,7 +18,6 @@ const TOOL_LABELS: Record<string, string> = {
   'study_resource.recommend': '学习资源库推荐',
   'study_resource.action': '导入或收藏公共资源',
   'study_checkin.manage': '每日学习打卡',
-  'study_plan.manage': '学习计划联动',
   'learning_analytics.overview': '学习统计与掌握度诊断',
   'app.navigate': '安全页面快捷导航',
   'ui.ask_clarification': '向用户发起求证选择',

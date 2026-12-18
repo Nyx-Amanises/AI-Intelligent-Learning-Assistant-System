@@ -45,7 +45,8 @@ class StudyResourceMapperTest {
                 assertTrue(statement.contains("INSTR(LOWER(r." + column + "), LOWER(?)) > 0"));
             }
             assertFalse(statement.contains("OR 1=1"));
-            assertFalse(statement.contains("content_text"));
+            // 列表查询仅通过 CHAR_LENGTH(r.content_text) 计算长度，不返回正文列本身。
+            assertFalse(statement.replace("CHAR_LENGTH(r.content_text)", "").contains("content_text"));
             assertTrue(bound.getParameterMappings().stream().anyMatch(mapping -> mapping.getProperty().equals("userId")));
             assertTrue(bound.getParameterMappings().stream().anyMatch(mapping -> mapping.getProperty().equals("accessMode")));
         }
@@ -71,7 +72,7 @@ class StudyResourceMapperTest {
         assertTrue(matched.contains("THEN 20 ELSE 0 END"));
         assertTrue(matched.contains("THEN 5 ELSE 0 END"));
         assertFalse(matched.contains("链表"));
-        assertFalse(matched.contains("content_text"));
+        assertFalse(matched.replace("CHAR_LENGTH(r.content_text)", "").contains("content_text"));
     }
 
     @Test
