@@ -2,3 +2,12 @@
 *.sh text eol=lf
 *.sql text eol=lf
 *.bin binary
+
+# 数据导出与预置教材正文 SQL 由脚本生成或属于静态数据，不计入 GitHub 语言统计
+db/ai_learning_assistant.sql linguist-generated=true
+backend/src/main/resources/db/migration/V*__seed_*.sql linguist-generated=true
+backend/src/main/resources/db/migration/V26__withdraw_domestic_catalog_batch.sql linguist-generated=true
+backend/src/main/resources/db/migration/V35__cleanup_link_only_and_expand_library.sql linguist-generated=true
+backend/src/main/resources/db/migration/V36__expand_massive_knowledge_library.sql linguist-generated=true
+backend/src/main/resources/db/migration/V38__upgrade_v36_to_complete_editions.sql linguist-generated=true
+backend/src/main/resources/db/migration/V39__expand_200_pdf_textbooks.sql linguist-generated=true
