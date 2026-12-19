@@ -71,7 +71,8 @@ class AdminResourceUploadAndStatsTest {
                 CREATE TABLE study_material (
                   id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL,
                   deleted INT NOT NULL DEFAULT 0, title VARCHAR(200),
-                  source_text CLOB, description VARCHAR(500)
+                  source_text CLOB, description VARCHAR(500),
+                  shared_vector_resource_id BIGINT NULL
                 )
                 """);
         for (String migration : List.of(
@@ -81,7 +82,8 @@ class AdminResourceUploadAndStatsTest {
                 "V24__add_resource_catalog_metadata.sql",
                 "V27__add_hosted_book_document.sql",
                 "V37__add_resource_full_char_count.sql",
-                "V43__add_resource_view_and_bookmark_stats.sql"
+                "V43__add_resource_view_and_bookmark_stats.sql",
+                "V46__add_resource_ocr_status.sql"
         )) {
             try (Connection conn = dataSource.getConnection();
                     var reader = new InputStreamReader(

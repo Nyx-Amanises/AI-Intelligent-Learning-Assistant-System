@@ -74,6 +74,7 @@ class StudyResourceMigrationTest {
         runMigration(dataSource, "V27__add_hosted_book_document.sql");
         runMigration(dataSource, "V37__add_resource_full_char_count.sql");
         runMigration(dataSource, "V43__add_resource_view_and_bookmark_stats.sql");
+        runMigration(dataSource, "V46__add_resource_ocr_status.sql");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("full-catalog", new JdbcTransactionFactory(), dataSource));
@@ -265,6 +266,7 @@ class StudyResourceMigrationTest {
         runMigration(dataSource, "V27__add_hosted_book_document.sql");
         runMigration(dataSource, "V37__add_resource_full_char_count.sql");
         runMigration(dataSource, "V43__add_resource_view_and_bookmark_stats.sql");
+        runMigration(dataSource, "V46__add_resource_ocr_status.sql");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("migration", new JdbcTransactionFactory(), dataSource));
