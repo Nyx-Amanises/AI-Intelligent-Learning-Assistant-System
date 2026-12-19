@@ -57,7 +57,7 @@ class LocalPdfOcrServiceTest {
     }
 
     @Test
-    void ocrPdfInPlaceReplacesScannedPdfWithSearchablePdfAndUsesCustomTempDir() throws Exception {
+    void ocrPdfInPlaceReplacesScannedPdfWithSearchablePdf() throws Exception {
         Path scannedPdf = createBlankPdf("os-scanned.pdf", 1);
         MaterialFileParser.PdfTextProbe before = MaterialFileParser.probePdfTextLayer(scannedPdf);
         assertEquals(1, before.totalPages());
@@ -69,13 +69,11 @@ class LocalPdfOcrServiceTest {
         props.setJobs(1);
 
         AtomicReference<List<String>> capturedOcrCommand = new AtomicReference<>();
-        AtomicReference<Path> capturedTempDir = new AtomicReference<>();
-        LocalPdfOcrService.ProcessRunner runner = (command, batchTmp, timeout) -> {
+        LocalPdfOcrService.ProcessRunner runner = (command, timeout) -> {
             if (command.contains("--version")) {
                 return new LocalPdfOcrService.ProcessOutcome(0, "16.5.0", false);
             }
             capturedOcrCommand.set(command);
-            capturedTempDir.set(batchTmp);
             Path outputPath = Path.of(command.get(command.size() - 1));
             writeSearchablePdf(outputPath, List.of("Operating System Concepts Process Scheduling Virtual Memory"));
             return new LocalPdfOcrService.ProcessOutcome(0, "OCR done", false);
@@ -91,14 +89,12 @@ class LocalPdfOcrServiceTest {
         assertEquals(1, result.parsedFile().totalPages());
         assertTrue(result.parsedFile().text().contains("Operating System Concepts"));
         assertTrue(capturedOcrCommand.get().contains("--skip-text"));
+        assertTrue(capturedOcrCommand.get().contains("--fast-web-view"));
         assertTrue(capturedOcrCommand.get().contains("chi_sim+eng"));
-        assertNotNull(capturedTempDir.get());
-        assertTrue(capturedTempDir.get().startsWith(tempDir));
 
         // 原位替换后，原 PDF 文件本身已具备文字层（双层可搜索 PDF）
         MaterialFileParser.PdfTextProbe after = MaterialFileParser.probePdfTextLayer(scannedPdf);
         assertTrue(after.hasTextLayer());
-        // 临时工作目录已彻底清理
         try (var list = Files.list(tempDir)) {
             assertTrue(list.noneMatch(p -> p.getFileName().toString().startsWith(".ocr-work-")));
         }
@@ -112,13 +108,11 @@ class LocalPdfOcrServiceTest {
         props.setBatchPages(5); // 12 页拆成 3 批：5 + 5 + 2
 
         AtomicInteger batchCount = new AtomicInteger(0);
-        LocalPdfOcrService.ProcessRunner runner = (command, batchTmp, timeout) -> {
+        LocalPdfOcrService.ProcessRunner runner = (command, timeout) -> {
             if (command.contains("--version")) {
                 return new LocalPdfOcrService.ProcessOutcome(0, "16.5.0", false);
             }
             int idx = batchCount.incrementAndGet();
-            assertNotNull(batchTmp);
-            assertTrue(Files.isDirectory(batchTmp));
             Path inputPath = Path.of(command.get(command.size() - 2));
             Path outputPath = Path.of(command.get(command.size() - 1));
             int pagesInBatch;
@@ -157,7 +151,7 @@ class LocalPdfOcrServiceTest {
         props.setEnabled(true);
         props.setMaxPages(100);
 
-        LocalPdfOcrService.ProcessRunner timeoutRunner = (command, batchTmp, timeout) -> {
+        LocalPdfOcrService.ProcessRunner timeoutRunner = (command, timeout) -> {
             if (command.contains("--version")) {
                 return new LocalPdfOcrService.ProcessOutcome(0, "16.5.0", false);
             }
@@ -181,7 +175,7 @@ class LocalPdfOcrServiceTest {
         props.setEnabled(true);
         LocalPdfOcrService unavailable = new LocalPdfOcrService(
                 props,
-                (command, batchTmp, timeout) -> {
+                (command, timeout) -> {
                     throw new IOException("Cannot run program ocrmypdf");
                 },
                 null

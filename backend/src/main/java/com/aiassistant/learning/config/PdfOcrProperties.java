@@ -24,8 +24,8 @@ public class PdfOcrProperties {
     /** 单次 OCRmyPDF 内部并行工作线程数（控制 CPU 与内存占用，小内存 ECS 推荐 1）。 */
     private int jobs = 1;
 
-    /** 大 PDF 分批 OCR 时每批处理的页数（控制临时磁盘占用与内存峰值，避免 /tmp 爆盘）。 */
-    private int batchPages = 20;
+    /** 大 PDF 分批 OCR 时每批处理的页数（控制 /tmp 临时占用与内存峰值，避免 Ghostscript 占满磁盘）。 */
+    private int batchPages = 10;
 
     /** 单本 PDF OCR 最大允许耗时（秒），默认 30 分钟。 */
     private int timeoutSeconds = 1800;

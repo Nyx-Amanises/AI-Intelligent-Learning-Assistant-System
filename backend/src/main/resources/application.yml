@@ -105,7 +105,7 @@ app:
     command: ${APP_OCR_COMMAND:ocrmypdf}
     languages: ${APP_OCR_LANGUAGES:chi_sim+eng}
     jobs: ${APP_OCR_JOBS:1}
-    batch-pages: ${APP_OCR_BATCH_PAGES:20}
+    batch-pages: ${APP_OCR_BATCH_PAGES:10}
     timeout-seconds: ${APP_OCR_TIMEOUT_SECONDS:1800}
     max-pages: ${APP_OCR_MAX_PAGES:1500}
     optimize: ${APP_OCR_OPTIMIZE:0}

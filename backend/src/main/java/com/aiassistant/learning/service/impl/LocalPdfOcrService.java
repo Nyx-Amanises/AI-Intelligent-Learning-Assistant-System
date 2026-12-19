@@ -60,7 +60,7 @@ public class LocalPdfOcrService {
 
     @FunctionalInterface
     interface ProcessRunner {
-        ProcessOutcome run(List<String> command, Path tempDir, long timeoutSeconds) throws Exception;
+        ProcessOutcome run(List<String> command, long timeoutSeconds) throws Exception;
     }
 
     record ProcessOutcome(int exitCode, String output, boolean timedOut) {}
@@ -149,7 +149,7 @@ public class LocalPdfOcrService {
         }
         String cmd = resolveCommand();
         try {
-            ProcessOutcome outcome = processRunner.run(List.of(cmd, "--version"), null, 5L);
+            ProcessOutcome outcome = processRunner.run(List.of(cmd, "--version"), 5L);
             if (!outcome.timedOut() && outcome.exitCode() == 0) {
                 String version = firstLine(outcome.output());
                 OcrCapability cap = new OcrCapability(
@@ -257,10 +257,8 @@ public class LocalPdfOcrService {
 
             Path finalCandidate;
             if (pageCount <= batchPages) {
-                Path batchTmp = workDir.resolve("tmp");
-                Files.createDirectories(batchTmp);
                 Path outPdf = workDir.resolve("out.pdf");
-                String err = runSingleOcrBatch(normalizedPdf, outPdf, batchTmp, totalTimeoutSeconds);
+                String err = runSingleOcrBatch(normalizedPdf, outPdf, totalTimeoutSeconds);
                 if (err != null) {
                     return OcrExecutionResult.failed(err, elapsed(startedAt));
                 }
@@ -285,11 +283,9 @@ public class LocalPdfOcrService {
 
                         Path batchIn = workDir.resolve("in-" + batchIndex + ".pdf");
                         Path batchOut = workDir.resolve("out-" + batchIndex + ".pdf");
-                        Path batchTmp = workDir.resolve("tmp-" + batchIndex);
-                        Files.createDirectories(batchTmp);
                         try {
                             extractPageRange(sourceDoc, start, end, batchIn);
-                            String err = runSingleOcrBatch(batchIn, batchOut, batchTmp, remainingSec);
+                            String err = runSingleOcrBatch(batchIn, batchOut, remainingSec);
                             if (err != null) {
                                 return OcrExecutionResult.failed(
                                         "第 " + start + "~" + end + " 页" + err,
@@ -306,7 +302,6 @@ public class LocalPdfOcrService {
                             }
                         } finally {
                             Files.deleteIfExists(batchIn);
-                            deleteDirectoryQuietly(batchTmp);
                         }
                         notifyProgress(progressListener, end, actualPages);
                     }
@@ -348,9 +343,9 @@ public class LocalPdfOcrService {
         }
     }
 
-    private String runSingleOcrBatch(Path inputPdf, Path outputPdf, Path tempDir, long timeoutSeconds) throws Exception {
+    private String runSingleOcrBatch(Path inputPdf, Path outputPdf, long timeoutSeconds) throws Exception {
         List<String> cmd = buildOcrCommand(inputPdf, outputPdf);
-        ProcessOutcome outcome = processRunner.run(cmd, tempDir, timeoutSeconds);
+        ProcessOutcome outcome = processRunner.run(cmd, timeoutSeconds);
         if (outcome.timedOut()) {
             return "本地 OCR 处理超时（已超过 " + timeoutSeconds + " 秒），请拆分大文件或调大超时配置后重试";
         }
@@ -429,6 +424,7 @@ public class LocalPdfOcrService {
                 resolveCommand(),
                 "--skip-text",
                 "--optimize", String.valueOf(optimize),
+                "--fast-web-view", "0",
                 "--jobs", String.valueOf(jobs),
                 "-l", languages,
                 "--output-type", "pdf",
@@ -520,7 +516,7 @@ public class LocalPdfOcrService {
         return compact.length() > 260 ? compact.substring(compact.length() - 260) : compact;
     }
 
-    private static ProcessOutcome runSystemProcess(List<String> command, Path tempDir, long timeoutSeconds) throws Exception {
+    private static ProcessOutcome runSystemProcess(List<String> command, long timeoutSeconds) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
         String currentPath = pb.environment().get("PATH");
@@ -529,13 +525,8 @@ public class LocalPdfOcrService {
         } else if (!currentPath.contains("/usr/local/bin") && !currentPath.contains(";")) {
             pb.environment().put("PATH", "/usr/local/bin:" + currentPath);
         }
-        // 将 ocrmypdf 与 Ghostscript 的临时目录指向数据盘上的批次工作目录，避免占满 /tmp (tmpfs)
-        if (tempDir != null) {
-            String tmp = tempDir.toAbsolutePath().normalize().toString();
-            pb.environment().put("TMPDIR", tmp);
-            pb.environment().put("TEMP", tmp);
-            pb.environment().put("TMP", tmp);
-        }
+        // 不覆盖系统默认 TMPDIR（保持 /tmp），避免 Ghostscript 10.06 -dSAFER 拒绝在非标准目录创建 gs_* 临时文件；
+        // 依靠每批 10 页分片 + 批次结束自动释放 /tmp 控制临时空间在数十 MB 以内。
         Process process = pb.start();
 
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
