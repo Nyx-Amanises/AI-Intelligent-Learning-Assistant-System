@@ -663,7 +663,17 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                     : "后台本地 OCR 正在逐页识别文字层，完成后自动解锁全文检索与 AI 功能…";
             resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, runningMsg);
 
-            LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(pdfPath, pageCount);
+            LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(
+                    pdfPath,
+                    pageCount,
+                    (completed, total) -> {
+                        int percent = total > 0 ? Math.min(99, (int) Math.round(completed * 100.0 / total)) : 0;
+                        String progressMsg = String.format(
+                                "后台本地 OCR 识别中：已完成 %d / %d 页（%d%%），完成后将自动解锁全文检索与 AI 功能…",
+                                completed, total, percent);
+                        resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, progressMsg);
+                    }
+            );
             if (!result.success() || result.parsedFile() == null) {
                 resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, truncate(result.message(), 500));
                 return;

@@ -1253,7 +1253,19 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             String attemptId
     ) {
         try {
-            LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(pdfPath, totalPages);
+            LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(
+                    pdfPath,
+                    totalPages,
+                    (completed, total) -> {
+                        int percent = total > 0 ? Math.min(99, (int) Math.round(completed * 100.0 / total)) : 0;
+                        String progressMsg = String.format("后台本地 OCR 识别中：已完成 %d / %d 页（%d%%）…", completed, total, percent);
+                        this.update(new LambdaUpdateWrapper<StudyMaterial>()
+                                .eq(StudyMaterial::getId, materialId)
+                                .eq(StudyMaterial::getUserId, userId)
+                                .eq(StudyMaterial::getParseStatus, "PROCESSING")
+                                .set(StudyMaterial::getParseErrorMessage, progressMsg));
+                    }
+            );
             if (!result.success() || result.parsedFile() == null) {
                 failAsyncMaterialOcr(userId, materialId, attemptId, result.message());
                 return;

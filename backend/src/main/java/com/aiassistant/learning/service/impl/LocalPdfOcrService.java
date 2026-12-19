@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -23,7 +24,11 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.ScratchFile;
+import org.apache.pdfbox.multipdf.PDFMergerUtility;
+import org.apache.pdfbox.multipdf.Splitter;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
@@ -36,8 +41,8 @@ import org.springframework.util.StringUtils;
  * 本地免费 PDF OCR 引擎封装（基于 OCRmyPDF + Tesseract）。
  *
  * <p>核心能力：将无文字层的扫描版 PDF 在后台异步转换为<b>双层可搜索 PDF</b>（原位原子替换），
- * 既让前端 PDF 阅读器恢复划词提问、选中复制与页内搜索，又让后端提取完整分页文本以解锁
- * 检索、总结、出题与向量化全链路。</p>
+ * 对多页教材采用<b>按批次分片 OCR + 独立数据盘 TMPDIR + 逐批清理临时文件 + 合并回写</b>策略，
+ * 将临时磁盘峰值占用从数 GB 压低至数十 MB，彻底避免云服务器 /tmp (tmpfs) 空间不足报错。</p>
  */
 @Service
 public class LocalPdfOcrService {
@@ -46,10 +51,16 @@ public class LocalPdfOcrService {
     private static final int OCRMYPDF_PRIOR_OCR_EXIT_CODE = 6;
     private static final int MAX_CAPTURED_OUTPUT_BYTES = 16 * 1024;
     private static final long CAPABILITY_CACHE_TTL_MS = 60_000L;
+    private static final long MIN_USABLE_DISK_BYTES = 150L * 1024 * 1024;
+
+    @FunctionalInterface
+    public interface ProgressListener {
+        void onProgress(int completedPages, int totalPages);
+    }
 
     @FunctionalInterface
     interface ProcessRunner {
-        ProcessOutcome run(List<String> command, long timeoutSeconds) throws Exception;
+        ProcessOutcome run(List<String> command, Path tempDir, long timeoutSeconds) throws Exception;
     }
 
     record ProcessOutcome(int exitCode, String output, boolean timedOut) {}
@@ -138,7 +149,7 @@ public class LocalPdfOcrService {
         }
         String cmd = resolveCommand();
         try {
-            ProcessOutcome outcome = processRunner.run(List.of(cmd, "--version"), 5L);
+            ProcessOutcome outcome = processRunner.run(List.of(cmd, "--version"), null, 5L);
             if (!outcome.timedOut() && outcome.exitCode() == 0) {
                 String version = firstLine(outcome.output());
                 OcrCapability cap = new OcrCapability(
@@ -146,7 +157,7 @@ public class LocalPdfOcrService {
                         StringUtils.hasText(version) ? version : "installed",
                         properties.getLanguages(),
                         Math.max(1, properties.getJobs()),
-                        "就绪，支持自动将扫描版 PDF 转为双层可搜索 PDF"
+                        "就绪，支持自动将扫描版 PDF 分批转为双层可搜索 PDF"
                 );
                 cachedCapability = cap;
                 capabilityCheckedAtMs = now;
@@ -164,7 +175,7 @@ public class LocalPdfOcrService {
             OcrCapability cap = new OcrCapability(
                     true, false, "ocrmypdf", null,
                     properties.getLanguages(), properties.getJobs(),
-                    "当前主机未安装 ocrmypdf（Docker 部署镜像已内置自动支持）"
+                    "当前主机未安装 ocrmypdf（部署环境支持自动安装）"
             );
             cachedCapability = cap;
             capabilityCheckedAtMs = now;
@@ -194,10 +205,14 @@ public class LocalPdfOcrService {
         }
     }
 
+    public OcrExecutionResult ocrPdfInPlace(Path pdfPath, Integer knownPageCount) {
+        return ocrPdfInPlace(pdfPath, knownPageCount, null);
+    }
+
     /**
      * 将目标扫描版 PDF 原位转换为双层可搜索 PDF，并按页提取识别后的完整文字。
      */
-    public OcrExecutionResult ocrPdfInPlace(Path pdfPath, Integer knownPageCount) {
+    public OcrExecutionResult ocrPdfInPlace(Path pdfPath, Integer knownPageCount, ProgressListener progressListener) {
         long startedAt = System.currentTimeMillis();
         if (pdfPath == null || !Files.isRegularFile(pdfPath)) {
             return OcrExecutionResult.failed("待识别的 PDF 文件不存在", elapsed(startedAt));
@@ -208,6 +223,9 @@ public class LocalPdfOcrService {
         }
 
         int pageCount = knownPageCount != null && knownPageCount > 0 ? knownPageCount : countPdfPagesQuietly(pdfPath);
+        if (pageCount <= 0) {
+            return OcrExecutionResult.failed("无法读取 PDF 页数，请确认文件未损坏且未加密", elapsed(startedAt));
+        }
         if (pageCount > properties.getMaxPages()) {
             return OcrExecutionResult.failed(
                     "PDF 页数（" + pageCount + " 页）超过单次本地 OCR 上限（" + properties.getMaxPages() + " 页）",
@@ -215,36 +233,98 @@ public class LocalPdfOcrService {
             );
         }
 
-        Path parent = pdfPath.toAbsolutePath().normalize().getParent();
-        Path tempOutput = parent.resolve(pdfPath.getFileName() + ".ocr-" + UUID.randomUUID().toString().substring(0, 8) + ".pdf");
-        List<String> cmd = buildOcrCommand(pdfPath.toAbsolutePath().normalize(), tempOutput);
-        long timeoutSeconds = Math.max(60L, properties.getTimeoutSeconds());
+        Path normalizedPdf = pdfPath.toAbsolutePath().normalize();
+        Path parent = normalizedPdf.getParent();
+        Path workDir = parent.resolve(".ocr-work-" + UUID.randomUUID().toString().substring(0, 8));
 
         try {
-            log.info("开始本地 OCRmyPDF 识别 file={} pages={} languages={} jobs={}",
-                    pdfPath.getFileName(), pageCount, properties.getLanguages(), properties.getJobs());
-            ProcessOutcome outcome = processRunner.run(cmd, timeoutSeconds);
-            if (outcome.timedOut()) {
+            Files.createDirectories(workDir);
+            long usableBytes = checkUsableDiskSpace(workDir);
+            if (usableBytes >= 0 && usableBytes < MIN_USABLE_DISK_BYTES) {
+                long usableMb = usableBytes / (1024 * 1024);
                 return OcrExecutionResult.failed(
-                        "本地 OCR 处理超时（已超过 " + timeoutSeconds + " 秒），请拆分大文件或调大超时配置后重试",
-                        elapsed(startedAt)
-                );
-            }
-            if (outcome.exitCode() != 0 && outcome.exitCode() != OCRMYPDF_PRIOR_OCR_EXIT_CODE) {
-                String summary = summarizeProcessError(outcome.output());
-                log.warn("OCRmyPDF 执行失败 file={} exit={} output={}",
-                        pdfPath.getFileName(), outcome.exitCode(), summary);
-                return OcrExecutionResult.failed(
-                        "本地 OCR 识别失败（code=" + outcome.exitCode() + "）：" + summary,
+                        "服务器磁盘可用空间不足（当前仅剩 " + usableMb + " MB，至少需要 150 MB），请先清理磁盘后重试",
                         elapsed(startedAt)
                 );
             }
 
-            if (Files.isRegularFile(tempOutput) && Files.size(tempOutput) > 0) {
-                replaceAtomically(tempOutput, pdfPath);
+            int batchPages = Math.max(5, Math.min(100, properties.getBatchPages()));
+            long totalTimeoutSeconds = Math.max(60L, properties.getTimeoutSeconds());
+            long deadlineMs = startedAt + totalTimeoutSeconds * 1000L;
+
+            log.info("开始本地 OCRmyPDF 识别 file={} pages={} batchPages={} languages={} jobs={}",
+                    normalizedPdf.getFileName(), pageCount, batchPages, properties.getLanguages(), properties.getJobs());
+
+            Path finalCandidate;
+            if (pageCount <= batchPages) {
+                Path batchTmp = workDir.resolve("tmp");
+                Files.createDirectories(batchTmp);
+                Path outPdf = workDir.resolve("out.pdf");
+                String err = runSingleOcrBatch(normalizedPdf, outPdf, batchTmp, totalTimeoutSeconds);
+                if (err != null) {
+                    return OcrExecutionResult.failed(err, elapsed(startedAt));
+                }
+                finalCandidate = Files.isRegularFile(outPdf) && Files.size(outPdf) > 0 ? outPdf : null;
+                notifyProgress(progressListener, pageCount, pageCount);
+            } else {
+                List<Path> completedBatches = new ArrayList<>();
+                try (PDDocument sourceDoc = Loader.loadPDF(normalizedPdf.toFile())) {
+                    int actualPages = sourceDoc.getNumberOfPages();
+                    int batchIndex = 0;
+                    for (int start = 1; start <= actualPages; start += batchPages) {
+                        int end = Math.min(actualPages, start + batchPages - 1);
+                        batchIndex++;
+                        long remainingSec = Math.max(30L, (deadlineMs - System.currentTimeMillis()) / 1000L);
+                        if (System.currentTimeMillis() >= deadlineMs) {
+                            return OcrExecutionResult.failed(
+                                    "本地 OCR 处理超时（已完成 " + (start - 1) + "/" + actualPages + " 页，超过 "
+                                            + totalTimeoutSeconds + " 秒），可调大超时配置后重试",
+                                    elapsed(startedAt)
+                            );
+                        }
+
+                        Path batchIn = workDir.resolve("in-" + batchIndex + ".pdf");
+                        Path batchOut = workDir.resolve("out-" + batchIndex + ".pdf");
+                        Path batchTmp = workDir.resolve("tmp-" + batchIndex);
+                        Files.createDirectories(batchTmp);
+                        try {
+                            extractPageRange(sourceDoc, start, end, batchIn);
+                            String err = runSingleOcrBatch(batchIn, batchOut, batchTmp, remainingSec);
+                            if (err != null) {
+                                return OcrExecutionResult.failed(
+                                        "第 " + start + "~" + end + " 页" + err,
+                                        elapsed(startedAt)
+                                );
+                            }
+                            if (Files.isRegularFile(batchOut) && Files.size(batchOut) > 0) {
+                                completedBatches.add(batchOut);
+                            } else {
+                                // Exit code 6 且未输出文件时保留原分页切片（说明该批次已有文字层）
+                                Path kept = workDir.resolve("kept-" + batchIndex + ".pdf");
+                                Files.move(batchIn, kept, StandardCopyOption.REPLACE_EXISTING);
+                                completedBatches.add(kept);
+                            }
+                        } finally {
+                            Files.deleteIfExists(batchIn);
+                            deleteDirectoryQuietly(batchTmp);
+                        }
+                        notifyProgress(progressListener, end, actualPages);
+                    }
+                }
+
+                Path mergedPdf = workDir.resolve("merged.pdf");
+                mergePdfBatches(completedBatches, mergedPdf, workDir);
+                for (Path batchFile : completedBatches) {
+                    Files.deleteIfExists(batchFile);
+                }
+                finalCandidate = mergedPdf;
             }
 
-            ParsedFile parsed = extractTextPagesFromPdf(pdfPath);
+            if (finalCandidate != null && Files.isRegularFile(finalCandidate) && Files.size(finalCandidate) > 0) {
+                replaceAtomically(finalCandidate, normalizedPdf);
+            }
+
+            ParsedFile parsed = extractTextPagesFromPdf(normalizedPdf);
             if (parsed == null || !StringUtils.hasText(parsed.text())) {
                 return OcrExecutionResult.failed(
                         "本地 OCR 执行完成，但仍未识别出有效文字（可能是空白页或扫描清晰度过低）",
@@ -258,18 +338,60 @@ public class LocalPdfOcrService {
                     parsed.text().length(),
                     durationMs / 1000.0
             );
-            log.info("本地 OCRmyPDF 完成 file={} {}", pdfPath.getFileName(), msg);
+            log.info("本地 OCRmyPDF 完成 file={} {}", normalizedPdf.getFileName(), msg);
             return new OcrExecutionResult(true, msg, parsed, durationMs);
         } catch (Exception ex) {
-            log.error("本地 OCRmyPDF 执行异常 file={}: {}", pdfPath.getFileName(), ex.getMessage(), ex);
+            log.error("本地 OCRmyPDF 执行异常 file={}: {}", normalizedPdf.getFileName(), ex.getMessage(), ex);
             return OcrExecutionResult.failed("本地 OCR 执行异常：" + ex.getMessage(), elapsed(startedAt));
         } finally {
-            try {
-                Files.deleteIfExists(tempOutput);
-            } catch (IOException ignored) {
-                // 忽略临时文件清理异常
+            deleteDirectoryQuietly(workDir);
+        }
+    }
+
+    private String runSingleOcrBatch(Path inputPdf, Path outputPdf, Path tempDir, long timeoutSeconds) throws Exception {
+        List<String> cmd = buildOcrCommand(inputPdf, outputPdf);
+        ProcessOutcome outcome = processRunner.run(cmd, tempDir, timeoutSeconds);
+        if (outcome.timedOut()) {
+            return "本地 OCR 处理超时（已超过 " + timeoutSeconds + " 秒），请拆分大文件或调大超时配置后重试";
+        }
+        if (outcome.exitCode() != 0 && outcome.exitCode() != OCRMYPDF_PRIOR_OCR_EXIT_CODE) {
+            String summary = summarizeProcessError(outcome.output());
+            log.warn("OCRmyPDF 批次执行失败 file={} exit={} output={}",
+                    inputPdf.getFileName(), outcome.exitCode(), summary);
+            return "本地 OCR 识别失败（code=" + outcome.exitCode() + "）：" + summary;
+        }
+        return null;
+    }
+
+    private static void extractPageRange(PDDocument sourceDoc, int startPage, int endPage, Path targetFile) throws IOException {
+        Splitter splitter = new Splitter();
+        splitter.setStartPage(startPage);
+        splitter.setEndPage(endPage);
+        splitter.setSplitAtPage(endPage - startPage + 1);
+        List<PDDocument> parts = splitter.split(sourceDoc);
+        try {
+            if (parts.isEmpty()) {
+                throw new IOException("无法切分 PDF 第 " + startPage + "~" + endPage + " 页");
+            }
+            parts.get(0).save(targetFile.toFile());
+        } finally {
+            for (PDDocument part : parts) {
+                try {
+                    part.close();
+                } catch (IOException ignored) {
+                    // 忽略关闭异常
+                }
             }
         }
+    }
+
+    private static void mergePdfBatches(List<Path> batchFiles, Path mergedTarget, Path scratchDir) throws IOException {
+        PDFMergerUtility merger = new PDFMergerUtility();
+        merger.setDestinationFileName(mergedTarget.toString());
+        for (Path batch : batchFiles) {
+            merger.addSource(batch.toFile());
+        }
+        merger.mergeDocuments(() -> new ScratchFile(scratchDir.toFile()));
     }
 
     /**
@@ -328,11 +450,43 @@ public class LocalPdfOcrService {
         return configured;
     }
 
+    private static void notifyProgress(ProgressListener listener, int completedPages, int totalPages) {
+        if (listener == null) return;
+        try {
+            listener.onProgress(completedPages, totalPages);
+        } catch (Exception ex) {
+            log.debug("OCR 进度回调异常: {}", ex.getMessage());
+        }
+    }
+
+    private static long checkUsableDiskSpace(Path dir) {
+        try {
+            return Files.getFileStore(dir).getUsableSpace();
+        } catch (Exception ex) {
+            return -1L;
+        }
+    }
+
     private static void replaceAtomically(Path source, Path target) throws IOException {
         try {
             Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException ex) {
             Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void deleteDirectoryQuietly(Path dir) {
+        if (dir == null || !Files.exists(dir)) return;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // 忽略单个临时文件清理异常
+                }
+            });
+        } catch (IOException ignored) {
+            // 忽略目录遍历异常
         }
     }
 
@@ -366,7 +520,7 @@ public class LocalPdfOcrService {
         return compact.length() > 260 ? compact.substring(compact.length() - 260) : compact;
     }
 
-    private static ProcessOutcome runSystemProcess(List<String> command, long timeoutSeconds) throws Exception {
+    private static ProcessOutcome runSystemProcess(List<String> command, Path tempDir, long timeoutSeconds) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
         String currentPath = pb.environment().get("PATH");
@@ -374,6 +528,13 @@ public class LocalPdfOcrService {
             pb.environment().put("PATH", "/usr/local/bin:/usr/bin:/bin");
         } else if (!currentPath.contains("/usr/local/bin") && !currentPath.contains(";")) {
             pb.environment().put("PATH", "/usr/local/bin:" + currentPath);
+        }
+        // 将 ocrmypdf 与 Ghostscript 的临时目录指向数据盘上的批次工作目录，避免占满 /tmp (tmpfs)
+        if (tempDir != null) {
+            String tmp = tempDir.toAbsolutePath().normalize().toString();
+            pb.environment().put("TMPDIR", tmp);
+            pb.environment().put("TEMP", tmp);
+            pb.environment().put("TMP", tmp);
         }
         Process process = pb.start();
 

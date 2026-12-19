@@ -21,8 +21,11 @@ public class PdfOcrProperties {
     /** Tesseract 语言包组合，默认简体中文 + 英文。 */
     private String languages = "chi_sim+eng";
 
-    /** 单次 OCRmyPDF 内部并行工作线程数（控制 CPU 与内存占用）。 */
-    private int jobs = 2;
+    /** 单次 OCRmyPDF 内部并行工作线程数（控制 CPU 与内存占用，小内存 ECS 推荐 1）。 */
+    private int jobs = 1;
+
+    /** 大 PDF 分批 OCR 时每批处理的页数（控制临时磁盘占用与内存峰值，避免 /tmp 爆盘）。 */
+    private int batchPages = 20;
 
     /** 单本 PDF OCR 最大允许耗时（秒），默认 30 分钟。 */
     private int timeoutSeconds = 1800;
@@ -30,6 +33,6 @@ public class PdfOcrProperties {
     /** 允许执行本地 OCR 的最大页数上限，防止超大恶意文件拖垮容器。 */
     private int maxPages = 1500;
 
-    /** OCRmyPDF 压缩优化等级（0=不重压缩最快，1=无损轻量压缩）。 */
-    private int optimize = 1;
+    /** OCRmyPDF 压缩优化等级（0=不重压缩最快且最省临时磁盘，1=无损轻量压缩）。 */
+    private int optimize = 0;
 }
