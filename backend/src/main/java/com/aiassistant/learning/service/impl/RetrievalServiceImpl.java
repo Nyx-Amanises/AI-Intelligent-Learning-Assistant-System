@@ -1,6 +1,7 @@
 package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.common.util.SharedVectorIndexSupport;
 import com.aiassistant.learning.config.QdrantProperties;
 import com.aiassistant.learning.entity.MaterialSegment;
 import com.aiassistant.learning.entity.StudyMaterial;
@@ -121,7 +122,8 @@ public class RetrievalServiceImpl implements RetrievalService {
         }
 
         List<MaterialSegment> indexedSegments = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
-                .select(MaterialSegment::getId, MaterialSegment::getEmbeddingStatus, MaterialSegment::getEmbeddingModel,
+                .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getSegmentNo,
+                        MaterialSegment::getEmbeddingStatus, MaterialSegment::getEmbeddingModel,
                         MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId)
                 .eq(MaterialSegment::getMaterialId, materialId));
         String invalidIndexReason = validateIndex(indexedSegments, embedding);
@@ -133,8 +135,19 @@ public class RetrievalServiceImpl implements RetrievalService {
         int candidateLimit = STRATEGY_VECTOR_ONLY.equals(resolvedStrategy)
                 ? resolvedLimit : Math.max(resolvedLimit * OVERSAMPLE_FACTOR, MIN_OVERSAMPLE_LIMIT);
         List<RetrievedSegment> candidates;
+        Long sharedResourceId = material.getSharedVectorResourceId();
         try {
-            candidates = vectorStoreService.searchMaterialSegments(userId, materialId, queryVector, candidateLimit);
+            if (sharedResourceId != null) {
+                List<RetrievedSegment> sharedCandidates = vectorStoreService.searchMaterialSegments(
+                        SharedVectorIndexSupport.SHARED_NAMESPACE_USER_ID,
+                        sharedResourceId,
+                        queryVector,
+                        candidateLimit
+                );
+                candidates = remapSharedCandidatesToLocalSegments(sharedCandidates, indexedSegments, materialId);
+            } else {
+                candidates = vectorStoreService.searchMaterialSegments(userId, materialId, queryVector, candidateLimit);
+            }
         } catch (RuntimeException exception) {
             return degradeAfterEmbedding(material, queryText, resolvedLimit, "向量数据库查询失败", embedding);
         }
@@ -247,8 +260,9 @@ public class RetrievalServiceImpl implements RetrievalService {
         }
 
         List<MaterialSegment> indexedMeta = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
-                .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getEmbeddingStatus,
-                        MaterialSegment::getEmbeddingModel, MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId)
+                .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getSegmentNo,
+                        MaterialSegment::getEmbeddingStatus, MaterialSegment::getEmbeddingModel,
+                        MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId)
                 .in(MaterialSegment::getMaterialId, targetIds));
         String invalidReason = validateIndex(indexedMeta, embedding);
         if (invalidReason != null) {
@@ -258,9 +272,50 @@ public class RetrievalServiceImpl implements RetrievalService {
 
         int candidateLimit = STRATEGY_VECTOR_ONLY.equals(resolvedStrategy)
                 ? resolvedLimit : Math.max(resolvedLimit * OVERSAMPLE_FACTOR, MIN_OVERSAMPLE_LIMIT);
-        List<RetrievedSegment> candidates;
+        List<Long> privateMaterialIds = targetMaterials.stream()
+                .filter(m -> m.getSharedVectorResourceId() == null)
+                .map(StudyMaterial::getId)
+                .toList();
+        List<StudyMaterial> sharedMaterials = targetMaterials.stream()
+                .filter(m -> m.getSharedVectorResourceId() != null)
+                .toList();
+
+        List<RetrievedSegment> candidates = new ArrayList<>();
         try {
-            candidates = vectorStoreService.searchAcrossMaterials(userId, targetIds, queryVector, candidateLimit);
+            if (!privateMaterialIds.isEmpty()) {
+                candidates.addAll(vectorStoreService.searchAcrossMaterials(userId, privateMaterialIds, queryVector, candidateLimit));
+            }
+            if (!sharedMaterials.isEmpty()) {
+                List<Long> sharedResourceIds = sharedMaterials.stream()
+                        .map(StudyMaterial::getSharedVectorResourceId)
+                        .distinct()
+                        .toList();
+                List<RetrievedSegment> sharedHits = vectorStoreService.searchAcrossMaterials(
+                        SharedVectorIndexSupport.SHARED_NAMESPACE_USER_ID,
+                        sharedResourceIds,
+                        queryVector,
+                        candidateLimit
+                );
+                Map<Long, List<MaterialSegment>> segmentsByMaterialId = new HashMap<>();
+                for (MaterialSegment seg : indexedMeta) {
+                    segmentsByMaterialId.computeIfAbsent(seg.getMaterialId(), k -> new ArrayList<>()).add(seg);
+                }
+                for (StudyMaterial sm : sharedMaterials) {
+                    Long resId = sm.getSharedVectorResourceId();
+                    List<RetrievedSegment> forResource = sharedHits.stream()
+                            .filter(hit -> resId.equals(hit.materialId()))
+                            .toList();
+                    candidates.addAll(remapSharedCandidatesToLocalSegments(
+                            forResource,
+                            segmentsByMaterialId.getOrDefault(sm.getId(), List.of()),
+                            sm.getId()
+                    ));
+                }
+                candidates.sort(Comparator.comparingDouble((RetrievedSegment s) -> s.score() == null ? 0D : s.score()).reversed());
+                if (candidates.size() > candidateLimit) {
+                    candidates = new ArrayList<>(candidates.subList(0, candidateLimit));
+                }
+            }
         } catch (RuntimeException exception) {
             log.warn("跨资料向量数据库查询失败 reason={}", exception.getMessage());
             return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
@@ -301,6 +356,46 @@ public class RetrievalServiceImpl implements RetrievalService {
                 resolvedStrategy,
                 embedding.modelName()
         );
+    }
+
+    /**
+     * 将 Qdrant 公共共享命名空间召回的分段（按 segmentNo 对齐）映射回当前用户个人资料副本的本地 segmentId 与 materialId，
+     * 使下游引用展示、RAG 评测与 BM25+RRF 融合对共享/私有索引完全透明。
+     */
+    private List<RetrievedSegment> remapSharedCandidatesToLocalSegments(
+            List<RetrievedSegment> sharedCandidates,
+            List<MaterialSegment> localSegments,
+            Long localMaterialId
+    ) {
+        if (sharedCandidates == null || sharedCandidates.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, MaterialSegment> localBySegmentNo = new HashMap<>();
+        for (MaterialSegment seg : localSegments) {
+            if (seg.getSegmentNo() != null) {
+                localBySegmentNo.putIfAbsent(seg.getSegmentNo(), seg);
+            }
+        }
+        List<RetrievedSegment> remapped = new ArrayList<>(sharedCandidates.size());
+        for (RetrievedSegment hit : sharedCandidates) {
+            MaterialSegment local = hit.segmentNo() == null ? null : localBySegmentNo.get(hit.segmentNo());
+            if (local == null) {
+                // 共享索引与本地分块号无法对齐（视为旧分块），保留原始 segmentId 触发下游安全降级。
+                remapped.add(hit);
+                continue;
+            }
+            remapped.add(new RetrievedSegment(
+                    local.getId(),
+                    localMaterialId,
+                    local.getSegmentNo(),
+                    hit.pageNo(),
+                    hit.sectionTitle(),
+                    hit.contentText(),
+                    hit.keywords(),
+                    hit.score()
+            ));
+        }
+        return remapped;
     }
 
     private String validateIndex(List<MaterialSegment> segments, TextEmbeddingService.EmbeddingBatchResult query) {

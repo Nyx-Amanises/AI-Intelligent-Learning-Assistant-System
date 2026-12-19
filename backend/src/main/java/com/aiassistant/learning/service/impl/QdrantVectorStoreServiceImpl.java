@@ -73,7 +73,7 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
             }
 
             Map<String, Object> point = new HashMap<>();
-            point.put("id", item.segmentId());
+            point.put("id", StringUtils.hasText(item.pointId()) ? item.pointId() : item.segmentId());
             point.put("vector", item.vector());
             point.put("payload", payload);
             points.add(point);

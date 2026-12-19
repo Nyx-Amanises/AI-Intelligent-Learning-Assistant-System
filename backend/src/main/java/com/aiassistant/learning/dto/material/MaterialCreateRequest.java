@@ -1,5 +1,6 @@
 package com.aiassistant.learning.dto.material;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -52,4 +53,11 @@ public class MaterialCreateRequest {
      */
     @NotBlank(message = "资料内容不能为空")
     private String contentText;
+
+    /**
+     * 内部字段：由公共资源导入流程注入，指向 study_resource.id 以启用共享向量索引指针。
+     * 标注 {@link JsonIgnore} 防止外部请求伪造。
+     */
+    @JsonIgnore
+    private Long sharedVectorResourceId;
 }

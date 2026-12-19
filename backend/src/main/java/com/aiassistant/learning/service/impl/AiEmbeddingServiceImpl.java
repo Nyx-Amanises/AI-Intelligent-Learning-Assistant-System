@@ -2,11 +2,14 @@ package com.aiassistant.learning.service.impl;
 
 import lombok.extern.slf4j.Slf4j;
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.common.util.SharedVectorIndexSupport;
 import com.aiassistant.learning.config.QdrantProperties;
 import com.aiassistant.learning.entity.MaterialSegment;
 import com.aiassistant.learning.entity.StudyMaterial;
+import com.aiassistant.learning.entity.StudyResourceVectorIndex;
 import com.aiassistant.learning.mapper.MaterialSegmentMapper;
 import com.aiassistant.learning.mapper.StudyMaterialMapper;
+import com.aiassistant.learning.mapper.StudyResourceVectorIndexMapper;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiEmbeddingService;
 import com.aiassistant.learning.service.TextEmbeddingService;
@@ -22,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -62,6 +66,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
     /** 用于检查数据库字段是否已经迁移。 */
     private final DataSource dataSource;
     private final TransactionTemplate transactionTemplate;
+    private final StudyResourceVectorIndexMapper sharedVectorIndexMapper;
 
     public AiEmbeddingServiceImpl(
             StudyMaterialMapper studyMaterialMapper,
@@ -73,6 +78,22 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
             DataSource dataSource,
             PlatformTransactionManager transactionManager
     ) {
+        this(studyMaterialMapper, materialSegmentMapper, aiConfigService, textEmbeddingService,
+                vectorStoreService, qdrantProperties, dataSource, transactionManager, null);
+    }
+
+    @Autowired
+    public AiEmbeddingServiceImpl(
+            StudyMaterialMapper studyMaterialMapper,
+            MaterialSegmentMapper materialSegmentMapper,
+            AiConfigService aiConfigService,
+            TextEmbeddingService textEmbeddingService,
+            VectorStoreService vectorStoreService,
+            QdrantProperties qdrantProperties,
+            DataSource dataSource,
+            PlatformTransactionManager transactionManager,
+            @Autowired(required = false) StudyResourceVectorIndexMapper sharedVectorIndexMapper
+    ) {
         this.studyMaterialMapper = studyMaterialMapper;
         this.materialSegmentMapper = materialSegmentMapper;
         this.aiConfigService = aiConfigService;
@@ -80,6 +101,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         this.vectorStoreService = vectorStoreService;
         this.qdrantProperties = qdrantProperties;
         this.dataSource = dataSource;
+        this.sharedVectorIndexMapper = sharedVectorIndexMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -133,6 +155,42 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         attempt.modelName = resolvedModel;
         String targetMode = Boolean.TRUE.equals(aiConfigService.getResolvedConfig().mockMode()) ? "MOCK" : "LIVE";
         boolean force = Boolean.TRUE.equals(forceRegenerate);
+        Long sharedResourceId = material.getSharedVectorResourceId();
+        boolean useSharedNamespace = sharedResourceId != null && sharedVectorIndexMapper != null;
+        if (useSharedNamespace) {
+            attempt.sharedResourceId = sharedResourceId;
+            StudyResourceVectorIndex existingShared = sharedVectorIndexMapper.selectById(sharedResourceId);
+            if (!force && SharedVectorIndexSupport.matches(existingShared, material, segments.size(), resolvedModel, targetMode)) {
+                LocalDateTime reusedAt = existingShared.getVectorUpdatedAt() != null
+                        ? existingShared.getVectorUpdatedAt()
+                        : LocalDateTime.now();
+                for (MaterialSegment segment : segments) {
+                    segment.setEmbeddingStatus(EMBEDDING_STATUS_SUCCESS);
+                    segment.setEmbeddingModel(existingShared.getEmbeddingModel());
+                    segment.setEmbeddingMode(existingShared.getEmbeddingMode());
+                    segment.setEmbeddingTaskId(taskId);
+                    segment.setEmbeddingAttemptId(attempt.id);
+                    segment.setVectorId(SharedVectorIndexSupport.sharedVectorIdLabel(sharedResourceId, segment.getSegmentNo()));
+                    segment.setEmbeddedAt(reusedAt);
+                    persistIndexState(segment);
+                }
+                log.info("任务 [{}] 命中公共资源 [{}] 共享向量索引，直接复用 {} 个分段向量（跳过重复 Embedding）",
+                        taskId, sharedResourceId, segments.size());
+                return EmbeddingTaskResultVO.builder()
+                        .materialId(material.getId())
+                        .materialTitle(material.getTitle())
+                        .modelName(existingShared.getEmbeddingModel())
+                        .embeddingMode(existingShared.getEmbeddingMode())
+                        .totalSegments(segments.size())
+                        .queuedSegments(0)
+                        .skippedSegments(segments.size())
+                        .storedSegments(0)
+                        .collectionName(qdrantProperties.getCollectionName())
+                        .vectorStoreReady(Boolean.TRUE)
+                        .createdAt(LocalDateTime.now())
+                        .build();
+            }
+        }
         int skippedSegments = 0;
         List<MaterialSegment> pendingSegments = attempt.pending;
 
@@ -151,6 +209,8 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         }
 
         int storedSegments = 0;
+        String finalEmbeddingModel = resolvedModel;
+        String finalEmbeddingMode = targetMode;
         Object savepoint = status.createSavepoint();
         attempt.started = true;
         try {
@@ -178,14 +238,21 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                 if (vectors.size() != batch.size()) {
                     throw new BusinessException("Embedding 向量数量与资料分段数量不一致");
                 }
+                finalEmbeddingModel = embeddingBatch.modelName();
+                finalEmbeddingMode = embeddingBatch.mock() ? "MOCK" : "LIVE";
 
                 List<VectorStoreService.MaterialSegmentVector> vectorBatch = new ArrayList<>(batch.size());
                 for (int index = 0; index < batch.size(); index++) {
                     MaterialSegment segment = batch.get(index);
+                    Long targetUserId = useSharedNamespace ? SharedVectorIndexSupport.SHARED_NAMESPACE_USER_ID : userId;
+                    Long targetMaterialId = useSharedNamespace ? sharedResourceId : materialId;
+                    String pointId = useSharedNamespace
+                            ? SharedVectorIndexSupport.sharedPointId(sharedResourceId, segment.getSegmentNo())
+                            : null;
                     vectorBatch.add(new VectorStoreService.MaterialSegmentVector(
                             segment.getId(),
-                            userId,
-                            materialId,
+                            targetUserId,
+                            targetMaterialId,
                             segment.getSegmentNo(),
                             segment.getPageNo(),
                             segment.getSectionTitle(),
@@ -193,7 +260,8 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                             segment.getKeywords(),
                             embeddingBatch.modelName(),
                             attempt.id,
-                            vectors.get(index)
+                            vectors.get(index),
+                            pointId
                     ));
                 }
 
@@ -204,18 +272,25 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                 for (MaterialSegment segment : batch) {
                     segment.setEmbeddingStatus(EMBEDDING_STATUS_SUCCESS);
                     segment.setEmbeddingModel(embeddingBatch.modelName());
-                    segment.setEmbeddingMode(embeddingBatch.mock() ? "MOCK" : "LIVE");
+                    segment.setEmbeddingMode(finalEmbeddingMode);
                     segment.setEmbeddingTaskId(taskId);
-                    segment.setVectorId(String.valueOf(segment.getId()));
+                    segment.setVectorId(useSharedNamespace
+                            ? SharedVectorIndexSupport.sharedVectorIdLabel(sharedResourceId, segment.getSegmentNo())
+                            : String.valueOf(segment.getId()));
                     segment.setEmbeddedAt(embeddedAt);
                     persistIndexState(segment);
                     storedSegments++;
                 }
             }
+            if (useSharedNamespace && !pendingSegments.isEmpty()) {
+                upsertSharedVectorIndexMetadata(material, sharedResourceId, segments.size(),
+                        finalEmbeddingModel, finalEmbeddingMode);
+            }
         } catch (RuntimeException exception) {
             log.error("资料向量化失败 taskId={} model={}: {}", taskId, resolvedModel, exception.getMessage(), exception);
             status.rollbackToSavepoint(savepoint);
-            String cleanupWarning = cleanupVectors(attempt, pendingSegments.stream().map(MaterialSegment::getId).toList(), null);
+            String cleanupWarning = cleanupVectors(attempt, pendingSegments.stream().map(MaterialSegment::getId).toList(),
+                    useSharedNamespace ? attempt.id : null);
             markPendingSegmentsFailed(pendingSegments, attempt);
             attempt.failure = processingFailure(exception, cleanupWarning);
             return null;
@@ -317,8 +392,44 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                 .eq(MaterialSegment::getMaterialId, materialId).orderByAsc(MaterialSegment::getSegmentNo);
     }
 
+    private void upsertSharedVectorIndexMetadata(
+            StudyMaterial material,
+            Long resourceId,
+            int segmentCount,
+            String embeddingModel,
+            String embeddingMode
+    ) {
+        if (sharedVectorIndexMapper == null || resourceId == null || !StringUtils.hasText(material.getContentHash())) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        StudyResourceVectorIndex existing = sharedVectorIndexMapper.selectById(resourceId);
+        StudyResourceVectorIndex record = existing == null ? new StudyResourceVectorIndex() : existing;
+        record.setResourceId(resourceId);
+        record.setContentHash(material.getContentHash());
+        record.setChunkStrategy(StringUtils.hasText(material.getChunkStrategy()) ? material.getChunkStrategy() : "CHAR_WINDOW_V2");
+        record.setChunkSize(material.getChunkSize() == null ? 900 : material.getChunkSize());
+        record.setChunkOverlap(material.getChunkOverlap() == null ? 120 : material.getChunkOverlap());
+        record.setSegmentCount(segmentCount);
+        record.setEmbeddingModel(embeddingModel);
+        record.setEmbeddingMode(embeddingMode);
+        record.setEmbeddingStatus(EMBEDDING_STATUS_SUCCESS);
+        record.setVectorUpdatedAt(now);
+        record.setUpdatedAt(now);
+        if (existing == null) {
+            record.setCreatedAt(now);
+            sharedVectorIndexMapper.insert(record);
+        } else {
+            sharedVectorIndexMapper.updateById(record);
+        }
+    }
+
     private String cleanupVectors(EmbeddingAttempt attempt, List<Long> ids, String onlyAttemptId) {
         if (ids.isEmpty()) return null;
+        if (attempt.sharedResourceId != null) {
+            // 共享公共向量由全局命名空间持有，单次尝试失败时不可按私有 ID 误删共享空间中的既有向量。
+            return null;
+        }
         try {
             vectorStoreService.deleteSegmentVectors(attempt.userId, attempt.materialId, ids, onlyAttemptId);
             return null;
@@ -349,6 +460,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         private final List<MaterialSegment> pending = new ArrayList<>();
         private final Map<Long, SegmentState> before = new LinkedHashMap<>();
         private String modelName;
+        private Long sharedResourceId;
         private boolean started;
         private RuntimeException failure;
 

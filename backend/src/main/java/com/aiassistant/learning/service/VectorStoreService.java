@@ -48,9 +48,9 @@ public interface VectorStoreService {
     record MaterialSegmentVector(
             /** 切片 ID。 */
             Long segmentId,
-            /** 用户 ID，用于隔离不同用户的数据。 */
+            /** 用户 ID，用于隔离不同用户的数据（公共共享向量命名空间使用 0L）。 */
             Long userId,
-            /** 学习资料 ID。 */
+            /** 学习资料 ID（公共共享向量命名空间使用 study_resource.id）。 */
             Long materialId,
             /** 切片序号。 */
             Integer segmentNo,
@@ -67,8 +67,27 @@ public interface VectorStoreService {
             /** 本次写入的唯一执行标识，用于跨数据库失败补偿。 */
             String attemptId,
             /** 文本向量。 */
-            List<Double> vector
+            List<Double> vector,
+            /** 可选 Qdrant 点位 ID（共享公共向量使用确定性 UUID，私有分段为 null 时沿用 segmentId）。 */
+            String pointId
     ) {
+        /** 兼容历史 11 参构造。 */
+        public MaterialSegmentVector(
+                Long segmentId,
+                Long userId,
+                Long materialId,
+                Integer segmentNo,
+                Integer pageNo,
+                String sectionTitle,
+                String contentText,
+                String keywords,
+                String modelName,
+                String attemptId,
+                List<Double> vector
+        ) {
+            this(segmentId, userId, materialId, segmentNo, pageNo, sectionTitle, contentText, keywords,
+                    modelName, attemptId, vector, null);
+        }
     }
 
     /**

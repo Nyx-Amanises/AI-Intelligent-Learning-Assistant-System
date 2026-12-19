@@ -199,6 +199,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 + (resource.getSourceUrl() == null ? "" : "；原文：" + resource.getSourceUrl()), 500));
         // Keep attribution out of teaching chunks: RAG, summaries and quizzes should only use the lesson body.
         request.setContentText(resource.getContentText());
+        request.setSharedVectorResourceId(resourceId);
         Long materialId = materialService.createTextMaterial(userId, request);
         if (userResourceMapper.saveAttribution(userId, materialId, attribution) != 1) {
             throw new BusinessException(409, "资源来源保存失败，请重试");

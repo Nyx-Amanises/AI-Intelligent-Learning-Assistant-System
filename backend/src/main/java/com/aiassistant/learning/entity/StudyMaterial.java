@@ -28,6 +28,14 @@ public class StudyMaterial extends BaseLogicEntity {
     private Integer chunkOverlap;
     private String contentHash;
 
+    /**
+     * 共享公共资源向量索引指针（指向 study_resource.id）。
+     *
+     * <p>非空时检索和向量化复用 Qdrant 公共命名空间（userId=0, materialId=resourceId）；
+     * 用户手动重新分块后会置空并退回用户私有向量索引。</p>
+     */
+    private Long sharedVectorResourceId;
+
     /** 完整纯文本原文；普通查询不加载，仅在已鉴权的详情或重新解析时按需读取。 */
     @TableField(select = false)
     private String sourceText;

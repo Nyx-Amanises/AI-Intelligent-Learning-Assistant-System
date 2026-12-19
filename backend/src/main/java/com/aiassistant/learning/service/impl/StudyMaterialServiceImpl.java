@@ -1,5 +1,8 @@
 package com.aiassistant.learning.service.impl;
 
+import com.aiassistant.learning.common.util.SharedVectorIndexSupport;
+import com.aiassistant.learning.entity.StudyResourceVectorIndex;
+import com.aiassistant.learning.mapper.StudyResourceVectorIndexMapper;
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.util.GenerationModes;
 import com.aiassistant.learning.common.util.MaterialFileParser;
@@ -40,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -81,6 +85,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
     private final TransactionTemplate parseTransaction;
     private final WebPageContentFetcher webPageContentFetcher;
     private final MultimodalOcrService multimodalOcrService;
+    private final StudyResourceVectorIndexMapper sharedVectorIndexMapper;
 
     public StudyMaterialServiceImpl(
             MaterialSegmentMapper materialSegmentMapper,
@@ -91,7 +96,21 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             PlatformTransactionManager transactionManager
     ) {
         this(materialSegmentMapper, fileStorageProperties, vectorStoreService, aiTaskService, aiConfigService,
-                transactionManager, null, null);
+                transactionManager, null, null, null);
+    }
+
+    public StudyMaterialServiceImpl(
+            MaterialSegmentMapper materialSegmentMapper,
+            FileStorageProperties fileStorageProperties,
+            VectorStoreService vectorStoreService,
+            AiTaskService aiTaskService,
+            AiConfigService aiConfigService,
+            PlatformTransactionManager transactionManager,
+            WebPageContentFetcher webPageContentFetcher,
+            MultimodalOcrService multimodalOcrService
+    ) {
+        this(materialSegmentMapper, fileStorageProperties, vectorStoreService, aiTaskService, aiConfigService,
+                transactionManager, webPageContentFetcher, multimodalOcrService, null);
     }
 
     @Autowired
@@ -102,8 +121,9 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             @Lazy AiTaskService aiTaskService,
             AiConfigService aiConfigService,
             PlatformTransactionManager transactionManager,
-            WebPageContentFetcher webPageContentFetcher,
-            MultimodalOcrService multimodalOcrService
+            @Autowired(required = false) WebPageContentFetcher webPageContentFetcher,
+            @Autowired(required = false) MultimodalOcrService multimodalOcrService,
+            @Autowired(required = false) StudyResourceVectorIndexMapper sharedVectorIndexMapper
     ) {
         this.materialSegmentMapper = materialSegmentMapper;
         this.fileStorageProperties = fileStorageProperties;
@@ -112,6 +132,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         this.aiConfigService = aiConfigService;
         this.webPageContentFetcher = webPageContentFetcher;
         this.multimodalOcrService = multimodalOcrService;
+        this.sharedVectorIndexMapper = sharedVectorIndexMapper;
         this.parseTransaction = new TransactionTemplate(transactionManager);
         this.parseTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -144,11 +165,14 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         material.setTotalCharacters(parsedContent.text().length());
         material.setSourceText(parsedContent.text());
         applyChunkMetadata(material, parsedContent, options);
+        material.setSharedVectorResourceId(request.getSharedVectorResourceId());
         material.setDeleted(0);
         this.save(material);
 
         saveSegments(material.getId(), parsedContent.segments());
-        dispatchAutoTasksAfterReady(userId, material.getId());
+        boolean reusedSharedVectors = tryBindExistingSharedVectors(userId, material, parsedContent.segments().size());
+        boolean allowAutoSummary = request.getSharedVectorResourceId() == null;
+        dispatchAutoTasksAfterReady(userId, material.getId(), allowAutoSummary, !reusedSharedVectors);
         return material.getId();
     }
 
@@ -587,6 +611,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         }
 
         attempt.previousId = material.getParseAttemptId();
+        boolean wasSharedVector = material.getSharedVectorResourceId() != null;
         Object savepoint = status.createSavepoint();
         attempt.started = true;
         List<Long> previousSegmentIds;
@@ -607,9 +632,13 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             if (!this.updateById(material)) throw new BusinessException(409, "资料状态已变化，请刷新后重试");
             boolean cleared = this.update(new LambdaUpdateWrapper<StudyMaterial>()
                     .eq(StudyMaterial::getId, materialId).eq(StudyMaterial::getUserId, userId)
-                    .set(StudyMaterial::getParseErrorMessage, null));
+                    .set(StudyMaterial::getParseErrorMessage, null)
+                    .set(wasSharedVector, StudyMaterial::getSharedVectorResourceId, null));
             if (!cleared) throw new BusinessException(409, "资料状态已变化，请刷新后重试");
             material.setParseErrorMessage(null);
+            if (wasSharedVector) {
+                material.setSharedVectorResourceId(null);
+            }
         } catch (Exception exception) {
             log.error("资料解析失败 materialId={} userId={}: {}", materialId, userId, exception.getMessage(), exception);
             // 回滚分段替换和临时元数据；资料行锁保留到失败标记提交，避免新任务被旧失败覆盖。
@@ -620,7 +649,9 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                     "资料解析失败: " + parseFailureMessage(exception));
         }
         status.releaseSavepoint(savepoint);
-        cleanupSegmentVectorsAfterCommit(userId, materialId, previousSegmentIds);
+        if (!wasSharedVector) {
+            cleanupSegmentVectorsAfterCommit(userId, materialId, previousSegmentIds);
+        }
         dispatchAutoTasksAfterReady(userId, materialId);
         return null;
     }
@@ -675,7 +706,10 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
     @Transactional(rollbackFor = Exception.class)
     public void deleteMaterial(Long userId, Long materialId) {
         StudyMaterial material = lockParseMaterial(userId, materialId);
-        cleanupMaterialVectors(userId, materialId);
+        // 共享公共资源向量归属全局命名空间，单用户删除个人副本时严禁删除共享向量。
+        if (material.getSharedVectorResourceId() == null) {
+            cleanupMaterialVectors(userId, materialId);
+        }
         materialSegmentMapper.delete(Wrappers.<MaterialSegment>lambdaQuery()
                 .eq(MaterialSegment::getMaterialId, material.getId()));
         this.removeById(material.getId());
@@ -684,16 +718,74 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
     }
 
     /**
+     * 尝试秒级绑定已构建完成的公共学习资源共享向量索引，命中后跳过重复 Embedding 调用。
+     */
+    private boolean tryBindExistingSharedVectors(Long userId, StudyMaterial material, int segmentCount) {
+        Long resourceId = material.getSharedVectorResourceId();
+        if (resourceId == null || sharedVectorIndexMapper == null || aiConfigService == null || segmentCount <= 0) {
+            return false;
+        }
+        try {
+            ResolvedAiConfig config = aiConfigService.getResolvedConfig(userId);
+            if (!isEmbeddingServiceReady(config)) {
+                return false;
+            }
+            String targetModel = config.defaultEmbeddingModel();
+            String targetMode = Boolean.TRUE.equals(config.mockMode()) ? "MOCK" : "LIVE";
+            StudyResourceVectorIndex sharedIndex = sharedVectorIndexMapper.selectById(resourceId);
+            if (!SharedVectorIndexSupport.matches(sharedIndex, material, segmentCount, targetModel, targetMode)) {
+                return false;
+            }
+            List<MaterialSegment> savedSegments = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                    .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getSegmentNo)
+                    .eq(MaterialSegment::getMaterialId, material.getId())
+                    .orderByAsc(MaterialSegment::getSegmentNo));
+            if (savedSegments.size() != segmentCount) {
+                return false;
+            }
+            LocalDateTime embeddedAt = sharedIndex.getVectorUpdatedAt() != null
+                    ? sharedIndex.getVectorUpdatedAt()
+                    : LocalDateTime.now();
+            for (MaterialSegment segment : savedSegments) {
+                materialSegmentMapper.update(null, new LambdaUpdateWrapper<MaterialSegment>()
+                        .eq(MaterialSegment::getId, segment.getId())
+                        .eq(MaterialSegment::getMaterialId, material.getId())
+                        .set(MaterialSegment::getEmbeddingStatus, SharedVectorIndexSupport.STATUS_SUCCESS)
+                        .set(MaterialSegment::getEmbeddingModel, sharedIndex.getEmbeddingModel())
+                        .set(MaterialSegment::getEmbeddingMode, sharedIndex.getEmbeddingMode())
+                        .set(MaterialSegment::getVectorId,
+                                SharedVectorIndexSupport.sharedVectorIdLabel(resourceId, segment.getSegmentNo()))
+                        .set(MaterialSegment::getEmbeddedAt, embeddedAt));
+            }
+            log.info("公共资源 [{}] 命中共享向量索引，资料 [{}] 秒级复用 {} 个分段向量（0 次 Embedding 调用）",
+                    resourceId, material.getId(), savedSegments.size());
+            return true;
+        } catch (Exception ex) {
+            log.warn("公共资源 [{}] 复用共享向量索引检查失败，回退常规流程: {}", resourceId, ex.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * 资料就绪（切片入库）后，根据用户配置自动派发后续任务（生成摘要、生成向量索引）。
      */
     private void dispatchAutoTasksAfterReady(Long userId, Long materialId) {
+        dispatchAutoTasksAfterReady(userId, materialId, true, true);
+    }
+
+    private void dispatchAutoTasksAfterReady(
+            Long userId,
+            Long materialId,
+            boolean allowAutoSummary,
+            boolean allowAutoEmbedding
+    ) {
         if (aiTaskService == null || aiConfigService == null) {
             return;
         }
         try {
             ResolvedAiConfig config = aiConfigService.getResolvedConfig(userId);
-            // 1. 自动生成摘要（默认开启）
-            if (config != null && config.isAutoSummary()) {
+            // 1. 自动生成摘要（手动/上传资料默认开启；公共资源导入跳过以避免收藏即消耗摘要费用）
+            if (allowAutoSummary && config != null && config.isAutoSummary()) {
                 try {
                     SummaryGenerateRequest summaryRequest = new SummaryGenerateRequest();
                     summaryRequest.setSummaryType("KEY_POINTS");
@@ -706,8 +798,8 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 }
             }
 
-            // 2. 自动生成向量索引（默认开启，若未配置向量服务则优雅跳过）
-            if (config != null && config.isAutoEmbedding()) {
+            // 2. 自动生成向量索引（若已复用共享向量索引则跳过，否则首次入库即后台生成，保证零等待体验）
+            if (allowAutoEmbedding && config != null && config.isAutoEmbedding()) {
                 if (isEmbeddingServiceReady(config)) {
                     try {
                         aiTaskService.submitEmbeddingTask(userId, materialId, new EmbeddingTaskRequest());
