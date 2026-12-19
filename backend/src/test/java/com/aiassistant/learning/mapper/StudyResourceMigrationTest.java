@@ -74,7 +74,9 @@ class StudyResourceMigrationTest {
         runMigration(dataSource, "V27__add_hosted_book_document.sql");
         runMigration(dataSource, "V37__add_resource_full_char_count.sql");
         runMigration(dataSource, "V43__add_resource_view_and_bookmark_stats.sql");
-        runMigration(dataSource, "V46__add_resource_ocr_status.sql");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_status VARCHAR(24) NOT NULL DEFAULT 'NOT_NEEDED'");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_message VARCHAR(500) NULL");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_updated_at DATETIME NULL");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("full-catalog", new JdbcTransactionFactory(), dataSource));
@@ -266,7 +268,9 @@ class StudyResourceMigrationTest {
         runMigration(dataSource, "V27__add_hosted_book_document.sql");
         runMigration(dataSource, "V37__add_resource_full_char_count.sql");
         runMigration(dataSource, "V43__add_resource_view_and_bookmark_stats.sql");
-        runMigration(dataSource, "V46__add_resource_ocr_status.sql");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_status VARCHAR(24) NOT NULL DEFAULT 'NOT_NEEDED'");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_message VARCHAR(500) NULL");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_updated_at DATETIME NULL");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("migration", new JdbcTransactionFactory(), dataSource));

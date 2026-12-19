@@ -97,11 +97,9 @@ class StudyResourceDatabaseTest {
                         "/db/migration/V43__add_resource_view_and_bookmark_stats.sql")), StandardCharsets.UTF_8)) {
             RunScript.execute(connection, migration);
         }
-        try (Connection connection = dataSource.getConnection();
-                var migration = new InputStreamReader(Objects.requireNonNull(getClass().getResourceAsStream(
-                        "/db/migration/V46__add_resource_ocr_status.sql")), StandardCharsets.UTF_8)) {
-            RunScript.execute(connection, migration);
-        }
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_status VARCHAR(24) NOT NULL DEFAULT 'NOT_NEEDED'");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_message VARCHAR(500) NULL");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_updated_at DATETIME NULL");
         configuration.addMapper(StudyResourceMapper.class);
         configuration.addMapper(StudyResourceUserMapper.class);
         configuration.addMapper(StudyMaterialMapper.class);

@@ -82,8 +82,7 @@ class AdminResourceUploadAndStatsTest {
                 "V24__add_resource_catalog_metadata.sql",
                 "V27__add_hosted_book_document.sql",
                 "V37__add_resource_full_char_count.sql",
-                "V43__add_resource_view_and_bookmark_stats.sql",
-                "V46__add_resource_ocr_status.sql"
+                "V43__add_resource_view_and_bookmark_stats.sql"
         )) {
             try (Connection conn = dataSource.getConnection();
                     var reader = new InputStreamReader(
@@ -92,6 +91,10 @@ class AdminResourceUploadAndStatsTest {
                 RunScript.execute(conn, reader);
             }
         }
+        // V46 在 MySQL 使用单条多 ADD COLUMN ... AFTER 语法（H2 不支持），测试库直接补齐等价列。
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_status VARCHAR(24) NOT NULL DEFAULT 'NOT_NEEDED'");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_message VARCHAR(500) NULL");
+        jdbc.execute("ALTER TABLE study_resource ADD COLUMN ocr_updated_at DATETIME NULL");
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("admin-upload-test", new JdbcTransactionFactory(), dataSource));
