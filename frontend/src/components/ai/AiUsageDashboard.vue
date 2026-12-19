@@ -21,6 +21,15 @@
         >
           分流分布
         </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="boardScope === 'users'"
+          :class="{ 'is-active': boardScope === 'users' }"
+          @click="boardScope = 'users'"
+        >
+          用户用量
+        </button>
       </div>
 
       <div class="usage-dashboard__tools">
@@ -291,7 +300,7 @@
       </template>
 
       <!-- 分流分布视角：左右双栏展示模型分布与业务场景分流 -->
-      <div v-else class="split-grid">
+      <div v-else-if="boardScope === 'split'" class="split-grid">
         <section class="chart-card surface">
           <header class="chart-card__head">
             <div class="chart-card__title-wrap">
@@ -350,6 +359,16 @@
           </div>
         </section>
       </div>
+
+      <!-- 用户用量视角：按用户汇总 Token、费用与调用明细下钻 -->
+      <AiUserUsagePanel
+        v-else
+        :date-range="dateRange"
+        :model-name="filters.modelName"
+        :biz-scene="filters.bizScene"
+        :total-window-tokens="overview.totalTokens"
+        :refresh-key="userUsageRefreshKey"
+      />
     </template>
   </div>
 </template>
@@ -360,6 +379,7 @@ import { getAiUsageOverviewApi, type AiUsageOverviewPayload } from '@/api/module
 import AppIcon from '@/components/AppIcon.vue'
 import CompactDateRangePicker, { type DateRangeValue } from '@/components/CompactDateRangePicker.vue'
 import AiUsageChart, { type UsageChartPoint } from './AiUsageChart.vue'
+import AiUserUsagePanel from './AiUserUsagePanel.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 const SCENE_OPTIONS = [
@@ -384,7 +404,8 @@ const filters = reactive({
   bizScene: ''
 })
 
-const boardScope = ref<'overview' | 'split'>('overview')
+const boardScope = ref<'overview' | 'split' | 'users'>('overview')
+const userUsageRefreshKey = ref(0)
 const filterOpen = ref(false)
 const filterPopoverRef = ref<HTMLElement | null>(null)
 const overview = ref<AiUsageOverviewPayload | null>(null)
@@ -450,6 +471,7 @@ const maxSceneCalls = computed(() => Math.max(1, ...(overview.value?.byScene || 
 const sceneShare = (calls: number) => Math.max(4, Math.min(100, Math.round((calls / maxSceneCalls.value) * 100)))
 
 async function loadOverview() {
+  userUsageRefreshKey.value += 1
   loading.value = true
   error.value = ''
   try {

@@ -22,6 +22,11 @@
           @keyup.enter="reloadFirstPage"
           @clear="reloadFirstPage"
         />
+
+        <span v-if="filters.userId !== undefined" class="user-filter-chip">
+          <span>仅看用户：{{ filterUserLabel }}</span>
+          <button type="button" aria-label="清除用户筛选" @click="clearUserFilter">×</button>
+        </span>
       </div>
 
       <el-button size="small" :loading="loading" @click="loadLogs">
@@ -41,6 +46,7 @@
         <thead>
           <tr>
             <th>调用时间</th>
+            <th>用户</th>
             <th>业务场景</th>
             <th>模型 / 档案</th>
             <th>Token 消耗</th>
@@ -53,6 +59,12 @@
         <tbody>
           <tr v-for="row in logs" :key="row.id">
             <td class="is-mono">{{ formatTime(row.createdAt) }}</td>
+            <td>
+              <div class="model-cell">
+                <strong>{{ row.nickname || row.username || (row.userId ? `用户 #${row.userId}` : '系统调用') }}</strong>
+                <small v-if="row.userId">UID #{{ row.userId }}</small>
+              </div>
+            </td>
             <td>
               <span class="scene-chip">{{ row.sceneLabel }}</span>
             </td>
@@ -99,7 +111,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { getAiUsageLogsApi, type AiUsageLogItem } from '@/api/modules/ai'
 import AppIcon from '@/components/AppIcon.vue'
 import CompactDateRangePicker, { type DateRangeValue } from '@/components/CompactDateRangePicker.vue'
@@ -111,9 +124,17 @@ const SCENE_OPTIONS = [
   { label: '智能出题', value: 'QUIZ_GENERATE' },
   { label: '简答题判分', value: 'PRACTICE_GRADE' },
   { label: '文本向量化', value: 'EMBEDDING' },
-  { label: '学习计划', value: 'STUDY_PLAN' },
   { label: '连通性测试', value: 'CONNECTION_TEST' }
 ]
+
+const route = useRoute()
+const router = useRouter()
+
+const parseUserIdQuery = (raw: unknown): number | undefined => {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const num = Number(raw)
+  return Number.isInteger(num) && num >= 0 ? num : undefined
+}
 
 const dateRange = ref<DateRangeValue>({
   days: 7,
@@ -125,7 +146,15 @@ const dateRange = ref<DateRangeValue>({
 const filters = reactive({
   bizScene: '',
   status: '',
-  keyword: ''
+  keyword: '',
+  userId: parseUserIdQuery(route.query.userId),
+  username: typeof route.query.username === 'string' ? route.query.username : ''
+})
+
+const filterUserLabel = computed(() => {
+  if (filters.userId === 0) return '系统 / 匿名调用'
+  if (filters.username) return `${filters.username} (#${filters.userId})`
+  return `UID #${filters.userId}`
 })
 
 const logs = ref<AiUsageLogItem[]>([])
@@ -153,7 +182,8 @@ async function loadLogs() {
       endDate: range.endDate || undefined,
       bizScene: filters.bizScene || undefined,
       status: filters.status || undefined,
-      keyword: filters.keyword.trim() || undefined
+      keyword: filters.keyword.trim() || undefined,
+      userId: filters.userId
     })
     const page = res.data.data
     logs.value = page.records || []
@@ -178,6 +208,29 @@ function changePage(p: number) {
   current.value = p
   void loadLogs()
 }
+
+function clearUserFilter() {
+  filters.userId = undefined
+  filters.username = ''
+  const nextQuery = { ...route.query }
+  delete nextQuery.userId
+  delete nextQuery.username
+  void router.replace({ path: route.path, query: nextQuery })
+  reloadFirstPage()
+}
+
+watch(
+  () => [route.query.userId, route.query.username] as const,
+  ([rawUid, rawUsername]) => {
+    const parsed = parseUserIdQuery(rawUid)
+    const uname = typeof rawUsername === 'string' ? rawUsername : ''
+    if (parsed !== filters.userId || uname !== filters.username) {
+      filters.userId = parsed
+      filters.username = uname
+      reloadFirstPage()
+    }
+  }
+)
 
 onMounted(() => {
   void loadLogs()
@@ -243,6 +296,29 @@ onMounted(() => {
 
 .usage-logs__search {
   width: 200px;
+}
+
+.user-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.user-filter-chip button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .usage-logs__state {

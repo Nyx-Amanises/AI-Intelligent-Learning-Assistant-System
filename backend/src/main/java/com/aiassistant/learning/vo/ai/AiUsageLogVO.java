@@ -13,6 +13,8 @@ import lombok.Data;
 public class AiUsageLogVO {
     private Long id;
     private Long userId;
+    private String username;
+    private String nickname;
     private Long profileId;
     private String profileName;
     private String callType;

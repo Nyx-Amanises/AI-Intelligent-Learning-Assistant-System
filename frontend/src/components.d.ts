@@ -17,6 +17,7 @@ declare module 'vue' {
     AiUsageChart: typeof import('./components/ai/AiUsageChart.vue')['default']
     AiUsageDashboard: typeof import('./components/ai/AiUsageDashboard.vue')['default']
     AiUsageLogsPanel: typeof import('./components/ai/AiUsageLogsPanel.vue')['default']
+    AiUserUsagePanel: typeof import('./components/ai/AiUserUsagePanel.vue')['default']
     AppIcon: typeof import('./components/AppIcon.vue')['default']
     AssistantActionCard: typeof import('./components/assistant/AssistantActionCard.vue')['default']
     AssistantCitations: typeof import('./components/assistant/AssistantCitations.vue')['default']

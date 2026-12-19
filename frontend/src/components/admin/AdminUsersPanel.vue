@@ -78,10 +78,10 @@
               <th>用户</th>
               <th>邮箱</th>
               <th>角色</th>
+              <th>累计 AI 用量</th>
               <th>密码状态</th>
               <th>账号状态</th>
               <th>最近登录</th>
-              <th>注册时间</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -111,6 +111,12 @@
                   {{ row.roleCode === 'ADMIN' ? '管理员' : '普通用户' }}
                 </span>
               </td>
+              <td class="is-mono">
+                <div class="usage-cell">
+                  <strong>{{ formatCompactTokens(row.totalTokens || 0) }} Tokens</strong>
+                  <small>{{ row.totalAiCalls || 0 }} 次 · ${{ formatCost(row.estimatedAiCost || 0) }}</small>
+                </div>
+              </td>
               <td>
                 <span class="muted-text">{{ row.hasPassword ? '已设密' : '免密 / OAuth' }}</span>
               </td>
@@ -120,9 +126,9 @@
                 </span>
               </td>
               <td class="is-mono">{{ formatDateTime(row.lastLoginTime) }}</td>
-              <td class="is-mono">{{ formatDateTime(row.createdAt) }}</td>
               <td>
                 <div class="action-row">
+                  <el-button link type="primary" size="small" @click="openUserUsageLogs(row)">用量明细</el-button>
                   <el-button
                     v-if="row.status === 1"
                     link
@@ -175,6 +181,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   forceLogoutAdminUserApi,
@@ -192,6 +199,7 @@ import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime } from '@/utils/format'
 
 const userStore = useUserStore()
+const router = useRouter()
 
 const stats = reactive<AdminUserStats>({
   totalUsers: 0,
@@ -218,6 +226,28 @@ const isSelf = (row: AdminUserItem) => userStore.profile?.id === row.id
 
 const avatarInitial = (row: AdminUserItem) =>
   Array.from(row.nickname || row.username || '学')[0]?.toUpperCase() || '学'
+
+const formatCompactTokens = (n: number) => {
+  if (!n) return '0'
+  if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(2)}亿`
+  if (n >= 10_000) return `${(n / 10_000).toFixed(1)}万`
+  return Math.round(n).toLocaleString('zh-CN')
+}
+
+const formatCost = (c: number) => {
+  const num = Number(c) || 0
+  if (num === 0) return '0.00'
+  if (num >= 1) return num.toFixed(2)
+  if (num >= 0.01) return num.toFixed(4)
+  return num.toFixed(6)
+}
+
+const openUserUsageLogs = (row: AdminUserItem) => {
+  void router.push({
+    path: '/ai-config',
+    query: { tab: 'logs', userId: String(row.id), username: row.username }
+  })
+}
 
 const loadStats = async () => {
   try {
@@ -554,6 +584,22 @@ onMounted(() => {
 .is-mono {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.usage-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.usage-cell strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.usage-cell small {
+  color: var(--muted);
+  font-size: 11.5px;
 }
 
 .action-row {

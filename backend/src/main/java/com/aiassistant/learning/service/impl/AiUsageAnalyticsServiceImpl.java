@@ -1,11 +1,14 @@
 package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.entity.AiUsageLog;
+import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.mapper.AiUsageLogMapper;
+import com.aiassistant.learning.mapper.SysUserMapper;
 import com.aiassistant.learning.service.AiUsageAnalyticsService;
 import com.aiassistant.learning.service.ai.AiUsageContext;
 import com.aiassistant.learning.vo.ai.AiUsageLogVO;
 import com.aiassistant.learning.vo.ai.AiUsageOverviewVO;
+import com.aiassistant.learning.vo.ai.AiUserUsageVO;
 import com.aiassistant.learning.vo.page.PageVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -17,10 +20,15 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -36,9 +44,19 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
     private static final DateTimeFormatter DAY_LABEL_FMT = DateTimeFormatter.ofPattern("MM-dd");
 
     private final AiUsageLogMapper usageLogMapper;
+    private final SysUserMapper sysUserMapper;
 
     public AiUsageAnalyticsServiceImpl(AiUsageLogMapper usageLogMapper) {
+        this(usageLogMapper, null);
+    }
+
+    @Autowired
+    public AiUsageAnalyticsServiceImpl(
+            AiUsageLogMapper usageLogMapper,
+            @Autowired(required = false) SysUserMapper sysUserMapper
+    ) {
         this.usageLogMapper = usageLogMapper;
+        this.sysUserMapper = sysUserMapper;
     }
 
     @Override
@@ -193,17 +211,48 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
             String status,
             String keyword
     ) {
+        return pageLogs(current, size, days, startDate, endDate, modelName, bizScene, callType, status, keyword, null);
+    }
+
+    @Override
+    public PageVO<AiUsageLogVO> pageLogs(
+            long current,
+            long size,
+            Integer days,
+            String startDate,
+            String endDate,
+            String modelName,
+            String bizScene,
+            String callType,
+            String status,
+            String keyword,
+            Long userId
+    ) {
         long safeCurrent = Math.max(1L, current);
         long safeSize = Math.min(100L, Math.max(1L, size));
         TimeWindow window = resolveWindow(days, startDate, endDate);
 
+        LambdaQueryWrapper<AiUsageLog> wrapper = buildFilterWrapper(
+                window, modelName, bizScene, callType, status, keyword);
+        if (userId != null) {
+            if (userId <= 0) {
+                wrapper.isNull(AiUsageLog::getUserId);
+            } else {
+                wrapper.eq(AiUsageLog::getUserId, userId);
+            }
+        }
         Page<AiUsageLog> page = usageLogMapper.selectPage(
                 new Page<>(safeCurrent, safeSize),
-                buildFilterWrapper(window, modelName, bizScene, callType, status, keyword)
-                        .orderByDesc(AiUsageLog::getCreatedAt)
+                wrapper.orderByDesc(AiUsageLog::getCreatedAt)
                         .orderByDesc(AiUsageLog::getId)
         );
-        List<AiUsageLogVO> records = page.getRecords().stream().map(this::toLogVO).toList();
+        Map<Long, SysUser> userMap = loadUserMap(page.getRecords().stream()
+                .map(AiUsageLog::getUserId)
+                .filter(Objects::nonNull)
+                .toList());
+        List<AiUsageLogVO> records = page.getRecords().stream()
+                .map(item -> toLogVO(item, userMap.get(item.getUserId())))
+                .toList();
         return PageVO.<AiUsageLogVO>builder()
                 .current(page.getCurrent())
                 .size(page.getSize())
@@ -211,6 +260,201 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
                 .pages(page.getPages())
                 .records(records)
                 .build();
+    }
+
+    @Override
+    public PageVO<AiUserUsageVO> pageUserUsage(
+            long current,
+            long size,
+            Integer days,
+            String startDate,
+            String endDate,
+            String modelName,
+            String bizScene,
+            String callType,
+            String status,
+            String keyword,
+            String sortBy
+    ) {
+        long safeCurrent = Math.max(1L, current);
+        long safeSize = Math.min(100L, Math.max(1L, size));
+        TimeWindow window = resolveWindow(days, startDate, endDate);
+
+        List<AiUsageLog> logs = usageLogMapper.selectList(buildFilterWrapper(
+                window, modelName, bizScene, callType, status, null));
+
+        Map<Long, UserUsageAcc> accMap = new LinkedHashMap<>();
+        for (AiUsageLog item : logs) {
+            Long uidKey = item.getUserId() == null ? 0L : item.getUserId();
+            UserUsageAcc acc = accMap.computeIfAbsent(uidKey, k -> new UserUsageAcc(item.getUserId()));
+            acc.add(item);
+        }
+
+        List<Long> realUserIds = accMap.values().stream()
+                .map(acc -> acc.userId)
+                .filter(id -> id != null && id > 0)
+                .toList();
+        Map<Long, SysUser> userMap = loadUserMap(realUserIds);
+
+        String trimmedKeyword = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(Locale.ROOT) : null;
+        List<AiUserUsageVO> allRows = accMap.values().stream()
+                .map(acc -> acc.toVO(acc.userId == null ? null : userMap.get(acc.userId)))
+                .filter(vo -> matchesUserKeyword(vo, trimmedKeyword))
+                .sorted(buildUserComparator(sortBy))
+                .toList();
+
+        long total = allRows.size();
+        long pages = total == 0 ? 0 : (total + safeSize - 1) / safeSize;
+        int fromIndex = (int) Math.min((safeCurrent - 1) * safeSize, total);
+        int toIndex = (int) Math.min(fromIndex + safeSize, total);
+        List<AiUserUsageVO> pageRecords = fromIndex >= toIndex ? List.of() : allRows.subList(fromIndex, toIndex);
+
+        return PageVO.<AiUserUsageVO>builder()
+                .current(safeCurrent)
+                .size(safeSize)
+                .total(total)
+                .pages(pages)
+                .records(pageRecords)
+                .build();
+    }
+
+    private Map<Long, SysUser> loadUserMap(List<Long> userIds) {
+        if (sysUserMapper == null || userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>();
+        for (Long id : userIds) {
+            if (id != null && id > 0) {
+                uniqueIds.add(id);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return Map.of();
+        }
+        List<SysUser> users = sysUserMapper.selectBatchIds(uniqueIds);
+        Map<Long, SysUser> map = new HashMap<>(users.size());
+        for (SysUser user : users) {
+            if (user != null && user.getId() != null) {
+                map.put(user.getId(), user);
+            }
+        }
+        return map;
+    }
+
+    private boolean matchesUserKeyword(AiUserUsageVO vo, String lowerKeyword) {
+        if (lowerKeyword == null) {
+            return true;
+        }
+        if (vo.getUsername() != null && vo.getUsername().toLowerCase(Locale.ROOT).contains(lowerKeyword)) return true;
+        if (vo.getNickname() != null && vo.getNickname().toLowerCase(Locale.ROOT).contains(lowerKeyword)) return true;
+        if (vo.getEmail() != null && vo.getEmail().toLowerCase(Locale.ROOT).contains(lowerKeyword)) return true;
+        return vo.getUserId() != null && String.valueOf(vo.getUserId()).equals(lowerKeyword);
+    }
+
+    private Comparator<AiUserUsageVO> buildUserComparator(String sortBy) {
+        String key = sortBy == null ? "tokens" : sortBy.trim().toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "cost" -> Comparator.comparing(AiUserUsageVO::getEstimatedCost, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(Comparator.comparingLong(AiUserUsageVO::getTotalTokens).reversed());
+            case "calls" -> Comparator.comparingLong(AiUserUsageVO::getCalls).reversed()
+                    .thenComparing(Comparator.comparingLong(AiUserUsageVO::getTotalTokens).reversed());
+            case "lastcall", "recent" -> Comparator.comparing(AiUserUsageVO::getLastCallAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(Comparator.comparingLong(AiUserUsageVO::getTotalTokens).reversed());
+            default -> Comparator.comparingLong(AiUserUsageVO::getTotalTokens).reversed()
+                    .thenComparing(Comparator.comparingLong(AiUserUsageVO::getCalls).reversed());
+        };
+    }
+
+    private static class UserUsageAcc {
+        final Long userId;
+        long calls;
+        long successCalls;
+        long failedCalls;
+        long inputTokens;
+        long outputTokens;
+        long cachedTokens;
+        long totalTokens;
+        long latencySum;
+        BigDecimal cost = BigDecimal.ZERO;
+        LocalDateTime lastCallAt;
+        final Map<String, Long> modelTokens = new HashMap<>();
+        final Map<String, Long> sceneCalls = new HashMap<>();
+
+        UserUsageAcc(Long userId) {
+            this.userId = userId;
+        }
+
+        void add(AiUsageLog item) {
+            calls++;
+            if ("SUCCESS".equalsIgnoreCase(item.getStatus())) {
+                successCalls++;
+            } else {
+                failedCalls++;
+            }
+            int inTok = safeInt(item.getInputTokens());
+            int outTok = safeInt(item.getOutputTokens());
+            int cached = safeInt(item.getCachedTokens());
+            int totTok = safeInt(item.getTotalTokens());
+            if (totTok == 0 && (inTok > 0 || outTok > 0)) {
+                totTok = inTok + outTok;
+            }
+            inputTokens += inTok;
+            outputTokens += outTok;
+            cachedTokens += cached;
+            totalTokens += totTok;
+            latencySum += safeInt(item.getLatencyMs());
+            if (item.getEstimatedCost() != null) {
+                cost = cost.add(item.getEstimatedCost());
+            }
+            if (item.getCreatedAt() != null && (lastCallAt == null || item.getCreatedAt().isAfter(lastCallAt))) {
+                lastCallAt = item.getCreatedAt();
+            }
+            if (StringUtils.hasText(item.getModelName())) {
+                modelTokens.merge(item.getModelName(), (long) Math.max(1, totTok), Long::sum);
+            }
+            String scene = StringUtils.hasText(item.getBizScene()) ? item.getBizScene() : AiUsageContext.SCENE_OTHER;
+            sceneCalls.merge(scene, 1L, Long::sum);
+        }
+
+        AiUserUsageVO toVO(SysUser user) {
+            String topModel = modelTokens.entrySet().stream()
+                    .max(Map.Entry.comparingByValue())
+                    .map(Map.Entry::getKey)
+                    .orElse(null);
+            String topScene = sceneCalls.entrySet().stream()
+                    .max(Map.Entry.comparingByValue())
+                    .map(Map.Entry::getKey)
+                    .orElse(null);
+
+            String username = user != null ? user.getUsername() : (userId == null ? "system" : "user#" + userId);
+            String nickname = user != null && StringUtils.hasText(user.getNickname())
+                    ? user.getNickname()
+                    : (user != null ? user.getUsername() : (userId == null ? "系统 / 匿名调用" : "已删除用户 #" + userId));
+
+            return AiUserUsageVO.builder()
+                    .userId(userId)
+                    .username(username)
+                    .nickname(nickname)
+                    .email(user == null ? null : user.getEmail())
+                    .avatarUrl(user == null ? null : user.getAvatarUrl())
+                    .roleCode(user == null ? null : user.getRoleCode())
+                    .status(user == null ? null : user.getStatus())
+                    .calls(calls)
+                    .successCalls(successCalls)
+                    .failedCalls(failedCalls)
+                    .successRate(calls == 0 ? 100.0 : round2(successCalls * 100.0 / calls))
+                    .inputTokens(inputTokens)
+                    .outputTokens(outputTokens)
+                    .cachedTokens(cachedTokens)
+                    .totalTokens(totalTokens)
+                    .estimatedCost(cost.setScale(6, RoundingMode.HALF_UP))
+                    .avgLatencyMs(calls == 0 ? 0.0 : round1(latencySum * 1.0 / calls))
+                    .topModel(topModel)
+                    .topScene(topScene)
+                    .topSceneLabel(topScene == null ? null : AiUsageContext.labelOf(topScene))
+                    .lastCallAt(lastCallAt)
+                    .build();
+        }
     }
 
     private LambdaQueryWrapper<AiUsageLog> buildFilterWrapper(
@@ -245,10 +489,12 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
         return wrapper;
     }
 
-    private AiUsageLogVO toLogVO(AiUsageLog item) {
+    private AiUsageLogVO toLogVO(AiUsageLog item, SysUser user) {
         return AiUsageLogVO.builder()
                 .id(item.getId())
                 .userId(item.getUserId())
+                .username(user != null ? user.getUsername() : (item.getUserId() == null ? "system" : "user#" + item.getUserId()))
+                .nickname(user != null && StringUtils.hasText(user.getNickname()) ? user.getNickname() : (user != null ? user.getUsername() : null))
                 .profileId(item.getProfileId())
                 .profileName(item.getProfileName())
                 .callType(item.getCallType())

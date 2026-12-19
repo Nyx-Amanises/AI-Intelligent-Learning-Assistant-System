@@ -319,6 +319,8 @@ export interface AiUsageOverviewPayload {
 export interface AiUsageLogItem {
   id: number
   userId?: number | null
+  username?: string | null
+  nickname?: string | null
   profileId?: number | null
   profileName?: string | null
   callType: string
@@ -344,6 +346,38 @@ export interface AiUsageLogPagePayload {
   total: number
   pages: number
   records: AiUsageLogItem[]
+}
+
+export interface AiUserUsageItem {
+  userId?: number | null
+  username: string
+  nickname?: string | null
+  email?: string | null
+  avatarUrl?: string | null
+  roleCode?: string | null
+  status?: number | null
+  calls: number
+  successCalls: number
+  failedCalls: number
+  successRate: number
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  totalTokens: number
+  estimatedCost: number
+  avgLatencyMs: number
+  topModel?: string | null
+  topScene?: string | null
+  topSceneLabel?: string | null
+  lastCallAt?: string | null
+}
+
+export interface AiUserUsagePagePayload {
+  current: number
+  size: number
+  total: number
+  pages: number
+  records: AiUserUsageItem[]
 }
 
 export const listAiProfilesApi = (profileType?: AiProfileType) =>
@@ -389,4 +423,19 @@ export const getAiUsageLogsApi = (params?: {
   callType?: string
   status?: string
   keyword?: string
+  userId?: number
 }) => http.get<{ code: number; data: AiUsageLogPagePayload }>('/ai/admin/usage/logs', { params })
+
+export const getAiUserUsagePageApi = (params?: {
+  current?: number
+  size?: number
+  days?: number
+  startDate?: string
+  endDate?: string
+  modelName?: string
+  bizScene?: string
+  callType?: string
+  status?: string
+  keyword?: string
+  sortBy?: 'tokens' | 'cost' | 'calls' | 'lastCall'
+}) => http.get<{ code: number; data: AiUserUsagePagePayload }>('/ai/admin/usage/users', { params })

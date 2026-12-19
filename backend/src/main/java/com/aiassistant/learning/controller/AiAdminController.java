@@ -10,6 +10,7 @@ import com.aiassistant.learning.service.AiUsageAnalyticsService;
 import com.aiassistant.learning.vo.ai.AiModelProfileVO;
 import com.aiassistant.learning.vo.ai.AiUsageLogVO;
 import com.aiassistant.learning.vo.ai.AiUsageOverviewVO;
+import com.aiassistant.learning.vo.ai.AiUserUsageVO;
 import com.aiassistant.learning.vo.page.PageVO;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -109,9 +110,28 @@ public class AiAdminController {
             @RequestParam(required = false) String bizScene,
             @RequestParam(required = false) String callType,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String keyword
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long userId
     ) {
         return ApiResponse.success(usageAnalyticsService.pageLogs(
-                current, size, days, startDate, endDate, modelName, bizScene, callType, status, keyword));
+                current, size, days, startDate, endDate, modelName, bizScene, callType, status, keyword, userId));
+    }
+
+    @GetMapping("/usage/users")
+    public ApiResponse<PageVO<AiUserUsageVO>> pageUserUsage(
+            @RequestParam(defaultValue = "1") long current,
+            @RequestParam(defaultValue = "15") long size,
+            @RequestParam(required = false) Integer days,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) String modelName,
+            @RequestParam(required = false) String bizScene,
+            @RequestParam(required = false) String callType,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "tokens") String sortBy
+    ) {
+        return ApiResponse.success(usageAnalyticsService.pageUserUsage(
+                current, size, days, startDate, endDate, modelName, bizScene, callType, status, keyword, sortBy));
     }
 }

@@ -9,6 +9,9 @@ export interface AdminUserItem {
   roleCode: string
   status: number
   hasPassword: boolean
+  totalAiCalls?: number
+  totalTokens?: number
+  estimatedAiCost?: number
   lastLoginTime?: string
   createdAt?: string
 }

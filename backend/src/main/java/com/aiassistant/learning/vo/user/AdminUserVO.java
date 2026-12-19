@@ -1,5 +1,6 @@
 package com.aiassistant.learning.vo.user;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import lombok.Builder;
 import lombok.Data;
@@ -28,6 +29,15 @@ public class AdminUserVO {
 
     /** 是否已设置登录密码。 */
     private Boolean hasPassword;
+
+    /** 累计 AI 调用次数。 */
+    private long totalAiCalls;
+
+    /** 累计消耗总 Token 数。 */
+    private long totalTokens;
+
+    /** 累计预估 AI 费用（美元）。 */
+    private BigDecimal estimatedAiCost;
 
     private LocalDateTime lastLoginTime;
 

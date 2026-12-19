@@ -9,11 +9,17 @@ import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.util.ApiKeyMasker;
 import com.aiassistant.learning.entity.AiUsageLog;
+import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.mapper.AiUsageLogMapper;
+import com.aiassistant.learning.mapper.SysUserMapper;
 import com.aiassistant.learning.service.ai.AiUsageContext;
+import com.aiassistant.learning.vo.ai.AiUsageLogVO;
 import com.aiassistant.learning.vo.ai.AiUsageOverviewVO;
+import com.aiassistant.learning.vo.ai.AiUserUsageVO;
+import com.aiassistant.learning.vo.page.PageVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -73,6 +79,74 @@ class AiModelProfileAndUsageTest {
         assertEquals("text-embedding-3-small", overview.getByModel().get(0).getModelName());
         assertEquals(3, overview.getByScene().size());
         assertTrue(overview.getBuckets().size() >= 7);
+    }
+
+    @Test
+    void userUsageAnalyticsAggregatesSortsFiltersAndEnrichesLogsByUser() {
+        AiUsageLogMapper usageMapper = mock(AiUsageLogMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        AiUsageAnalyticsServiceImpl service = new AiUsageAnalyticsServiceImpl(usageMapper, userMapper);
+
+        LocalDateTime now = LocalDateTime.now();
+        AiUsageLog u1a = entry(1L, "CHAT", AiUsageContext.SCENE_ASSISTANT_CHAT, "deepseek-chat", "SUCCESS",
+                2000, 1000, 400, new BigDecimal("0.002000"), 1000, now.minusHours(3));
+        u1a.setUserId(10L);
+        AiUsageLog u1b = entry(2L, "CHAT", AiUsageContext.SCENE_SUMMARY, "deepseek-chat", "SUCCESS",
+                3000, 1500, 200, new BigDecimal("0.003000"), 800, now.minusHours(1));
+        u1b.setUserId(10L);
+        AiUsageLog u2a = entry(3L, "EMBEDDING", AiUsageContext.SCENE_EMBEDDING, "text-embedding-3-small", "SUCCESS",
+                12000, 0, 0, new BigDecimal("0.000240"), 200, now.minusMinutes(20));
+        u2a.setUserId(20L);
+        when(usageMapper.selectList(any())).thenReturn(List.of(u1a, u1b, u2a));
+
+        SysUser alice = new SysUser();
+        alice.setId(10L);
+        alice.setUsername("alice");
+        alice.setNickname("爱丽丝");
+        alice.setEmail("alice@edu.cn");
+        alice.setRoleCode("USER");
+        alice.setStatus(1);
+
+        SysUser bob = new SysUser();
+        bob.setId(20L);
+        bob.setUsername("bob");
+        bob.setNickname("鲍勃");
+        bob.setEmail("bob@edu.cn");
+        bob.setRoleCode("USER");
+        bob.setStatus(1);
+        when(userMapper.selectBatchIds(any())).thenReturn(List.of(alice, bob));
+
+        // 1. 按 Token 降序：bob(12000) 排在 alice(7500) 前面
+        PageVO<AiUserUsageVO> byTokens = service.pageUserUsage(
+                1, 10, 7, null, null, null, null, null, null, null, "tokens");
+        assertEquals(2L, byTokens.getTotal());
+        assertEquals("bob", byTokens.getRecords().get(0).getUsername());
+        assertEquals(12000L, byTokens.getRecords().get(0).getTotalTokens());
+        assertEquals("alice", byTokens.getRecords().get(1).getUsername());
+        assertEquals(7500L, byTokens.getRecords().get(1).getTotalTokens());
+        assertEquals(600L, byTokens.getRecords().get(1).getCachedTokens());
+
+        // 2. 按费用降序：alice($0.005) 排在 bob($0.00024) 前面
+        PageVO<AiUserUsageVO> byCost = service.pageUserUsage(
+                1, 10, 7, null, null, null, null, null, null, null, "cost");
+        assertEquals("alice", byCost.getRecords().get(0).getUsername());
+        assertEquals(0, new BigDecimal("0.005000").compareTo(byCost.getRecords().get(0).getEstimatedCost()));
+
+        // 3. 按关键词搜索昵称仅返回匹配用户
+        PageVO<AiUserUsageVO> filtered = service.pageUserUsage(
+                1, 10, 7, null, null, null, null, null, null, "爱丽丝", "tokens");
+        assertEquals(1L, filtered.getTotal());
+        assertEquals(10L, filtered.getRecords().get(0).getUserId());
+
+        // 4. 分页日志回填用户名与昵称
+        Page<AiUsageLog> mockPage = new Page<>(1, 15, 1);
+        mockPage.setRecords(List.of(u1a));
+        when(usageMapper.selectPage(any(), any())).thenReturn(mockPage);
+        PageVO<AiUsageLogVO> logs = service.pageLogs(
+                1, 15, 7, null, null, null, null, null, null, null, 10L);
+        assertEquals(1, logs.getRecords().size());
+        assertEquals("alice", logs.getRecords().get(0).getUsername());
+        assertEquals("爱丽丝", logs.getRecords().get(0).getNickname());
     }
 
     private AiUsageLog entry(

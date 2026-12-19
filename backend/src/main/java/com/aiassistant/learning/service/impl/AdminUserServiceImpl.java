@@ -3,7 +3,9 @@ package com.aiassistant.learning.service.impl;
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.UserRoles;
 import com.aiassistant.learning.dto.user.AdminUserStatusRequest;
+import com.aiassistant.learning.entity.AiUsageLog;
 import com.aiassistant.learning.entity.SysUser;
+import com.aiassistant.learning.mapper.AiUsageLogMapper;
 import com.aiassistant.learning.mapper.SysUserMapper;
 import com.aiassistant.learning.service.AdminUserService;
 import com.aiassistant.learning.service.security.SecurityAuditService;
@@ -13,7 +15,13 @@ import com.aiassistant.learning.vo.user.AdminUserVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -32,14 +40,24 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     private final SysUserMapper sysUserMapper;
     private final SecurityAuditService securityAuditService;
+    private final AiUsageLogMapper aiUsageLogMapper;
+
+    public AdminUserServiceImpl(
+            SysUserMapper sysUserMapper,
+            SecurityAuditService securityAuditService
+    ) {
+        this(sysUserMapper, securityAuditService, null);
+    }
 
     @Autowired
     public AdminUserServiceImpl(
             SysUserMapper sysUserMapper,
-            @Autowired(required = false) SecurityAuditService securityAuditService
+            @Autowired(required = false) SecurityAuditService securityAuditService,
+            @Autowired(required = false) AiUsageLogMapper aiUsageLogMapper
     ) {
         this.sysUserMapper = sysUserMapper;
         this.securityAuditService = securityAuditService;
+        this.aiUsageLogMapper = aiUsageLogMapper;
     }
 
     @Override
@@ -63,12 +81,19 @@ public class AdminUserServiceImpl implements AdminUserService {
                 .orderByDesc(SysUser::getId);
 
         Page<SysUser> result = sysUserMapper.selectPage(page, wrapper);
+        List<Long> pageUserIds = result.getRecords().stream()
+                .map(SysUser::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, UserAiTotals> usageTotalsMap = loadUserAiTotals(pageUserIds);
         return PageVO.<AdminUserVO>builder()
                 .current(result.getCurrent())
                 .size(result.getSize())
                 .total(result.getTotal())
                 .pages(result.getPages())
-                .records(result.getRecords().stream().map(this::toVO).toList())
+                .records(result.getRecords().stream()
+                        .map(user -> toVO(user, usageTotalsMap.get(user.getId())))
+                        .toList())
                 .build();
     }
 
@@ -202,6 +227,10 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     private AdminUserVO toVO(SysUser user) {
+        return toVO(user, null);
+    }
+
+    private AdminUserVO toVO(SysUser user, UserAiTotals totals) {
         return AdminUserVO.builder()
                 .id(user.getId())
                 .username(user.getUsername())
@@ -211,8 +240,46 @@ public class AdminUserServiceImpl implements AdminUserService {
                 .roleCode(user.getRoleCode())
                 .status(user.getStatus())
                 .hasPassword(!Boolean.FALSE.equals(user.getPasswordInitialized()))
+                .totalAiCalls(totals == null ? 0L : totals.calls)
+                .totalTokens(totals == null ? 0L : totals.totalTokens)
+                .estimatedAiCost(totals == null
+                        ? BigDecimal.ZERO.setScale(6, RoundingMode.HALF_UP)
+                        : totals.cost.setScale(6, RoundingMode.HALF_UP))
                 .lastLoginTime(user.getLastLoginTime())
                 .createdAt(user.getCreatedAt())
                 .build();
+    }
+
+    private Map<Long, UserAiTotals> loadUserAiTotals(List<Long> userIds) {
+        if (aiUsageLogMapper == null || userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<AiUsageLog> logs = aiUsageLogMapper.selectList(new LambdaQueryWrapper<AiUsageLog>()
+                .select(AiUsageLog::getUserId, AiUsageLog::getInputTokens, AiUsageLog::getOutputTokens,
+                        AiUsageLog::getTotalTokens, AiUsageLog::getEstimatedCost)
+                .in(AiUsageLog::getUserId, userIds));
+        Map<Long, UserAiTotals> map = new HashMap<>();
+        for (AiUsageLog item : logs) {
+            if (item.getUserId() == null) continue;
+            UserAiTotals acc = map.computeIfAbsent(item.getUserId(), k -> new UserAiTotals());
+            acc.calls++;
+            int inTok = item.getInputTokens() == null ? 0 : Math.max(0, item.getInputTokens());
+            int outTok = item.getOutputTokens() == null ? 0 : Math.max(0, item.getOutputTokens());
+            int totTok = item.getTotalTokens() == null ? 0 : Math.max(0, item.getTotalTokens());
+            if (totTok == 0 && (inTok > 0 || outTok > 0)) {
+                totTok = inTok + outTok;
+            }
+            acc.totalTokens += totTok;
+            if (item.getEstimatedCost() != null) {
+                acc.cost = acc.cost.add(item.getEstimatedCost());
+            }
+        }
+        return map;
+    }
+
+    private static class UserAiTotals {
+        long calls;
+        long totalTokens;
+        BigDecimal cost = BigDecimal.ZERO;
     }
 }
