@@ -198,6 +198,7 @@ import {
   type ResourceTab
 } from '@/components/resources/resourceHelpers'
 import { useUserStore } from '@/stores/user'
+import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { confirmDanger } from '@/utils/confirm'
@@ -652,6 +653,8 @@ const openInfo = (item: ResourceVO) => {
   void loadDetail(item.id, item)
 }
 
+const { requestReturnToAssistant } = useAssistantReturn()
+
 const closeSource = () => {
   if (sourceVisible.value) return
   detailRequest.invalidate()
@@ -660,12 +663,17 @@ const closeSource = () => {
   detailInitialInfo.value = false
   detailLoading.value = false
   readerStartPage.value = undefined
-  if (route.path === '/resources' && linkedResourceId.value) {
+  const cameFromAssistant = route.query.from === 'assistant'
+  if (route.path === '/resources' && (linkedResourceId.value || cameFromAssistant)) {
     const query = { ...route.query }
     delete query.resourceId
     delete query.page
     delete query.info
+    delete query.from
     void router.replace({ path: '/resources', query })
+  }
+  if (cameFromAssistant) {
+    requestReturnToAssistant(true)
   }
 }
 

@@ -1,5 +1,16 @@
 <template>
+  <button
+    v-if="isFromAssistant"
+    type="button"
+    class="page-back-btn"
+    aria-label="返回 AI 助教"
+    title="返回 AI 助教"
+    @click="handleReturnToAssistant"
+  >
+    <AppIcon name="arrow-left" :size="22" />
+  </button>
   <RouterLink
+    v-else
     :to="resolved.to"
     class="page-back-btn"
     :aria-label="resolved.label"
@@ -11,8 +22,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink, useRoute, type RouteLocationRaw } from 'vue-router'
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
+import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { findSection } from '@/config/navigation'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 
@@ -22,6 +34,17 @@ const props = defineProps<{
 }>()
 
 const route = useRoute()
+const router = useRouter()
+const { requestReturnToAssistant } = useAssistantReturn()
+
+const isFromAssistant = computed(() => !props.to && route.query.from === 'assistant')
+
+const handleReturnToAssistant = () => {
+  const nextQuery = { ...route.query }
+  delete nextQuery.from
+  void router.replace({ path: route.path, query: nextQuery })
+  requestReturnToAssistant(true)
+}
 
 const resolved = computed<{ to: RouteLocationRaw; label: string }>(() => {
   if (props.to) {

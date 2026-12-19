@@ -81,6 +81,7 @@ import { usePageProgress } from '@/composables/usePageProgress'
 import { useUserStore } from '@/stores/user'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { useAssistantReturn } from '@/composables/useAssistantReturn'
 
 const NoteEditorDrawer = defineAsyncComponent(() => import('@/components/notes/NoteEditorDrawer.vue'))
 const { request: noteRequest } = useNoteWorkspace()
@@ -121,6 +122,17 @@ function openAssistant(request?: { practiceSessionId?: number; prompt?: string; 
   assistantWorkspaceOpen.value = fullscreen
   assistantDrawerRef.value?.openWithMode(fullscreen)
 }
+
+const { restoreRequest, clearRestoreRequest } = useAssistantReturn()
+
+watch(restoreRequest, (req) => {
+  if (!req) return
+  clearRestoreRequest()
+  if (!userStore.token) return
+  searchVisible.value = false
+  assistantWorkspaceOpen.value = req.fullscreen
+  void assistantDrawerRef.value?.restoreConversation(req.sessionId, req.fullscreen)
+})
 
 watch(assistantVisible, (open) => {
   if (!open) assistantWorkspaceOpen.value = false

@@ -225,6 +225,7 @@ import type { AssistantThreadAnchor } from '@/components/assistant/AssistantThre
 import AssistantDeleteDialog from '@/components/assistant/AssistantDeleteDialog.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { useAssistantPageBinding } from '@/composables/useAssistantPageBinding'
+import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { useAssistantSessions } from '@/composables/useAssistantSessions'
 import { useAssistantStream } from '@/composables/useAssistantStream'
 import { useAssistantActions } from '@/composables/useAssistantActions'
@@ -722,14 +723,18 @@ const handleSendMessage = () => {
   void sendMessage()
 }
 
+const { rememberAssistantReturn } = useAssistantReturn()
+
 const handleNavigateFromCard = (messageId?: number) => {
-  if (sessionDetail.value?.id) {
+  const currentSessionId = sessionDetail.value?.id ?? null
+  if (currentSessionId) {
     savedReturnAnchor.value = {
-      sessionId: sessionDetail.value.id,
+      sessionId: currentSessionId,
       scrollTop: conversationRef.value?.getScrollTop() ?? 0,
       messageId
     }
   }
+  rememberAssistantReturn(currentSessionId, workspaceDocked.value || panelMaximized.value)
   closePanel()
 }
 
@@ -819,7 +824,15 @@ const openWithPrompt = async (prompt?: string) => {
   fillPrompt(combined)
 }
 
-defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt })
+const restoreConversation = async (sessionId: number | null, fullscreen: boolean) => {
+  openWithMode(fullscreen)
+  await nextTick()
+  if (sessionId && sessionDetail.value?.id !== sessionId) {
+    await selectSession(sessionId)
+  }
+}
+
+defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConversation })
 </script>
 
 <style scoped>

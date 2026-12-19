@@ -2,8 +2,15 @@
   <div ref="containerRef" class="learning-note" @click="handleContainerClick">
     <template v-for="(segment, sIdx) in rendered.segments" :key="sIdx">
       <GenerativeUiBlock v-if="segment.kind === 'ui'" :ui-type="segment.uiType" :data="segment.data" />
+      <AssistantGenerativeCards
+        v-else-if="segment.kind === 'tool-card' && toolCalls?.length"
+        :tools="toolCalls"
+        :only="segment.cardKey"
+        inline
+        @navigate="emit('navigate')"
+      />
       <!-- eslint-disable vue/no-v-html -->
-      <div v-else class="learning-note__md" v-html="segment.html" />
+      <div v-else-if="segment.kind === 'markdown'" class="learning-note__md" v-html="segment.html" />
       <!-- eslint-enable vue/no-v-html -->
     </template>
 
@@ -37,9 +44,19 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
+import type { AssistantToolCall } from '@/api/modules/assistant'
+import AssistantGenerativeCards from '@/components/assistant/AssistantGenerativeCards.vue'
 import GenerativeUiBlock, { type GenerativeUiType } from '@/components/assistant/GenerativeUiBlock.vue'
+import type { InlineToolCardKey } from '@/utils/assistantInlineCards'
 
-const props = defineProps<{ text?: string | null }>()
+const props = defineProps<{
+  text?: string | null
+  toolCalls?: AssistantToolCall[]
+}>()
+
+const emit = defineEmits<{
+  navigate: []
+}>()
 
 const containerRef = ref<HTMLElement | null>(null)
 const lightboxImage = ref<{ src: string; alt: string } | null>(null)
@@ -247,9 +264,12 @@ const createMarkdownRenderer = () => {
 const mdRenderer = createMarkdownRenderer()
 
 type ContentSegment =
-  { kind: 'markdown'; html: string } | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown> }
+  | { kind: 'markdown'; html: string }
+  | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown> }
+  | { kind: 'tool-card'; cardKey: InlineToolCardKey }
 
-const UI_FENCE_REGEX = /```ui:(quiz|steps|cards|progress|callout)\s*\r?\n([\s\S]*?)```/g
+const EMBEDDED_BLOCK_REGEX =
+  /```ui:(quiz|steps|cards|progress|callout)\s*\r?\n([\s\S]*?)```|\[\[\s*card\s*:\s*(resources|materials|checkin|analytics|nav)\s*\]\]/gi
 
 const rendered = computed(() => {
   const source = props.text || ''
@@ -258,29 +278,38 @@ const rendered = computed(() => {
   if (!source) return { segments: result, codeBlocks: env.codeBlocks }
 
   const expanded = expandEmojiShortcodes(source)
+  const emittedCardKeys = new Set<InlineToolCardKey>()
   let lastIndex = 0
-  for (const match of expanded.matchAll(UI_FENCE_REGEX)) {
+  for (const match of expanded.matchAll(EMBEDDED_BLOCK_REGEX)) {
     const before = expanded.slice(lastIndex, match.index)
     if (before.trim()) {
       result.push({ kind: 'markdown', html: mdRenderer.render(before, env) })
     }
-    const uiType = match[1].toLowerCase() as GenerativeUiType
-    const rawJson = match[2].trim()
-    let parsed: Record<string, unknown> | null = null
-    if (GENERATIVE_UI_TYPES.has(uiType)) {
-      try {
-        const candidate: unknown = JSON.parse(rawJson)
-        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
-          parsed = candidate as Record<string, unknown>
-        }
-      } catch {
-        parsed = null
+    if (match[3]) {
+      const cardKey = match[3].toLowerCase() as InlineToolCardKey
+      if (!emittedCardKeys.has(cardKey)) {
+        emittedCardKeys.add(cardKey)
+        result.push({ kind: 'tool-card', cardKey })
       }
-    }
-    if (parsed) {
-      result.push({ kind: 'ui', uiType, data: parsed })
     } else {
-      result.push({ kind: 'markdown', html: mdRenderer.render(match[0], env) })
+      const uiType = match[1].toLowerCase() as GenerativeUiType
+      const rawJson = match[2].trim()
+      let parsed: Record<string, unknown> | null = null
+      if (GENERATIVE_UI_TYPES.has(uiType)) {
+        try {
+          const candidate: unknown = JSON.parse(rawJson)
+          if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+            parsed = candidate as Record<string, unknown>
+          }
+        } catch {
+          parsed = null
+        }
+      }
+      if (parsed) {
+        result.push({ kind: 'ui', uiType, data: parsed })
+      } else {
+        result.push({ kind: 'markdown', html: mdRenderer.render(match[0], env) })
+      }
     }
     lastIndex = match.index + match[0].length
   }

@@ -86,7 +86,12 @@
         'assistant-turn__content--streaming': streaming && Boolean(message.contentText)
       }"
     >
-      <LearningNoteContent v-if="!isUser" :text="message.contentText" />
+      <LearningNoteContent
+        v-if="!isUser"
+        :text="message.contentText"
+        :tool-calls="toolCalls"
+        @navigate="emit('openPractice')"
+      />
       <template v-else>{{ message.contentText || '' }}</template>
     </div>
     <p v-if="message.localStatus === 'stopped'" class="assistant-turn__note">已停止生成</p>
@@ -120,7 +125,7 @@
       <RouterLink
         v-if="savedNoteId"
         class="assistant-turn__action-link"
-        :to="{ path: '/notes', query: { noteId: savedNoteId } }"
+        :to="{ path: '/notes', query: { noteId: savedNoteId, from: 'assistant' } }"
         @click="emit('openPractice')"
       >
         查看笔记 →
@@ -138,6 +143,7 @@
     <AssistantGenerativeCards
       v-if="!isUser && !streaming && toolCalls.length"
       :tools="toolCalls"
+      :exclude="inlineCardKeys"
       @navigate="emit('openPractice')"
     />
 
@@ -176,6 +182,7 @@ import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
+import { extractInlineCardKeys, stripInlineCardMarkers } from '@/utils/assistantInlineCards'
 import { extractClarificationSpec, summarizeWebSearch } from '@/utils/assistantToolPresentation'
 import { extractMessageThinking } from '@/utils/assistantTypewriter'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -196,8 +203,9 @@ const props = defineProps<{
 const emit = defineEmits<{ openPractice: []; submitClarification: [answerText: string] }>()
 
 const isUser = computed(() => isUserMessage(props.message.role))
-const hasCopyableContent = computed(() => Boolean((props.message.contentText || '').trim()))
-const hasNoteableContent = computed(() => (props.message.contentText || '').trim().length >= 12)
+const inlineCardKeys = computed(() => (isUser.value ? [] : extractInlineCardKeys(props.message.contentText)))
+const hasCopyableContent = computed(() => Boolean(stripInlineCardMarkers(props.message.contentText)))
+const hasNoteableContent = computed(() => stripInlineCardMarkers(props.message.contentText).length >= 12)
 const savingNote = ref(false)
 const savedNoteId = ref<number | null>(null)
 const copied = ref(false)
@@ -241,7 +249,7 @@ const webSearchSummary = computed(() => (isUser.value ? null : summarizeWebSearc
 const clarificationSpec = computed(() => (isUser.value ? null : extractClarificationSpec(props.toolCalls)))
 
 const copyReply = async () => {
-  const text = (props.message.contentText || '').trim()
+  const text = stripInlineCardMarkers(props.message.contentText)
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
@@ -288,7 +296,7 @@ const buildNoteTitle = (text: string) => {
 }
 
 const saveExplanationToNote = async () => {
-  const contentText = (props.message.contentText || '').trim()
+  const contentText = stripInlineCardMarkers(props.message.contentText)
   if (!contentText || savingNote.value || savedNoteId.value !== null) return
   savingNote.value = true
   try {

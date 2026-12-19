@@ -1,13 +1,13 @@
 <template>
-  <div v-if="hasAnyCard" class="gen-cards">
+  <div v-if="hasAnyCard" class="gen-cards" :class="{ 'gen-cards--inline': inline }">
     <!-- 1. 「找资料」公共学习资源卡片（支持封面展示与一键导入资料库） -->
-    <section v-if="publicResources.length" class="gen-card" aria-label="找资料公共资源推荐">
+    <section v-if="showResources" class="gen-card" aria-label="找资料公共资源推荐">
       <header class="gen-card__head">
         <span class="gen-card__title">
           <AppIcon name="book-open" :size="15" />
           <span>「找资料」公共资源（{{ publicResources.length }} 项）</span>
         </span>
-        <RouterLink to="/resources" class="gen-card__more" @click="emit('navigate')">前往找资料 →</RouterLink>
+        <RouterLink :to="assistantLink('/resources')" class="gen-card__more" @click="emit('navigate')">前往找资料 →</RouterLink>
       </header>
       <div class="gen-resource-grid">
         <article v-for="item in publicResources" :key="item.id" class="gen-resource-item">
@@ -33,7 +33,7 @@
               </button>
               <RouterLink
                 v-else
-                :to="{ path: '/materials', query: { view: 'library', materialId: String(importedMap[item.id] || item.materialId) } }"
+                :to="assistantLink('/materials', { view: 'library', materialId: String(importedMap[item.id] || item.materialId) })"
                 class="gen-btn gen-btn--done"
                 @click="emit('navigate')"
               >
@@ -41,7 +41,7 @@
                 <span>已在资料库 · 去阅读</span>
               </RouterLink>
               <RouterLink
-                :to="{ path: '/resources', query: { resourceId: String(item.id) } }"
+                :to="assistantLink('/resources', { resourceId: String(item.id) })"
                 class="gen-btn"
                 @click="emit('navigate')"
               >
@@ -54,13 +54,13 @@
     </section>
 
     <!-- 2. 个人资料库匹配卡片 -->
-    <section v-if="personalMaterials.length" class="gen-card" aria-label="个人资料库匹配结果">
+    <section v-if="showMaterials" class="gen-card" aria-label="个人资料库匹配结果">
       <header class="gen-card__head">
         <span class="gen-card__title">
           <AppIcon name="folder" :size="15" />
           <span>我的资料库（{{ personalMaterials.length }} 份）</span>
         </span>
-        <RouterLink :to="{ path: '/materials', query: { view: 'library' } }" class="gen-card__more" @click="emit('navigate')">
+        <RouterLink :to="assistantLink('/materials', { view: 'library' })" class="gen-card__more" @click="emit('navigate')">
           全部资料 →
         </RouterLink>
       </header>
@@ -72,13 +72,13 @@
           </div>
           <div class="gen-compact-row__actions">
             <RouterLink
-              :to="{ path: '/materials', query: { view: 'library', materialId: String(mat.id) } }"
+              :to="assistantLink('/materials', { view: 'library', materialId: String(mat.id) })"
               class="gen-btn gen-btn--primary"
               @click="emit('navigate')"
               >阅读</RouterLink
             >
             <RouterLink
-              :to="{ path: '/summary', query: { materialId: String(mat.id) } }"
+              :to="assistantLink('/summary', { materialId: String(mat.id) })"
               class="gen-btn"
               @click="emit('navigate')"
               >看总结</RouterLink
@@ -89,7 +89,7 @@
     </section>
 
     <!-- 3. 每日学习打卡卡片 -->
-    <section v-if="checkinCard" class="gen-card gen-checkin" aria-label="每日学习打卡状态">
+    <section v-if="showCheckin" class="gen-card gen-checkin" aria-label="每日学习打卡状态">
       <div class="gen-checkin__info">
         <span class="gen-checkin__icon" :class="{ 'is-done': checkinState.checkedInToday }">
           <AppIcon :name="checkinState.checkedInToday ? 'check' : 'flame'" :size="17" />
@@ -111,17 +111,19 @@
       >
         {{ checkinSubmitting ? '打卡中…' : '立即打卡' }}
       </button>
-      <RouterLink v-else to="/dashboard" class="gen-btn gen-btn--done" @click="emit('navigate')">查看日历 →</RouterLink>
+      <RouterLink v-else :to="assistantLink('/analytics', { view: 'calendar' })" class="gen-btn gen-btn--done" @click="emit('navigate')">
+        查看日历 →
+      </RouterLink>
     </section>
 
     <!-- 4. 学习统计与薄弱知识点诊断卡片 -->
-    <section v-if="analyticsCard" class="gen-card" aria-label="学习统计诊断">
+    <section v-if="showAnalytics && analyticsCard" class="gen-card" aria-label="学习统计诊断">
       <header class="gen-card__head">
         <span class="gen-card__title">
           <AppIcon name="analytics" :size="15" />
           <span>近 {{ analyticsCard.days }} 天学习统计与掌握度</span>
         </span>
-        <RouterLink to="/mastery" class="gen-card__more" @click="emit('navigate')">去强化薄弱点 →</RouterLink>
+        <RouterLink :to="assistantLink('/mastery')" class="gen-card__more" @click="emit('navigate')">去强化薄弱点 →</RouterLink>
       </header>
       <div class="gen-kpi-row">
         <div class="gen-kpi">
@@ -150,17 +152,19 @@
       </div>
     </section>
 
-    <!-- 6. 安全页面跳转卡片 -->
-    <section v-for="nav in navigateCards" :key="nav.key" class="gen-card gen-nav-card" aria-label="快捷页面导航">
-      <div class="gen-nav-card__body">
-        <strong>{{ nav.label }}</strong>
-        <small v-if="nav.description">{{ nav.description }}</small>
-      </div>
-      <RouterLink :to="{ path: nav.path, query: nav.query }" class="gen-btn gen-btn--primary" @click="emit('navigate')">
-        <span>立即前往</span>
-        <AppIcon name="arrow-right" :size="13" />
-      </RouterLink>
-    </section>
+    <!-- 5. 安全页面跳转卡片 -->
+    <template v-if="showNav">
+      <section v-for="nav in navigateCards" :key="nav.key" class="gen-card gen-nav-card" aria-label="快捷页面导航">
+        <div class="gen-nav-card__body">
+          <strong>{{ nav.label }}</strong>
+          <small v-if="nav.description">{{ nav.description }}</small>
+        </div>
+        <RouterLink :to="assistantLink(nav.path, nav.query)" class="gen-btn gen-btn--primary" @click="emit('navigate')">
+          <span>立即前往</span>
+          <AppIcon name="arrow-right" :size="13" />
+        </RouterLink>
+      </section>
+    </template>
   </div>
 </template>
 
@@ -173,15 +177,33 @@ import { submitDailyCheckinApi } from '@/api/modules/checkin'
 import { importResourceApi } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
 import ResourceCover from '@/components/resources/ResourceCover.vue'
+import type { InlineToolCardKey } from '@/utils/assistantInlineCards'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 const props = defineProps<{
   tools: AssistantToolCall[]
+  /** 仅渲染指定的某类卡片（用于正文内联插槽）。 */
+  only?: InlineToolCardKey
+  /** 排除已在正文中渲染过的卡片类型（用于底部兜底防重复）。 */
+  exclude?: InlineToolCardKey[]
+  /** 是否处于正文内联排版模式。 */
+  inline?: boolean
 }>()
 
 const emit = defineEmits<{
   navigate: []
 }>()
+
+const assistantLink = (path: string, query?: Record<string, string>) => ({
+  path,
+  query: { ...(query || {}), from: 'assistant' }
+})
+
+const isCardAllowed = (key: InlineToolCardKey) => {
+  if (props.only) return props.only === key
+  if (props.exclude?.length) return !props.exclude.includes(key)
+  return true
+}
 
 const parseJson = (raw?: string): Record<string, unknown> => {
   if (!raw || raw.length > 200000) return {}
@@ -351,13 +373,19 @@ const navigateCards = computed(() => {
   return cards
 })
 
+const showResources = computed(() => isCardAllowed('resources') && publicResources.value.length > 0)
+const showMaterials = computed(() => isCardAllowed('materials') && personalMaterials.value.length > 0)
+const showCheckin = computed(() => isCardAllowed('checkin') && Boolean(checkinCard.value))
+const showAnalytics = computed(() => isCardAllowed('analytics') && Boolean(analyticsCard.value))
+const showNav = computed(() => isCardAllowed('nav') && navigateCards.value.length > 0)
+
 const hasAnyCard = computed(
   () =>
-    publicResources.value.length > 0 ||
-    personalMaterials.value.length > 0 ||
-    Boolean(checkinCard.value) ||
-    Boolean(analyticsCard.value) ||
-    navigateCards.value.length > 0
+    showResources.value ||
+    showMaterials.value ||
+    showCheckin.value ||
+    showAnalytics.value ||
+    showNav.value
 )
 
 // ---- 行内交互状态 ----
@@ -408,6 +436,10 @@ const handleInlineCheckin = async () => {
   gap: 10px;
   width: 100%;
   margin-top: 12px;
+}
+
+.gen-cards--inline {
+  margin: 12px 0;
 }
 
 .gen-card {
