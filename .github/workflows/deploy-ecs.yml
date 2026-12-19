@@ -205,6 +205,40 @@ jobs:
           echo "changed=${CHANGED}" >> "$GITHUB_OUTPUT"
           echo "OAuth environment sync completed (changed=${CHANGED})."
 
+      - name: Ensure OCRmyPDF engine installed on ECS
+        if: steps.changes.outputs.backend == 'true'
+        shell: bash
+        run: |
+          ssh ecs 'set -euo pipefail
+            if command -v ocrmypdf >/dev/null 2>&1 && tesseract --list-langs 2>/dev/null | grep -q "^chi_sim$"; then
+              echo "OCRmyPDF already ready: $(ocrmypdf --version | head -n 1)"
+              exit 0
+            fi
+            echo "Installing OCRmyPDF and Chinese/English Tesseract language packs..."
+            if command -v apt-get >/dev/null 2>&1; then
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                ocrmypdf tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng
+            elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+              PKG_MGR="$(command -v dnf || command -v yum)"
+              $PKG_MGR install -y epel-release || true
+              $PKG_MGR install -y tesseract ghostscript qpdf python3 python3-pip || true
+              $PKG_MGR install -y tesseract-langpack-chi_sim tesseract-langpack-eng || true
+              if [ ! -x /opt/ocrmypdf-venv/bin/ocrmypdf ]; then
+                python3 -m venv /opt/ocrmypdf-venv
+                /opt/ocrmypdf-venv/bin/pip install --no-cache-dir -U pip ocrmypdf
+              fi
+              ln -sf /opt/ocrmypdf-venv/bin/ocrmypdf /usr/local/bin/ocrmypdf
+              if ! tesseract --list-langs 2>/dev/null | grep -q "^chi_sim$"; then
+                TESSDATA_DIR="$(find /usr/share -type d -name tessdata 2>/dev/null | head -n 1 || true)"
+                if [ -n "$TESSDATA_DIR" ]; then
+                  curl -fsSL "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/chi_sim.traineddata" -o "${TESSDATA_DIR}/chi_sim.traineddata" || true
+                fi
+              fi
+            fi
+            ocrmypdf --version || true
+            tesseract --list-langs || true'
+
       - name: Deploy backend to ECS
         if: steps.changes.outputs.backend == 'true'
         shell: bash

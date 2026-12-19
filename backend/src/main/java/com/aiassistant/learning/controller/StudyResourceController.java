@@ -178,13 +178,20 @@ public class StudyResourceController {
             }
             Resource resource = new UrlResource(target.toUri());
             MediaType mediaType = resolveHostedMediaType(filename);
-            CacheControl cacheControl = publicPublished
-                    ? CacheControl.maxAge(Duration.ofDays(30)).cachePublic()
-                    : CacheControl.noStore();
-            return ResponseEntity.ok()
+            boolean isDocumentFile = filename.endsWith(".pdf") || filename.endsWith(".txt");
+            CacheControl cacheControl = !publicPublished
+                    ? CacheControl.noStore()
+                    : (isDocumentFile
+                            // PDF/TXT 可能在后台 OCR 完成后原位升级为双层可搜索文档，使用 no-cache + Last-Modified 实现秒级协商更新
+                            ? CacheControl.noCache().cachePublic()
+                            : CacheControl.maxAge(Duration.ofDays(30)).cachePublic());
+            ResponseEntity.BodyBuilder responseBuilder = ResponseEntity.ok()
                     .contentType(mediaType)
-                    .cacheControl(cacheControl)
-                    .body(resource);
+                    .cacheControl(cacheControl);
+            if (publicPublished) {
+                responseBuilder.lastModified(Files.getLastModifiedTime(target).toMillis());
+            }
+            return responseBuilder.body(resource);
         } catch (MalformedURLException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource file not found", ex);
         } catch (ResponseStatusException ex) {

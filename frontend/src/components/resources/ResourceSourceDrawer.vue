@@ -46,8 +46,8 @@
 
     <PdfBookReader
       v-else-if="isReadingView && documentUrl"
-      :key="detail.id"
-      :url="documentUrl"
+      :key="`${detail.id}-${detail.ocrStatus || ''}-${detail.contentLength || 0}`"
+      :url="readerDocumentUrl"
       :resource-id="detail.id"
       :initial-page="readerPage"
       :prefer-original="foundationBookReading[documentUrl]?.preferOriginal"
@@ -679,6 +679,15 @@ const allowNoteFocus = (event: Event) => {
 }
 
 const documentUrl = computed(() => resolveOpenBookPdfUrl(props.detail?.documentUrl))
+const readerDocumentUrl = computed(() => {
+  const url = documentUrl.value
+  if (!url) return ''
+  if (url.startsWith('/api/resources/files/')) {
+    const version = `${props.detail?.ocrStatus || 'none'}-${props.detail?.contentLength || 0}`
+    return `${url}?v=${encodeURIComponent(version)}`
+  }
+  return url
+})
 const fullTextUrl = computed(() => resolveOpenBookTextUrl(props.detail?.documentUrl))
 const hasInlineText = computed(() =>
   Boolean(

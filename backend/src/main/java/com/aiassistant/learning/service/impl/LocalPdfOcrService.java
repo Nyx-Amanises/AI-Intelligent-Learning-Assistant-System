@@ -316,7 +316,16 @@ public class LocalPdfOcrService {
     }
 
     private String resolveCommand() {
-        return StringUtils.hasText(properties.getCommand()) ? properties.getCommand().trim() : "ocrmypdf";
+        String configured = StringUtils.hasText(properties.getCommand()) ? properties.getCommand().trim() : "ocrmypdf";
+        if ("ocrmypdf".equals(configured)) {
+            for (String candidate : List.of("/usr/bin/ocrmypdf", "/usr/local/bin/ocrmypdf", "/opt/ocrmypdf-venv/bin/ocrmypdf")) {
+                Path path = Path.of(candidate);
+                if (Files.isRegularFile(path) && Files.isExecutable(path)) {
+                    return candidate;
+                }
+            }
+        }
+        return configured;
     }
 
     private static void replaceAtomically(Path source, Path target) throws IOException {
@@ -360,6 +369,12 @@ public class LocalPdfOcrService {
     private static ProcessOutcome runSystemProcess(List<String> command, long timeoutSeconds) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
+        String currentPath = pb.environment().get("PATH");
+        if (currentPath == null || currentPath.isBlank()) {
+            pb.environment().put("PATH", "/usr/local/bin:/usr/bin:/bin");
+        } else if (!currentPath.contains("/usr/local/bin") && !currentPath.contains(";")) {
+            pb.environment().put("PATH", "/usr/local/bin:" + currentPath);
+        }
         Process process = pb.start();
 
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
