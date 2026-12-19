@@ -69,7 +69,23 @@ class LocalPdfOcrServiceTest {
         props.setJobs(1);
 
         AtomicReference<List<String>> capturedOcrCommand = new AtomicReference<>();
+        AtomicInteger linearizeCalls = new AtomicInteger(0);
         LocalPdfOcrService.ProcessRunner runner = (command, timeout) -> {
+            String bin = command.get(0);
+            if (bin.endsWith("qpdf")) {
+                if (command.contains("--version")) {
+                    return new LocalPdfOcrService.ProcessOutcome(0, "qpdf version 11.9.0", false);
+                }
+                if (command.contains("--check-linearization")) {
+                    return new LocalPdfOcrService.ProcessOutcome(2, "not linearized", false);
+                }
+                if (command.contains("--linearize")) {
+                    linearizeCalls.incrementAndGet();
+                    Path out = Path.of(command.get(command.size() - 1));
+                    Files.copy(Path.of(command.get(command.size() - 2)), out);
+                    return new LocalPdfOcrService.ProcessOutcome(0, "", false);
+                }
+            }
             if (command.contains("--version")) {
                 return new LocalPdfOcrService.ProcessOutcome(0, "16.5.0", false);
             }
@@ -92,7 +108,8 @@ class LocalPdfOcrServiceTest {
         assertTrue(capturedOcrCommand.get().contains("--fast-web-view"));
         assertTrue(capturedOcrCommand.get().contains("chi_sim+eng"));
 
-        // 原位替换后，原 PDF 文件本身已具备文字层（双层可搜索 PDF）
+        // 原位替换后，原 PDF 文件本身已具备文字层（双层可搜索 PDF），并自动触发一次 qpdf 线性化
+        assertEquals(1, linearizeCalls.get());
         MaterialFileParser.PdfTextProbe after = MaterialFileParser.probePdfTextLayer(scannedPdf);
         assertTrue(after.hasTextLayer());
         try (var list = Files.list(tempDir)) {
@@ -109,6 +126,18 @@ class LocalPdfOcrServiceTest {
 
         AtomicInteger batchCount = new AtomicInteger(0);
         LocalPdfOcrService.ProcessRunner runner = (command, timeout) -> {
+            if (command.get(0).endsWith("qpdf")) {
+                if (command.contains("--version")) {
+                    return new LocalPdfOcrService.ProcessOutcome(0, "qpdf version 11.9.0", false);
+                }
+                if (command.contains("--check-linearization")) {
+                    return new LocalPdfOcrService.ProcessOutcome(2, "not linearized", false);
+                }
+                if (command.contains("--linearize")) {
+                    Files.copy(Path.of(command.get(command.size() - 2)), Path.of(command.get(command.size() - 1)));
+                    return new LocalPdfOcrService.ProcessOutcome(0, "", false);
+                }
+            }
             if (command.contains("--version")) {
                 return new LocalPdfOcrService.ProcessOutcome(0, "16.5.0", false);
             }
@@ -185,5 +214,53 @@ class LocalPdfOcrServiceTest {
         assertEquals(Status.UP, health.getStatus());
         assertEquals(false, health.getDetails().get("available"));
         assertEquals("ocrmypdf", health.getDetails().get("engine"));
+    }
+
+    @Test
+    void linearizePdfInPlaceHandlesSuccessWarningAlreadyLinearizedAndFailuresSafely() throws Exception {
+        Path pdf = createBlankPdf("sample.pdf", 1);
+        byte[] originalBytes = Files.readAllBytes(pdf);
+        byte[] rewrittenBytes = Files.readAllBytes(createBlankPdf("rewritten.pdf", 2));
+
+        // 1. 已线性化：跳过改写
+        AtomicInteger linearizeCalls = new AtomicInteger(0);
+        LocalPdfOcrService alreadyLinearized = new LocalPdfOcrService(new PdfOcrProperties(), (cmd, timeout) -> {
+            if (cmd.contains("--version")) return new LocalPdfOcrService.ProcessOutcome(0, "qpdf 11.9.0", false);
+            if (cmd.contains("--check-linearization")) return new LocalPdfOcrService.ProcessOutcome(0, "", false);
+            linearizeCalls.incrementAndGet();
+            return new LocalPdfOcrService.ProcessOutcome(0, "", false);
+        }, null);
+        assertFalse(alreadyLinearized.linearizePdfInPlace(pdf));
+        assertEquals(0, linearizeCalls.get());
+        assertArrayEquals(originalBytes, Files.readAllBytes(pdf));
+
+        // 2. qpdf 退出码 3（带 warning 但输出有效 PDF）：仍正常原位替换
+        LocalPdfOcrService warnSuccess = new LocalPdfOcrService(new PdfOcrProperties(), (cmd, timeout) -> {
+            if (cmd.contains("--version")) return new LocalPdfOcrService.ProcessOutcome(0, "qpdf 11.9.0", false);
+            if (cmd.contains("--check-linearization")) return new LocalPdfOcrService.ProcessOutcome(2, "not linearized", false);
+            Files.write(Path.of(cmd.get(cmd.size() - 1)), rewrittenBytes);
+            return new LocalPdfOcrService.ProcessOutcome(3, "operation succeeded with warnings", false);
+        }, null);
+        assertTrue(warnSuccess.linearizePdfInPlace(pdf));
+        assertArrayEquals(rewrittenBytes, Files.readAllBytes(pdf));
+
+        // 3. qpdf 缺失或失败或输出非 PDF：安全保留原文件，不残留临时文件
+        LocalPdfOcrService missing = new LocalPdfOcrService(new PdfOcrProperties(), (cmd, timeout) -> {
+            throw new IOException("Cannot run program qpdf");
+        }, null);
+        assertFalse(missing.linearizePdfInPlace(pdf));
+        assertArrayEquals(rewrittenBytes, Files.readAllBytes(pdf));
+
+        LocalPdfOcrService badOutput = new LocalPdfOcrService(new PdfOcrProperties(), (cmd, timeout) -> {
+            if (cmd.contains("--version")) return new LocalPdfOcrService.ProcessOutcome(0, "qpdf 11.9.0", false);
+            if (cmd.contains("--check-linearization")) return new LocalPdfOcrService.ProcessOutcome(2, "not linearized", false);
+            Files.writeString(Path.of(cmd.get(cmd.size() - 1)), "not a pdf");
+            return new LocalPdfOcrService.ProcessOutcome(0, "", false);
+        }, null);
+        assertFalse(badOutput.linearizePdfInPlace(pdf));
+        assertArrayEquals(rewrittenBytes, Files.readAllBytes(pdf));
+        try (var list = Files.list(tempDir)) {
+            assertTrue(list.noneMatch(p -> p.getFileName().toString().startsWith(".linearize-")));
+        }
     }
 }

@@ -52,6 +52,9 @@ public class LocalPdfOcrService {
     private static final int MAX_CAPTURED_OUTPUT_BYTES = 16 * 1024;
     private static final long CAPABILITY_CACHE_TTL_MS = 60_000L;
     private static final long MIN_USABLE_DISK_BYTES = 150L * 1024 * 1024;
+    private static final long LINEARIZE_EXTRA_DISK_BYTES = 20L * 1024 * 1024;
+    private static final long LINEARIZE_TIMEOUT_SECONDS = 60L;
+    private static final int QPDF_WARNING_EXIT_CODE = 3;
 
     @FunctionalInterface
     public interface ProgressListener {
@@ -92,6 +95,8 @@ public class LocalPdfOcrService {
 
     private volatile OcrCapability cachedCapability;
     private volatile long capabilityCheckedAtMs;
+    private volatile Boolean cachedQpdfAvailable;
+    private volatile long qpdfCheckedAtMs;
 
     @Autowired
     public LocalPdfOcrService(PdfOcrProperties properties) {
@@ -318,6 +323,8 @@ public class LocalPdfOcrService {
             if (finalCandidate != null && Files.isRegularFile(finalCandidate) && Files.size(finalCandidate) > 0) {
                 replaceAtomically(finalCandidate, normalizedPdf);
             }
+            // 分批 OCR 使用 --fast-web-view 0 降低 /tmp 占用，合并落盘后统一补做一次线性化实现首屏按需秒开。
+            linearizePdfInPlace(normalizedPdf);
 
             ParsedFile parsed = extractTextPagesFromPdf(normalizedPdf);
             if (parsed == null || !StringUtils.hasText(parsed.text())) {
@@ -431,6 +438,130 @@ public class LocalPdfOcrService {
                 inputPdf.toString(),
                 outputPdf.toString()
         );
+    }
+
+    /**
+     * 使用 qpdf 将 PDF 原位线性化（Fast Web View），把页面目录与首页对象重排到文件开头，
+     * 避免 PDF.js 打开未线性化大文件时触发数百次 206 分片请求。
+     *
+     * <p>本方法是尽力而为优化：主机未安装 qpdf、磁盘空间不足、文件已线性化或执行异常时，
+     * 会安全保留原 PDF 且不中断上传或 OCR 主流程。</p>
+     *
+     * @return true 表示成功将目标 PDF 替换为线性化版本
+     */
+    public boolean linearizePdfInPlace(Path pdfPath) {
+        if (pdfPath == null || !Files.isRegularFile(pdfPath)) {
+            return false;
+        }
+        if (!isQpdfAvailable()) {
+            log.debug("当前主机未安装 qpdf，跳过 PDF 自动线性化 file={}", pdfPath.getFileName());
+            return false;
+        }
+        Path normalizedPdf = pdfPath.toAbsolutePath().normalize();
+        Path parent = normalizedPdf.getParent();
+        if (parent == null) {
+            return false;
+        }
+        String qpdfCmd = resolveQpdfCommand();
+        long startedAt = System.currentTimeMillis();
+        try {
+            ProcessOutcome check = processRunner.run(
+                    List.of(qpdfCmd, "--check-linearization", normalizedPdf.toString()),
+                    15L
+            );
+            if (!check.timedOut() && check.exitCode() == 0) {
+                log.debug("PDF 已是线性化格式，无需重复处理 file={}", normalizedPdf.getFileName());
+                return false;
+            }
+            long pdfSize = Files.size(normalizedPdf);
+            long usableBytes = checkUsableDiskSpace(parent);
+            long requiredBytes = pdfSize + LINEARIZE_EXTRA_DISK_BYTES;
+            if (usableBytes >= 0 && usableBytes < requiredBytes) {
+                log.warn("磁盘可用空间不足（剩 {} MB，需 {} MB），跳过 PDF 自动线性化 file={}",
+                        usableBytes / (1024 * 1024), requiredBytes / (1024 * 1024), normalizedPdf.getFileName());
+                return false;
+            }
+        } catch (Exception ex) {
+            log.debug("检查 PDF 线性化状态失败，跳过 file={}: {}", normalizedPdf.getFileName(), ex.getMessage());
+            return false;
+        }
+
+        Path tempOut = parent.resolve(".linearize-" + UUID.randomUUID().toString().substring(0, 8) + ".pdf");
+        try {
+            ProcessOutcome outcome = processRunner.run(
+                    List.of(qpdfCmd, "--linearize", normalizedPdf.toString(), tempOut.toString()),
+                    LINEARIZE_TIMEOUT_SECONDS
+            );
+            if (outcome.timedOut()) {
+                log.warn("PDF 自动线性化超时（>{}s），保留原文件 file={}",
+                        LINEARIZE_TIMEOUT_SECONDS, normalizedPdf.getFileName());
+                return false;
+            }
+            if (outcome.exitCode() != 0 && outcome.exitCode() != QPDF_WARNING_EXIT_CODE) {
+                log.warn("PDF 自动线性化失败（exit={}），保留原文件 file={} detail={}",
+                        outcome.exitCode(), normalizedPdf.getFileName(), summarizeProcessError(outcome.output()));
+                return false;
+            }
+            if (!Files.isRegularFile(tempOut) || Files.size(tempOut) == 0 || !hasPdfHeader(tempOut)) {
+                log.warn("PDF 自动线性化输出无效，保留原文件 file={}", normalizedPdf.getFileName());
+                return false;
+            }
+            replaceAtomically(tempOut, normalizedPdf);
+            log.info("PDF 自动线性化完成 file={} size={}B exit={} elapsed={}ms",
+                    normalizedPdf.getFileName(), Files.size(normalizedPdf), outcome.exitCode(), elapsed(startedAt));
+            return true;
+        } catch (Exception ex) {
+            log.warn("PDF 自动线性化异常，保留原文件 file={}: {}", normalizedPdf.getFileName(), ex.getMessage());
+            return false;
+        } finally {
+            try {
+                Files.deleteIfExists(tempOut);
+            } catch (IOException ignored) {
+                // 忽略临时文件清理异常
+            }
+        }
+    }
+
+    private boolean isQpdfAvailable() {
+        long now = System.currentTimeMillis();
+        Boolean cached = cachedQpdfAvailable;
+        if (cached != null && (now - qpdfCheckedAtMs) < CAPABILITY_CACHE_TTL_MS) {
+            return cached;
+        }
+        boolean available = false;
+        try {
+            ProcessOutcome outcome = processRunner.run(List.of(resolveQpdfCommand(), "--version"), 5L);
+            available = !outcome.timedOut() && outcome.exitCode() == 0;
+        } catch (Exception ignored) {
+            available = false;
+        }
+        cachedQpdfAvailable = available;
+        qpdfCheckedAtMs = now;
+        return available;
+    }
+
+    private static String resolveQpdfCommand() {
+        for (String candidate : List.of("/usr/bin/qpdf", "/usr/local/bin/qpdf")) {
+            Path path = Path.of(candidate);
+            if (Files.isRegularFile(path) && Files.isExecutable(path)) {
+                return candidate;
+            }
+        }
+        return "qpdf";
+    }
+
+    private static boolean hasPdfHeader(Path pdfPath) {
+        try (InputStream in = Files.newInputStream(pdfPath)) {
+            byte[] header = in.readNBytes(5);
+            return header.length == 5
+                    && header[0] == '%'
+                    && header[1] == 'P'
+                    && header[2] == 'D'
+                    && header[3] == 'F'
+                    && header[4] == '-';
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     private String resolveCommand() {

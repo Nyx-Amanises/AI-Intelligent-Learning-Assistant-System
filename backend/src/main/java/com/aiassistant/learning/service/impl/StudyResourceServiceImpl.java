@@ -474,6 +474,9 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 if (inspection.generatedCoverName() != null) {
                     coverUrl = "/api/resources/files/" + slug + "/" + inspection.generatedCoverName();
                 }
+                if (localPdfOcrService != null) {
+                    localPdfOcrService.linearizePdfInPlace(pdfPath);
+                }
                 String extracted = inspection.extractedText();
                 if (extracted == null || extracted.trim().length() < MIN_PDF_TEXT_LAYER_CHARS) {
                     String fallback = title + "\n" + (request.getSummary() == null || request.getSummary().isBlank()

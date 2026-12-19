@@ -17,7 +17,8 @@ export async function indexedPdfSource(
   signal: AbortSignal,
   onRangeError: () => void
 ) {
-  const index = pageIndexes[url as keyof typeof pageIndexes]
+  const baseUrl = url.split('?', 1)[0]
+  const index = pageIndexes[baseUrl as keyof typeof pageIndexes]
   if (!index) return { url }
   const requestRange = (begin: number, end: number) =>
     fetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` }, signal })
@@ -26,7 +27,7 @@ export async function indexedPdfSource(
   try {
     const [first, appendix] = await Promise.all([
       requestRange(0, PDF_RANGE_SIZE),
-      fetch(url.replace(/book\.pdf$/, 'reading/page-index.bin'), { signal })
+      fetch(baseUrl.replace(/book\.pdf$/, 'reading/page-index.bin'), { signal })
     ])
     // Some static hosts ignore Range. Reuse that full response instead of fetching it twice.
     if (first.status === 200) return { data: new Uint8Array(await first.arrayBuffer()) }
