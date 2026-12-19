@@ -132,6 +132,7 @@
         @info="openInfo"
         @toggle-bookmark="toggleBookmark"
         @change-status="changeResourceStatus"
+        @edit="openAdminEdit"
         @delete="deleteResource"
       />
     </ul>
@@ -171,6 +172,7 @@
       @toggle-bookmark="toggleBookmark"
       @change-status="changeResourceStatus"
       @trigger-ocr="triggerResourceOcr"
+      @edit="openAdminEdit"
       @delete="deleteResource"
     />
 
@@ -178,6 +180,13 @@
       v-if="userStore.isAdmin"
       v-model="uploadDialogVisible"
       @uploaded="handleAdminUploaded"
+    />
+
+    <AdminResourceEditDialog
+      v-if="userStore.isAdmin"
+      v-model="editDialogVisible"
+      :resource="editingResource"
+      @updated="handleAdminUpdated"
     />
   </section>
 </template>
@@ -189,6 +198,7 @@ import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from 'vue-rout
 import AppIcon from '@/components/AppIcon.vue'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import AdminResourceEditDialog from '@/components/resources/AdminResourceEditDialog.vue'
 import AdminResourceUploadDialog from '@/components/resources/AdminResourceUploadDialog.vue'
 import ResourceCard from '@/components/resources/ResourceCard.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
@@ -315,6 +325,21 @@ const detailInitialInfo = ref(false)
 const detailLoading = ref(false)
 const detailError = ref(false)
 const uploadDialogVisible = ref(false)
+const editDialogVisible = ref(false)
+const editingResource = ref<ResourceVO | null>(null)
+
+const openAdminEdit = (item: ResourceVO) => {
+  if (!userStore.isAdmin) return
+  editingResource.value = item
+  editDialogVisible.value = true
+}
+
+const handleAdminUpdated = (updated: ResourceVO) => {
+  resources.value = resources.value.map((row) => (row.id === updated.id ? { ...row, ...updated } : row))
+  if (detail.value?.id === updated.id) {
+    detail.value = { ...detail.value, ...updated }
+  }
+}
 const importingId = ref<number | null>(null)
 const bookmarkPending = reactive(new Set<number>())
 const statusPending = reactive(new Set<number>())

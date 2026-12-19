@@ -324,6 +324,9 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Transactional(rollbackFor = Exception.class)
     public AiTaskDetailVO dispatchTask(Long userId, Long taskId) {
         AiTask task = getOwnedTaskForUpdate(userId, taskId);
+        if ("PDF_OCR".equals(task.getTaskType())) {
+            throw new BusinessException("本地 PDF OCR 任务由独立后台队列顺序执行，请耐心等待或前往对应资料详情查看进度");
+        }
         if (!STATUS_PENDING.equals(task.getStatus())) {
             throw new BusinessException("只有等待中的任务才能重新派发");
         }
@@ -340,6 +343,9 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Transactional(rollbackFor = Exception.class)
     public AiTaskDetailVO retryTask(Long userId, Long taskId) {
         AiTask task = getOwnedTaskForUpdate(userId, taskId);
+        if ("PDF_OCR".equals(task.getTaskType())) {
+            throw new BusinessException("本地 PDF OCR 任务请点击「打开对应页面」前往资料详情重新触发执行");
+        }
         if (!STATUS_FAILED.equals(task.getStatus())) {
             throw new BusinessException("只有失败任务才能重试");
         }
@@ -463,14 +469,99 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .eq(AiTask::getStatus, STATUS_PENDING)
                 .orderByAsc(AiTask::getCreatedAt));
         for (AiTask task : pendingTasks) {
-            selfAiTaskService.executeTask(task.getId());
+            if ("PDF_OCR".equals(task.getTaskType())) {
+                failTask(task, new BusinessException(500, "服务重启，后台 PDF OCR 排队任务已中断，请前往对应资料重新执行"));
+            } else {
+                selfAiTaskService.executeTask(task.getId());
+            }
         }
 
         if (!runningTasks.isEmpty() || !pendingTasks.isEmpty()) {
-            log.info("启动时回收遗留任务：{} 个 RUNNING 标记为 FAILED，{} 个 PENDING 重新派发",
+            log.info("启动时回收遗留任务：{} 个 RUNNING 标记为 FAILED，{} 个 PENDING 已回收/重新派发",
                     runningTasks.size(), pendingTasks.size());
         }
         return runningTasks.size();
+    }
+
+    @Override
+    public Long createTrackedOcrTask(Long userId, String bizType, Long bizId, String title, Integer pageCount, String message) {
+        if (userId == null || bizId == null) {
+            return null;
+        }
+        AiTask task = new AiTask();
+        task.setUserId(userId);
+        task.setTaskType("PDF_OCR");
+        task.setBizType(normalizeText(bizType, true));
+        task.setBizId(bizId);
+        task.setStatus(STATUS_PENDING);
+        task.setProgressRate(0);
+        task.setRetryCount(0);
+        task.setPriority(5);
+        task.setModelName("OCRmyPDF");
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        if (StringUtils.hasText(title)) {
+            payload.put("title", title.trim());
+        }
+        if (pageCount != null && pageCount > 0) {
+            payload.put("pageCount", pageCount);
+        }
+        task.setPayloadJson(toJson(payload));
+        if (StringUtils.hasText(message)) {
+            task.setResultJson(toJson(java.util.Map.of("message", message.trim())));
+        }
+        aiTaskMapper.insert(task);
+        cacheTaskDetail(task);
+        return task.getId();
+    }
+
+    @Override
+    public void updateTrackedOcrTask(Long taskId, String status, Integer progressRate, String resultMessage, String errorMessage) {
+        if (taskId == null) {
+            return;
+        }
+        AiTask existing = aiTaskMapper.selectById(taskId);
+        if (existing == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        String normalizedStatus = normalizeText(status, true);
+        int clampedProgress = progressRate == null ? (existing.getProgressRate() == null ? 0 : existing.getProgressRate())
+                : Math.max(0, Math.min(100, progressRate));
+        String resultJson = StringUtils.hasText(resultMessage)
+                ? toJson(java.util.Map.of("message", resultMessage.trim()))
+                : existing.getResultJson();
+
+        LambdaUpdateWrapper<AiTask> update = new LambdaUpdateWrapper<AiTask>()
+                .eq(AiTask::getId, taskId)
+                .set(AiTask::getStatus, normalizedStatus)
+                .set(AiTask::getProgressRate, clampedProgress)
+                .set(AiTask::getResultJson, resultJson)
+                .set(AiTask::getUpdatedAt, now);
+        if (STATUS_RUNNING.equals(normalizedStatus) && existing.getStartedAt() == null) {
+            update.set(AiTask::getStartedAt, now);
+            existing.setStartedAt(now);
+        }
+        if (STATUS_SUCCESS.equals(normalizedStatus)) {
+            update.set(AiTask::getErrorMessage, null)
+                    .set(AiTask::getFinishedAt, now);
+            existing.setErrorMessage(null);
+            existing.setFinishedAt(now);
+        } else if (STATUS_FAILED.equals(normalizedStatus)) {
+            String err = StringUtils.hasText(errorMessage) ? errorMessage.trim() : "后台 OCR 执行失败";
+            if (err.length() > 1000) {
+                err = err.substring(0, 1000);
+            }
+            update.set(AiTask::getErrorMessage, err)
+                    .set(AiTask::getFinishedAt, now);
+            existing.setErrorMessage(err);
+            existing.setFinishedAt(now);
+        }
+        aiTaskMapper.update(null, update);
+        existing.setStatus(normalizedStatus);
+        existing.setProgressRate(clampedProgress);
+        existing.setResultJson(resultJson);
+        existing.setUpdatedAt(now);
+        cacheTaskDetail(existing);
     }
 
     /**
@@ -824,6 +915,16 @@ public class AiTaskServiceImpl implements AiTaskService {
                     .eq(QuestionSet::getUserId, task.getUserId())
                     .last("limit 1"));
             return questionSet == null ? null : questionSet.getTitle();
+        }
+        if ("RESOURCE".equals(bizType) && StringUtils.hasText(task.getPayloadJson())) {
+            try {
+                String title = objectMapper.readTree(task.getPayloadJson()).path("title").asText("");
+                if (StringUtils.hasText(title)) {
+                    return title.trim();
+                }
+            } catch (Exception ignored) {
+                // 忽略解析异常，回退默认标签
+            }
         }
         return null;
     }

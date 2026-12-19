@@ -107,6 +107,27 @@ export const setResourceStatusApi = (id: number, data: { status: ResourceStatus;
 export const triggerAdminResourceOcrApi = (id: number) =>
   http.post<ResourceResponse<ResourceVO>>(`/resources/admin/${id}/ocr`)
 
+export interface AdminResourceUpdatePayload {
+  title: string
+  subject: string
+  resourceKind?: ResourceKind
+  author?: string
+  publisher?: string
+  publicationYear?: number | null
+  isbn?: string
+  knowledgePoints?: string
+  summary?: string
+  difficultyLevel?: number
+  educationLevel?: string
+  languageCode?: string
+  coverageNote?: string
+  sourceName?: string
+  estimatedMinutes?: number
+}
+
+export const updateAdminResourceApi = (id: number, data: AdminResourceUpdatePayload) =>
+  http.put<ResourceResponse<ResourceVO>>(`/resources/admin/${id}`, data)
+
 export const deleteAdminResourceApi = (id: number) =>
   http.delete<ResourceResponse<null>>(`/resources/admin/${id}`)
 
@@ -143,8 +164,16 @@ export const autofillAdminResourceApi = (data: AdminResourceAutofillRequest) =>
     timeout: 90000
   })
 
-export const uploadAdminResourceApi = (data: FormData) =>
+export const uploadAdminResourceApi = (
+  data: FormData,
+  options?: { onUploadProgress?: (percent: number) => void }
+) =>
   http.post<ResourceResponse<ResourceVO>>('/resources/admin/upload', data, {
     headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 180000
+    timeout: 300000,
+    onUploadProgress: (evt) => {
+      if (!options?.onUploadProgress || !evt.total) return
+      const pct = Math.min(100, Math.max(0, Math.round((evt.loaded * 100) / evt.total)))
+      options.onUploadProgress(pct)
+    }
   })

@@ -492,10 +492,16 @@ let chapterVersion = 0
 let disposed = false
 
 const zoomPercent = computed(() => Math.round(zoom.value * 100))
-const readingPercent = computed(() =>
-  totalPages.value > 0 ? Math.min(100, Math.max(0, Math.round((pageNumber.value / totalPages.value) * 1000) / 10)) : 0
-)
+const smoothProgress = ref<number | null>(null)
+const readingPercent = computed(() => {
+  if (totalPages.value <= 0) return 0
+  if (smoothProgress.value !== null) return smoothProgress.value
+  return Math.min(100, Math.max(0, Math.round((pageNumber.value / totalPages.value) * 1000) / 10))
+})
 watch(readingPercent, (value) => emit('progress', value), { immediate: true })
+watch(scrollMode, (continuous) => {
+  if (!continuous) smoothProgress.value = null
+})
 
 const computeScale = (pageWidth: number, pageHeight: number) => {
   const availableWidth = Math.max(240, width.value - (width.value >= 760 ? 48 : 16))
@@ -953,6 +959,16 @@ const handleViewportScroll = () => {
           pageInput.value = String(bestPage)
           saveReadingPosition(bestPage)
         }
+        const activeEl = textPageRefs.get(bestPage)
+        if (activeEl && totalPages.value > 0) {
+          const top = activeEl.offsetTop
+          const h = Math.max(1, activeEl.offsetHeight)
+          const inPage = Math.min(1, Math.max(0, (probeY - top) / h))
+          const atBottom =
+            container.scrollHeight - container.scrollTop - container.clientHeight <= 4 && bestPage >= totalPages.value
+          const pct = atBottom ? 100 : ((bestPage - 1 + inPage) / totalPages.value) * 100
+          smoothProgress.value = Math.min(100, Math.max(0, Math.round(pct * 10) / 10))
+        }
       }
       const distanceToBottom = container.scrollHeight - container.scrollTop - container.clientHeight
       if (
@@ -963,6 +979,11 @@ const handleViewportScroll = () => {
         void appendNextTextPage()
       }
       return
+    }
+
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight)
+    if (maxScroll > 0) {
+      smoothProgress.value = Math.min(100, Math.max(0, Math.round((container.scrollTop / maxScroll) * 1000) / 10))
     }
 
     if (Date.now() < programmaticScrollUntil) {
@@ -1033,9 +1054,11 @@ const handleViewportScroll = () => {
   })
 }
 
+const canonicalDocUrl = (url: string) => url.split('?')[0]
+
 const saveReadingPosition = (pageIdx: number) => {
   try {
-    localStorage.setItem(`book-page:${props.url}`, String(pageIdx))
+    localStorage.setItem(`book-page:${canonicalDocUrl(props.url)}`, String(pageIdx))
   } catch {
     /* Optional reading position. */
   }
@@ -1264,6 +1287,7 @@ const loadBook = async (usePageIndex = true) => {
   pdfDoc = undefined
   pageTextCache.clear()
   totalPages.value = 0
+  smoothProgress.value = null
   loading.value = true
   error.value = false
   errorDetail.value = ''
@@ -1274,8 +1298,9 @@ const loadBook = async (usePageIndex = true) => {
     await loadingTask?.destroy()
     const pdf = await import('pdfjs-dist')
     if (version !== loadVersion || disposed) return
-    if (!/^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/book\.pdf$/.test(props.url))
+    if (!/^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/book\.pdf(?:\?v=[a-zA-Z0-9._-]+)?$/.test(props.url))
       throw new Error('Invalid document path')
+    const cleanUrl = canonicalDocUrl(props.url)
     pdf.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
     const fallback = () => {
       if (version === loadVersion && !disposed) void loadBook(false)
@@ -1300,12 +1325,12 @@ const loadBook = async (usePageIndex = true) => {
     })
     if (version !== loadVersion || disposed) return
     pdfDoc = book
-    readingSource = createPdfReadingSource(props.url, book.numPages)
+    readingSource = createPdfReadingSource(cleanUrl, book.numPages)
     totalPages.value = book.numPages
 
     let remembered = 1
     try {
-      remembered = Number(localStorage.getItem(`book-page:${props.url}`)) || 1
+      remembered = Number(localStorage.getItem(`book-page:${cleanUrl}`)) || 1
     } catch {
       /* Optional reading position. */
     }

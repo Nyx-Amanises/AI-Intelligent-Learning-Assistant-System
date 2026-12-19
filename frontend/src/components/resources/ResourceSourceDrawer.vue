@@ -442,6 +442,13 @@
     <template v-if="detail && !loading && !isReadingView" #footer>
       <div class="resource-detail-actions">
         <el-button
+          v-if="isAdmin"
+          class="resource-soft-button"
+          :disabled="statusLoading || deleteLoading"
+          @click="emit('edit', detail)"
+          >编辑信息</el-button
+        >
+        <el-button
           v-if="isAdmin && canRunHostedPdfOcr"
           class="resource-soft-button"
           :loading="ocrLoading || isOcrInProgress"
@@ -600,6 +607,7 @@ const emit = defineEmits<{
   'toggle-bookmark': [item: ResourceVO]
   'change-status': [item: ResourceVO, status: ResourceStatus]
   'trigger-ocr': [item: ResourceVO]
+  edit: [item: ResourceVO]
   delete: [item: ResourceVO]
 }>()
 

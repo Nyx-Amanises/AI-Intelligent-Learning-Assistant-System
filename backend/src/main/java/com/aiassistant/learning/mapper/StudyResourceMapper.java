@@ -155,6 +155,28 @@ public interface StudyResourceMapper {
     @Delete("DELETE FROM study_resource WHERE id = #{id}")
     int deleteById(@Param("id") Long id);
 
+    @Update("""
+            UPDATE study_resource
+            SET title = #{title},
+                summary = #{summary},
+                subject = #{subject},
+                knowledge_points = #{knowledgePoints},
+                difficulty_level = #{difficultyLevel},
+                estimated_minutes = #{estimatedMinutes},
+                resource_kind = #{resourceKind},
+                isbn = #{isbn},
+                publisher = #{publisher},
+                education_level = #{educationLevel},
+                publication_year = #{publicationYear},
+                language_code = #{languageCode},
+                coverage_note = #{coverageNote},
+                source_name = #{sourceName},
+                author = #{author},
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = #{id}
+            """)
+    int updateMetadata(StudyResource resource);
+
     @Insert("""
             INSERT INTO study_resource (
               title, summary, subject, knowledge_points, difficulty_level, estimated_minutes,

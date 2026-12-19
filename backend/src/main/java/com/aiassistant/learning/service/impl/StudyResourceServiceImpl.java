@@ -8,6 +8,7 @@ import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.dto.mastery.KnowledgeMasteryQuery;
 import com.aiassistant.learning.dto.material.MaterialCreateRequest;
 import com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest;
+import com.aiassistant.learning.dto.resource.AdminResourceUpdateRequest;
 import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
 import com.aiassistant.learning.dto.resource.ResourcePageQuery;
@@ -20,6 +21,7 @@ import com.aiassistant.learning.mapper.StudyResourceMapper;
 import com.aiassistant.learning.mapper.StudyResourceUserMapper;
 import com.aiassistant.learning.mapper.StudyResourceVectorIndexMapper;
 import com.aiassistant.learning.mapper.SysUserMapper;
+import com.aiassistant.learning.service.AiTaskService;
 import com.aiassistant.learning.service.KnowledgeMasteryService;
 import com.aiassistant.learning.service.StudyMaterialService;
 import com.aiassistant.learning.service.StudyResourceService;
@@ -60,6 +62,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -100,6 +103,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     private final AdminResourceMetadataExtractor metadataExtractor;
     private final LocalPdfOcrService localPdfOcrService;
     private final StudyResourceVectorIndexMapper sharedVectorIndexMapper;
+    private final AiTaskService aiTaskService;
 
     public StudyResourceServiceImpl(
             StudyResourceMapper resourceMapper,
@@ -108,7 +112,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             KnowledgeMasteryService masteryService,
             SysUserMapper userMapper) {
         this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper,
-                defaultStorageProperties(), null, null, null);
+                defaultStorageProperties(), null, null, null, null);
     }
 
     public StudyResourceServiceImpl(
@@ -119,7 +123,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             SysUserMapper userMapper,
             FileStorageProperties fileStorageProperties) {
         this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper,
-                fileStorageProperties, null, null, null);
+                fileStorageProperties, null, null, null, null);
     }
 
     public StudyResourceServiceImpl(
@@ -131,7 +135,21 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             FileStorageProperties fileStorageProperties,
             AdminResourceMetadataExtractor metadataExtractor) {
         this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper,
-                fileStorageProperties, metadataExtractor, null, null);
+                fileStorageProperties, metadataExtractor, null, null, null);
+    }
+
+    public StudyResourceServiceImpl(
+            StudyResourceMapper resourceMapper,
+            StudyResourceUserMapper userResourceMapper,
+            StudyMaterialService materialService,
+            KnowledgeMasteryService masteryService,
+            SysUserMapper userMapper,
+            FileStorageProperties fileStorageProperties,
+            AdminResourceMetadataExtractor metadataExtractor,
+            LocalPdfOcrService localPdfOcrService,
+            StudyResourceVectorIndexMapper sharedVectorIndexMapper) {
+        this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper,
+                fileStorageProperties, metadataExtractor, localPdfOcrService, sharedVectorIndexMapper, null);
     }
 
     @Autowired
@@ -144,7 +162,8 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             FileStorageProperties fileStorageProperties,
             @Autowired(required = false) AdminResourceMetadataExtractor metadataExtractor,
             @Autowired(required = false) LocalPdfOcrService localPdfOcrService,
-            @Autowired(required = false) StudyResourceVectorIndexMapper sharedVectorIndexMapper) {
+            @Autowired(required = false) StudyResourceVectorIndexMapper sharedVectorIndexMapper,
+            @Autowired(required = false) @Lazy AiTaskService aiTaskService) {
         this.resourceMapper = resourceMapper;
         this.userResourceMapper = userResourceMapper;
         this.materialService = materialService;
@@ -154,6 +173,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         this.metadataExtractor = metadataExtractor;
         this.localPdfOcrService = localPdfOcrService;
         this.sharedVectorIndexMapper = sharedVectorIndexMapper;
+        this.aiTaskService = aiTaskService;
     }
 
     private static FileStorageProperties defaultStorageProperties() {
@@ -538,7 +558,8 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 throw new BusinessException(500, "书籍保存失败，请重试");
             }
             if (scheduleAutoOcr && uploadedPdfPath != null) {
-                dispatchResourceOcrAfterCommit(entity.getId(), uploadedPdfPath, pageCount);
+                Long ocrTaskId = createTrackedOcrTaskQuietly(userId, entity.getId(), entity.getTitle(), pageCount, ocrMessage);
+                dispatchResourceOcrAfterCommit(entity.getId(), uploadedPdfPath, pageCount, ocrTaskId);
             }
             return toVO(entity, null, 0L, false, null);
         } catch (BusinessException ex) {
@@ -579,13 +600,114 @@ public class StudyResourceServiceImpl implements StudyResourceService {
 
         String queuedMsg = "已手动提交后台本地 OCR 队列，完成后将自动生成双层可搜索 PDF 并更新全文";
         resourceMapper.updateOcrStatus(resourceId, OCR_PENDING, queuedMsg);
-        boolean submitted = localPdfOcrService.submitAsync(() -> runResourceOcrTask(resourceId, pdfPath, resource.getPageCount()));
+        Long ocrTaskId = createTrackedOcrTaskQuietly(userId, resourceId, resource.getTitle(), resource.getPageCount(), queuedMsg);
+        boolean submitted = localPdfOcrService.submitAsync(() ->
+                runResourceOcrTask(resourceId, pdfPath, resource.getPageCount(), ocrTaskId));
         if (!submitted) {
             String fullMsg = "后台 OCR 队列已满，请稍后再试";
             resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, fullMsg);
+            updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, fullMsg);
             throw new BusinessException(503, fullMsg);
         }
         return adminDetail(userId, resourceId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResourceVO updateAdminResource(Long userId, Long resourceId, AdminResourceUpdateRequest request) {
+        requireAdmin(userId);
+        requireId(resourceId);
+        if (request == null) {
+            throw new BusinessException("请填写需要更新的资料信息");
+        }
+        StudyResource existing = resourceMapper.lockById(resourceId);
+        if (existing == null) {
+            throw new BusinessException(404, "资源不存在");
+        }
+
+        String title = optionalText(request.getTitle(), 200, "书名");
+        if (title == null) {
+            throw new BusinessException("请填写书名");
+        }
+        String subject = optionalText(request.getSubject(), 100, "学科");
+        if (subject == null) {
+            throw new BusinessException("请选择或填写所属学科");
+        }
+        String resourceKind = optionalText(request.getResourceKind(), 32, "资源类别");
+        if (resourceKind == null) {
+            resourceKind = existing.getResourceKind() == null ? "TEXTBOOK" : existing.getResourceKind();
+        }
+        requireResourceKind(resourceKind);
+
+        String author = optionalText(request.getAuthor(), 200, "作者");
+        if (author == null) {
+            author = "管理员上传";
+        }
+        String publisher = optionalText(request.getPublisher(), 200, "出版社");
+        String sourceName = optionalText(request.getSourceName(), 200, "来源");
+        if (sourceName == null) {
+            sourceName = publisher != null ? publisher : existing.getSourceName();
+        }
+        if (sourceName == null) {
+            sourceName = "学习资料库 · 管理员上传";
+        }
+        String educationLevel = optionalText(request.getEducationLevel(), 40, "教育层次");
+        String languageCode = optionalText(request.getLanguageCode(), 35, "资料语言");
+        if (languageCode == null) {
+            languageCode = existing.getLanguageCode() == null ? "zh-CN" : existing.getLanguageCode();
+        }
+        String coverageNote = optionalText(request.getCoverageNote(), 1000, "课程覆盖范围");
+        if (coverageNote == null) {
+            coverageNote = existing.getCoverageNote() != null ? existing.getCoverageNote() : subject + "完整学习资料";
+        }
+        String knowledgePoints = optionalText(request.getKnowledgePoints(), 500, "知识点");
+        if (knowledgePoints == null) {
+            knowledgePoints = subject;
+        }
+        String summary = optionalText(request.getSummary(), 500, "简介");
+        if (summary == null) {
+            summary = existing.getSummary() != null ? existing.getSummary()
+                    : buildDefaultSummary(title, subject, author, existing.getPageCount(), existing.getContentText());
+        }
+        String isbn = normalizeOptionalIsbn(request.getIsbn());
+        int difficulty = request.getDifficultyLevel() == null
+                ? (existing.getDifficultyLevel() == null ? 3 : existing.getDifficultyLevel())
+                : request.getDifficultyLevel();
+        if (difficulty < 1 || difficulty > 5) {
+            throw new BusinessException("难度等级应为 1 至 5");
+        }
+        int estimatedMinutes = request.getEstimatedMinutes() == null
+                ? (existing.getEstimatedMinutes() == null ? 60 : existing.getEstimatedMinutes())
+                : request.getEstimatedMinutes();
+        if (estimatedMinutes < 1 || estimatedMinutes > 10080) {
+            throw new BusinessException("预计学习时长应为 1 至 10080 分钟");
+        }
+
+        existing.setTitle(title);
+        existing.setSubject(subject);
+        existing.setResourceKind(resourceKind);
+        existing.setAuthor(author);
+        existing.setPublisher(publisher);
+        existing.setPublicationYear(request.getPublicationYear());
+        existing.setIsbn(isbn);
+        existing.setKnowledgePoints(knowledgePoints);
+        existing.setSummary(summary);
+        existing.setDifficultyLevel(difficulty);
+        existing.setEducationLevel(educationLevel);
+        existing.setLanguageCode(languageCode);
+        existing.setCoverageNote(coverageNote);
+        existing.setSourceName(sourceName);
+        existing.setEstimatedMinutes(estimatedMinutes);
+
+        if (PUBLISHED.equals(existing.getStatus())) {
+            validatePublication(existing);
+        }
+        if (resourceMapper.updateMetadata(existing) != 1) {
+            throw new BusinessException(409, "资料信息更新失败，请刷新后重试");
+        }
+        List<StudyResource> single = List.of(existing);
+        Map<Long, Long> counts = bookmarkCounts(single);
+        return toVO(existing, visibleLinks(userId, single).get(resourceId), counts.getOrDefault(resourceId, 0L), false, null);
     }
 
     @Override
@@ -644,11 +766,14 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         return resourceMapper.recoverInterruptedOcrTasks("服务重启导致后台 OCR 任务中断，请在资料详情页重新点击「执行 OCR」");
     }
 
-    private void dispatchResourceOcrAfterCommit(Long resourceId, Path pdfPath, Integer pageCount) {
+    private void dispatchResourceOcrAfterCommit(Long resourceId, Path pdfPath, Integer pageCount, Long ocrTaskId) {
         Runnable trigger = () -> {
-            boolean submitted = localPdfOcrService.submitAsync(() -> runResourceOcrTask(resourceId, pdfPath, pageCount));
+            boolean submitted = localPdfOcrService.submitAsync(() ->
+                    runResourceOcrTask(resourceId, pdfPath, pageCount, ocrTaskId));
             if (!submitted) {
-                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, "后台 OCR 任务队列已满，请稍后在资料详情中重试");
+                String msg = "后台 OCR 任务队列已满，请稍后在资料详情中重试";
+                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, msg);
+                updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, msg);
             }
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -663,12 +788,13 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         }
     }
 
-    void runResourceOcrTask(Long resourceId, Path pdfPath, Integer pageCount) {
+    void runResourceOcrTask(Long resourceId, Path pdfPath, Integer pageCount, Long ocrTaskId) {
         try {
             String runningMsg = pageCount != null && pageCount > 0
                     ? "后台本地 OCR 正在逐页识别文字层（共 " + pageCount + " 页），完成后自动解锁全文检索与 AI 功能…"
                     : "后台本地 OCR 正在逐页识别文字层，完成后自动解锁全文检索与 AI 功能…";
             resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, runningMsg);
+            updateTrackedOcrTaskQuietly(ocrTaskId, "RUNNING", 1, runningMsg, null);
 
             LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(
                     pdfPath,
@@ -679,10 +805,13 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                                 "后台本地 OCR 识别中：已完成 %d / %d 页（%d%%），完成后将自动解锁全文检索与 AI 功能…",
                                 completed, total, percent);
                         resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, progressMsg);
+                        updateTrackedOcrTaskQuietly(ocrTaskId, "RUNNING", percent, progressMsg, null);
                     }
             );
             if (!result.success() || result.parsedFile() == null) {
-                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, truncate(result.message(), 500));
+                String failMsg = truncate(result.message(), 500);
+                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, failMsg);
+                updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, failMsg);
                 return;
             }
             String fullText = result.parsedFile().text();
@@ -694,14 +823,16 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                         current.getTitle(), current.getSubject(), current.getAuthor(),
                         result.parsedFile().totalPages(), storedText);
             }
+            String doneMsg = truncate(result.message(), 500);
             resourceMapper.applyOcrResult(
                     resourceId,
                     storedText,
                     fullText.length(),
                     refreshedSummary,
                     OCR_COMPLETED,
-                    truncate(result.message(), 500)
+                    doneMsg
             );
+            updateTrackedOcrTaskQuietly(ocrTaskId, "SUCCESS", 100, doneMsg, null);
             // 清除此前可能基于占位文案建立的共享向量索引元数据，确保后续导入使用真实 OCR 全文重建向量。
             if (sharedVectorIndexMapper != null) {
                 try {
@@ -712,11 +843,32 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             }
         } catch (Exception ex) {
             log.error("公共教材后台 OCR 失败 resourceId={}: {}", resourceId, ex.getMessage(), ex);
+            String errMsg = truncate("后台 OCR 执行失败：" + ex.getMessage(), 500);
             try {
-                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, truncate("后台 OCR 执行失败：" + ex.getMessage(), 500));
+                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, errMsg);
             } catch (Exception ignored) {
                 // 避免状态写回异常掩盖原始日志
             }
+            updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, errMsg);
+        }
+    }
+
+    private Long createTrackedOcrTaskQuietly(Long userId, Long resourceId, String title, Integer pageCount, String message) {
+        if (aiTaskService == null) return null;
+        try {
+            return aiTaskService.createTrackedOcrTask(userId, "RESOURCE", resourceId, title, pageCount, message);
+        } catch (Exception ex) {
+            log.debug("创建 OCR 任务中心记录失败 resourceId={}: {}", resourceId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void updateTrackedOcrTaskQuietly(Long taskId, String status, Integer progressRate, String resultMsg, String errMsg) {
+        if (aiTaskService == null || taskId == null) return;
+        try {
+            aiTaskService.updateTrackedOcrTask(taskId, status, progressRate, resultMsg, errMsg);
+        } catch (Exception ex) {
+            log.debug("更新 OCR 任务中心记录失败 taskId={}: {}", taskId, ex.getMessage());
         }
     }
 

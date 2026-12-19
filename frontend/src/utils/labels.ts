@@ -139,7 +139,8 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
   SUMMARY: 'AI 总结',
   QUESTION_GENERATE: 'AI 出题',
   PRACTICE_REVIEW: '简答题评分',
-  EMBEDDING: '向量索引'
+  EMBEDDING: '向量索引',
+  PDF_OCR: 'PDF 本地 OCR'
 }
 
 export const formatTaskType = (value?: string | null) => TASK_TYPE_LABELS[upper(value)] || value || '未知任务'

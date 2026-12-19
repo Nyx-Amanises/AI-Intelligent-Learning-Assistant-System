@@ -66,6 +66,10 @@ const elementStubs = {
     props: ['modelValue'],
     emits: ['update:modelValue'],
     template: '<input type="checkbox" class="el-switch-stub" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />'
+  },
+  ElProgress: {
+    props: ['percentage', 'indeterminate'],
+    template: '<div class="el-progress-stub">{{ percentage }}%</div>'
   }
 }
 

@@ -240,13 +240,25 @@
           <span>上传后立即上架展示</span>
         </label>
       </div>
+      <div v-if="submitting" class="upload-progress-bar" role="status" aria-live="polite">
+        <div class="upload-progress-bar__head">
+          <span>{{ uploadStatusText }}</span>
+          <strong>{{ uploadPercent }}%</strong>
+        </div>
+        <el-progress
+          :percentage="uploadPercent"
+          :indeterminate="uploadPhase === 'parsing'"
+          :show-text="false"
+          :stroke-width="6"
+        />
+      </div>
     </form>
 
     <template #footer>
       <div class="upload-dialog-actions">
         <el-button :disabled="submitting || autofilling" @click="visible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" :disabled="autofilling" @click="submitUpload">
-          {{ submitting ? '正在解析并上传…' : '确认上传' }}
+          {{ submitButtonText }}
         </el-button>
       </div>
     </template>
@@ -301,6 +313,8 @@ const bookFile = ref<File | null>(null)
 const coverFile = ref<File | null>(null)
 const coverPreviewUrl = ref('')
 const submitting = ref(false)
+const uploadPercent = ref(0)
+const uploadPhase = ref<'idle' | 'uploading' | 'parsing'>('idle')
 const autofilling = ref(false)
 const autofillPhase = ref<'idle' | 'extracting' | 'calling'>('idle')
 const hasAutofilled = ref(false)
@@ -335,6 +349,19 @@ const form = reactive<{
   summary: '',
   difficultyLevel: 3,
   publishNow: true
+})
+
+const uploadStatusText = computed(() => {
+  if (uploadPhase.value === 'parsing') {
+    return '文件已传完，服务端正在生成封面并提取全文入库…'
+  }
+  return '正在上传书籍文件至服务器（请勿刷新或关闭当前标签页）…'
+})
+
+const submitButtonText = computed(() => {
+  if (!submitting.value) return '确认上传'
+  if (uploadPhase.value === 'parsing') return '服务端解析中…'
+  return `正在上传 ${uploadPercent.value}%…`
 })
 
 const aiStatusMessage = computed(() => {
@@ -649,8 +676,18 @@ const submitUpload = async () => {
   fd.append('publishNow', String(form.publishNow))
 
   submitting.value = true
+  uploadPercent.value = 0
+  uploadPhase.value = 'uploading'
   try {
-    const resp = await uploadAdminResourceApi(fd)
+    const resp = await uploadAdminResourceApi(fd, {
+      onUploadProgress: (pct) => {
+        uploadPercent.value = pct
+        if (pct >= 100) {
+          uploadPhase.value = 'parsing'
+        }
+      }
+    })
+    uploadPercent.value = 100
     const created = resp.data.data
     if (created.ocrStatus === 'PENDING' || created.ocrStatus === 'PROCESSING') {
       ElMessage.success('书籍已上传！检测到扫描版 PDF，后台正在自动执行本地 OCR 生成双层可搜索文本')
@@ -667,6 +704,8 @@ const submitUpload = async () => {
     ElMessage.error(msg)
   } finally {
     submitting.value = false
+    uploadPhase.value = 'idle'
+    uploadPercent.value = 0
   }
 }
 
@@ -979,6 +1018,28 @@ onUnmounted(() => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.upload-progress-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand, #2563eb) 28%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand, #2563eb) 5%, var(--bg));
+}
+.upload-progress-bar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.upload-progress-bar__head strong {
+  color: var(--brand, #2563eb);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 560px) {

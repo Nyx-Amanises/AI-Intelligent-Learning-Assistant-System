@@ -18,6 +18,7 @@
             <el-option label="生成题集" value="QUESTION_GENERATE" />
             <el-option label="简答题评分" value="PRACTICE_REVIEW" />
             <el-option label="生成向量" value="EMBEDDING" />
+            <el-option label="PDF 本地 OCR" value="PDF_OCR" />
           </el-select>
           <el-select v-model="filters.status" clearable placeholder="全部状态" aria-label="按任务状态筛选">
             <el-option label="等待中" value="PENDING" />
@@ -107,7 +108,7 @@
               <el-button link type="primary" @click="openTaskDetail(item.id)">查看详情</el-button>
               <el-button v-if="canOpenBizPage(item)" link @click="openBizPage(item)">打开对应页面</el-button>
               <el-button
-                v-if="item.status === 'PENDING'"
+                v-if="item.status === 'PENDING' && item.taskType !== 'PDF_OCR'"
                 link
                 type="warning"
                 :loading="dispatchingTaskId === item.id"
@@ -117,7 +118,7 @@
                 重新派发
               </el-button>
               <el-button
-                v-if="item.status === 'FAILED'"
+                v-if="item.status === 'FAILED' && item.taskType !== 'PDF_OCR'"
                 link
                 type="danger"
                 :loading="retryingTaskId === item.id"
@@ -356,16 +357,21 @@ const isAnimatedStatus = (value?: string) => ['PENDING', 'RUNNING'].includes(Str
 const buildTaskStatusHint = (task: AiTaskPageItem) => {
   const status = String(task.status || '').toUpperCase()
   if (status === 'PENDING') {
-    return '正在排队。等待较久仍未开始时，可以重新派发'
+    return task.taskType === 'PDF_OCR'
+      ? '已排入本地 OCR 后台队列，请耐心等待'
+      : '正在排队。等待较久仍未开始时，可以重新派发'
   }
   if (status === 'RUNNING') {
-    return '正在处理，完成后会自动更新'
+    const pct = typeof task.progressRate === 'number' && task.progressRate > 0 ? `（已完成 ${task.progressRate}%）` : ''
+    return `正在处理${pct}，完成后会自动更新`
   }
   if (status === 'SUCCESS') {
     return task.finishedAt ? `已完成 · ${formatDateTime(task.finishedAt)}` : '已完成'
   }
   if (status === 'FAILED') {
-    return '处理失败，请查看详情中的原因后重试'
+    return task.taskType === 'PDF_OCR'
+      ? 'OCR 未完成，可点击「打开对应页面」查看原因并重新触发'
+      : '处理失败，请查看详情中的原因后重试'
   }
   if (status === 'CANCELLED') return '任务已取消，可前往对应页面重新发起生成'
   return '状态未知'
@@ -381,6 +387,9 @@ const formatBizLabel = (task: Pick<AiTaskPageItem, 'bizType' | 'bizId' | 'bizTit
   const type = String(task.bizType || '').toUpperCase()
   if (type === 'MATERIAL') {
     return `资料 #${task.bizId || '--'}`
+  }
+  if (type === 'RESOURCE') {
+    return `公共教材 #${task.bizId || '--'}`
   }
   if (type === 'PRACTICE_SESSION') {
     return `练习 #${task.bizId || '--'}`
@@ -403,13 +412,19 @@ const formatBizHint = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType'>) => {
   if (taskType === 'EMBEDDING') {
     return '将资料转换为可用于语义检索的向量'
   }
+  if (taskType === 'PDF_OCR') {
+    return bizType === 'RESOURCE'
+      ? '后台生成双层可搜索 PDF，完成后解锁全文检索与 AI'
+      : '后台生成双层可搜索 PDF 并自动触发总结与向量化'
+  }
   return '可在任务详情中查看处理结果'
 }
 
-const canOpenBizPage = (task: Pick<AiTaskPageItem, 'taskType' | 'bizId'>) => Boolean(resolveBizRoute(task))
+const canOpenBizPage = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType' | 'bizId'>) => Boolean(resolveBizRoute(task))
 
-const resolveBizRoute = (task: Pick<AiTaskPageItem, 'taskType' | 'bizId'>) => {
+const resolveBizRoute = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType' | 'bizId'>) => {
   const bizId = task.bizId
+  const bizType = String(task.bizType || '').toUpperCase()
   switch ((task.taskType || '').toUpperCase()) {
     case 'SUMMARY':
       return bizId ? { path: '/summary', query: { materialId: String(bizId) } } : { path: '/summary' }
@@ -419,12 +434,17 @@ const resolveBizRoute = (task: Pick<AiTaskPageItem, 'taskType' | 'bizId'>) => {
       return bizId ? { path: '/practice', query: { sessionId: String(bizId) } } : { path: '/practice' }
     case 'EMBEDDING':
       return { path: '/materials' }
+    case 'PDF_OCR':
+      if (bizType === 'RESOURCE') {
+        return bizId ? { path: '/resources', query: { resourceId: String(bizId), info: '1' } } : { path: '/resources' }
+      }
+      return { path: '/materials' }
     default:
       return null
   }
 }
 
-const openBizPage = (task: Pick<AiTaskPageItem, 'taskType' | 'bizId'>) => {
+const openBizPage = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType' | 'bizId'>) => {
   const route = resolveBizRoute(task)
   if (!route) {
     return

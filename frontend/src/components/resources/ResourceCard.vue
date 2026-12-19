@@ -132,6 +132,13 @@
       <div v-if="isAdminTab && isAdmin" class="resource-card__admin-actions">
         <el-button
           class="resource-soft-button resource-card__status"
+          :disabled="statusLoading || deleteLoading"
+          @click.stop="emit('edit', item)"
+        >
+          编辑
+        </el-button>
+        <el-button
+          class="resource-soft-button resource-card__status"
           :loading="statusLoading"
           :disabled="statusLoading || deleteLoading"
           @click.stop="emit('change-status', item, item.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
@@ -176,6 +183,7 @@ const emit = defineEmits<{
   info: [item: ResourceVO]
   'toggle-bookmark': [item: ResourceVO]
   'change-status': [item: ResourceVO, status: ResourceStatus]
+  edit: [item: ResourceVO]
   delete: [item: ResourceVO]
 }>()
 </script>

@@ -251,7 +251,9 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 if (!this.updateById(material)) {
                     throw new BusinessException(500, "解析中状态保存失败，请稍后重试");
                 }
-                dispatchMaterialOcrAfterCommit(userId, material.getId(), targetPath, probe.totalPages(), options, attemptId);
+                Long ocrTaskId = createTrackedMaterialOcrTaskQuietly(
+                        userId, material.getId(), material.getTitle(), probe.totalPages(), material.getParseErrorMessage());
+                dispatchMaterialOcrAfterCommit(userId, material.getId(), targetPath, probe.totalPages(), options, attemptId, ocrTaskId);
                 return material.getId();
             }
         }
@@ -601,9 +603,13 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         ParseAttempt attempt = new ParseAttempt(UUID.randomUUID().toString());
         AsyncOcrPlan asyncOcrPlan = tryPrepareAsyncPdfOcr(userId, materialId, attempt.id);
         if (asyncOcrPlan != null) {
+            Long ocrTaskId = createTrackedMaterialOcrTaskQuietly(
+                    userId, materialId, asyncOcrPlan.title(), asyncOcrPlan.totalPages(),
+                    "检测到扫描版 PDF（无文字层），正在后台执行本地 OCR 识别…");
             boolean submitted = localPdfOcrService.submitAsync(() ->
-                    runAsyncMaterialPdfOcr(userId, materialId, asyncOcrPlan.pdfPath(), asyncOcrPlan.totalPages(), options, attempt.id));
+                    runAsyncMaterialPdfOcr(userId, materialId, asyncOcrPlan.pdfPath(), asyncOcrPlan.totalPages(), options, attempt.id, ocrTaskId));
             if (!submitted) {
+                updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, "后台 OCR 队列已满，请稍后重试");
                 parseTransaction.executeWithoutResult(status -> {
                     StudyMaterial current = lockParseMaterial(userId, materialId);
                     if (attempt.id.equals(current.getParseAttemptId())) {
@@ -1178,7 +1184,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         return new ParsedContent(parsed.text(), parsed.totalPages(), segments);
     }
 
-    private record AsyncOcrPlan(Path pdfPath, int totalPages) {}
+    private record AsyncOcrPlan(Path pdfPath, int totalPages, String title) {}
 
     private MaterialFileParser.PdfTextProbe probeScannedPdfForLocalOcr(Path pdfPath) {
         if (localPdfOcrService == null || !localPdfOcrService.isAvailable() || pdfPath == null || !Files.isRegularFile(pdfPath)) {
@@ -1214,7 +1220,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 throw new BusinessException(409, "资料状态已变化，请刷新后重试");
             }
         });
-        return new AsyncOcrPlan(pdfPath, probe.totalPages());
+        return new AsyncOcrPlan(pdfPath, probe.totalPages(), snapshot.getTitle());
     }
 
     private void dispatchMaterialOcrAfterCommit(
@@ -1223,13 +1229,16 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             Path pdfPath,
             int totalPages,
             Options options,
-            String attemptId
+            String attemptId,
+            Long ocrTaskId
     ) {
         Runnable trigger = () -> {
             boolean submitted = localPdfOcrService.submitAsync(() ->
-                    runAsyncMaterialPdfOcr(userId, materialId, pdfPath, totalPages, options, attemptId));
+                    runAsyncMaterialPdfOcr(userId, materialId, pdfPath, totalPages, options, attemptId, ocrTaskId));
             if (!submitted) {
-                failAsyncMaterialOcr(userId, materialId, attemptId, "后台 OCR 队列已满，请稍后点击「解析资料」重试");
+                String msg = "后台 OCR 队列已满，请稍后点击「解析资料」重试";
+                updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, msg);
+                failAsyncMaterialOcr(userId, materialId, attemptId, msg);
             }
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -1250,9 +1259,11 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             Path pdfPath,
             int totalPages,
             Options options,
-            String attemptId
+            String attemptId,
+            Long ocrTaskId
     ) {
         try {
+            updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "RUNNING", 1, "后台本地 OCR 正在逐页识别文字层…", null);
             LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(
                     pdfPath,
                     totalPages,
@@ -1264,15 +1275,19 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                                 .eq(StudyMaterial::getUserId, userId)
                                 .eq(StudyMaterial::getParseStatus, "PROCESSING")
                                 .set(StudyMaterial::getParseErrorMessage, progressMsg));
+                        updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "RUNNING", percent, progressMsg, null);
                     }
             );
             if (!result.success() || result.parsedFile() == null) {
+                updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, result.message());
                 failAsyncMaterialOcr(userId, materialId, attemptId, result.message());
                 return;
             }
             ParsedContent parsedContent = buildParsedContentFromFile(result.parsedFile(), options);
             if (parsedContent.segments().isEmpty()) {
-                failAsyncMaterialOcr(userId, materialId, attemptId, "本地 OCR 完成，但未生成有效文本分段");
+                String msg = "本地 OCR 完成，但未生成有效文本分段";
+                updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, msg);
+                failAsyncMaterialOcr(userId, materialId, attemptId, msg);
                 return;
             }
 
@@ -1310,11 +1325,33 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 return true;
             });
             if (Boolean.TRUE.equals(committed)) {
+                updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "SUCCESS", 100, result.message(), null);
                 log.info("用户扫描版 PDF 后台本地 OCR 完成并已触发自动任务 materialId={} userId={}", materialId, userId);
             }
         } catch (Exception ex) {
             log.error("用户扫描版 PDF 后台本地 OCR 失败 materialId={} userId={}: {}", materialId, userId, ex.getMessage(), ex);
-            failAsyncMaterialOcr(userId, materialId, attemptId, parseFailureMessage(ex));
+            String errMsg = parseFailureMessage(ex);
+            updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, errMsg);
+            failAsyncMaterialOcr(userId, materialId, attemptId, errMsg);
+        }
+    }
+
+    private Long createTrackedMaterialOcrTaskQuietly(Long userId, Long materialId, String title, Integer pageCount, String message) {
+        if (aiTaskService == null) return null;
+        try {
+            return aiTaskService.createTrackedOcrTask(userId, "MATERIAL", materialId, title, pageCount, message);
+        } catch (Exception ex) {
+            log.debug("创建个人资料 OCR 任务中心记录失败 materialId={}: {}", materialId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void updateTrackedMaterialOcrTaskQuietly(Long taskId, String status, Integer progressRate, String resultMsg, String errMsg) {
+        if (aiTaskService == null || taskId == null) return;
+        try {
+            aiTaskService.updateTrackedOcrTask(taskId, status, progressRate, resultMsg, errMsg);
+        } catch (Exception ex) {
+            log.debug("更新个人资料 OCR 任务中心记录失败 taskId={}: {}", taskId, ex.getMessage());
         }
     }
 

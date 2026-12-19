@@ -1,6 +1,7 @@
 package com.aiassistant.learning.service;
 
 import com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest;
+import com.aiassistant.learning.dto.resource.AdminResourceUpdateRequest;
 import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
 import com.aiassistant.learning.dto.resource.ResourcePageQuery;
@@ -36,6 +37,11 @@ public interface StudyResourceService {
      * 管理员对指定托管 PDF 书籍手动触发或重试后台本地 OCR（生成双层可搜索 PDF 并更新全文）。
      */
     ResourceVO triggerAdminOcr(Long userId, Long resourceId);
+
+    /**
+     * 管理员修改公共学习资料库中指定资源的基础编目信息（书名、学科、类别、作者、出版社、年份、ISBN、知识点、简介、难度等）。
+     */
+    ResourceVO updateAdminResource(Long userId, Long resourceId, AdminResourceUpdateRequest request);
 
     /**
      * 管理员永久删除公共学习资料库中的指定资源（同步清理收藏记录、共享索引元数据与站内托管文件，不删除用户已导入的个人副本）。

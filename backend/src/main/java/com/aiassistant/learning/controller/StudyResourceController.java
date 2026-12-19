@@ -6,6 +6,7 @@ import com.aiassistant.learning.common.security.RequireAdmin;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest;
+import com.aiassistant.learning.dto.resource.AdminResourceUpdateRequest;
 import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
 import com.aiassistant.learning.dto.resource.ResourceBookmarkRequest;
@@ -139,6 +140,15 @@ public class StudyResourceController {
     public ApiResponse<ResourceVO> triggerAdminOcr(@PathVariable @Min(1) Long id) {
         return ApiResponse.success("已提交后台 OCR 任务，完成后将自动更新为双层可搜索 PDF",
                 resourceService.triggerAdminOcr(UserContext.getCurrentUserId(), id));
+    }
+
+    @RequireAdmin
+    @PutMapping("/admin/{id}")
+    public ApiResponse<ResourceVO> updateAdminResource(
+            @PathVariable @Min(1) Long id,
+            @Valid @RequestBody AdminResourceUpdateRequest request) {
+        return ApiResponse.success("资料信息已更新",
+                resourceService.updateAdminResource(UserContext.getCurrentUserId(), id, request));
     }
 
     @RequireAdmin

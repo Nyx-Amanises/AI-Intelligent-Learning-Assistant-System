@@ -89,4 +89,17 @@ public interface AiTaskService {
      * @return 被标记为失败的任务数量
      */
     int recoverInterruptedTasks();
+
+    /**
+     * 为本地后台 PDF OCR 创建一条在「任务中心」可见的追踪任务记录（不经由 AiTaskProcessor 派发）。
+     */
+    default Long createTrackedOcrTask(Long userId, String bizType, Long bizId, String title, Integer pageCount, String message) {
+        return null;
+    }
+
+    /**
+     * 更新「任务中心」中本地 PDF OCR 追踪任务的状态、进度百分比与提示信息。
+     */
+    default void updateTrackedOcrTask(Long taskId, String status, Integer progressRate, String resultMessage, String errorMessage) {
+    }
 }

@@ -294,4 +294,29 @@ class StudyResourceControllerTest {
                 .andExpect(jsonPath("$.data.viewCount").value(10));
         verify(service).detail(7L, 15L, false, false);
     }
+
+    @Test
+    void updateAdminResourceRequiresAdminAndDelegatesToService() throws Exception {
+        assertNotNull(StudyResourceController.class
+                .getMethod("updateAdminResource", Long.class,
+                        com.aiassistant.learning.dto.resource.AdminResourceUpdateRequest.class)
+                .getAnnotation(RequireAdmin.class));
+
+        ResourceVO updated = ResourceVO.builder()
+                .id(15L)
+                .title("操作系统（修订版）")
+                .subject("操作系统")
+                .author("王道论坛")
+                .difficultyLevel(4)
+                .build();
+        when(service.updateAdminResource(eq(7L), eq(15L), any())).thenReturn(updated);
+
+        mvc.perform(put("/api/resources/admin/15")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"操作系统（修订版）\",\"subject\":\"操作系统\",\"author\":\"王道论坛\",\"difficultyLevel\":4}"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.title").value("操作系统（修订版）"))
+                .andExpect(jsonPath("$.data.author").value("王道论坛"));
+        verify(service).updateAdminResource(eq(7L), eq(15L), any());
+    }
 }
