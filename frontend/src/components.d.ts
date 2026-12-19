@@ -132,6 +132,7 @@ declare module 'vue' {
     StatTiles: typeof import('./components/StatTiles.vue')['default']
     StatusPill: typeof import('./components/StatusPill.vue')['default']
     StudyCalendarDates: typeof import('./components/StudyCalendarDates.vue')['default']
+    SystemHealthPanel: typeof import('./components/admin/SystemHealthPanel.vue')['default']
     TrendLineChart: typeof import('./components/charts/TrendLineChart.vue')['default']
     WorkspaceAccountMenu: typeof import('./components/layout/WorkspaceAccountMenu.vue')['default']
     WorkspaceBottomNav: typeof import('./components/layout/WorkspaceBottomNav.vue')['default']

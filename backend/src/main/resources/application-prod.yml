@@ -7,3 +7,21 @@ spring:
   datasource:
     # 生产环境必须显式通过环境变量提供密码，不使用本地开发默认值
     password: ${SPRING_DATASOURCE_PASSWORD}
+
+# 生产环境默认关闭公开 Swagger UI 与 Actuator 健康细节，防止接口拓扑与内部组件信息泄露；
+# 如需在演示环境开放，可通过环境变量显式覆盖。
+springdoc:
+  api-docs:
+    enabled: ${APP_OPENAPI_ENABLED:false}
+  swagger-ui:
+    enabled: ${APP_OPENAPI_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${MANAGEMENT_ENDPOINTS_INCLUDE:health,info}
+  endpoint:
+    health:
+      show-details: ${MANAGEMENT_HEALTH_SHOW_DETAILS:never}
+

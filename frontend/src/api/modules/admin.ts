@@ -95,6 +95,24 @@ export const updateAdminUserStatusApi = (userId: number, data: { status: 0 | 1; 
 
 export const forceLogoutAdminUserApi = (userId: number) => http.post(`/admin/users/${userId}/force-logout`)
 
+export interface SystemHealthComponent {
+  status: string
+  details?: Record<string, unknown>
+  components?: Record<string, SystemHealthComponent>
+}
+
+export interface SystemHealthPayload {
+  status: string
+  components: Record<string, SystemHealthComponent>
+  jvm: {
+    uptimeSeconds: number
+    usedMemoryMb: number
+    totalMemoryMb: number
+    maxMemoryMb: number
+    availableProcessors: number
+  }
+}
+
 export const getSecurityAuditLogsApi = (params: {
   current?: number
   size?: number
@@ -102,3 +120,5 @@ export const getSecurityAuditLogsApi = (params: {
   result?: string
   keyword?: string
 }) => http.get('/admin/security-audit/page', { params })
+
+export const getAdminSystemHealthApi = () => http.get('/admin/system/health')

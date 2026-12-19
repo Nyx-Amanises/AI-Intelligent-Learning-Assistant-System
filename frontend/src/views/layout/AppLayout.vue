@@ -146,7 +146,7 @@ const syncTitle = () => {
     label = titles[String(route.query.view)] || '我的学习'
   }
   if (route.path === '/admin/system') {
-    label = route.query.tab === 'audit' ? '安全审计日志' : '用户管理'
+    label = route.query.tab === 'audit' ? '安全审计日志' : route.query.tab === 'health' ? '运行健康探针' : '用户管理'
   }
   document.title = label ? `${label} · ${APP_NAME}` : APP_NAME
 }

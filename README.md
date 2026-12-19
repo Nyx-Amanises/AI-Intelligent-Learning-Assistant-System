@@ -223,7 +223,8 @@ docker run -d --name qdrant -p 6333:6333 -p 6334:6334 -v qdrant_storage:/qdrant/
 | 练习与错题 | `POST /api/practice/start`, `POST /api/practice/submit`, `GET /api/wrong-questions/page`, `GET /api/knowledge-mastery/overview` |
 | RAG 与评测 | `GET /api/rag/retrieve-preview`, `POST /api/rag/eval/datasets/{datasetId}/runs?async=true`, `POST /api/rag/eval/runs/{runId}/generation-eval` |
 | Agent 助手 | `POST /api/assistant/sessions`, `POST /api/assistant/sessions/{sessionId}/messages/stream` |
-| 系统管理（Admin） | `GET /api/ai/admin/profiles`, `GET /api/ai/admin/usage/overview`, `GET /api/admin/users/page`, `GET /api/admin/security-audit/page` |
+| 系统管理（Admin） | `GET /api/ai/admin/profiles`, `GET /api/ai/admin/usage/overview`, `GET /api/admin/users/page`, `GET /api/admin/security-audit/page`, `GET /api/admin/system/health` |
+| 文档与探针 | `GET /swagger-ui.html`, `GET /v3/api-docs`, `GET /actuator/health`, `GET /actuator/info`（生产环境默认关闭公开 Swagger 与健康细节） |
 
 ## 部署与测试
 

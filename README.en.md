@@ -127,7 +127,8 @@ Database schema is managed automatically by Flyway (`V1`–`V44`). Production en
 | Practice & Analytics | `POST /api/practice/start`, `POST /api/practice/submit`, `GET /api/wrong-questions/page`, `GET /api/learning-analytics/overview` |
 | RAG & Evaluation | `GET /api/rag/retrieve-preview`, `POST /api/rag/eval/datasets/{datasetId}/runs?async=true`, `POST /api/rag/eval/runs/{runId}/generation-eval` |
 | Agent Assistant | `POST /api/assistant/sessions`, `POST /api/assistant/sessions/{sessionId}/messages/stream` |
-| Admin Governance | `GET /api/ai/admin/profiles`, `GET /api/ai/admin/usage/overview`, `GET /api/admin/users/page`, `GET /api/admin/security-audit/page` |
+| Admin Governance | `GET /api/ai/admin/profiles`, `GET /api/ai/admin/usage/overview`, `GET /api/admin/users/page`, `GET /api/admin/security-audit/page`, `GET /api/admin/system/health` |
+| OpenAPI & Actuator | `GET /swagger-ui.html`, `GET /v3/api-docs`, `GET /actuator/health`, `GET /actuator/info` (public Swagger UI & detailed health disabled by default in `prod`) |
 
 ## License
 

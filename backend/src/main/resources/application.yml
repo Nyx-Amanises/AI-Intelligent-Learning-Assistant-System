@@ -117,3 +117,37 @@ app:
       client-id: ${APP_OAUTH_GITHUB_CLIENT_ID:}
       client-secret: ${APP_OAUTH_GITHUB_CLIENT_SECRET:}
       redirect-uri: ${APP_OAUTH_GITHUB_REDIRECT_URI:}
+
+# OpenAPI 3 / Swagger UI（本地默认开启，生产可通过 APP_OPENAPI_ENABLED 控制）
+springdoc:
+  api-docs:
+    enabled: ${APP_OPENAPI_ENABLED:true}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${APP_OPENAPI_ENABLED:true}
+    path: /swagger-ui.html
+    persist-authorization: true
+    tags-sorter: alpha
+    operations-sorter: method
+
+# Spring Boot Actuator 运维监控与健康探针（仅暴露安全只读端点）
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${MANAGEMENT_ENDPOINTS_INCLUDE:health,info,metrics}
+  endpoint:
+    health:
+      show-details: ${MANAGEMENT_HEALTH_SHOW_DETAILS:always}
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: 星阅 · AI 智能学习助手系统
+    version: 1.0.0
+    description: 基于 Spring Boot 3.3 + Vue 3 + Qdrant RAG 与 Agent 的全栈智能学习助手系统
+

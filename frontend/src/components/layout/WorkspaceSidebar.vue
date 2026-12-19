@@ -343,7 +343,7 @@ const railEntries = computed<RailEntry[]>(() => {
               label: '用户管理',
               icon: 'user',
               to: { path: '/admin/system', query: { tab: 'users' } },
-              match: () => route.path === '/admin/system' && route.query.tab !== 'audit'
+              match: () => route.path === '/admin/system' && route.query.tab !== 'audit' && route.query.tab !== 'health'
             },
             {
               key: 'admin-audit',
@@ -351,6 +351,13 @@ const railEntries = computed<RailEntry[]>(() => {
               icon: 'lock',
               to: { path: '/admin/system', query: { tab: 'audit' } },
               match: () => route.path === '/admin/system' && route.query.tab === 'audit'
+            },
+            {
+              key: 'admin-health',
+              label: '运行健康探针',
+              icon: 'bar-chart',
+              to: { path: '/admin/system', query: { tab: 'health' } },
+              match: () => route.path === '/admin/system' && route.query.tab === 'health'
             }
           ]
         }

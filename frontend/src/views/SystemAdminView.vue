@@ -25,6 +25,15 @@
         >
           安全审计日志
         </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'health'"
+          :class="{ 'is-active': activeTab === 'health' }"
+          @click="switchTab('health')"
+        >
+          运行健康探针
+        </button>
       </div>
     </header>
 
@@ -37,7 +46,8 @@
 
     <template v-else>
       <AdminUsersPanel v-if="activeTab === 'users'" />
-      <SecurityAuditPanel v-else />
+      <SecurityAuditPanel v-else-if="activeTab === 'audit'" />
+      <SystemHealthPanel v-else />
     </template>
   </section>
 </template>
@@ -48,9 +58,10 @@ import { useRoute, useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import AdminUsersPanel from '@/components/admin/AdminUsersPanel.vue'
 import SecurityAuditPanel from '@/components/admin/SecurityAuditPanel.vue'
+import SystemHealthPanel from '@/components/admin/SystemHealthPanel.vue'
 import { useUserStore } from '@/stores/user'
 
-type TabKey = 'users' | 'audit'
+type TabKey = 'users' | 'audit' | 'health'
 
 const TAB_META: Record<TabKey, { title: string; subtitle: string }> = {
   users: {
@@ -60,6 +71,10 @@ const TAB_META: Record<TabKey, { title: string; subtitle: string }> = {
   audit: {
     title: '安全审计日志',
     subtitle: '追踪全站登录、锁定、接口限流、密码变更、AI 全局配置修改及账号治理操作记录'
+  },
+  health: {
+    title: '运行健康探针',
+    subtitle: '基于 Spring Boot Actuator 实时巡检 MySQL、Redis、Qdrant 向量库与 JVM 内存运行状态'
   }
 }
 
@@ -67,7 +82,8 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const resolveTab = (tab: unknown): TabKey => (tab === 'audit' ? 'audit' : 'users')
+const resolveTab = (tab: unknown): TabKey =>
+  tab === 'audit' ? 'audit' : tab === 'health' ? 'health' : 'users'
 
 const activeTab = ref<TabKey>(resolveTab(route.query.tab))
 const activeTabMeta = computed(() => TAB_META[activeTab.value])
