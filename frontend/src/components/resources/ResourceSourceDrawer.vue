@@ -412,6 +412,17 @@
           </dd>
         </div>
       </dl>
+      <div
+        v-if="showOcrBanner"
+        class="resource-ocr-banner"
+        :class="`resource-ocr-banner--${String(detail.ocrStatus || '').toLowerCase()}`"
+        role="status"
+      >
+        <div class="resource-ocr-banner__head">
+          <strong>{{ ocrStatusTitle }}</strong>
+        </div>
+        <p>{{ ocrStatusDetail }}</p>
+      </div>
       <div class="resource-license-note">
         <p v-if="detail.licenseNote">{{ detail.licenseNote }}</p>
         <p v-else>{{ detail.resourceType === 'INTERNAL' ? '站内托管教材，支持直接在线阅读与知识库检索。' : '仅在原站阅读。' }}</p>
@@ -435,12 +446,29 @@
     <template v-if="detail && !loading && !isReadingView" #footer>
       <div class="resource-detail-actions">
         <el-button
+          v-if="isAdmin && canRunHostedPdfOcr"
+          class="resource-soft-button"
+          :loading="ocrLoading || isOcrInProgress"
+          :disabled="ocrLoading || isOcrInProgress"
+          @click="emit('trigger-ocr', detail)"
+          >{{ isOcrInProgress ? '后台 OCR 识别中…' : detail.ocrStatus === 'COMPLETED' ? '重新执行 OCR' : '执行 OCR 识别' }}</el-button
+        >
+        <el-button
           v-if="isAdminTab && isAdmin"
           class="resource-soft-button"
           :loading="statusLoading"
-          :disabled="statusLoading"
+          :disabled="statusLoading || deleteLoading"
           @click="emit('change-status', detail, detail.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
           >{{ detail.status === 'PUBLISHED' ? '下架' : '上架' }}</el-button
+        >
+        <el-button
+          v-if="isAdmin"
+          type="danger"
+          plain
+          :loading="deleteLoading"
+          :disabled="statusLoading || deleteLoading || ocrLoading"
+          @click="emit('delete', detail)"
+          >删除资源</el-button
         >
         <template v-else-if="canReadInline">
           <el-button class="resource-soft-button" @click="bookInfoVisible = false">
@@ -574,6 +602,8 @@ const props = defineProps<{
   importingId: number | null
   bookmarkLoading: boolean
   statusLoading: boolean
+  ocrLoading?: boolean
+  deleteLoading?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -584,7 +614,43 @@ const emit = defineEmits<{
   'start-learning': [item: ResourceVO]
   'toggle-bookmark': [item: ResourceVO]
   'change-status': [item: ResourceVO, status: ResourceStatus]
+  'trigger-ocr': [item: ResourceVO]
+  delete: [item: ResourceVO]
 }>()
+
+const canRunHostedPdfOcr = computed(() =>
+  Boolean(props.detail?.documentUrl && /^\/api\/resources\/files\/[a-z0-9-]+\/book\.pdf$/i.test(props.detail.documentUrl))
+)
+const isOcrInProgress = computed(
+  () => props.detail?.ocrStatus === 'PENDING' || props.detail?.ocrStatus === 'PROCESSING'
+)
+const showOcrBanner = computed(() => {
+  const status = props.detail?.ocrStatus
+  if (!status || status === 'NOT_NEEDED') return false
+  if (status === 'PENDING' || status === 'PROCESSING') return true
+  return props.isAdmin && (status === 'FAILED' || status === 'COMPLETED')
+})
+const ocrStatusTitle = computed(() => {
+  switch (props.detail?.ocrStatus) {
+    case 'PENDING':
+      return '扫描版 PDF · 已排入后台 OCR 队列'
+    case 'PROCESSING':
+      return '扫描版 PDF · 后台正在自动识别文字层'
+    case 'COMPLETED':
+      return '本地 OCR 已完成（双层可搜索 PDF）'
+    case 'FAILED':
+      return '本地 OCR 未完成'
+    default:
+      return ''
+  }
+})
+const ocrStatusDetail = computed(() => {
+  if (props.detail?.ocrMessage) return props.detail.ocrMessage
+  if (isOcrInProgress.value) {
+    return '后台正在将该扫描版 PDF 转为双层可搜索 PDF，完成后将自动解锁划词问 AI、全文搜索、总结与出题。'
+  }
+  return ''
+})
 
 const visible = computed({
   get: () => props.modelValue,
@@ -1086,6 +1152,36 @@ onUnmounted(() => {
   color: var(--blue);
   font-size: 13px;
   text-decoration: none;
+}
+.resource-ocr-banner {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.resource-ocr-banner__head {
+  margin-bottom: 2px;
+  color: var(--text);
+}
+.resource-ocr-banner p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.resource-ocr-banner--pending,
+.resource-ocr-banner--processing {
+  border-color: color-mix(in srgb, var(--brand, #2563eb) 32%, var(--line));
+  background: color-mix(in srgb, var(--brand, #2563eb) 7%, var(--bg));
+}
+.resource-ocr-banner--completed {
+  border-color: color-mix(in srgb, #16a34a 30%, var(--line));
+  background: color-mix(in srgb, #16a34a 7%, var(--bg));
+}
+.resource-ocr-banner--failed {
+  border-color: color-mix(in srgb, #ef4444 35%, var(--line));
+  background: color-mix(in srgb, #ef4444 7%, var(--bg));
 }
 .resource-icon-button {
   display: inline-flex;

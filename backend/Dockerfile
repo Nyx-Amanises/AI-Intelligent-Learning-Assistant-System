@@ -8,6 +8,14 @@ RUN mvn -q -DskipTests package
 FROM eclipse-temurin:17-jre
 WORKDIR /app
 ENV TZ=Asia/Shanghai
+# 内置免费本地 PDF OCR 引擎（OCRmyPDF + Tesseract 中英文语言包），自动将扫描版 PDF 转为双层可搜索 PDF
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ocrmypdf \
+       tesseract-ocr \
+       tesseract-ocr-chi-sim \
+       tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /workspace/target/ai-learning-assistant-backend-1.0.0.jar app.jar
 EXPOSE 8083
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

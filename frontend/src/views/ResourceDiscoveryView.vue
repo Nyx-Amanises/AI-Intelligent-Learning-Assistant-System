@@ -127,10 +127,12 @@
         :is-admin="userStore.isAdmin"
         :bookmark-loading="bookmarkPending.has(item.id)"
         :status-loading="statusPending.has(item.id)"
+        :delete-loading="deletePending.has(item.id)"
         @open="openSource"
         @info="openInfo"
         @toggle-bookmark="toggleBookmark"
         @change-status="changeResourceStatus"
+        @delete="deleteResource"
       />
     </ul>
 
@@ -161,11 +163,15 @@
       :importing-id="importingId"
       :bookmark-loading="Boolean(detail && bookmarkPending.has(detail.id))"
       :status-loading="Boolean(detail && statusPending.has(detail.id))"
+      :ocr-loading="Boolean(detail && ocrPending.has(detail.id))"
+      :delete-loading="Boolean(detail && deletePending.has(detail.id))"
       @closed="closeSource"
       @reload="loadDetail"
       @start-learning="startLearning"
       @toggle-bookmark="toggleBookmark"
       @change-status="changeResourceStatus"
+      @trigger-ocr="triggerResourceOcr"
+      @delete="deleteResource"
     />
 
     <AdminResourceUploadDialog
@@ -204,6 +210,7 @@ import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { confirmDanger } from '@/utils/confirm'
 import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import {
+  deleteAdminResourceApi,
   getResourceAdminDetailApi,
   getResourceAdminPageApi,
   getResourceDetailApi,
@@ -213,6 +220,7 @@ import {
   importResourceApi,
   setResourceBookmarkApi,
   setResourceStatusApi,
+  triggerAdminResourceOcrApi,
   type ResourceKind,
   type ResourceStatus,
   type ResourceVO
@@ -310,6 +318,16 @@ const uploadDialogVisible = ref(false)
 const importingId = ref<number | null>(null)
 const bookmarkPending = reactive(new Set<number>())
 const statusPending = reactive(new Set<number>())
+const ocrPending = reactive(new Set<number>())
+const deletePending = reactive(new Set<number>())
+let ocrPollTimer: number | null = null
+
+const stopOcrPolling = () => {
+  if (ocrPollTimer !== null) {
+    window.clearTimeout(ocrPollTimer)
+    ocrPollTimer = null
+  }
+}
 const bookmarkOverrides = new Map<number, MutationOverride<boolean>>()
 const statusOverrides = new Map<number, MutationOverride<ResourceStatus>>()
 let mutationVersion = 0
@@ -677,6 +695,90 @@ const closeSource = () => {
   }
 }
 
+const triggerResourceOcr = async (item: ResourceVO) => {
+  if (!userStore.isAdmin || disposed || ocrPending.has(item.id)) return
+  ocrPending.add(item.id)
+  try {
+    const resp = await triggerAdminResourceOcrApi(item.id)
+    if (disposed) return
+    const updated = resp.data.data
+    if (updated) {
+      if (detail.value?.id === item.id) detail.value = updated
+      resources.value = resources.value.map((row) =>
+        row.id === item.id ? { ...row, ocrStatus: updated.ocrStatus, ocrMessage: updated.ocrMessage } : row
+      )
+    }
+    ElMessage.success('已提交后台本地 OCR 任务，完成后将自动生成双层可搜索 PDF')
+    scheduleOcrPoll(item.id)
+  } catch (err: unknown) {
+    if (disposed) return
+    const e = err as { response?: { data?: { message?: string } }; message?: string }
+    ElMessage.error(e?.response?.data?.message || e?.message || '触发 OCR 失败，请确认已启用 OCRmyPDF 引擎')
+  } finally {
+    ocrPending.delete(item.id)
+  }
+}
+
+const scheduleOcrPoll = (id: number) => {
+  stopOcrPolling()
+  if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
+  ocrPollTimer = window.setTimeout(async () => {
+    ocrPollTimer = null
+    if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
+    try {
+      const resp =
+        activeTab.value === 'admin' && userStore.isAdmin
+          ? await getResourceAdminDetailApi(id)
+          : await getResourceMetadataApi(id)
+      if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
+      const latest = resp.data.data
+      if (latest) {
+        detail.value = { ...(detail.value || latest), ...latest }
+        resources.value = resources.value.map((row) =>
+          row.id === id
+            ? { ...row, ocrStatus: latest.ocrStatus, ocrMessage: latest.ocrMessage, contentLength: latest.contentLength }
+            : row
+        )
+        if (latest.ocrStatus === 'PENDING' || latest.ocrStatus === 'PROCESSING') {
+          scheduleOcrPoll(id)
+        } else if (latest.ocrStatus === 'COMPLETED') {
+          ElMessage.success(`《${latest.title}》后台 OCR 已完成，已升级为双层可搜索 PDF`)
+        }
+      }
+    } catch {
+      // 忽略单次轮询失败
+    }
+  }, 5000)
+}
+
+const deleteResource = async (item: ResourceVO) => {
+  if (!userStore.isAdmin || disposed || deletePending.has(item.id)) return
+  const confirmed = await confirmDanger(
+    `确认永久删除《${item.title}》吗？将一并清理托管文件与收藏记录，但不会删除用户已导入个人资料库的副本。`,
+    { title: '删除公共资源', confirmText: '确认删除' }
+  )
+  if (!confirmed || !userStore.isAdmin || disposed) return
+  deletePending.add(item.id)
+  try {
+    await deleteAdminResourceApi(item.id)
+    if (disposed) return
+    if (detail.value?.id === item.id || detailTargetId.value === item.id) {
+      stopOcrPolling()
+      sourceVisible.value = false
+      detail.value = null
+      closeSource()
+    }
+    ElMessage.success(`已删除《${item.title}》`)
+    await reloadAfterRemoval(item.id)
+  } catch (err: unknown) {
+    if (disposed) return
+    const e = err as { response?: { data?: { message?: string } }; message?: string }
+    ElMessage.error(e?.response?.data?.message || e?.message || '删除失败，请重试')
+  } finally {
+    deletePending.delete(item.id)
+  }
+}
+
 const changeResourceStatus = async (item: ResourceVO, status: ResourceStatus) => {
   if (!userStore.isAdmin || disposed || statusPending.has(item.id)) return
   statusPending.add(item.id)
@@ -755,8 +857,22 @@ watch(
 )
 
 watch(sourceVisible, (visible) => {
-  if (!visible) detailRequest.invalidate()
+  if (!visible) {
+    detailRequest.invalidate()
+    stopOcrPolling()
+  }
 })
+
+watch(
+  () => [sourceVisible.value, detail.value?.id, detail.value?.ocrStatus] as const,
+  ([visible, id, status]) => {
+    if (visible && id && (status === 'PENDING' || status === 'PROCESSING')) {
+      scheduleOcrPoll(id)
+    } else if (!visible || (status !== 'PENDING' && status !== 'PROCESSING')) {
+      stopOcrPolling()
+    }
+  }
+)
 
 watch(activeTab, () => {
   sourceVisible.value = false
@@ -782,6 +898,7 @@ watch(
 
 onUnmounted(() => {
   disposed = true
+  stopOcrPolling()
   cancelSearch()
   listRequest.invalidate()
   detailRequest.invalidate()

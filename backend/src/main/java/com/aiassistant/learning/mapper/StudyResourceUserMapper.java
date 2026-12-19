@@ -3,6 +3,7 @@ package com.aiassistant.learning.mapper;
 import com.aiassistant.learning.entity.StudyResourceUser;
 import com.aiassistant.learning.vo.resource.ResourceBookmarkCount;
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -65,4 +66,10 @@ public interface StudyResourceUserMapper {
             """)
     int saveAttribution(@Param("userId") Long userId, @Param("materialId") Long materialId,
             @Param("attribution") String attribution);
+
+    @Delete("DELETE FROM study_resource_user WHERE resource_id = #{resourceId}")
+    int deleteByResourceId(@Param("resourceId") Long resourceId);
+
+    @Update("UPDATE study_material SET shared_vector_resource_id = NULL WHERE shared_vector_resource_id = #{resourceId}")
+    int clearSharedVectorPointerByResourceId(@Param("resourceId") Long resourceId);
 }

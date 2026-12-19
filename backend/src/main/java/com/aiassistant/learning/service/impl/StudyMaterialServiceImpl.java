@@ -86,6 +86,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
     private final WebPageContentFetcher webPageContentFetcher;
     private final MultimodalOcrService multimodalOcrService;
     private final StudyResourceVectorIndexMapper sharedVectorIndexMapper;
+    private final LocalPdfOcrService localPdfOcrService;
 
     public StudyMaterialServiceImpl(
             MaterialSegmentMapper materialSegmentMapper,
@@ -96,7 +97,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             PlatformTransactionManager transactionManager
     ) {
         this(materialSegmentMapper, fileStorageProperties, vectorStoreService, aiTaskService, aiConfigService,
-                transactionManager, null, null, null);
+                transactionManager, null, null, null, null);
     }
 
     public StudyMaterialServiceImpl(
@@ -110,7 +111,22 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             MultimodalOcrService multimodalOcrService
     ) {
         this(materialSegmentMapper, fileStorageProperties, vectorStoreService, aiTaskService, aiConfigService,
-                transactionManager, webPageContentFetcher, multimodalOcrService, null);
+                transactionManager, webPageContentFetcher, multimodalOcrService, null, null);
+    }
+
+    public StudyMaterialServiceImpl(
+            MaterialSegmentMapper materialSegmentMapper,
+            FileStorageProperties fileStorageProperties,
+            VectorStoreService vectorStoreService,
+            AiTaskService aiTaskService,
+            AiConfigService aiConfigService,
+            PlatformTransactionManager transactionManager,
+            WebPageContentFetcher webPageContentFetcher,
+            MultimodalOcrService multimodalOcrService,
+            StudyResourceVectorIndexMapper sharedVectorIndexMapper
+    ) {
+        this(materialSegmentMapper, fileStorageProperties, vectorStoreService, aiTaskService, aiConfigService,
+                transactionManager, webPageContentFetcher, multimodalOcrService, sharedVectorIndexMapper, null);
     }
 
     @Autowired
@@ -123,7 +139,8 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             PlatformTransactionManager transactionManager,
             @Autowired(required = false) WebPageContentFetcher webPageContentFetcher,
             @Autowired(required = false) MultimodalOcrService multimodalOcrService,
-            @Autowired(required = false) StudyResourceVectorIndexMapper sharedVectorIndexMapper
+            @Autowired(required = false) StudyResourceVectorIndexMapper sharedVectorIndexMapper,
+            @Autowired(required = false) LocalPdfOcrService localPdfOcrService
     ) {
         this.materialSegmentMapper = materialSegmentMapper;
         this.fileStorageProperties = fileStorageProperties;
@@ -133,6 +150,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         this.webPageContentFetcher = webPageContentFetcher;
         this.multimodalOcrService = multimodalOcrService;
         this.sharedVectorIndexMapper = sharedVectorIndexMapper;
+        this.localPdfOcrService = localPdfOcrService;
         this.parseTransaction = new TransactionTemplate(transactionManager);
         this.parseTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -222,6 +240,21 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         if (!this.save(material)) throw new BusinessException(500, "资料保存失败，请稍后重试");
 
         Options options = MaterialTextChunker.options(null, null);
+        if ("PDF".equals(materialType)) {
+            MaterialFileParser.PdfTextProbe probe = probeScannedPdfForLocalOcr(targetPath);
+            if (probe != null) {
+                String attemptId = UUID.randomUUID().toString();
+                material.setParseStatus("PROCESSING");
+                material.setParseAttemptId(attemptId);
+                material.setTotalPages(probe.totalPages() > 0 ? probe.totalPages() : null);
+                material.setParseErrorMessage("检测到扫描版 PDF（无文字层），正在后台自动执行本地 OCR 识别并生成可搜索文字层…");
+                if (!this.updateById(material)) {
+                    throw new BusinessException(500, "解析中状态保存失败，请稍后重试");
+                }
+                dispatchMaterialOcrAfterCommit(userId, material.getId(), targetPath, probe.totalPages(), options, attemptId);
+                return material.getId();
+            }
+        }
         ParsedContent parsedContent;
         try {
             parsedContent = parseFile(material, options);
@@ -566,6 +599,22 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         MaterialParseRequest resolved = request == null ? new MaterialParseRequest() : request;
         Options options = MaterialTextChunker.options(resolved.getChunkSize(), resolved.getChunkOverlap());
         ParseAttempt attempt = new ParseAttempt(UUID.randomUUID().toString());
+        AsyncOcrPlan asyncOcrPlan = tryPrepareAsyncPdfOcr(userId, materialId, attempt.id);
+        if (asyncOcrPlan != null) {
+            boolean submitted = localPdfOcrService.submitAsync(() ->
+                    runAsyncMaterialPdfOcr(userId, materialId, asyncOcrPlan.pdfPath(), asyncOcrPlan.totalPages(), options, attempt.id));
+            if (!submitted) {
+                parseTransaction.executeWithoutResult(status -> {
+                    StudyMaterial current = lockParseMaterial(userId, materialId);
+                    if (attempt.id.equals(current.getParseAttemptId())) {
+                        persistParseFailure(userId, current, attempt.id,
+                                new BusinessException(503, "后台 OCR 队列已满，请稍后重试"));
+                    }
+                });
+                throw new BusinessException(503, "后台 OCR 队列已满，请稍后重试");
+            }
+            return;
+        }
         BusinessException failure;
         try {
             failure = parseTransaction.execute(status -> parseWithinTransaction(userId, materialId, options, attempt, status));
@@ -1116,6 +1165,10 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 multimodalOcrService == null ? null : multimodalOcrService.forUser(material.getUserId());
         MaterialFileParser.ParsedFile parsed =
                 MaterialFileParser.parse(Path.of(material.getFileUrl()), material.getMaterialType(), ocrExtractor);
+        return buildParsedContentFromFile(parsed, options);
+    }
+
+    private ParsedContent buildParsedContentFromFile(MaterialFileParser.ParsedFile parsed, Options options) {
         List<ParsedSegment> segments = new ArrayList<>();
         for (MaterialFileParser.ParsedPage page : parsed.pages()) {
             if (StringUtils.hasText(page.text())) {
@@ -1123,6 +1176,173 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             }
         }
         return new ParsedContent(parsed.text(), parsed.totalPages(), segments);
+    }
+
+    private record AsyncOcrPlan(Path pdfPath, int totalPages) {}
+
+    private MaterialFileParser.PdfTextProbe probeScannedPdfForLocalOcr(Path pdfPath) {
+        if (localPdfOcrService == null || !localPdfOcrService.isAvailable() || pdfPath == null || !Files.isRegularFile(pdfPath)) {
+            return null;
+        }
+        MaterialFileParser.PdfTextProbe probe = MaterialFileParser.probePdfTextLayer(pdfPath);
+        if (probe.totalPages() > 0 && !probe.hasTextLayer()) {
+            return probe;
+        }
+        return null;
+    }
+
+    private AsyncOcrPlan tryPrepareAsyncPdfOcr(Long userId, Long materialId, String attemptId) {
+        if (localPdfOcrService == null || !localPdfOcrService.isAvailable()) {
+            return null;
+        }
+        StudyMaterial snapshot = getUserOwnedMaterial(userId, materialId);
+        if (!"PDF".equalsIgnoreCase(snapshot.getMaterialType()) || !StringUtils.hasText(snapshot.getFileUrl())) {
+            return null;
+        }
+        Path pdfPath = Path.of(snapshot.getFileUrl());
+        MaterialFileParser.PdfTextProbe probe = probeScannedPdfForLocalOcr(pdfPath);
+        if (probe == null) {
+            return null;
+        }
+        parseTransaction.executeWithoutResult(status -> {
+            StudyMaterial current = lockParseMaterial(userId, materialId);
+            current.setParseStatus("PROCESSING");
+            current.setParseAttemptId(attemptId);
+            current.setTotalPages(probe.totalPages());
+            current.setParseErrorMessage("检测到扫描版 PDF（无文字层），正在后台执行本地 OCR 识别并生成可搜索文字层…");
+            if (!this.updateById(current)) {
+                throw new BusinessException(409, "资料状态已变化，请刷新后重试");
+            }
+        });
+        return new AsyncOcrPlan(pdfPath, probe.totalPages());
+    }
+
+    private void dispatchMaterialOcrAfterCommit(
+            Long userId,
+            Long materialId,
+            Path pdfPath,
+            int totalPages,
+            Options options,
+            String attemptId
+    ) {
+        Runnable trigger = () -> {
+            boolean submitted = localPdfOcrService.submitAsync(() ->
+                    runAsyncMaterialPdfOcr(userId, materialId, pdfPath, totalPages, options, attemptId));
+            if (!submitted) {
+                failAsyncMaterialOcr(userId, materialId, attemptId, "后台 OCR 队列已满，请稍后点击「解析资料」重试");
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    trigger.run();
+                }
+            });
+        } else {
+            trigger.run();
+        }
+    }
+
+    void runAsyncMaterialPdfOcr(
+            Long userId,
+            Long materialId,
+            Path pdfPath,
+            int totalPages,
+            Options options,
+            String attemptId
+    ) {
+        try {
+            LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(pdfPath, totalPages);
+            if (!result.success() || result.parsedFile() == null) {
+                failAsyncMaterialOcr(userId, materialId, attemptId, result.message());
+                return;
+            }
+            ParsedContent parsedContent = buildParsedContentFromFile(result.parsedFile(), options);
+            if (parsedContent.segments().isEmpty()) {
+                failAsyncMaterialOcr(userId, materialId, attemptId, "本地 OCR 完成，但未生成有效文本分段");
+                return;
+            }
+
+            Boolean committed = parseTransaction.execute(status -> {
+                StudyMaterial current;
+                try {
+                    current = lockParseMaterial(userId, materialId);
+                } catch (BusinessException notFound) {
+                    return false;
+                }
+                if (attemptId != null && !attemptId.equals(current.getParseAttemptId())) {
+                    return false;
+                }
+                boolean wasSharedVector = current.getSharedVectorResourceId() != null;
+                List<Long> previousSegmentIds = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                                .select(MaterialSegment::getId).eq(MaterialSegment::getMaterialId, materialId))
+                        .stream().map(MaterialSegment::getId).toList();
+                applyChunkMetadata(current, parsedContent, options);
+                saveSegments(materialId, parsedContent.segments());
+                current.setParseStatus("SUCCESS");
+                current.setTotalPages(parsedContent.totalPages());
+                current.setTotalCharacters(parsedContent.text().length());
+                if (!this.updateById(current)) {
+                    throw new BusinessException(409, "资料状态已变化，请刷新后重试");
+                }
+                this.update(new LambdaUpdateWrapper<StudyMaterial>()
+                        .eq(StudyMaterial::getId, materialId)
+                        .eq(StudyMaterial::getUserId, userId)
+                        .set(StudyMaterial::getParseErrorMessage, null)
+                        .set(wasSharedVector, StudyMaterial::getSharedVectorResourceId, null));
+                if (!wasSharedVector) {
+                    cleanupSegmentVectorsAfterCommit(userId, materialId, previousSegmentIds);
+                }
+                dispatchAutoTasksAfterReady(userId, materialId);
+                return true;
+            });
+            if (Boolean.TRUE.equals(committed)) {
+                log.info("用户扫描版 PDF 后台本地 OCR 完成并已触发自动任务 materialId={} userId={}", materialId, userId);
+            }
+        } catch (Exception ex) {
+            log.error("用户扫描版 PDF 后台本地 OCR 失败 materialId={} userId={}: {}", materialId, userId, ex.getMessage(), ex);
+            failAsyncMaterialOcr(userId, materialId, attemptId, parseFailureMessage(ex));
+        }
+    }
+
+    private void failAsyncMaterialOcr(Long userId, Long materialId, String attemptId, String reason) {
+        try {
+            parseTransaction.executeWithoutResult(status -> {
+                StudyMaterial current;
+                try {
+                    current = lockParseMaterial(userId, materialId);
+                } catch (BusinessException notFound) {
+                    return;
+                }
+                if (attemptId != null && !attemptId.equals(current.getParseAttemptId())) {
+                    return;
+                }
+                persistParseFailure(userId, current, attemptId, new BusinessException(500, reason));
+            });
+        } catch (Exception recoveryEx) {
+            log.error("保存异步 OCR 失败状态异常 materialId={}: {}", materialId, recoveryEx.getMessage(), recoveryEx);
+        }
+    }
+
+    @Override
+    public int recoverInterruptedParseTasks() {
+        List<StudyMaterial> stuck = this.list(new LambdaQueryWrapper<StudyMaterial>()
+                .select(StudyMaterial::getId)
+                .eq(StudyMaterial::getParseStatus, "PROCESSING"));
+        if (stuck == null || stuck.isEmpty()) {
+            return 0;
+        }
+        List<Long> ids = stuck.stream().map(StudyMaterial::getId).filter(java.util.Objects::nonNull).toList();
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        this.update(new LambdaUpdateWrapper<StudyMaterial>()
+                .in(StudyMaterial::getId, ids)
+                .eq(StudyMaterial::getParseStatus, "PROCESSING")
+                .set(StudyMaterial::getParseStatus, "FAILED")
+                .set(StudyMaterial::getParseErrorMessage, "服务重启导致后台解析/OCR 中断，请点击「解析资料」重新执行"));
+        return ids.size();
     }
 
     /**

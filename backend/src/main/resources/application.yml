@@ -100,6 +100,14 @@ app:
     retrieval-limit: ${APP_QDRANT_RETRIEVAL_LIMIT:6}
   file:
     upload-dir: ${APP_FILE_UPLOAD_DIR:./uploads}
+  ocr:
+    enabled: ${APP_OCR_ENABLED:true}
+    command: ${APP_OCR_COMMAND:ocrmypdf}
+    languages: ${APP_OCR_LANGUAGES:chi_sim+eng}
+    jobs: ${APP_OCR_JOBS:2}
+    timeout-seconds: ${APP_OCR_TIMEOUT_SECONDS:1800}
+    max-pages: ${APP_OCR_MAX_PAGES:1500}
+    optimize: ${APP_OCR_OPTIMIZE:1}
   jwt:
     secret: ${APP_JWT_SECRET:}
     expire-hours: ${APP_JWT_EXPIRE_HOURS:24}

@@ -171,6 +171,9 @@
             <p v-if="row.parseStatus === 'FAILED'" class="material-row__error">
               {{ row.parseErrorMessage || '没有记录失败原因，重新解析一次可以看到详情。' }}
             </p>
+            <p v-else-if="row.parseStatus === 'PROCESSING' && row.parseErrorMessage" class="material-row__hint">
+              {{ row.parseErrorMessage }}
+            </p>
             <p class="record-row__meta">
               <span class="material-row__type">
                 <MaterialTypeBadge :type="row.materialType" :filename="row.title" :size="18" />
@@ -566,6 +569,10 @@ const handleUploaded = async (uploadedId: number) => {
   const uploaded = materialRows.value.find((row) => row.id === uploadedId)
   if (uploaded?.parseStatus === 'FAILED') {
     ElMessage.warning(uploaded.parseErrorMessage || '文件已上传，但解析没有成功，打开详情可以看到原因。')
+  } else if (uploaded?.parseStatus === 'PROCESSING') {
+    ElMessage.info(
+      uploaded.parseErrorMessage || '检测到扫描版 PDF，正在后台自动执行本地 OCR 识别文字层，完成后将自动生成摘要与向量索引。'
+    )
   } else {
     ElMessage.success('上传完成')
   }
@@ -792,6 +799,12 @@ void loadMaterials()
   margin: 4px 0 0;
   color: var(--red);
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.material-row__hint {
+  margin: 4px 0 0;
+  color: var(--brand);
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 .material-row__summary :deep(.generation-mode-badge) {

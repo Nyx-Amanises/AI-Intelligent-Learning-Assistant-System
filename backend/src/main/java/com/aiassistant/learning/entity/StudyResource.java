@@ -32,6 +32,9 @@ public class StudyResource {
     private String documentUrl;
     private Integer pageCount;
     private Integer fullCharCount;
+    private String ocrStatus;
+    private String ocrMessage;
+    private LocalDateTime ocrUpdatedAt;
     private Long viewCount;
     @TableField(exist = false)
     private Integer contentLength;

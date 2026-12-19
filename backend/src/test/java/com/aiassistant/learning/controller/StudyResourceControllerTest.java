@@ -252,4 +252,35 @@ class StudyResourceControllerTest {
                 .andExpect(jsonPath("$.data.modelName").value("deepseek-chat"));
         verify(service).adminAutofill(eq(7L), any());
     }
+
+    @Test
+    void triggerAdminOcrRequiresAdminAndDelegatesToService() throws Exception {
+        assertNotNull(StudyResourceController.class
+                .getMethod("triggerAdminOcr", Long.class)
+                .getAnnotation(RequireAdmin.class));
+
+        ResourceVO vo = ResourceVO.builder()
+                .id(15L)
+                .title("操作系统")
+                .ocrStatus("PENDING")
+                .ocrMessage("已手动提交后台本地 OCR 队列")
+                .build();
+        when(service.triggerAdminOcr(7L, 15L)).thenReturn(vo);
+
+        mvc.perform(post("/api/resources/admin/15/ocr"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.ocrStatus").value("PENDING"));
+        verify(service).triggerAdminOcr(7L, 15L);
+    }
+
+    @Test
+    void deleteAdminResourceRequiresAdminAndDelegatesToService() throws Exception {
+        assertNotNull(StudyResourceController.class
+                .getMethod("deleteAdminResource", Long.class)
+                .getAnnotation(RequireAdmin.class));
+
+        mvc.perform(delete("/api/resources/admin/15"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(service).deleteAdminResource(7L, 15L);
+    }
 }

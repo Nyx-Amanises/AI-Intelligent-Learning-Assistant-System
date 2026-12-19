@@ -34,6 +34,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -126,6 +127,20 @@ public class StudyResourceController {
     public ApiResponse<Void> updateStatus(@PathVariable @Min(1) Long id, @Valid @RequestBody ResourceStatusRequest request) {
         resourceService.updateStatus(UserContext.getCurrentUserId(), id, request);
         return ApiResponse.success(null);
+    }
+
+    @RequireAdmin
+    @PostMapping("/admin/{id}/ocr")
+    public ApiResponse<ResourceVO> triggerAdminOcr(@PathVariable @Min(1) Long id) {
+        return ApiResponse.success("已提交后台 OCR 任务，完成后将自动更新为双层可搜索 PDF",
+                resourceService.triggerAdminOcr(UserContext.getCurrentUserId(), id));
+    }
+
+    @RequireAdmin
+    @DeleteMapping("/admin/{id}")
+    public ApiResponse<Void> deleteAdminResource(@PathVariable @Min(1) Long id) {
+        resourceService.deleteAdminResource(UserContext.getCurrentUserId(), id);
+        return ApiResponse.success("资源已删除", null);
     }
 
     @RequireAdmin

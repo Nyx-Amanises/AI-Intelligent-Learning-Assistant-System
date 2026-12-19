@@ -29,6 +29,8 @@ public class ResourceVO {
     private String documentUrl;
     private Integer pageCount;
     private Integer contentLength;
+    private String ocrStatus;
+    private String ocrMessage;
     private String sourceName;
     private String sourceUrl;
     private String author;

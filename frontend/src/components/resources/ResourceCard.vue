@@ -129,15 +129,26 @@
       >
         {{ item.publisher || item.sourceName }}
       </p>
-      <el-button
-        v-if="isAdminTab && isAdmin"
-        class="resource-soft-button resource-card__status"
-        :loading="statusLoading"
-        :disabled="statusLoading"
-        @click.stop="emit('change-status', item, item.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
-      >
-        {{ item.status === 'PUBLISHED' ? '下架' : '上架' }}
-      </el-button>
+      <div v-if="isAdminTab && isAdmin" class="resource-card__admin-actions">
+        <el-button
+          class="resource-soft-button resource-card__status"
+          :loading="statusLoading"
+          :disabled="statusLoading || deleteLoading"
+          @click.stop="emit('change-status', item, item.status === 'PUBLISHED' ? 'WITHDRAWN' : 'PUBLISHED')"
+        >
+          {{ item.status === 'PUBLISHED' ? '下架' : '上架' }}
+        </el-button>
+        <el-button
+          type="danger"
+          plain
+          class="resource-card__delete"
+          :loading="deleteLoading"
+          :disabled="statusLoading || deleteLoading"
+          @click.stop="emit('delete', item)"
+        >
+          删除
+        </el-button>
+      </div>
     </div>
   </li>
 </template>
@@ -155,6 +166,7 @@ const props = defineProps<{
   isAdmin: boolean
   bookmarkLoading: boolean
   statusLoading: boolean
+  deleteLoading?: boolean
 }>()
 
 const volumeBadge = computed(() => formatResourceVolume(props.item))
@@ -164,6 +176,7 @@ const emit = defineEmits<{
   info: [item: ResourceVO]
   'toggle-bookmark': [item: ResourceVO]
   'change-status': [item: ResourceVO, status: ResourceStatus]
+  delete: [item: ResourceVO]
 }>()
 </script>
 
@@ -413,11 +426,23 @@ const emit = defineEmits<{
   font-size: 11.5px;
 }
 
-.resource-card__status {
+.resource-card__admin-actions {
   position: relative;
   z-index: 2;
-  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin-top: 8px;
+}
+.resource-card__admin-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+.resource-card__status,
+.resource-card__delete {
+  min-height: 30px;
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 :root .el-button.resource-soft-button {

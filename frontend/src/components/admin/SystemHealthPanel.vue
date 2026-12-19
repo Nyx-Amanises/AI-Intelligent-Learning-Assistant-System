@@ -5,7 +5,7 @@
         <span class="health-dot" :class="health?.status === 'UP' ? 'is-up' : 'is-down'" />
         <div>
           <strong>系统总体状态：{{ health?.status || (loading ? '检测中…' : '未知') }}</strong>
-          <p>聚合 Spring Boot Actuator 探针（MySQL / Redis / Qdrant / 磁盘）与 JVM 实时运行指标</p>
+          <p>聚合 Spring Boot Actuator 探针（MySQL / Redis / Qdrant / 本地 OCR / 磁盘）与 JVM 实时运行指标</p>
         </div>
       </div>
       <div class="health-banner__actions">
@@ -78,6 +78,7 @@ const COMPONENT_LABELS: Record<string, string> = {
   db: 'MySQL 数据库',
   redis: 'Redis 缓存与限流',
   qdrant: 'Qdrant 向量数据库',
+  pdfOcr: 'PDF 本地 OCR 引擎（OCRmyPDF）',
   diskSpace: '服务器磁盘空间',
   ping: '应用存活探针',
   livenessState: '存活状态（Liveness）',

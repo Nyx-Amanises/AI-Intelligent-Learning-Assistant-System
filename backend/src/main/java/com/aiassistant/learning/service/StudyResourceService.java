@@ -29,6 +29,21 @@ public interface StudyResourceService {
     AdminResourceAutofillVO adminAutofill(Long userId, AdminResourceAutofillRequest request);
 
     /**
+     * 管理员对指定托管 PDF 书籍手动触发或重试后台本地 OCR（生成双层可搜索 PDF 并更新全文）。
+     */
+    ResourceVO triggerAdminOcr(Long userId, Long resourceId);
+
+    /**
+     * 管理员永久删除公共学习资料库中的指定资源（同步清理收藏记录、共享索引元数据与站内托管文件，不删除用户已导入的个人副本）。
+     */
+    void deleteAdminResource(Long userId, Long resourceId);
+
+    /**
+     * 应用启动时回收上次进程遗留的 PENDING / PROCESSING OCR 任务状态。
+     */
+    int recoverInterruptedOcrTasks();
+
+    /**
      * 校验托管静态文件（book.pdf / full.txt / cover.*）的访问权限。
      *
      * <p>已发布资源允许匿名及普通用户访问；草稿或已下架资源仅允许管理员预览；

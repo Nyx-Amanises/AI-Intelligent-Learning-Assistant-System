@@ -131,4 +131,11 @@ public interface StudyMaterialService extends IService<StudyMaterial> {
      * @param materialId 资料 ID
      */
     void deleteMaterial(Long userId, Long materialId);
+
+    /**
+     * 应用启动时回收上次进程遗留的 PROCESSING 解析/OCR 任务，避免资料永久卡在解析中。
+     */
+    default int recoverInterruptedParseTasks() {
+        return 0;
+    }
 }

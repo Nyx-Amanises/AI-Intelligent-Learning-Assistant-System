@@ -652,7 +652,13 @@ const submitUpload = async () => {
   try {
     const resp = await uploadAdminResourceApi(fd)
     const created = resp.data.data
-    ElMessage.success(form.publishNow ? '书籍已上传并上架至学习资料库' : '书籍已保存至草稿箱')
+    if (created.ocrStatus === 'PENDING' || created.ocrStatus === 'PROCESSING') {
+      ElMessage.success('书籍已上传！检测到扫描版 PDF，后台正在自动执行本地 OCR 生成双层可搜索文本')
+    } else if (created.ocrStatus === 'FAILED') {
+      ElMessage.warning(created.ocrMessage || '书籍已上传，但为扫描版 PDF，当前环境未启用本地 OCR 引擎')
+    } else {
+      ElMessage.success(form.publishNow ? '书籍已上传并上架至学习资料库' : '书籍已保存至草稿箱')
+    }
     visible.value = false
     emit('uploaded', created)
   } catch (err: unknown) {

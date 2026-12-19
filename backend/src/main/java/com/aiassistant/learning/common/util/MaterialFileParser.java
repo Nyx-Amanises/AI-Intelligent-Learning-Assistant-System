@@ -132,6 +132,33 @@ public final class MaterialFileParser {
         return new BusinessException(label + " 文件编码无法识别或内容已损坏，请另存为 UTF-8（或 GB18030/GBK）后重新上传");
     }
 
+    public record PdfTextProbe(int totalPages, boolean hasTextLayer) {
+    }
+
+    /**
+     * 快速检测 PDF 是否包含可选中文字层（逐页扫描并在发现首段有效文字时立即提前结束）。
+     */
+    public static PdfTextProbe probePdfTextLayer(Path path) {
+        if (path == null || !Files.isRegularFile(path)) {
+            return new PdfTextProbe(0, false);
+        }
+        try (PDDocument document = Loader.loadPDF(path.toFile())) {
+            int totalPages = document.getNumberOfPages();
+            PDFTextStripper stripper = new PDFTextStripper();
+            for (int pageNo = 1; pageNo <= totalPages; pageNo++) {
+                stripper.setStartPage(pageNo);
+                stripper.setEndPage(pageNo);
+                String pageText = MaterialTextChunker.normalize(stripper.getText(document));
+                if (hasVisibleText(pageText)) {
+                    return new PdfTextProbe(totalPages, true);
+                }
+            }
+            return new PdfTextProbe(totalPages, false);
+        } catch (Exception ex) {
+            return new PdfTextProbe(0, false);
+        }
+    }
+
     private static ParsedFile parsePdf(Path path, OcrExtractor ocrExtractor) throws IOException {
         try (PDDocument document = Loader.loadPDF(path.toFile())) {
             PDFTextStripper stripper = new PDFTextStripper();
@@ -153,7 +180,7 @@ public final class MaterialFileParser {
                         return ocrResult;
                     }
                 }
-                throw new BusinessException("PDF 未提取到文字层，可能是扫描件或图片 PDF。请配置支持视觉的多模态 AI 模型启用自动 OCR，或先转换为可搜索 PDF 后重新上传");
+                throw new BusinessException("PDF 未提取到文字层，可能是扫描件或图片 PDF。系统在 Docker 环境下会自动启用本地 OCR（OCRmyPDF），也可配置视觉多模态 AI 模型或先转换为可搜索 PDF 后重新上传");
             }
             return new ParsedFile(String.join("\n", textPages), document.getNumberOfPages(), pages);
         }

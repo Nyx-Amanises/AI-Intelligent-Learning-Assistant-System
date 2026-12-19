@@ -68,6 +68,10 @@ services:
       SPRING_REDIS_HOST: redis
       SPRING_REDIS_PORT: 6379
       APP_FILE_UPLOAD_DIR: /app/uploads
+      APP_OCR_ENABLED: ${APP_OCR_ENABLED:-true}
+      APP_OCR_LANGUAGES: ${APP_OCR_LANGUAGES:-chi_sim+eng}
+      APP_OCR_JOBS: ${APP_OCR_JOBS:-2}
+      APP_OCR_TIMEOUT_SECONDS: ${APP_OCR_TIMEOUT_SECONDS:-1800}
       APP_AI_CONFIG_FILE: /app/runtime/ai-config.json
       APP_AI_ENABLED: ${APP_AI_ENABLED:-true}
       APP_AI_MOCK_MODE: ${APP_AI_MOCK_MODE:-true}

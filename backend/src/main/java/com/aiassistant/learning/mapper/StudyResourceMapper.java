@@ -2,6 +2,7 @@ package com.aiassistant.learning.mapper;
 
 import com.aiassistant.learning.entity.StudyResource;
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
@@ -12,7 +13,7 @@ public interface StudyResourceMapper {
     String COLUMNS = "SELECT r.id, r.title, r.summary, r.subject, r.knowledge_points, r.difficulty_level, "
             + "r.estimated_minutes, r.resource_type, r.source_name, r.source_url, r.author, "
             + "r.resource_kind, r.language_code, r.coverage_note, r.download_url, r.cover_url, "
-            + "r.document_url, r.page_count, r.full_char_count, r.view_count, "
+            + "r.document_url, r.page_count, r.full_char_count, r.ocr_status, r.ocr_message, r.view_count, "
             + "COALESCE(r.full_char_count, CHAR_LENGTH(r.content_text)) AS content_length, "
             + "r.access_mode, r.isbn, r.publisher, r.education_level, r.publication_year, "
             + "r.license_code, r.license_url, r.license_note, r.status FROM study_resource r ";
@@ -115,19 +116,60 @@ public interface StudyResourceMapper {
     @Update("UPDATE study_resource SET view_count = view_count + 1 WHERE id = #{id}")
     int incrementViewCount(@Param("id") Long id);
 
+    @Update("""
+            UPDATE study_resource
+            SET ocr_status = #{ocrStatus},
+                ocr_message = #{ocrMessage},
+                ocr_updated_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = #{id}
+            """)
+    int updateOcrStatus(@Param("id") Long id, @Param("ocrStatus") String ocrStatus,
+            @Param("ocrMessage") String ocrMessage);
+
+    @Update("""
+            UPDATE study_resource
+            SET content_text = #{contentText},
+                full_char_count = #{fullCharCount},
+                summary = COALESCE(#{summary}, summary),
+                ocr_status = #{ocrStatus},
+                ocr_message = #{ocrMessage},
+                ocr_updated_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = #{id}
+            """)
+    int applyOcrResult(@Param("id") Long id, @Param("contentText") String contentText,
+            @Param("fullCharCount") Integer fullCharCount, @Param("summary") String summary,
+            @Param("ocrStatus") String ocrStatus, @Param("ocrMessage") String ocrMessage);
+
+    @Update("""
+            UPDATE study_resource
+            SET ocr_status = 'FAILED',
+                ocr_message = #{message},
+                ocr_updated_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE ocr_status IN ('PENDING', 'PROCESSING')
+            """)
+    int recoverInterruptedOcrTasks(@Param("message") String message);
+
+    @Delete("DELETE FROM study_resource WHERE id = #{id}")
+    int deleteById(@Param("id") Long id);
+
     @Insert("""
             INSERT INTO study_resource (
               title, summary, subject, knowledge_points, difficulty_level, estimated_minutes,
               resource_type, resource_kind, access_mode, isbn, publisher, education_level,
               publication_year, language_code, coverage_note, download_url, cover_url,
-              document_url, page_count, full_char_count, view_count, source_name, source_url,
+              document_url, page_count, full_char_count, ocr_status, ocr_message, ocr_updated_at,
+              view_count, source_name, source_url,
               author, license_code, license_url, license_note, content_text, status,
               review_note, reviewed_by, reviewed_at
             ) VALUES (
               #{title}, #{summary}, #{subject}, #{knowledgePoints}, #{difficultyLevel}, #{estimatedMinutes},
               #{resourceType}, #{resourceKind}, #{accessMode}, #{isbn}, #{publisher}, #{educationLevel},
               #{publicationYear}, #{languageCode}, #{coverageNote}, #{downloadUrl}, #{coverUrl},
-              #{documentUrl}, #{pageCount}, #{fullCharCount}, #{viewCount}, #{sourceName}, #{sourceUrl},
+              #{documentUrl}, #{pageCount}, #{fullCharCount}, #{ocrStatus}, #{ocrMessage}, #{ocrUpdatedAt},
+              #{viewCount}, #{sourceName}, #{sourceUrl},
               #{author}, #{licenseCode}, #{licenseUrl}, #{licenseNote}, #{contentText}, #{status},
               #{reviewNote}, #{reviewedBy}, #{reviewedAt}
             )

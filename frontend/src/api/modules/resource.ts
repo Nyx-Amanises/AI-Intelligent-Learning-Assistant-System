@@ -4,6 +4,7 @@ export type ResourceType = 'INTERNAL' | 'EXTERNAL'
 export type ResourceStatus = 'DRAFT' | 'PUBLISHED' | 'WITHDRAWN'
 export type ResourceKind = 'TEXTBOOK' | 'COURSE_PACK' | 'REVIEW_PACK' | 'KNOWLEDGE_CARD'
 export type ResourceAccessMode = 'OPEN_RESOURCE' | 'CATALOG_ONLY'
+export type ResourceOcrStatus = 'NOT_NEEDED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
 
 export interface ResourceVO {
   id: number
@@ -27,6 +28,8 @@ export interface ResourceVO {
   documentUrl?: string | null
   pageCount?: number | null
   contentLength?: number | null
+  ocrStatus?: ResourceOcrStatus | null
+  ocrMessage?: string | null
   sourceName: string
   sourceUrl?: string
   author: string
@@ -99,6 +102,12 @@ export const getResourceAdminDetailApi = (id: number) =>
 
 export const setResourceStatusApi = (id: number, data: { status: ResourceStatus; reviewNote?: string }) =>
   http.put(`/resources/admin/${id}/status`, data)
+
+export const triggerAdminResourceOcrApi = (id: number) =>
+  http.post<ResourceResponse<ResourceVO>>(`/resources/admin/${id}/ocr`)
+
+export const deleteAdminResourceApi = (id: number) =>
+  http.delete<ResourceResponse<null>>(`/resources/admin/${id}`)
 
 export interface AdminResourceAutofillRequest {
   fileName?: string
