@@ -14,6 +14,7 @@ public final class AiUsageContext {
     public static final String SCENE_PRACTICE_GRADE = "PRACTICE_GRADE";
     public static final String SCENE_EMBEDDING = "EMBEDDING";
     public static final String SCENE_STUDY_PLAN = "STUDY_PLAN";
+    public static final String SCENE_RESOURCE_AUTOFILL = "RESOURCE_AUTOFILL";
     public static final String SCENE_CONNECTION_TEST = "CONNECTION_TEST";
     public static final String SCENE_OTHER = "OTHER";
 
@@ -24,6 +25,7 @@ public final class AiUsageContext {
             SCENE_PRACTICE_GRADE, "简答题判分",
             SCENE_EMBEDDING, "文本向量化",
             SCENE_STUDY_PLAN, "学习计划",
+            SCENE_RESOURCE_AUTOFILL, "资料编目辅助",
             SCENE_CONNECTION_TEST, "连通性测试",
             SCENE_OTHER, "其他调用"
     );

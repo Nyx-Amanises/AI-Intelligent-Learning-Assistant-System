@@ -7,6 +7,7 @@ import com.aiassistant.learning.common.util.MaterialTextChunker;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.dto.mastery.KnowledgeMasteryQuery;
 import com.aiassistant.learning.dto.material.MaterialCreateRequest;
+import com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest;
 import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
 import com.aiassistant.learning.dto.resource.ResourcePageQuery;
@@ -24,6 +25,7 @@ import com.aiassistant.learning.service.StudyResourceService;
 import com.aiassistant.learning.vo.mastery.KnowledgeMasteryItemVO;
 import com.aiassistant.learning.vo.mastery.KnowledgeMasteryOverviewVO;
 import com.aiassistant.learning.vo.page.PageVO;
+import com.aiassistant.learning.vo.resource.AdminResourceAutofillVO;
 import com.aiassistant.learning.vo.resource.ResourceBookmarkCount;
 import com.aiassistant.learning.vo.resource.ResourceVO;
 import java.io.ByteArrayOutputStream;
@@ -82,6 +84,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     private final KnowledgeMasteryService masteryService;
     private final SysUserMapper userMapper;
     private final FileStorageProperties fileStorageProperties;
+    private final AdminResourceMetadataExtractor metadataExtractor;
 
     public StudyResourceServiceImpl(
             StudyResourceMapper resourceMapper,
@@ -89,7 +92,17 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             StudyMaterialService materialService,
             KnowledgeMasteryService masteryService,
             SysUserMapper userMapper) {
-        this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper, defaultStorageProperties());
+        this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper, defaultStorageProperties(), null);
+    }
+
+    public StudyResourceServiceImpl(
+            StudyResourceMapper resourceMapper,
+            StudyResourceUserMapper userResourceMapper,
+            StudyMaterialService materialService,
+            KnowledgeMasteryService masteryService,
+            SysUserMapper userMapper,
+            FileStorageProperties fileStorageProperties) {
+        this(resourceMapper, userResourceMapper, materialService, masteryService, userMapper, fileStorageProperties, null);
     }
 
     @Autowired
@@ -99,13 +112,15 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             StudyMaterialService materialService,
             KnowledgeMasteryService masteryService,
             SysUserMapper userMapper,
-            FileStorageProperties fileStorageProperties) {
+            FileStorageProperties fileStorageProperties,
+            @Autowired(required = false) AdminResourceMetadataExtractor metadataExtractor) {
         this.resourceMapper = resourceMapper;
         this.userResourceMapper = userResourceMapper;
         this.materialService = materialService;
         this.masteryService = masteryService;
         this.userMapper = userMapper;
         this.fileStorageProperties = fileStorageProperties == null ? defaultStorageProperties() : fileStorageProperties;
+        this.metadataExtractor = metadataExtractor;
     }
 
     private static FileStorageProperties defaultStorageProperties() {
@@ -300,6 +315,15 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             }
         }
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+
+    @Override
+    public AdminResourceAutofillVO adminAutofill(Long userId, AdminResourceAutofillRequest request) {
+        requireAdmin(userId);
+        if (metadataExtractor == null) {
+            throw new BusinessException(503, "AI 辅助编目服务当前不可用");
+        }
+        return metadataExtractor.extract(userId, request);
     }
 
     @Override

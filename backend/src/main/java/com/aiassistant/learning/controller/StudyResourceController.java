@@ -5,6 +5,7 @@ import com.aiassistant.learning.common.security.OptionalAuth;
 import com.aiassistant.learning.common.security.RequireAdmin;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.context.UserContext;
+import com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest;
 import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourceAdminPageQuery;
 import com.aiassistant.learning.dto.resource.ResourceBookmarkRequest;
@@ -12,6 +13,7 @@ import com.aiassistant.learning.dto.resource.ResourcePageQuery;
 import com.aiassistant.learning.dto.resource.ResourceStatusRequest;
 import com.aiassistant.learning.service.StudyResourceService;
 import com.aiassistant.learning.vo.page.PageVO;
+import com.aiassistant.learning.vo.resource.AdminResourceAutofillVO;
 import com.aiassistant.learning.vo.resource.ResourceImportVO;
 import com.aiassistant.learning.vo.resource.ResourceVO;
 import jakarta.validation.Valid;
@@ -124,6 +126,14 @@ public class StudyResourceController {
     public ApiResponse<Void> updateStatus(@PathVariable @Min(1) Long id, @Valid @RequestBody ResourceStatusRequest request) {
         resourceService.updateStatus(UserContext.getCurrentUserId(), id, request);
         return ApiResponse.success(null);
+    }
+
+    @RequireAdmin
+    @PostMapping("/admin/ai-autofill")
+    public ApiResponse<AdminResourceAutofillVO> adminAutofill(
+            @Valid @RequestBody AdminResourceAutofillRequest request) {
+        return ApiResponse.success("AI 已完成资料信息提取",
+                resourceService.adminAutofill(UserContext.getCurrentUserId(), request));
     }
 
     @RequireAdmin

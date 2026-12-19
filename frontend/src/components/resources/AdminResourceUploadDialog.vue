@@ -5,8 +5,8 @@
     width="min(620px, 94vw)"
     align-center
     append-to-body
-    :close-on-click-modal="!submitting"
-    :close-on-press-escape="!submitting"
+    :close-on-click-modal="!submitting && !autofilling"
+    :close-on-press-escape="!submitting && !autofilling"
     class="admin-book-upload-dialog"
     @closed="resetForm"
   >
@@ -30,6 +30,7 @@
                 type="button"
                 class="upload-clear-btn"
                 aria-label="重新选择书籍文件"
+                :disabled="submitting || autofilling"
                 @click.stop="clearBookFile"
               >
                 <AppIcon name="close" :size="15" />
@@ -71,20 +72,54 @@
         </div>
       </div>
 
+      <div class="upload-ai-bar" :class="{ 'is-filled': hasAutofilled }">
+        <div class="upload-ai-bar__info">
+          <div class="upload-ai-bar__head">
+            <AppIcon name="spark" :size="15" />
+            <strong>AI 辅助填写资料信息</strong>
+            <span v-if="aiModelLabel" class="upload-ai-bar__model">{{ aiModelLabel }}</span>
+          </div>
+          <p class="upload-ai-bar__desc">{{ aiStatusMessage }}</p>
+        </div>
+        <el-button
+          size="small"
+          type="primary"
+          plain
+          class="upload-ai-bar__btn"
+          :loading="autofilling"
+          :disabled="submitting || (!bookFile && !form.title.trim())"
+          @click="runAiAutofill"
+        >
+          {{ autofilling ? 'AI 识别中…' : hasAutofilled ? '重新识别' : 'AI 智能填写' }}
+        </el-button>
+      </div>
+
       <div class="upload-grid">
         <label class="upload-field upload-field--full">
-          <span>书名 <em>*</em></span>
-          <el-input v-model="form.title" maxlength="200" placeholder="选择文件后自动填充，可修改" />
+          <span>
+            书名 <em>*</em>
+            <i v-if="aiFilledFields.has('title')" class="upload-ai-pill">AI</i>
+          </span>
+          <el-input
+            v-model="form.title"
+            maxlength="200"
+            placeholder="选择文件后自动填充，可修改"
+            @input="markManualEdit('title')"
+          />
         </label>
 
         <label class="upload-field">
-          <span>所属学科 <em>*</em></span>
+          <span>
+            所属学科 <em>*</em>
+            <i v-if="aiFilledFields.has('subject')" class="upload-ai-pill">AI</i>
+          </span>
           <el-select
             v-model="form.subject"
             filterable
             allow-create
             default-first-option
             placeholder="选择或输入学科"
+            @change="markManualEdit('subject')"
           >
             <el-option
               v-for="item in subjectOptions"
@@ -96,8 +131,11 @@
         </label>
 
         <label class="upload-field">
-          <span>资源类别</span>
-          <el-select v-model="form.resourceKind">
+          <span>
+            资源类别
+            <i v-if="aiFilledFields.has('resourceKind')" class="upload-ai-pill">AI</i>
+          </span>
+          <el-select v-model="form.resourceKind" @change="markManualEdit('resourceKind')">
             <el-option
               v-for="kind in RESOURCE_BROWSE_KINDS"
               :key="kind.value"
@@ -108,36 +146,75 @@
         </label>
 
         <label class="upload-field">
-          <span>作者</span>
-          <el-input v-model="form.author" maxlength="200" placeholder="例如：严蔚敏 / 吴伟民" />
-        </label>
-
-        <label class="upload-field">
-          <span>出版社 / 来源</span>
-          <el-input v-model="form.publisher" maxlength="200" placeholder="例如：高等教育出版社" />
-        </label>
-
-        <label class="upload-field">
-          <span>出版年份</span>
-          <el-input v-model="form.publicationYear" maxlength="4" placeholder="例如：2024（选填）" />
-        </label>
-
-        <label class="upload-field">
-          <span>ISBN（13位）</span>
-          <el-input v-model="form.isbn" maxlength="20" placeholder="选填，如 9787040511888" />
-        </label>
-
-        <label class="upload-field upload-field--full">
-          <span>核心知识点</span>
+          <span>
+            作者
+            <i v-if="aiFilledFields.has('author')" class="upload-ai-pill">AI</i>
+          </span>
           <el-input
-            v-model="form.knowledgePoints"
-            maxlength="500"
-            placeholder="多个知识点用英文逗号分隔，留空默认使用学科名"
+            v-model="form.author"
+            maxlength="200"
+            placeholder="例如：严蔚敏 / 吴伟民"
+            @input="markManualEdit('author')"
+          />
+        </label>
+
+        <label class="upload-field">
+          <span>
+            出版社 / 来源
+            <i v-if="aiFilledFields.has('publisher')" class="upload-ai-pill">AI</i>
+          </span>
+          <el-input
+            v-model="form.publisher"
+            maxlength="200"
+            placeholder="例如：高等教育出版社"
+            @input="markManualEdit('publisher')"
+          />
+        </label>
+
+        <label class="upload-field">
+          <span>
+            出版年份
+            <i v-if="aiFilledFields.has('publicationYear')" class="upload-ai-pill">AI</i>
+          </span>
+          <el-input
+            v-model="form.publicationYear"
+            maxlength="4"
+            placeholder="例如：2024（选填）"
+            @input="markManualEdit('publicationYear')"
+          />
+        </label>
+
+        <label class="upload-field">
+          <span>
+            ISBN（13位）
+            <i v-if="aiFilledFields.has('isbn')" class="upload-ai-pill">AI</i>
+          </span>
+          <el-input
+            v-model="form.isbn"
+            maxlength="20"
+            placeholder="选填，如 9787040511888"
+            @input="markManualEdit('isbn')"
           />
         </label>
 
         <label class="upload-field upload-field--full">
-          <span>书籍简介</span>
+          <span>
+            核心知识点
+            <i v-if="aiFilledFields.has('knowledgePoints')" class="upload-ai-pill">AI</i>
+          </span>
+          <el-input
+            v-model="form.knowledgePoints"
+            maxlength="500"
+            placeholder="多个知识点用英文逗号分隔，留空默认使用学科名"
+            @input="markManualEdit('knowledgePoints')"
+          />
+        </label>
+
+        <label class="upload-field upload-field--full">
+          <span>
+            书籍简介
+            <i v-if="aiFilledFields.has('summary')" class="upload-ai-pill">AI</i>
+          </span>
           <el-input
             v-model="form.summary"
             type="textarea"
@@ -145,14 +222,18 @@
             maxlength="500"
             show-word-limit
             placeholder="留空时系统将根据书名与正文自动生成简要介绍"
+            @input="markManualEdit('summary')"
           />
         </label>
       </div>
 
       <div class="upload-footer-options">
         <div class="upload-difficulty">
-          <span>难度</span>
-          <el-rate v-model="form.difficultyLevel" :max="5" />
+          <span>
+            难度
+            <i v-if="aiFilledFields.has('difficultyLevel')" class="upload-ai-pill">AI</i>
+          </span>
+          <el-rate v-model="form.difficultyLevel" :max="5" @change="markManualEdit('difficultyLevel')" />
         </div>
         <label class="upload-publish-toggle">
           <el-switch v-model="form.publishNow" />
@@ -163,8 +244,8 @@
 
     <template #footer>
       <div class="upload-dialog-actions">
-        <el-button :disabled="submitting" @click="visible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitUpload">
+        <el-button :disabled="submitting || autofilling" @click="visible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="autofilling" @click="submitUpload">
           {{ submitting ? '正在解析并上传…' : '确认上传' }}
         </el-button>
       </div>
@@ -176,8 +257,27 @@
 import { computed, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
-import { uploadAdminResourceApi, type ResourceKind, type ResourceVO } from '@/api/modules/resource'
+import {
+  autofillAdminResourceApi,
+  uploadAdminResourceApi,
+  type AdminResourceAutofillVO,
+  type ResourceKind,
+  type ResourceVO
+} from '@/api/modules/resource'
+import { extractResourceSample, type ExtractedResourceSample } from '@/utils/resourceSampleExtractor'
 import { RESOURCE_BROWSE_KINDS, RESOURCE_SUBJECTS } from './resourceHelpers'
+
+type EditableFieldKey =
+  | 'title'
+  | 'subject'
+  | 'resourceKind'
+  | 'author'
+  | 'publisher'
+  | 'publicationYear'
+  | 'isbn'
+  | 'knowledgePoints'
+  | 'summary'
+  | 'difficultyLevel'
 
 const props = defineProps<{
   modelValue: boolean
@@ -201,6 +301,15 @@ const bookFile = ref<File | null>(null)
 const coverFile = ref<File | null>(null)
 const coverPreviewUrl = ref('')
 const submitting = ref(false)
+const autofilling = ref(false)
+const autofillPhase = ref<'idle' | 'extracting' | 'calling'>('idle')
+const hasAutofilled = ref(false)
+const aiNote = ref('')
+const aiModelLabel = ref('')
+const aiFilledFields = ref<Set<EditableFieldKey>>(new Set())
+const manualEditedFields = new Set<EditableFieldKey>()
+let cachedSample: ExtractedResourceSample | null = null
+let autofillSeq = 0
 
 const form = reactive<{
   title: string
@@ -228,12 +337,48 @@ const form = reactive<{
   publishNow: true
 })
 
+const aiStatusMessage = computed(() => {
+  if (autofillPhase.value === 'extracting') {
+    return '正在本地读取文档前几页与内置属性，不会重复上传大文件…'
+  }
+  if (autofillPhase.value === 'calling') {
+    return '正在调用已配置的 Chat AI 提取书名、作者、出版社、知识点与简介…'
+  }
+  if (aiNote.value) {
+    return aiNote.value
+  }
+  if (bookFile.value) {
+    return '点击右侧按钮调用已配置的 Chat AI 自动填写表单，识别后可任意修改再上传。'
+  }
+  return '选择书籍文件后，可调用系统已配置的 Chat AI 自动提取书名、作者、出版社、知识点与简介。'
+})
+
+const markManualEdit = (field: EditableFieldKey) => {
+  manualEditedFields.add(field)
+  if (aiFilledFields.value.has(field)) {
+    const next = new Set(aiFilledFields.value)
+    next.delete(field)
+    aiFilledFields.value = next
+  }
+}
+
+const resetAiState = () => {
+  autofillSeq += 1
+  autofilling.value = false
+  autofillPhase.value = 'idle'
+  hasAutofilled.value = false
+  aiNote.value = ''
+  aiModelLabel.value = ''
+  aiFilledFields.value = new Set()
+  cachedSample = null
+}
+
 const triggerBookInput = () => {
-  if (!submitting.value) bookInputRef.value?.click()
+  if (!submitting.value && !autofilling.value) bookInputRef.value?.click()
 }
 
 const triggerCoverInput = () => {
-  if (!submitting.value) coverInputRef.value?.click()
+  if (!submitting.value && !autofilling.value) coverInputRef.value?.click()
 }
 
 const revokeCoverPreview = () => {
@@ -245,6 +390,7 @@ const revokeCoverPreview = () => {
 
 const clearBookFile = () => {
   bookFile.value = null
+  resetAiState()
   if (bookInputRef.value) bookInputRef.value.value = ''
 }
 
@@ -269,8 +415,158 @@ const onBookFileChange = (event: Event) => {
     return
   }
   bookFile.value = picked
+  resetAiState()
   if (!form.title.trim()) {
     form.title = picked.name.replace(/\.(pdf|txt|md)$/i, '').replace(/_/g, ' ').trim()
+  }
+}
+
+const applyAiAutofillResult = (data: AdminResourceAutofillVO) => {
+  const nextAiFields = new Set(aiFilledFields.value)
+  const shouldApply = (field: EditableFieldKey, currentEmpty: boolean) =>
+    !manualEditedFields.has(field) || currentEmpty
+
+  let filledCount = 0
+
+  if (data.title?.trim() && shouldApply('title', !form.title.trim())) {
+    form.title = data.title.trim()
+    nextAiFields.add('title')
+    filledCount += 1
+  }
+  if (data.subject?.trim() && shouldApply('subject', !form.subject.trim())) {
+    form.subject = data.subject.trim()
+    nextAiFields.add('subject')
+    filledCount += 1
+  }
+  if (
+    data.resourceKind &&
+    RESOURCE_BROWSE_KINDS.some((k) => k.value === data.resourceKind) &&
+    shouldApply('resourceKind', false)
+  ) {
+    form.resourceKind = data.resourceKind
+    nextAiFields.add('resourceKind')
+    filledCount += 1
+  }
+  if (data.author?.trim() && shouldApply('author', !form.author.trim())) {
+    form.author = data.author.trim()
+    nextAiFields.add('author')
+    filledCount += 1
+  }
+  if (data.publisher?.trim() && shouldApply('publisher', !form.publisher.trim())) {
+    form.publisher = data.publisher.trim()
+    nextAiFields.add('publisher')
+    filledCount += 1
+  }
+  if (data.publicationYear && shouldApply('publicationYear', !form.publicationYear.trim())) {
+    form.publicationYear = String(data.publicationYear)
+    nextAiFields.add('publicationYear')
+    filledCount += 1
+  }
+  if (data.isbn?.trim() && shouldApply('isbn', !form.isbn.trim())) {
+    form.isbn = data.isbn.trim()
+    nextAiFields.add('isbn')
+    filledCount += 1
+  }
+  if (data.knowledgePoints?.trim() && shouldApply('knowledgePoints', !form.knowledgePoints.trim())) {
+    form.knowledgePoints = data.knowledgePoints.trim()
+    nextAiFields.add('knowledgePoints')
+    filledCount += 1
+  }
+  if (data.summary?.trim() && shouldApply('summary', !form.summary.trim())) {
+    form.summary = data.summary.trim()
+    nextAiFields.add('summary')
+    filledCount += 1
+  }
+  if (
+    typeof data.difficultyLevel === 'number' &&
+    data.difficultyLevel >= 1 &&
+    data.difficultyLevel <= 5 &&
+    shouldApply('difficultyLevel', false)
+  ) {
+    form.difficultyLevel = Math.round(data.difficultyLevel)
+    nextAiFields.add('difficultyLevel')
+    filledCount += 1
+  }
+
+  aiFilledFields.value = nextAiFields
+  hasAutofilled.value = true
+  aiModelLabel.value = data.modelName || ''
+  aiNote.value =
+    data.note ||
+    `AI 已自动填充 ${filledCount} 项信息，请核对并按需修改后点击确认上传。`
+  return filledCount
+}
+
+const runAiAutofill = async () => {
+  if (autofilling.value || submitting.value) return
+  if (!bookFile.value && !form.title.trim()) {
+    ElMessage.warning('请先选择书籍文件或填写书名')
+    return
+  }
+
+  const currentSeq = ++autofillSeq
+  autofilling.value = true
+  try {
+    let sample = cachedSample
+    if (bookFile.value && !sample) {
+      autofillPhase.value = 'extracting'
+      try {
+        sample = await extractResourceSample(bookFile.value)
+        if (currentSeq !== autofillSeq) return
+        cachedSample = sample
+      } catch {
+        // 浏览器端提取 PDF 文本失败时，仍可降级仅使用文件名与已有书名让 Chat AI 推断。
+        sample = {
+          fileName: bookFile.value.name,
+          fileType: bookFile.value.name.toLowerCase().endsWith('.pdf')
+            ? 'PDF'
+            : bookFile.value.name.toLowerCase().endsWith('.md')
+              ? 'MD'
+              : 'TXT',
+          sampleText: ''
+        }
+      }
+    }
+
+    if (currentSeq !== autofillSeq) return
+    autofillPhase.value = 'calling'
+
+    const resp = await autofillAdminResourceApi({
+      fileName: sample?.fileName || bookFile.value?.name,
+      fileType: sample?.fileType,
+      pageCount: sample?.pageCount,
+      pdfTitle: sample?.pdfTitle,
+      pdfAuthor: sample?.pdfAuthor,
+      pdfSubject: sample?.pdfSubject,
+      pdfKeywords: sample?.pdfKeywords,
+      sampleText: sample?.sampleText,
+      existingTitle: manualEditedFields.has('title') ? form.title.trim() || undefined : undefined
+    })
+
+    if (currentSeq !== autofillSeq) return
+    const payload = resp.data.data
+    if (!payload) {
+      ElMessage.warning('AI 未返回可用的编目信息，请手动填写')
+      return
+    }
+    const filledCount = applyAiAutofillResult(payload)
+    if (sample?.isScannedPdf) {
+      ElMessage.info(`已填充 ${filledCount} 项（该 PDF 未检测到文字层，请重点核对）`)
+    } else if (payload.mockFallback) {
+      ElMessage.info(`Mock 模式已规则补全 ${filledCount} 项，请核对修改`)
+    } else {
+      ElMessage.success(`AI 已智能填写 ${filledCount} 项信息，核对无误后即可确认上传`)
+    }
+  } catch (err: unknown) {
+    if (currentSeq !== autofillSeq) return
+    const e = err as { response?: { data?: { message?: string } }; message?: string }
+    const msg = e?.response?.data?.message || e?.message || 'AI 智能填写失败，请检查 AI 配置或稍后重试'
+    ElMessage.error(msg)
+  } finally {
+    if (currentSeq === autofillSeq) {
+      autofilling.value = false
+      autofillPhase.value = 'idle'
+    }
   }
 }
 
@@ -302,6 +598,7 @@ const formatFileSize = (bytes: number) => {
 const resetForm = () => {
   clearBookFile()
   clearCoverFile()
+  manualEditedFields.clear()
   form.title = ''
   form.subject = '计算机'
   form.resourceKind = 'TEXTBOOK'
@@ -557,6 +854,74 @@ onUnmounted(() => {
   gap: 12px;
 }
 
+.upload-ai-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--brand, #2563eb) 22%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--brand, #2563eb) 5%, var(--bg));
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+.upload-ai-bar.is-filled {
+  border-color: color-mix(in srgb, var(--brand, #2563eb) 38%, var(--line));
+  background: color-mix(in srgb, var(--brand, #2563eb) 7%, var(--bg));
+}
+.upload-ai-bar__info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.upload-ai-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+.upload-ai-bar__head strong {
+  font-weight: 600;
+}
+.upload-ai-bar__model {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand, #2563eb) 12%, transparent);
+  color: var(--brand, #2563eb);
+  font-size: 11px;
+  font-weight: 500;
+}
+.upload-ai-bar__desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.upload-ai-bar__btn {
+  flex-shrink: 0;
+}
+
+.upload-ai-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--brand, #2563eb) 14%, transparent);
+  color: var(--brand, #2563eb);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
 .upload-field {
   display: flex;
   flex-direction: column;
@@ -566,11 +931,14 @@ onUnmounted(() => {
   grid-column: 1 / -1;
 }
 .upload-field > span {
+  display: inline-flex;
+  align-items: center;
   color: var(--text-secondary);
   font-size: 12.5px;
   font-weight: 500;
 }
 .upload-field > span em {
+  margin-left: 2px;
   color: #ef4444;
   font-style: normal;
 }
@@ -615,6 +983,13 @@ onUnmounted(() => {
     width: 100%;
     aspect-ratio: auto;
     min-height: 76px;
+  }
+  .upload-ai-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .upload-ai-bar__btn {
+    align-self: flex-end;
   }
   .upload-grid {
     grid-template-columns: 1fr;

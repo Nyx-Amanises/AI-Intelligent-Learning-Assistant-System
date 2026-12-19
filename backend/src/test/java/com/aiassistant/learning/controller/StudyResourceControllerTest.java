@@ -225,4 +225,31 @@ class StudyResourceControllerTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
         verify(service).verifyHostedFileAccess(7L, "book-abc123");
     }
+
+    @Test
+    void adminAutofillRequiresAdminAndDelegatesToService() throws Exception {
+        assertNotNull(StudyResourceController.class
+                .getMethod("adminAutofill", com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest.class)
+                .getAnnotation(RequireAdmin.class));
+
+        com.aiassistant.learning.vo.resource.AdminResourceAutofillVO vo =
+                com.aiassistant.learning.vo.resource.AdminResourceAutofillVO.builder()
+                        .title("数据结构（C语言版）")
+                        .subject("计算机")
+                        .resourceKind("TEXTBOOK")
+                        .author("严蔚敏 / 吴伟民")
+                        .difficultyLevel(3)
+                        .modelName("deepseek-chat")
+                        .build();
+        when(service.adminAutofill(eq(7L), any())).thenReturn(vo);
+
+        mvc.perform(post("/api/resources/admin/ai-autofill")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fileName\":\"数据结构.pdf\",\"fileType\":\"PDF\",\"sampleText\":\"严蔚敏 清华大学出版社\"}"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.title").value("数据结构（C语言版）"))
+                .andExpect(jsonPath("$.data.author").value("严蔚敏 / 吴伟民"))
+                .andExpect(jsonPath("$.data.modelName").value("deepseek-chat"));
+        verify(service).adminAutofill(eq(7L), any());
+    }
 }

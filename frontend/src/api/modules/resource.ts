@@ -100,6 +100,39 @@ export const getResourceAdminDetailApi = (id: number) =>
 export const setResourceStatusApi = (id: number, data: { status: ResourceStatus; reviewNote?: string }) =>
   http.put(`/resources/admin/${id}/status`, data)
 
+export interface AdminResourceAutofillRequest {
+  fileName?: string
+  fileType?: 'PDF' | 'TXT' | 'MD'
+  pageCount?: number
+  pdfTitle?: string
+  pdfAuthor?: string
+  pdfSubject?: string
+  pdfKeywords?: string
+  sampleText?: string
+  existingTitle?: string
+}
+
+export interface AdminResourceAutofillVO {
+  title?: string | null
+  subject?: string | null
+  resourceKind?: ResourceKind | null
+  author?: string | null
+  publisher?: string | null
+  publicationYear?: number | null
+  isbn?: string | null
+  knowledgePoints?: string | null
+  summary?: string | null
+  difficultyLevel?: number | null
+  modelName?: string | null
+  mockFallback?: boolean | null
+  note?: string | null
+}
+
+export const autofillAdminResourceApi = (data: AdminResourceAutofillRequest) =>
+  http.post<ResourceResponse<AdminResourceAutofillVO>>('/resources/admin/ai-autofill', data, {
+    timeout: 90000
+  })
+
 export const uploadAdminResourceApi = (data: FormData) =>
   http.post<ResourceResponse<ResourceVO>>('/resources/admin/upload', data, {
     headers: { 'Content-Type': 'multipart/form-data' },
