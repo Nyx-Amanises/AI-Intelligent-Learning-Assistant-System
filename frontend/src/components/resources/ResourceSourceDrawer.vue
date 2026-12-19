@@ -16,21 +16,17 @@
   >
     <template v-if="!isReadingView" #header="{ titleId }">
       <div class="resource-source-navigation">
-        <button type="button" class="resource-icon-button" aria-label="返回资源列表" @click="visible = false">
-          <MobileIcon name="back" :size="24" />
-        </button>
+        <span aria-hidden="true" />
         <h2 :id="titleId">资料详情</h2>
         <button
-          v-if="canReadInline"
           type="button"
           class="resource-icon-button"
-          aria-label="返回阅读"
-          title="返回阅读"
-          @click="bookInfoVisible = false"
+          aria-label="关闭资料详情"
+          title="关闭"
+          @click="visible = false"
         >
-          <AppIcon name="book-open" :size="20" />
+          <AppIcon name="close" :size="20" />
         </button>
-        <span v-else aria-hidden="true" />
       </div>
     </template>
 
@@ -470,36 +466,25 @@
           @click="emit('delete', detail)"
           >删除资源</el-button
         >
-        <template v-else-if="canReadInline">
-          <el-button class="resource-soft-button" @click="bookInfoVisible = false">
-            返回阅读教材
-          </el-button>
+        <template v-if="!isAdminTab">
           <el-button
-            v-if="detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
+            v-if="detail.resourceType === 'INTERNAL'"
             class="resource-soft-button"
             :loading="importingId === detail.id"
-            :disabled="importingId !== null"
+            :disabled="importingId !== null || detail.status !== 'PUBLISHED'"
             @click="emit('start-learning', detail)"
             >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
           >
+          <a
+            v-else-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
+            class="resource-link-button"
+            :href="allowHttpsUrl(detail.sourceUrl)"
+            target="_blank"
+            rel="noopener noreferrer"
+            >{{ formatReadingLabel(detail) }} <AppIcon name="arrow-up-right" :size="15"
+          /></a>
+          <el-button v-else class="resource-soft-button" disabled>暂不可用</el-button>
         </template>
-        <el-button
-          v-else-if="detail.resourceType === 'INTERNAL'"
-          class="resource-soft-button"
-          :loading="importingId === detail.id"
-          :disabled="importingId !== null || detail.status !== 'PUBLISHED'"
-          @click="emit('start-learning', detail)"
-          >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
-        >
-        <a
-          v-else-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
-          class="resource-link-button"
-          :href="allowHttpsUrl(detail.sourceUrl)"
-          target="_blank"
-          rel="noopener noreferrer"
-          >{{ formatReadingLabel(detail) }} <AppIcon name="arrow-up-right" :size="15"
-        /></a>
-        <el-button v-else class="resource-soft-button" disabled>暂不可用</el-button>
 
         <a
           v-if="

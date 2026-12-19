@@ -178,11 +178,18 @@ public class StudyResourceServiceImpl implements StudyResourceService {
 
     @Override
     public ResourceVO detail(Long userId, Long resourceId, boolean includeContent) {
+        return detail(userId, resourceId, includeContent, true);
+    }
+
+    @Override
+    public ResourceVO detail(Long userId, Long resourceId, boolean includeContent, boolean recordView) {
         requireId(resourceId);
         StudyResource resource = requirePublished(includeContent ? resourceMapper.findPublishedById(resourceId)
                 : resourceMapper.findPublishedMetadata(resourceId));
-        resourceMapper.incrementViewCount(resourceId);
-        resource.setViewCount((resource.getViewCount() == null ? 0L : resource.getViewCount()) + 1L);
+        if (recordView) {
+            resourceMapper.incrementViewCount(resourceId);
+            resource.setViewCount((resource.getViewCount() == null ? 0L : resource.getViewCount()) + 1L);
+        }
         List<StudyResource> single = List.of(resource);
         Map<Long, Long> counts = bookmarkCounts(single);
         return toVO(resource, visibleLinks(userId, single).get(resourceId), counts.getOrDefault(resourceId, 0L),

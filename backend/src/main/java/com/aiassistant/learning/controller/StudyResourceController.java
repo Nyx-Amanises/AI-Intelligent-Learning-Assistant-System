@@ -87,8 +87,13 @@ public class StudyResourceController {
 
     @OptionalAuth
     @GetMapping("/{id}/metadata")
-    public ApiResponse<ResourceVO> metadata(@PathVariable @Min(1) Long id) {
-        return ApiResponse.success(resourceService.detail(UserContext.getCurrentUserId(), id, false));
+    public ApiResponse<ResourceVO> metadata(
+            @PathVariable @Min(1) Long id,
+            @RequestParam(defaultValue = "true") boolean recordView) {
+        if (recordView) {
+            return ApiResponse.success(resourceService.detail(UserContext.getCurrentUserId(), id, false));
+        }
+        return ApiResponse.success(resourceService.detail(UserContext.getCurrentUserId(), id, false, false));
     }
 
     @PutMapping("/{id}/bookmark")

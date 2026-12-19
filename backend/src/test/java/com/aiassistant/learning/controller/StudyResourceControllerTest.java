@@ -283,4 +283,15 @@ class StudyResourceControllerTest {
                 .andExpect(jsonPath("$.code").value(200));
         verify(service).deleteAdminResource(7L, 15L);
     }
+
+    @Test
+    void metadataWithRecordViewFalseSkipsViewIncrement() throws Exception {
+        ResourceVO vo = ResourceVO.builder().id(15L).title("操作系统").viewCount(10L).build();
+        when(service.detail(7L, 15L, false, false)).thenReturn(vo);
+
+        mvc.perform(get("/api/resources/15/metadata").param("recordView", "false"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.viewCount").value(10));
+        verify(service).detail(7L, 15L, false, false);
+    }
 }

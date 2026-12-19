@@ -726,10 +726,9 @@ const scheduleOcrPoll = (id: number) => {
     ocrPollTimer = null
     if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
     try {
-      const resp =
-        activeTab.value === 'admin' && userStore.isAdmin
-          ? await getResourceAdminDetailApi(id)
-          : await getResourceMetadataApi(id)
+      const resp = userStore.isAdmin
+        ? await getResourceAdminDetailApi(id)
+        : await getResourceMetadataApi(id, { recordView: false })
       if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
       const latest = resp.data.data
       if (latest) {

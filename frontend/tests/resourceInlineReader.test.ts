@@ -70,17 +70,18 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     await wrapper.get('.reader-import-btn').trigger('click')
     expect(wrapper.emitted('start-learning')?.[0]).toEqual([d2lResource])
 
-    // 点击信息按钮查看资料详情时，不渲染来源项与跳转 GitHub 的主按钮，保留返回阅读与加入我的资料
+    // 点击信息按钮查看资料详情时，不渲染来源项与跳转 GitHub 的主按钮，右上角显示关闭按钮（×），不渲染返回阅读按钮
     await wrapper.get('button[aria-label="查看资料详情"]').trigger('click')
     expect(wrapper.find('.resource-detail').exists()).toBe(true)
     expect(wrapper.find('a[href*="github.com"]').exists()).toBe(false)
     expect(wrapper.findAll('.resource-attribution dt').map((el) => el.text())).not.toContain('来源')
-    expect(wrapper.text()).toContain('返回阅读教材')
+    expect(wrapper.text()).not.toContain('返回阅读教材')
+    expect(wrapper.find('button[aria-label="返回阅读"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('加入我的资料')
 
-    // 点击返回阅读回到正文视图
-    await wrapper.get('button[aria-label="返回阅读"]').trigger('click')
-    expect(wrapper.find('.resource-text-reader').exists()).toBe(true)
+    // 点击右上角关闭按钮关闭资料详情弹窗
+    await wrapper.get('button[aria-label="关闭资料详情"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
     wrapper.unmount()
   })
 

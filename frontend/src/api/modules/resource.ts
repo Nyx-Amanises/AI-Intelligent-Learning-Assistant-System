@@ -83,7 +83,8 @@ export const getResourcePageApi = (params: ResourcePageParams) =>
 
 export const getResourceDetailApi = (id: number) => http.get<ResourceResponse<ResourceVO>>(`/resources/${id}`)
 
-export const getResourceMetadataApi = (id: number) => http.get<ResourceResponse<ResourceVO>>(`/resources/${id}/metadata`)
+export const getResourceMetadataApi = (id: number, params?: { recordView?: boolean }) =>
+  http.get<ResourceResponse<ResourceVO>>(`/resources/${id}/metadata`, { params })
 
 export const setResourceBookmarkApi = (id: number, bookmarked: boolean) =>
   http.put(`/resources/${id}/bookmark`, { bookmarked })
