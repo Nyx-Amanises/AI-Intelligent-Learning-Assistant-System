@@ -77,7 +77,8 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     expect(wrapper.findAll('.resource-attribution dt').map((el) => el.text())).not.toContain('来源')
     expect(wrapper.text()).not.toContain('返回阅读教材')
     expect(wrapper.find('button[aria-label="返回阅读"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('加入我的资料')
+    expect(wrapper.text()).not.toContain('加入我的资料')
+    expect(wrapper.text()).not.toContain('打开我的资料')
 
     // 点击右上角关闭按钮关闭资料详情弹窗
     await wrapper.get('button[aria-label="关闭资料详情"]').trigger('click')

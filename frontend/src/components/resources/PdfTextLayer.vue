@@ -113,6 +113,8 @@ onBeforeUnmount(() => {
   forced-color-adjust: none;
   transform-origin: 0 0;
   user-select: text;
+  /* 整层统一设置透明度并配合纯色选区，防止相邻字块与行间重叠时颜色叠加变深。 */
+  opacity: 0.28;
 }
 .pdf-selectable-text :deep(:is(span, br)) {
   position: absolute;
@@ -150,14 +152,17 @@ onBeforeUnmount(() => {
   top: 0;
   z-index: 0;
 }
-/* 去掉整层 mix-blend-mode 合成，直接用半透明选区高亮，保持文字透明且零混合开销。 */
+/* 选区使用不透明纯色，由容器 opacity 统一合成，避免行间与 span 重叠处出现深蓝条纹。 */
 .pdf-selectable-text :deep(::selection) {
   color: transparent;
   -webkit-text-fill-color: transparent;
-  background: rgb(37 118 255 / 28%);
+  background: rgb(37 118 255);
+}
+:global(html[data-theme='dark'] .pdf-selectable-text) {
+  opacity: 0.34;
 }
 :global(html[data-theme='dark'] .pdf-selectable-text ::selection) {
-  background: rgb(96 165 250 / 34%);
+  background: rgb(96 165 250);
 }
 .pdf-selectable-text :deep(br::selection) {
   color: transparent;

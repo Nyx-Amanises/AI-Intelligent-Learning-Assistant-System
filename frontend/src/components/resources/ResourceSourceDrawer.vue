@@ -473,17 +473,9 @@
           @click="emit('delete', detail)"
           >删除资源</el-button
         >
-        <template v-if="!isAdminTab">
-          <el-button
-            v-if="detail.resourceType === 'INTERNAL'"
-            class="resource-soft-button"
-            :loading="importingId === detail.id"
-            :disabled="importingId !== null || detail.status !== 'PUBLISHED'"
-            @click="emit('start-learning', detail)"
-            >{{ detail.materialId ? '打开我的资料' : '加入我的资料' }}</el-button
-          >
+        <template v-if="!isAdminTab && detail.resourceType !== 'INTERNAL'">
           <a
-            v-else-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
+            v-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
             class="resource-link-button"
             :href="allowHttpsUrl(detail.sourceUrl)"
             target="_blank"
