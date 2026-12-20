@@ -1047,7 +1047,32 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 12px;
+}
+@media (max-width: 640px) {
+  .resource-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .resource-tabs {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .resource-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .resource-tabs button {
+    flex-shrink: 0;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+  .resource-toolbar__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 .resource-tabs,
 .resource-status-tabs {

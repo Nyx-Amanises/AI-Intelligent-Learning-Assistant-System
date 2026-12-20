@@ -59,6 +59,9 @@ const resolved = computed<{ to: RouteLocationRaw; label: string }>(() => {
   if (route.path === '/resources' && route.query.from === 'mastery') {
     return { to: '/mastery', label: '返回知识掌握' }
   }
+  if (route.path === '/mastery' && route.query.from === 'content') {
+    return { to: '/materials', label: '返回我的内容' }
+  }
   const section = findSection(route.path)
   if (section?.key === 'library') {
     return { to: '/materials', label: '返回我的内容' }

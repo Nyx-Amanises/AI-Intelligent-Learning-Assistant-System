@@ -39,7 +39,7 @@
       </RouterLink>
       <RouterLink :to="libraryRoute" class="content-row">
         <span class="content-row__icon content-row__icon--mint"><AppIcon name="materials" :size="22" /></span>
-        <span class="content-row__label">所有资料</span>
+        <span class="content-row__label">我的资料</span>
         <span class="content-row__value">{{ materialCountText }}</span>
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
       </RouterLink>
@@ -70,7 +70,7 @@
         <span class="content-row__value">{{ countText(counts.summaries, '条') }}</span>
         <MobileIcon class="content-row__arrow" name="next" :size="16" />
       </RouterLink>
-      <RouterLink to="/mastery" class="content-row">
+      <RouterLink :to="{ path: '/mastery', query: { from: 'content' } }" class="content-row">
         <span class="content-row__icon content-row__icon--blue"><MobileIcon name="trend" :size="23" /></span>
         <span class="content-row__label">知识掌握</span>
         <span class="content-row__value">{{ countText(counts.mastery, '项') }}</span>

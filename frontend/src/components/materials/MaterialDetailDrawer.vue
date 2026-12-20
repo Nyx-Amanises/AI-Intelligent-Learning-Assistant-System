@@ -22,7 +22,7 @@
         <button
           type="button"
           class="material-library-detail__back"
-          :aria-label="returnToHome ? '返回首页' : returnToResources ? '返回找资料' : '返回资料库'"
+          :aria-label="returnToHome ? '返回找资料' : returnToResources ? '返回找资料' : '返回我的资料'"
           @click="closeDetail()"
         >
           <MobileIcon name="back" :size="22" />

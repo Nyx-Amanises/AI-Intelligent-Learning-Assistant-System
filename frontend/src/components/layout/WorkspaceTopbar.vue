@@ -116,7 +116,7 @@ const isMaterialLibrary = computed(() => isMaterialLibraryRoute(route))
 const PROFILE_SUBVIEWS = ['account', 'email', 'password']
 const showLearningTabs = computed(
   () =>
-    (route.path === '/analytics' && !['overview', 'calendar'].includes(String(route.query.view))) ||
+    (route.path === '/analytics' && !['overview', 'calendar', 'details'].includes(String(route.query.view))) ||
     (route.path === '/profile' && !PROFILE_SUBVIEWS.includes(String(route.query.view || '')))
 )
 
@@ -132,6 +132,7 @@ const mobileTitle = computed(() => {
   if (route.path === '/analytics') {
     if (route.query.view === 'overview') return '学习概览'
     if (route.query.view === 'calendar') return '学习日历'
+    if (route.query.view === 'details') return '详细统计'
   }
   if (route.path === '/profile') {
     if (route.query.view === 'email') return '绑定邮箱'
@@ -154,8 +155,15 @@ const mobileBack = computed(() => {
   }
   if (isMaterialLibrary.value || ['/summary', '/notes'].includes(route.path) || isPracticePath(route.path))
     return { path: '/materials', label: '返回我的内容' }
+  if (route.path === '/analytics' && route.query.view === 'details') {
+    return { path: '/analytics?view=overview', label: '返回学习概览' }
+  }
   if (route.path === '/analytics' && !showLearningTabs.value) return { path: '/analytics', label: '返回我的学习' }
-  if (route.path === '/mastery') return { path: '/analytics', label: '返回我的学习' }
+  if (route.path === '/mastery') {
+    return route.query.from === 'content'
+      ? { path: '/materials', label: '返回我的内容' }
+      : { path: '/analytics', label: '返回我的学习' }
+  }
   if (route.path === '/profile' && ['email', 'password'].includes(String(route.query.view || ''))) {
     return { path: '/profile?view=account', label: '返回个人信息' }
   }
