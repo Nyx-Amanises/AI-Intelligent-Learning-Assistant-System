@@ -293,6 +293,37 @@ defineExpose({
   text-overflow: ellipsis;
 }
 
+@media (max-width: 760px) {
+  .assistant-composer {
+    padding: 12px 13px 10px;
+    border-radius: 22px;
+    background: var(--bg-secondary);
+    border-color: var(--line);
+    box-shadow: 0 2px 12px rgb(15 23 42 / 5%);
+  }
+
+  .assistant-composer:focus-within {
+    background: var(--panel);
+  }
+
+  .assistant-textarea {
+    min-height: 34px;
+    max-height: 128px;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .assistant-composer__bottom {
+    margin-top: 8px;
+  }
+
+  .composer-pill {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+}
+
 .composer-pill__icon {
   flex-shrink: 0;
 }

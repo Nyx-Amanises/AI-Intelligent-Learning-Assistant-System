@@ -1104,12 +1104,7 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
   }
 
   .assistant-main {
-    padding: 4px 16px 12px;
-  }
-  .assistant-main :deep(.assistant-topbar) {
-    min-height: 52px;
-    padding-block: 4px;
-    margin-bottom: 8px;
+    padding: 0 16px 12px;
   }
   .assistant-panel :deep(.assistant-sidebar) {
     width: min(88%, 320px);
@@ -1118,8 +1113,25 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
 }
 
 @media (max-width: 760px) {
+  .assistant-overlay,
+  .assistant-overlay--workspace,
+  .assistant-overlay--maximized {
+    padding: 0;
+    background: var(--panel);
+  }
+
+  .assistant-panel,
+  .assistant-panel--maximized {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
   .assistant-main {
-    padding: 4px 14px 12px;
+    padding: env(safe-area-inset-top, 0px) 14px max(10px, env(safe-area-inset-bottom));
   }
   .assistant-fab {
     right: 16px;

@@ -89,13 +89,39 @@
 
     <div class="assistant-topbar__title-block">
       <h1 v-if="showTitle" :title="draggable ? `${title}（按住此处可拖动窗口）` : title">{{ title }}</h1>
+      <span v-else class="assistant-topbar__mobile-brand">
+        <AssistantMark :size="18" />
+        <span>{{ ASSISTANT_NAME }}</span>
+      </span>
     </div>
 
     <div class="assistant-topbar__actions">
       <button
+        type="button"
+        class="assistant-top-button assistant-top-button--mobile-new"
+        aria-label="开启新对话"
+        title="新对话"
+        @click="emit('create-session')"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      </button>
+      <button
         v-if="!workspaceMode"
         type="button"
-        class="assistant-top-button"
+        class="assistant-top-button assistant-top-button--desktop-only"
         :aria-label="maximized ? '缩小 AI 助手窗口' : '放大 AI 助手窗口'"
         :title="maximized ? '还原窗口' : '放大窗口'"
         :aria-pressed="maximized"
@@ -117,11 +143,11 @@
         </svg>
       </button>
       <button
-        v-if="!workspaceMode"
         type="button"
         class="assistant-top-button assistant-top-button--close"
+        :class="{ 'assistant-top-button--mobile-only': workspaceMode }"
         :aria-label="`关闭${ASSISTANT_NAME}`"
-        title="关闭窗口"
+        title="关闭"
         @click="emit('close')"
       >
         <AppIcon name="close" :size="18" />
@@ -290,30 +316,50 @@ defineExpose({ menuButtonRef })
   color: var(--text-secondary);
 }
 
-.assistant-topbar__menu-button {
+.assistant-topbar__menu-button,
+.assistant-topbar__mobile-brand,
+.assistant-top-button--mobile-new,
+.assistant-top-button--mobile-only {
   display: none;
 }
 
 @media (max-width: 900px) {
   .assistant-topbar {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    min-height: 52px;
-    margin-bottom: 4px;
+    grid-template-columns: 76px minmax(0, 1fr) 76px;
+    min-height: 50px;
+    margin-bottom: 0;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--line-subtle, var(--line));
   }
 
-  .assistant-collapsed-dock {
+  .assistant-collapsed-dock,
+  .assistant-top-button--desktop-only,
+  .assistant-top-button--back {
     display: none;
   }
 
   .assistant-topbar__title-block {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     max-width: none;
+  }
+
+  .assistant-topbar__mobile-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+    font-size: 15.5px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
   }
 
   .assistant-topbar__menu-button {
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
     padding: 0;
     border: 0;
     border-radius: 10px;
@@ -325,6 +371,21 @@ defineExpose({ menuButtonRef })
   .assistant-topbar__menu-button:hover {
     background: var(--bg-secondary);
     color: var(--text);
+  }
+
+  .assistant-top-button--mobile-new,
+  .assistant-top-button--mobile-only {
+    display: grid;
+  }
+
+  .assistant-topbar__actions {
+    gap: 2px;
+  }
+
+  .assistant-top-button {
+    width: 36px;
+    height: 36px;
+    color: var(--text-secondary);
   }
 }
 </style>
