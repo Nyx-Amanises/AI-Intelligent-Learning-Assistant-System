@@ -23,6 +23,11 @@
       </el-input>
     </form>
 
+    <RecentReadingStrip
+      v-if="activeTab === 'featured' && !hasSearchContext && currentPage === 1"
+      @open="openRecent"
+    />
+
     <div class="resource-toolbar">
       <nav class="resource-tabs" aria-label="资源分类">
         <button type="button" :aria-pressed="activeTab === 'featured' && !resourceKind" @click="changeKind()">
@@ -201,7 +206,9 @@ import EmptyState from '@/components/EmptyState.vue'
 import AdminResourceEditDialog from '@/components/resources/AdminResourceEditDialog.vue'
 import AdminResourceUploadDialog from '@/components/resources/AdminResourceUploadDialog.vue'
 import ResourceCard from '@/components/resources/ResourceCard.vue'
+import RecentReadingStrip from '@/components/resources/RecentReadingStrip.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
+import type { RecentReadingItem } from '@/composables/useRecentReading'
 import {
   RESOURCE_BROWSE_KINDS,
   RESOURCE_PAGE_SIZE,
@@ -686,6 +693,15 @@ const openSource = (item: ResourceVO) => {
   detailTargetId.value = item.id
   sourceVisible.value = true
   void loadDetail(item.id, item)
+}
+
+const openRecent = (recent: RecentReadingItem) => {
+  readerStartPage.value = recent.currentPage && recent.currentPage > 0 ? recent.currentPage : undefined
+  detailInitialInfo.value = false
+  detailTargetId.value = recent.resourceId
+  sourceVisible.value = true
+  const existing = resources.value.find((item) => item.id === recent.resourceId)
+  void loadDetail(recent.resourceId, existing)
 }
 
 const openInfo = (item: ResourceVO) => {

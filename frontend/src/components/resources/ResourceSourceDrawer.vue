@@ -55,6 +55,7 @@
       @close="visible = false"
       @progress="readingProgress = $event"
       @page-change="readerPage = $event"
+      @total-pages="readerTotalPages = $event"
     >
       <template #toolbar-end>
         <a
@@ -559,6 +560,7 @@ import ResourceCover from './ResourceCover.vue'
 import { foundationBookReading } from '@/config/foundationBookReading'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { recordRecentReading } from '@/composables/useRecentReading'
 import { readStorage } from '@/utils/storage'
 import {
   allowHttpsUrl,
@@ -649,6 +651,7 @@ const readerPage = computed({
 
 const bookInfoVisible = ref(false)
 const readingProgress = ref(0)
+const readerTotalPages = ref(0)
 const textReaderRef = ref<HTMLElement>()
 const textScrollRef = ref<HTMLElement>()
 const fullTextBody = ref('')
@@ -738,9 +741,39 @@ const loadFullText = async () => {
 }
 
 watch(
+  () => [props.modelValue, props.detail?.id, isReadingView.value, readerPage.value, readerTotalPages.value, readingProgress.value, currentChapterIndex.value, chapters.value.length] as const,
+  ([open, id, reading, page, totalPages, progress, chapterIdx, chapterCount]) => {
+    if (!open || !id || !reading || !props.detail || props.isAdminTab) return
+    if (documentUrl.value) {
+      recordRecentReading({
+        resourceId: props.detail.id,
+        title: props.detail.title,
+        subject: props.detail.subject,
+        coverUrl: props.detail.coverUrl,
+        resourceKind: props.detail.resourceKind,
+        currentPage: page && page > 0 ? page : 1,
+        totalPages: totalPages > 0 ? totalPages : undefined,
+        percent: progress
+      })
+    } else if (hasInlineText.value) {
+      const percent = chapterCount > 1 ? Math.round(((chapterIdx + 1) / chapterCount) * 100) : 0
+      recordRecentReading({
+        resourceId: props.detail.id,
+        title: props.detail.title,
+        subject: props.detail.subject,
+        coverUrl: props.detail.coverUrl,
+        resourceKind: props.detail.resourceKind,
+        percent
+      })
+    }
+  }
+)
+
+watch(
   () => [props.modelValue, fullTextUrl.value, props.detail?.id] as const,
   ([open, url]) => {
     currentChapterIndex.value = 0
+    readerTotalPages.value = 0
     tocOpen.value = false
     if (open && url) {
       void loadFullText()

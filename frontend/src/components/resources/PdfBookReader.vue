@@ -409,6 +409,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   progress: [percentage: number]
   pageChange: [page: number]
+  totalPages: [count: number]
   close: []
 }>()
 
@@ -499,6 +500,9 @@ const readingPercent = computed(() => {
   return Math.min(100, Math.max(0, Math.round((pageNumber.value / totalPages.value) * 1000) / 10))
 })
 watch(readingPercent, (value) => emit('progress', value), { immediate: true })
+watch(totalPages, (count) => {
+  if (count > 0) emit('totalPages', count)
+})
 watch(scrollMode, (continuous) => {
   if (!continuous) smoothProgress.value = null
 })
