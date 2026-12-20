@@ -68,6 +68,12 @@ const router = createRouter({
           name: 'system-admin',
           component: () => import('@/views/SystemAdminView.vue'),
           meta: { requiresAuth: true, requiresAdmin: true }
+        },
+        {
+          path: '/:pathMatch(.*)*',
+          name: 'not-found',
+          component: () => import('@/views/NotFoundView.vue'),
+          meta: { public: true }
         }
       ]
     }
