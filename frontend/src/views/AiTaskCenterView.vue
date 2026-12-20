@@ -62,7 +62,9 @@
           "
         >
           <el-button v-if="hasFilters" @click="resetFilters">清除筛选</el-button>
-          <el-button v-else type="primary" @click="router.push('/materials')">去资料库</el-button>
+          <el-button v-else type="primary" @click="router.push({ path: '/materials', query: { view: 'library' } })"
+            >去我的资料</el-button
+          >
         </EmptyState>
         <div v-else class="workspace-table">
           <div class="workspace-table__head workspace-table__head--task">

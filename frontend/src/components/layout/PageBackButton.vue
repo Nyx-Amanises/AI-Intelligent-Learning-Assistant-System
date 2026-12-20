@@ -54,7 +54,7 @@ const resolved = computed<{ to: RouteLocationRaw; label: string }>(() => {
     return { to: resourceReturnPath(route.query), label: '返回找资料' }
   }
   if (route.query.from === 'home') {
-    return { to: '/resources', label: '返回首页' }
+    return { to: '/resources', label: '返回找资料' }
   }
   if (route.path === '/resources' && route.query.from === 'mastery') {
     return { to: '/mastery', label: '返回知识掌握' }
@@ -69,7 +69,7 @@ const resolved = computed<{ to: RouteLocationRaw; label: string }>(() => {
   if (section?.key === 'account') {
     return { to: '/profile', label: '返回学习偏好' }
   }
-  return { to: '/resources', label: '返回首页' }
+  return { to: '/resources', label: '返回找资料' }
 })
 </script>
 

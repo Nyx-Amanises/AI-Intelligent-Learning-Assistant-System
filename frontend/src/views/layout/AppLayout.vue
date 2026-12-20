@@ -76,7 +76,7 @@ import WorkspaceTopbar from '@/components/layout/WorkspaceTopbar.vue'
 import LoginPromptDialog from '@/components/layout/LoginPromptDialog.vue'
 import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
-import { findNavigationItem, primaryLinks } from '@/config/navigation'
+import { primaryLinks, resolveRouteBreadcrumb } from '@/config/navigation'
 import { usePageProgress } from '@/composables/usePageProgress'
 import { useUserStore } from '@/stores/user'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
@@ -146,21 +146,8 @@ function handleShortcut(event: KeyboardEvent) {
 }
 
 const syncTitle = () => {
-  const item = findNavigationItem(route.path)
-  let label = item?.label
-  if (route.path === '/materials' && !Object.keys(route.query).length) label = '我的内容'
-  if (route.path === '/profile') {
-    const profileTitles: Record<string, string> = { account: '个人信息', email: '绑定邮箱', password: '修改密码' }
-    label = profileTitles[String(route.query.view || '')] || '学习偏好'
-  }
-  if (route.path === '/analytics') {
-    const titles: Record<string, string> = { overview: '学习概览', calendar: '学习日历', details: '详细统计' }
-    label = titles[String(route.query.view)] || '我的学习'
-  }
-  if (route.path === '/admin/system') {
-    label = route.query.tab === 'audit' ? '安全审计日志' : route.query.tab === 'health' ? '运行健康探针' : '用户管理'
-  }
-  document.title = label ? `${label} · ${APP_NAME}` : APP_NAME
+  const { pageLabel } = resolveRouteBreadcrumb(route, { hasPassword: userStore.profile?.hasPassword })
+  document.title = pageLabel ? `${pageLabel} · ${APP_NAME}` : APP_NAME
 }
 watch(() => route.fullPath, syncTitle)
 

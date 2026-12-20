@@ -5,7 +5,7 @@
     @mouseleave="scheduleClosePopover"
   >
     <div class="rail">
-      <RouterLink to="/resources" class="rail__brand" :aria-label="`${APP_NAME}首页`" :title="APP_NAME">
+      <RouterLink to="/resources" class="rail__brand" :aria-label="`${APP_NAME} · 找资料`" :title="APP_NAME">
         <img :src="xingyueMark" :alt="APP_NAME" class="rail__brand-img" />
       </RouterLink>
       <nav class="rail__nav" aria-label="主导航菜单">
@@ -100,35 +100,18 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import xingyueMark from '@/assets/brand/xingyue-mark.png'
 import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
-import { isPracticePath } from '@/config/navigation'
+import {
+  buildSidebarEntries,
+  resolveRouteBreadcrumb,
+  type SidebarRailEntry,
+  type SidebarSubGroup,
+  type SidebarSubItem
+} from '@/config/navigation'
 import { useUserStore } from '@/stores/user'
-
-interface SubMenuItem {
-  key: string
-  label: string
-  icon: string
-  to: RouteLocationRaw
-  match: () => boolean
-}
-
-interface SubMenuGroup {
-  title: string
-  column?: 0 | 1
-  items: SubMenuItem[]
-}
-
-interface RailEntry {
-  key: string
-  label: string
-  icon: string
-  to: RouteLocationRaw
-  action?: 'assistant'
-  groups?: SubMenuGroup[]
-}
 
 const props = defineProps<{
   assistantActive?: boolean
@@ -147,275 +130,11 @@ const flyoutTop = ref(16)
 const flyoutRef = ref<HTMLElement | null>(null)
 let closeTimer: number | null = null
 
-const isMaterialHub = computed(
-  () =>
-    route.path === '/materials' &&
-    route.query.view !== 'library' &&
-    route.query.keyword === undefined &&
-    route.query.materialId === undefined &&
-    route.query.action !== 'upload'
-)
-
-const isMaterialLibrary = computed(() => route.path === '/materials' && !isMaterialHub.value)
-
-const currentAiTab = computed(() => {
-  if (route.path !== '/ai-config') return ''
-  if (route.hash === '#vector-model' || route.query.tab === 'profiles') return 'profiles'
-  if (route.query.tab === 'logs') return 'logs'
-  return 'usage'
-})
-
-const railEntries = computed<RailEntry[]>(() => {
-  const entries: RailEntry[] = [
-    {
-      key: 'home',
-      label: '首页',
-      icon: 'home',
-      to: '/resources'
-    },
-    {
-      key: 'assistant',
-      label: 'AI 助教',
-      icon: 'assistant',
-      to: '/resources',
-      action: 'assistant'
-    },
-    {
-      key: 'content',
-      label: '我的内容',
-      icon: 'grid',
-      to: '/materials',
-      groups: [
-        {
-          title: '资料与阅读',
-          column: 0,
-          items: [
-            {
-              key: 'content-hub',
-              label: '内容总览',
-              icon: 'grid',
-              to: '/materials',
-              match: () => isMaterialHub.value
-            },
-            {
-              key: 'materials-library',
-              label: '资料库',
-              icon: 'materials',
-              to: { path: '/materials', query: { view: 'library' } },
-              match: () => isMaterialLibrary.value
-            },
-            {
-              key: 'summary',
-              label: '学习总结',
-              icon: 'summary',
-              to: '/summary',
-              match: () => route.path === '/summary'
-            },
-            {
-              key: 'notes',
-              label: '我的笔记',
-              icon: 'edit',
-              to: '/notes',
-              match: () => route.path === '/notes'
-            }
-          ]
-        },
-        {
-          title: '练习与复盘',
-          column: 1,
-          items: [
-            {
-              key: 'quiz',
-              label: '题集',
-              icon: 'quiz',
-              to: '/quiz',
-              match: () => route.path === '/quiz'
-            },
-            {
-              key: 'practice',
-              label: '练习记录',
-              icon: 'practice',
-              to: '/practice',
-              match: () => route.path === '/practice'
-            },
-            {
-              key: 'wrong',
-              label: '错题本',
-              icon: 'wrong',
-              to: '/wrong-questions',
-              match: () => route.path === '/wrong-questions'
-            }
-          ]
-        }
-      ]
-    },
-    {
-      key: 'insight',
-      label: '我的学习',
-      icon: 'analytics',
-      to: '/analytics',
-      groups: [
-        {
-          title: '学习洞察',
-          column: 0,
-          items: [
-            {
-              key: 'analytics-overview',
-              label: '学习概览',
-              icon: 'analytics',
-              to: { path: '/analytics', query: { view: 'overview' } },
-              match: () => route.path === '/analytics' && route.query.view !== 'details' && route.query.view !== 'calendar'
-            },
-            {
-              key: 'analytics-calendar',
-              label: '学习日历',
-              icon: 'calendar-smile',
-              to: { path: '/analytics', query: { view: 'calendar' } },
-              match: () => route.path === '/analytics' && route.query.view === 'calendar'
-            },
-            {
-              key: 'analytics-details',
-              label: '详细统计',
-              icon: 'bar-chart',
-              to: { path: '/analytics', query: { view: 'details' } },
-              match: () => route.path === '/analytics' && route.query.view === 'details'
-            },
-            {
-              key: 'mastery',
-              label: '知识掌握',
-              icon: 'mastery',
-              to: '/mastery',
-              match: () => route.path === '/mastery'
-            }
-          ]
-        }
-      ]
-    }
-  ]
-
-  if (userStore.isAdmin) {
-    entries.push({
-      key: 'ai',
-      label: '系统管理',
-      icon: 'config',
-      to: { path: '/ai-config', query: { tab: 'usage' } },
-      groups: [
-        {
-          title: 'AI 与检索',
-          column: 0,
-          items: [
-            {
-              key: 'ai-usage',
-              label: '模型调用分析',
-              icon: 'area-chart',
-              to: { path: '/ai-config', query: { tab: 'usage' } },
-              match: () => currentAiTab.value === 'usage'
-            },
-            {
-              key: 'ai-profiles',
-              label: '密钥与模型配置',
-              icon: 'key',
-              to: { path: '/ai-config', query: { tab: 'profiles' } },
-              match: () => currentAiTab.value === 'profiles'
-            },
-            {
-              key: 'ai-logs',
-              label: '使用日志',
-              icon: 'list',
-              to: { path: '/ai-config', query: { tab: 'logs' } },
-              match: () => currentAiTab.value === 'logs'
-            },
-            {
-              key: 'rag-eval',
-              label: '检索评测',
-              icon: 'eval',
-              to: '/rag-eval',
-              match: () => route.path === '/rag-eval'
-            }
-          ]
-        },
-        {
-          title: '用户与安全',
-          column: 1,
-          items: [
-            {
-              key: 'admin-users',
-              label: '用户管理',
-              icon: 'user',
-              to: { path: '/admin/system', query: { tab: 'users' } },
-              match: () => route.path === '/admin/system' && route.query.tab !== 'audit' && route.query.tab !== 'health'
-            },
-            {
-              key: 'admin-audit',
-              label: '安全审计日志',
-              icon: 'lock',
-              to: { path: '/admin/system', query: { tab: 'audit' } },
-              match: () => route.path === '/admin/system' && route.query.tab === 'audit'
-            },
-            {
-              key: 'admin-health',
-              label: '运行健康探针',
-              icon: 'bar-chart',
-              to: { path: '/admin/system', query: { tab: 'health' } },
-              match: () => route.path === '/admin/system' && route.query.tab === 'health'
-            }
-          ]
-        }
-      ]
-    })
-  }
-
-  entries.push({
-    key: 'account',
-    label: '个人设置',
-    icon: 'user',
-    to: '/profile',
-    groups: [
-      {
-        title: '账号与任务',
-        column: 0,
-        items: [
-          {
-            key: 'profile-pref',
-            label: '学习偏好',
-            icon: 'sliders',
-            to: '/profile',
-            match: () =>
-              route.path === '/profile' &&
-              !['account', 'email', 'password'].includes(String(route.query.view || ''))
-          },
-          {
-            key: 'profile-account',
-            label: '个人信息',
-            icon: 'user',
-            to: { path: '/profile', query: { view: 'account' } },
-            match: () =>
-              route.path === '/profile' && ['account', 'email', 'password'].includes(String(route.query.view || ''))
-          },
-          {
-            key: 'ai-tasks',
-            label: '任务中心',
-            icon: 'tasks',
-            to: '/ai-tasks',
-            match: () => route.path === '/ai-tasks'
-          }
-        ]
-      }
-    ]
-  })
-
-  return entries
-})
+const railEntries = computed<SidebarRailEntry[]>(() => buildSidebarEntries(userStore.isAdmin))
 
 const activeRailKey = computed(() => {
   if (props.assistantActive) return 'assistant'
-  const path = route.path
-  if (path === '/resources' || path === '/dashboard') return 'home'
-  if (['/materials', '/summary', '/notes'].includes(path) || isPracticePath(path)) return 'content'
-  if (['/analytics', '/mastery'].includes(path)) return 'insight'
-  if (['/ai-config', '/rag-eval', '/admin/system'].includes(path)) return 'ai'
-  if (['/profile', '/ai-tasks'].includes(path)) return 'account'
-  return ''
+  return resolveRouteBreadcrumb(route, { hasPassword: userStore.profile?.hasPassword }).railKey
 })
 
 const activeFlyoutEntry = computed(() => railEntries.value.find((entry) => entry.key === openKey.value) || null)
@@ -424,13 +143,13 @@ const flyoutColumns = computed(() => {
   const groups = activeFlyoutEntry.value?.groups || []
   const col0 = groups.filter((g) => (g.column ?? 0) === 0)
   const col1 = groups.filter((g) => g.column === 1)
-  const cols: { key: string; groups: SubMenuGroup[] }[] = []
+  const cols: { key: string; groups: SidebarSubGroup[] }[] = []
   if (col0.length) cols.push({ key: 'col-0', groups: col0 })
   if (col1.length) cols.push({ key: 'col-1', groups: col1 })
   return cols
 })
 
-const isSubItemActive = (item: SubMenuItem) => item.match()
+const isSubItemActive = (item: SidebarSubItem) => item.match(route)
 
 function cancelClosePopover() {
   if (closeTimer !== null) {
@@ -475,7 +194,7 @@ function closePopoverNow() {
   openKey.value = null
 }
 
-function handleRailClick(entry: RailEntry) {
+function handleRailClick(entry: SidebarRailEntry) {
   void router.push(entry.to)
   closePopoverNow()
 }

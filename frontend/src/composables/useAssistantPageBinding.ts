@@ -27,14 +27,15 @@ const GENERIC_BINDING: CurrentPageBinding = {
 
 const resolveRouteLabel = (path: string) => {
   switch (path) {
+    case '/resources':
     case '/dashboard':
-      return '首页'
+      return '找资料'
     case '/materials':
-      return '资料管理'
+      return '我的资料'
     case '/summary':
-      return 'AI 总结'
+      return '学习总结'
     case '/quiz':
-      return 'AI 出题'
+      return '题集'
     case '/practice':
       return '练习记录'
     case '/ai-tasks':

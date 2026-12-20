@@ -5,7 +5,7 @@
         <h2><AppIcon name="materials" :size="20" />阅读资料</h2>
         <div class="content-feature__tiles">
           <RouterLink :to="libraryRoute">
-            <strong>资料库</strong>
+            <strong>我的资料</strong>
             <span>{{ materialCountText }}</span>
             <MobileIcon name="next" :size="17" />
           </RouterLink>

@@ -8,7 +8,7 @@
       <div class="page-title-row">
         <PageBackButton v-if="!showContentHub" />
         <div>
-          <h1 id="material-library-title" class="page-title">{{ showContentHub ? '我的内容' : '资料库' }}</h1>
+          <h1 id="material-library-title" class="page-title">{{ showContentHub ? '我的内容' : '我的资料' }}</h1>
           <p class="page-desc">上传讲义、教材或笔记，解析完成后可以阅读原文、生成总结和练习题。</p>
         </div>
       </div>

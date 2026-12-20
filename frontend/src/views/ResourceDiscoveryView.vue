@@ -3,7 +3,7 @@
     <header class="page-header">
       <div class="page-title-row">
         <PageBackButton v-if="route.query.from === 'mastery'" />
-        <h1 id="resource-view-title" class="page-title">学习资料库</h1>
+        <h1 id="resource-view-title" class="page-title">找资料</h1>
       </div>
     </header>
 

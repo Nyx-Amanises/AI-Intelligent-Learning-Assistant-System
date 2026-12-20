@@ -86,7 +86,12 @@ import MobileIcon from '@/components/MobileIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import WorkspaceAccountMenu from '@/components/layout/WorkspaceAccountMenu.vue'
 import { APP_NAME } from '@/config/brand'
-import { findNavigationItem, findSection, isPracticePath } from '@/config/navigation'
+import {
+  findNavigationItem,
+  isMaterialLibraryRoute,
+  isPracticePath,
+  resolveRouteBreadcrumb
+} from '@/config/navigation'
 import { themeRichIcon, useTheme, type ThemeMode } from '@/composables/useTheme'
 import { useUserStore } from '@/stores/user'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
@@ -105,14 +110,7 @@ const goLogin = () => {
     query: route.fullPath && route.fullPath !== '/resources' ? { redirect: route.fullPath } : undefined
   })
 }
-const isMaterialLibrary = computed(
-  () =>
-    route.path === '/materials' &&
-    (route.query.view === 'library' ||
-      route.query.keyword !== undefined ||
-      route.query.materialId !== undefined ||
-      route.query.action === 'upload')
-)
+const isMaterialLibrary = computed(() => isMaterialLibraryRoute(route))
 const PROFILE_SUBVIEWS = ['account', 'email', 'password']
 const showLearningTabs = computed(
   () =>
@@ -120,43 +118,17 @@ const showLearningTabs = computed(
     (route.path === '/profile' && !PROFILE_SUBVIEWS.includes(String(route.query.view || '')))
 )
 
-const sectionLabel = computed(() => {
-  if (isHome.value) return ''
-  if (route.path === '/ai-config' || route.path === '/rag-eval') return 'AI 配置'
-  if (['/materials', '/resources', '/summary', '/notes'].includes(route.path) || isPracticePath(route.path)) {
-    return '我的内容'
-  }
-  const section = findSection(route.path)
-  if (!section) return ''
-  if (section.key === 'insight') return '我的学习'
-  if (section.key === 'account') return '个人设置'
-  return section.label
-})
+const breadcrumb = computed(() =>
+  resolveRouteBreadcrumb(route, { hasPassword: userStore.profile?.hasPassword })
+)
 
-const currentPageLabel = computed(() => {
-  if (isHome.value) return '学习资料库'
-  if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '内容总览'
-  if (route.path === '/ai-config') {
-    if (route.hash === '#vector-model' || route.query.tab === 'profiles') return '密钥与模型配置'
-    if (route.query.tab === 'logs') return '使用日志'
-    return '模型调用分析'
-  }
-  if (route.path === '/analytics') {
-    const titles: Record<string, string> = { overview: '学习概览', calendar: '学习日历', details: '详细统计' }
-    return titles[String(route.query.view)] || '学习概览'
-  }
-  if (route.path === '/profile') {
-    const passwordLabel = userStore.profile?.hasPassword === false ? '设置密码' : '修改密码'
-    const profileTitles: Record<string, string> = { account: '个人信息', email: '绑定邮箱', password: passwordLabel }
-    return profileTitles[String(route.query.view || '')] || '学习偏好'
-  }
-  return findNavigationItem(route.path)?.label || APP_NAME
-})
+const sectionLabel = computed(() => breadcrumb.value.sectionLabel)
+const currentPageLabel = computed(() => breadcrumb.value.pageLabel || APP_NAME)
 
 const mobileTitle = computed(() => {
-  if (route.path === '/materials') return isMaterialLibrary.value ? '资料库' : '我的内容'
+  if (route.path === '/materials') return isMaterialLibrary.value ? '我的资料' : '我的内容'
   if (route.path === '/analytics') {
-    if (route.query.view === 'overview') return '概览'
+    if (route.query.view === 'overview') return '学习概览'
     if (route.query.view === 'calendar') return '学习日历'
   }
   if (route.path === '/profile') {
@@ -164,7 +136,7 @@ const mobileTitle = computed(() => {
     if (route.query.view === 'password') return userStore.profile?.hasPassword === false ? '设置密码' : '修改密码'
     if (route.query.view === 'account') return '个人信息'
   }
-  return findNavigationItem(route.path)?.label || APP_NAME
+  return breadcrumb.value.pageLabel || findNavigationItem(route.path)?.label || APP_NAME
 })
 const mobileBack = computed(() => {
   if (route.path === '/materials' && route.query.from === 'resources') {
@@ -172,11 +144,11 @@ const mobileBack = computed(() => {
   }
   if (route.path === '/resources') {
     if (route.query.from === 'mastery') return { path: '/mastery', label: '返回知识掌握' }
-    if (route.query.from === 'home') return { path: '/dashboard', label: '返回首页' }
+    if (route.query.from === 'home') return { path: '/resources', label: '返回找资料' }
     return { path: '/materials', label: '返回我的内容' }
   }
   if (route.query.from === 'home' && (route.path === '/materials' || isPracticePath(route.path))) {
-    return { path: '/dashboard', label: '返回首页' }
+    return { path: '/resources', label: '返回找资料' }
   }
   if (isMaterialLibrary.value || ['/summary', '/notes'].includes(route.path) || isPracticePath(route.path))
     return { path: '/materials', label: '返回我的内容' }
@@ -187,11 +159,11 @@ const mobileBack = computed(() => {
   }
   if (
     (route.path === '/profile' && route.query.view === 'account') ||
-    ['/ai-config', '/ai-tasks', '/rag-eval'].includes(route.path)
+    ['/ai-config', '/ai-tasks', '/rag-eval', '/admin/system'].includes(route.path)
   ) {
     return { path: '/profile', label: '返回学习偏好' }
   }
-  return { path: '/dashboard', label: '返回首页' }
+  return { path: '/resources', label: '返回找资料' }
 })
 const { currentTheme, themeOptions, currentThemeOption, setTheme, cycleTheme } = useTheme()
 

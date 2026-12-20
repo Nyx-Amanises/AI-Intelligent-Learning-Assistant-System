@@ -69,7 +69,7 @@
     <div v-else-if="loading" class="search-palette__empty" role="status">正在加载常用资料…</div>
     <div v-else class="search-palette__empty">
       <span>暂无可展示的资料，</span>
-      <button type="button" class="search-palette__empty-link" @click="openResources">去学习资源库看看</button>
+      <button type="button" class="search-palette__empty-link" @click="openResources">去「找资料」看看</button>
     </div>
     <p class="search-palette__help">
       <span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>Enter</kbd>打开</span>
@@ -145,7 +145,7 @@ const mapResourceItem = (item: ResourceVO): SearchResult => ({
   id: `resource-${item.id}`,
   kind: 'resource',
   label: item.title,
-  hint: ['学习资源库', item.subject, item.author || item.publisher || item.sourceName].filter(Boolean).join(' · '),
+  hint: ['找资料', item.subject, item.author || item.publisher || item.sourceName].filter(Boolean).join(' · '),
   fileType: inferResourceFileType(item),
   filename: item.documentUrl || item.title,
   to: { path: '/resources', query: { resourceId: String(item.id) } }
@@ -202,14 +202,14 @@ const results = computed<SearchResult[]>(() => {
       id: 'materials-search',
       kind: 'search',
       label: `在我的资料中搜索“${text}”`,
-      hint: '前往资料库查看全部匹配资料',
+      hint: '前往我的资料查看全部匹配资料',
       to: { path: '/materials', query: { view: 'library', keyword: text } }
     },
     {
       id: 'resources-search',
       kind: 'search',
-      label: `在学习资源库查找“${text}”`,
-      hint: '搜索教材、课程讲义与复习资料',
+      label: `在「找资料」查找“${text}”`,
+      hint: '搜索公开教材、课程讲义与复习资料',
       to: { path: '/resources', query: { keyword: text } }
     }
   ]
