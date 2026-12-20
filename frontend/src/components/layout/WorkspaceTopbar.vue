@@ -8,6 +8,7 @@
       </div>
 
       <div class="topbar__actions">
+        <TopbarTaskCapsule />
         <button type="button" class="topbar__search" aria-label="搜索资料（Ctrl K）" @click="emit('search')">
           <AppIcon name="search" :size="16" />
           <span>搜索资料</span>
@@ -84,6 +85,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
+import TopbarTaskCapsule from '@/components/layout/TopbarTaskCapsule.vue'
 import WorkspaceAccountMenu from '@/components/layout/WorkspaceAccountMenu.vue'
 import { APP_NAME } from '@/config/brand'
 import {

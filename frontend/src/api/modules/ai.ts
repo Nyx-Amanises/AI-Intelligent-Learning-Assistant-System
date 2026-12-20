@@ -150,16 +150,25 @@ export const generateQuestionSetApi = (id: number, data: QuestionGeneratePayload
 
 export const getQuestionKnowledgePointsApi = (id: number) => http.get(`/ai/material/${id}/knowledge-points`)
 
+const notifyTaskSubmitted = <T>(promise: Promise<T>): Promise<T> =>
+  promise.then((res) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('xingyue:task-submitted'))
+    }
+    return res
+  })
+
 export const submitSummaryTaskApi = (id: number, data: SummaryPayload) =>
-  http.post(`/ai/tasks/material/${id}/summary`, data)
+  notifyTaskSubmitted(http.post(`/ai/tasks/material/${id}/summary`, data))
 
 export const submitQuestionGenerateTaskApi = (id: number, data: QuestionGeneratePayload) =>
-  http.post(`/ai/tasks/material/${id}/question-set`, data)
+  notifyTaskSubmitted(http.post(`/ai/tasks/material/${id}/question-set`, data))
 
-export const submitPracticeReviewTaskApi = (sessionId: number) => http.post(`/ai/tasks/practice/${sessionId}/review`)
+export const submitPracticeReviewTaskApi = (sessionId: number) =>
+  notifyTaskSubmitted(http.post(`/ai/tasks/practice/${sessionId}/review`))
 
 export const submitEmbeddingTaskApi = (materialId: number, data: EmbeddingTaskPayload = {}) =>
-  http.post(`/ai/tasks/material/${materialId}/embedding`, data)
+  notifyTaskSubmitted(http.post(`/ai/tasks/material/${materialId}/embedding`, data))
 
 export const previewMaterialRetrievalApi = (materialId: number, params: Record<string, unknown>) =>
   http.get(`/rag/material/${materialId}/retrieve-preview`, { params })
