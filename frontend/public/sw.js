@@ -1,15 +1,15 @@
-const CACHE_VERSION = 'zhixu-pwa-v1'
+const CACHE_VERSION = 'xingyue-pwa-v2'
 const SHELL_CACHE = `${CACHE_VERSION}-shell`
 const ASSET_CACHE = `${CACHE_VERSION}-assets`
 const SHELL_URLS = [
   '/',
   '/index.html',
   '/offline.html',
-  '/manifest.webmanifest',
-  '/favicon.png',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/apple-touch-icon.png'
+  '/manifest.webmanifest?v=xingyue',
+  '/favicon.png?v=xingyue',
+  '/icons/icon-192.png?v=xingyue',
+  '/icons/icon-512.png?v=xingyue',
+  '/icons/apple-touch-icon.png?v=xingyue'
 ]
 
 self.addEventListener('install', (event) => {
@@ -34,7 +34,12 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('zhixu-pwa-') && key !== SHELL_CACHE && key !== ASSET_CACHE)
+            .filter(
+              (key) =>
+                (key.startsWith('zhixu-pwa-') || key.startsWith('xingyue-pwa-')) &&
+                key !== SHELL_CACHE &&
+                key !== ASSET_CACHE
+            )
             .map((key) => caches.delete(key))
         )
       )
@@ -52,8 +57,7 @@ const isSameOrigin = (url) => url.origin === self.location.origin
 const isStaticAsset = (pathname) =>
   pathname.startsWith('/assets/') ||
   pathname.startsWith('/icons/') ||
-  pathname === '/favicon.png' ||
-  pathname === '/manifest.webmanifest'
+  pathname === '/favicon.png'
 
 self.addEventListener('fetch', (event) => {
   const { request } = event
@@ -64,6 +68,22 @@ self.addEventListener('fetch', (event) => {
 
   // Never intercept API calls, SSE streams, or large open-book PDFs.
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/open-books/')) return
+
+  // Manifest: network-first so updated PWA icons/shortcuts propagate promptly.
+  if (url.pathname === '/manifest.webmanifest') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone()
+            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined)
+          }
+          return response
+        })
+        .catch(() => caches.match(request))
+    )
+    return
+  }
 
   // App shell navigation: network-first, fallback to cached index.html, then offline.html.
   if (request.mode === 'navigate') {

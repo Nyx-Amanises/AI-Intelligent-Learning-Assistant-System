@@ -9,24 +9,24 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
-  "theme_color": "#1677ff",
-  "background_color": "#f5f5f5",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
   "categories": ["education", "productivity"],
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/icon-192.png?v=xingyue",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/icon-512.png?v=xingyue",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/icons/icon-maskable-512.png?v=xingyue",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -34,25 +34,25 @@
   ],
   "shortcuts": [
     {
+      "name": "找资料",
+      "short_name": "找资料",
+      "description": "检索与在线阅读公共教材、课程讲义与复习资料",
+      "url": "/resources",
+      "icons": [{ "src": "/icons/icon-192.png?v=xingyue", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
       "name": "我的笔记",
       "short_name": "笔记",
       "description": "查看并继续编辑个人笔记与本地草稿",
       "url": "/notes",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "学习计划",
-      "short_name": "计划",
-      "description": "查看今日 AI 个性化学习计划并打卡",
-      "url": "/study-plan",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/icons/icon-192.png?v=xingyue", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "错题本",
       "short_name": "错题",
       "description": "回顾高频错题并针对性重做",
       "url": "/wrong-questions",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/icons/icon-192.png?v=xingyue", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

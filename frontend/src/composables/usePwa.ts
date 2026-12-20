@@ -2,8 +2,9 @@ import { computed, ref } from 'vue'
 import { createNoteApi, updateNoteApi, type NoteContext } from '@/api/modules/note'
 
 export const NOTE_DRAFT_KEY_PREFIX = 'personal-note-draft:'
-export const NOTE_DRAFT_CHANGED_EVENT = 'zhixu:note-drafts-changed'
-const INSTALL_DISMISS_STORAGE_KEY = 'zhixu-pwa-install-dismissed-at'
+export const NOTE_DRAFT_CHANGED_EVENT = 'xingyue:note-drafts-changed'
+const INSTALL_DISMISS_STORAGE_KEY = 'xingyue-pwa-install-dismissed-at'
+const LEGACY_INSTALL_DISMISS_STORAGE_KEY = 'zhixu-pwa-install-dismissed-at'
 const DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -88,7 +89,14 @@ export const isIosSafariBrowser = () => {
 
 const isInstallPromptDismissed = () => {
   try {
-    const raw = localStorage.getItem(INSTALL_DISMISS_STORAGE_KEY)
+    let raw = localStorage.getItem(INSTALL_DISMISS_STORAGE_KEY)
+    if (!raw) {
+      raw = localStorage.getItem(LEGACY_INSTALL_DISMISS_STORAGE_KEY)
+      if (raw) {
+        localStorage.setItem(INSTALL_DISMISS_STORAGE_KEY, raw)
+        localStorage.removeItem(LEGACY_INSTALL_DISMISS_STORAGE_KEY)
+      }
+    }
     if (!raw) return false
     const timestamp = Number(raw)
     return Number.isFinite(timestamp) && Date.now() - timestamp < DISMISS_TTL_MS
