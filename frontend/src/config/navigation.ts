@@ -213,7 +213,7 @@ export const buildSidebarEntries = (isAdmin: boolean): SidebarRailEntry[] => {
     },
     {
       key: 'assistant',
-      label: 'AI 助教',
+      label: 'AI 工作台',
       icon: 'assistant',
       to: '/resources',
       action: 'assistant'

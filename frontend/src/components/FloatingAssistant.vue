@@ -19,12 +19,12 @@
         '--assistant-width': `${docked ? 34 : WIDTH}px`,
         '--assistant-height': `${docked ? 34 : HEIGHT}px`
       }"
-      :aria-label="`打开${ASSISTANT_NAME}`"
+      :aria-label="docked ? '打开伴读问答' : `打开${ASSISTANT_NAME}伴读问答`"
       aria-haspopup="dialog"
       aria-controls="global-assistant-panel"
       :aria-expanded="open"
       :disabled="launcherHidden"
-      :title="docked ? `打开${ASSISTANT_NAME}` : `打开${ASSISTANT_NAME} · 拖到屏幕边缘可自动半隐藏`"
+      :title="docked ? '伴读问答（结合当前内容快速提问）' : '伴读问答 · 拖到屏幕边缘可自动半隐藏'"
       @pointerdown="startDrag"
       @pointermove="moveDrag"
       @pointerup="endDrag"
@@ -44,10 +44,15 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
+import { useAssistantLauncherPrefs } from '@/composables/useAssistantLauncherPrefs'
 import { isSurfaceVisible as isVisible, topVisibleDialog } from '@/utils/dialogSurface'
 
-const props = defineProps<{ open: boolean; suppressed?: boolean }>()
+const props = withDefaults(defineProps<{ open: boolean; suppressed?: boolean; studyContext?: boolean }>(), {
+  suppressed: false,
+  studyContext: true
+})
 const emit = defineEmits<{ (event: 'open'): void }>()
+const { floatingAssistantMode } = useAssistantLauncherPrefs()
 const buttonRef = ref<HTMLButtonElement | null>(null)
 const portalTarget = shallowRef<string | HTMLElement>('body')
 const inDialog = computed(() => portalTarget.value !== 'body')
@@ -58,8 +63,15 @@ const docked = computed(
 const confirmationOpen = ref(false)
 const searchSurfaceOpen = ref(false)
 const floatingZIndex = ref(100)
+const hiddenByMode = computed(() => {
+  if (floatingAssistantMode.value === 'hidden') return true
+  if (floatingAssistantMode.value === 'study') {
+    return !props.studyContext && !docked.value && !inDialog.value
+  }
+  return false
+})
 const launcherHidden = computed(
-  () => props.open || props.suppressed || confirmationOpen.value || searchSurfaceOpen.value
+  () => props.open || props.suppressed || confirmationOpen.value || searchSurfaceOpen.value || hiddenByMode.value
 )
 const dragging = ref(false)
 const hovering = ref(false)

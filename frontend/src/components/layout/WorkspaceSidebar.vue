@@ -15,7 +15,8 @@
             type="button"
             class="rail__item"
             :class="{ 'is-active': assistantActive }"
-            :aria-label="`打开${ASSISTANT_NAME}`"
+            :aria-label="`打开${entry.label}`"
+            title="AI 工作台（全屏深度对话与资料检索）"
             @mouseenter="cancelAndClosePopover"
             @click="emit('open-assistant')"
           >
@@ -103,7 +104,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import xingyueMark from '@/assets/brand/xingyue-mark.png'
-import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
+import { APP_NAME } from '@/config/brand'
 import {
   buildSidebarEntries,
   resolveRouteBreadcrumb,

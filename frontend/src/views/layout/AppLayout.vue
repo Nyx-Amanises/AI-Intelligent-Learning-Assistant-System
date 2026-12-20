@@ -51,6 +51,7 @@
       ref="floatingAssistantRef"
       :open="assistantVisible"
       :suppressed="searchVisible"
+      :study-context="isStudyContext"
       @open="openAssistant({ fullscreen: false })"
     />
     <AssistantDrawer
@@ -63,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { getProfileApi } from '@/api/modules/auth'
 import AssistantDrawer from '@/components/AssistantDrawer.vue'
@@ -77,6 +78,7 @@ import LoginPromptDialog from '@/components/layout/LoginPromptDialog.vue'
 import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
 import { primaryLinks, resolveRouteBreadcrumb } from '@/config/navigation'
+import { isStudyContextPath } from '@/composables/useAssistantLauncherPrefs'
 import { usePageProgress } from '@/composables/usePageProgress'
 import { useUserStore } from '@/stores/user'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
@@ -91,6 +93,7 @@ const { openLoginPrompt } = useLoginPrompt()
 const pageProgress = usePageProgress()
 const router = useRouter()
 const route = useRoute()
+const isStudyContext = computed(() => isStudyContextPath(route.path))
 const assistantVisible = ref(false)
 const assistantWorkspaceOpen = ref(false)
 const assistantDrawerRef = ref<InstanceType<typeof AssistantDrawer> | null>(null)

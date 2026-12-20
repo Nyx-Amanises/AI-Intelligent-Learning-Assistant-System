@@ -46,6 +46,35 @@
           <AppIcon v-if="currentTheme === option.key" name="check" :size="16" />
         </button>
       </div>
+      <button
+        type="button"
+        class="preference-row"
+        :aria-expanded="assistantModeExpanded"
+        aria-controls="mobile-assistant-launcher-mode"
+        @click="assistantModeExpanded = !assistantModeExpanded"
+      >
+        <span class="preference-row__label">伴读悬浮球</span>
+        <span class="preference-row__value">{{ floatingAssistantOption.label }}</span>
+        <MobileIcon :name="assistantModeExpanded ? 'down' : 'next'" :size="16" />
+      </button>
+      <div
+        v-if="assistantModeExpanded"
+        id="mobile-assistant-launcher-mode"
+        class="preference-theme-options"
+        role="group"
+        aria-label="选择伴读悬浮球显示模式"
+      >
+        <button
+          v-for="option in floatingAssistantOptions"
+          :key="option.value"
+          type="button"
+          :aria-pressed="floatingAssistantMode === option.value"
+          @click="handleAssistantModeChange(option.value)"
+        >
+          <span>{{ option.label }}</span>
+          <AppIcon v-if="floatingAssistantMode === option.value" name="check" :size="16" />
+        </button>
+      </div>
       <RouterLink v-if="userStore.isAdmin" to="/ai-config" class="preference-row">
         <span class="preference-row__label">AI 配置</span>
         <MobileIcon name="next" :size="16" />
@@ -113,11 +142,20 @@ import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import { APP_NAME } from '@/config/brand'
+import { useAssistantLauncherPrefs, type FloatingAssistantMode } from '@/composables/useAssistantLauncherPrefs'
 import { usePwa } from '@/composables/usePwa'
 import { useTheme } from '@/composables/useTheme'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
+const assistantModeExpanded = ref(false)
+const { floatingAssistantMode, floatingAssistantOption, floatingAssistantOptions, setFloatingAssistantMode } =
+  useAssistantLauncherPrefs()
+const handleAssistantModeChange = (mode: FloatingAssistantMode) => {
+  setFloatingAssistantMode(mode)
+  const target = floatingAssistantOptions.find((item) => item.value === mode)
+  if (target) ElMessage.success(`伴读悬浮球已设为「${target.label}」`)
+}
 const router = useRouter()
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '未设置昵称')
 const themeExpanded = ref(false)
