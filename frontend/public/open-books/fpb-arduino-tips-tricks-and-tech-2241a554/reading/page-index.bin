@@ -1,0 +1,569 @@
+
+1 0 obj
+<<
+  /Type /Pages
+  /Kids [ 6 0 R 8 0 R 26 0 R 29 0 R 31 0 R 33 0 R 35 0 R 37 0 R
+      39 0 R 42 0 R 45 0 R 47 0 R 49 0 R 53 0 R 59 0 R 61 0 R
+      63 0 R 65 0 R 68 0 R 70 0 R 75 0 R 79 0 R 87 0 R 90 0 R
+      93 0 R 97 0 R 99 0 R 101 0 R 104 0 R 108 0 R 114 0 R 122 0 R
+      124 0 R 126 0 R 130 0 R ]
+  /Count 35
+>>
+endobj
+3 0 obj
+<<
+  /Type /Catalog
+  /Pages 1 0 R
+  /Outlines 194 0 R
+  /Names <<
+    /Dests <<
+      /Names [ (3-3v-conversion-1049) [ 90 0 R /XYZ 62.25 773.6398
+            0 ] (alert-content-368222) [ 65 0 R /XYZ 73.5 228.34059
+            0 ] (alert-content-373147) [ 126 0 R /XYZ 73.5 685.8429
+            0 ] (arduino-hacks-1051) [ 104 0 R /XYZ 62.25 490.60478
+            0 ] (arduino-libraries-994) [ 53 0 R /XYZ 62.25 647.87417
+            0 ] (arduino-timeline-1884365) [ 26 0 R /XYZ 62.25
+            297.7646 0 ] (arduino-uno-faq-974) [ 26 0 R /XYZ 62.25
+            773.6398 0 ] (arduinoisp-1052) [ 108 0 R /XYZ 62.25
+            393.0199 0 ] (assemble-373136) [ 114 0 R /XYZ 62.25
+            484.98353 0 ] (bonus-using-with-avrdude-373157) [
+            130 0 R /XYZ 62.25 340.84324 0 ] (bootloader-1047)
+          [ 65 0 R /XYZ 62.25 271.09059 0 ] (bootloader-for-the-atmega328-368223)
+          [ 65 0 R /XYZ 62.25 164.16872 0 ] (bumpers-121809) [
+            104 0 R /XYZ 62.25 444.10478 0 ] (contents) [ 8 0 R
+            /XYZ 62.25 785.6398 0 ] (cover-content) [ 6 0 R /XYZ
+            72.637798 779.6398 0 ] (download-an-arduino-ide-with-atmega328-compatibility-121868)
+          [ 87 0 R /XYZ 62.25 409.27125 0 ] (faq-1884369) [ 31 0 R
+            /XYZ 62.25 172.01477 0 ] (faq-1884370) [ 33 0 R /XYZ
+            62.25 741.55386 0 ] (faq-1884374) [ 35 0 R /XYZ 62.25
+            731.9679 0 ] (faq-1884377) [ 37 0 R /XYZ 62.25 508.255
+            0 ] (faq-1884378) [ 37 0 R /XYZ 62.25 370.32533 0 ]
+          (faq-1884379) [ 37 0 R /XYZ 62.25 266.5675 0 ] (faq-1884380)
+          [ 37 0 R /XYZ 62.25 179.89563 0 ] (faq-1884383) [ 39 0 R
+            /XYZ 62.25 479.91908 0 ] (faq-1884384) [ 39 0 R /XYZ
+            62.25 170.05774 0 ] (faq-1884385) [ 42 0 R /XYZ 62.25
+            533.19448 0 ] (faq-1884386) [ 42 0 R /XYZ 62.25 109.88976
+            0 ] (faq-1884387) [ 45 0 R /XYZ 62.25 646.796 0 ]
+          (faq-1884388) [ 45 0 R /XYZ 62.25 543.0382 0 ] (faq-1884389)
+          [ 45 0 R /XYZ 62.25 232.97766 0 ] (faq-1884390) [ 45 0 R
+            /XYZ 62.25 129.21985 0 ] (faq-1884394) [ 47 0 R /XYZ
+            62.25 200.84876 0 ] (faq-1884395) [ 47 0 R /XYZ 62.25
+            62.005 0 ] (free-up-some-ram-121812) [ 104 0 R /XYZ
+            62.25 125.2493 0 ] (how-to-install-libraries-139679)
+          [ 63 0 R /XYZ 62.25 142.21595 0 ] (introduction-121862)
+          [ 79 0 R /XYZ 62.25 727.1398 0 ] (introduction-370829)
+          [ 90 0 R /XYZ 62.25 727.1398 0 ] (introduction-373134)
+          [ 108 0 R /XYZ 62.25 346.5199 0 ] (its-important-to-remember-139678)
+          [ 63 0 R /XYZ 62.25 258.11439 0 ] (load-the-code-373146)
+          [ 126 0 R /XYZ 62.25 774.3898 0 ] (main-content) [ 26 0 R
+            /XYZ 62.25 785.6398 0 ] (more-3-dot-3v-power-1884391)
+          [ 47 0 R /XYZ 62.25 678.13198 0 ] (need-help-installing-a-library-139667)
+          [ 53 0 R /XYZ 62.25 601.37417 0 ] (new-usb-chip-1884366)
+          [ 29 0 R /XYZ 62.25 489.76478 0 ] (no-hang-bootloader-368233)
+          [ 70 0 R /XYZ 62.25 453.81166 0 ] (no-wait-bootloader-368224)
+          [ 68 0 R /XYZ 62.25 626.4523 0 ] (parts-373135) [ 114 0 R
+            /XYZ 62.25 728.9679 0 ] (replace-the-chip-121863)
+          [ 79 0 R /XYZ 62.25 429.81166 0 ] (replace-the-regulator-370831)
+          [ 90 0 R /XYZ 62.25 182.09717 0 ] (replacing-the-fuse-370843)
+          [ 99 0 R /XYZ 62.25 189.65944 0 ] (support-forums-1053)
+          [ 130 0 R /XYZ 62.25 175.43306 0 ] (uno-r2-and-r3-1884396)
+          [ 49 0 R /XYZ 62.25 695.2179 0 ] (upgrade-1048) [ 79 0 R
+            /XYZ 62.25 773.6398 0 ] (upload-sketches-with-avrdude-368244)
+          [ 75 0 R /XYZ 62.25 557.09487 0 ] (using-libraries-139670)
+          [ 59 0 R /XYZ 62.25 560.25308 0 ] (what-is-a-library-139668)
+          [ 53 0 R /XYZ 62.25 480.9054 0 ] (whats-in-a-library-139674)
+          [ 61 0 R /XYZ 62.25 363.55155 0 ] ]
+    >>
+  >>
+>>
+endobj
+6 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 5 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+8 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 7 0 R
+  /Resources 4 0 R
+  /Annots [ 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R
+      17 0 R 18 0 R 19 0 R 20 0 R 21 0 R 22 0 R 23 0 R 24 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+26 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 25 0 R
+  /Resources 4 0 R
+  /Annots [ 27 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+29 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 28 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+31 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 30 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+33 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 32 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+35 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 34 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+37 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 36 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+39 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 38 0 R
+  /Resources 4 0 R
+  /Annots [ 40 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+42 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 41 0 R
+  /Resources 4 0 R
+  /Annots [ 43 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+45 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 44 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+47 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 46 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+49 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 48 0 R
+  /Resources 4 0 R
+  /Annots [ 50 0 R 51 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+53 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 52 0 R
+  /Resources 4 0 R
+  /Annots [ 54 0 R 55 0 R 56 0 R 57 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+59 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 58 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+61 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 60 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+63 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 62 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+65 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 64 0 R
+  /Resources 4 0 R
+  /Annots [ 66 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+68 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 67 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+70 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 69 0 R
+  /Resources 4 0 R
+  /Annots [ 71 0 R 72 0 R 73 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+75 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 74 0 R
+  /Resources 4 0 R
+  /Annots [ 76 0 R 77 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+79 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 78 0 R
+  /Resources 4 0 R
+  /Annots [ 80 0 R 81 0 R 82 0 R 83 0 R 84 0 R 85 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+87 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 86 0 R
+  /Resources 4 0 R
+  /Annots [ 88 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+90 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 89 0 R
+  /Resources 4 0 R
+  /Annots [ 91 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+93 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 92 0 R
+  /Resources 4 0 R
+  /Annots [ 94 0 R 95 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+97 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 96 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+99 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 98 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+101 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 100 0 R
+  /Resources 4 0 R
+  /Annots [ 102 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+104 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 103 0 R
+  /Resources 4 0 R
+  /Annots [ 105 0 R 106 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+108 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 107 0 R
+  /Resources 4 0 R
+  /Annots [ 109 0 R 110 0 R 111 0 R 112 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+114 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 113 0 R
+  /Resources 4 0 R
+  /Annots [ 115 0 R 116 0 R 117 0 R 118 0 R 119 0 R 120 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+122 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 121 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+124 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 123 0 R
+  /Resources 4 0 R
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+126 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 125 0 R
+  /Resources 4 0 R
+  /Annots [ 127 0 R 128 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+130 0 obj
+<<
+  /Type /Page
+  /Parent 1 0 R
+  /MediaBox [ 0 0 595.2756 841.8898 ]
+  /Contents 129 0 R
+  /Resources 4 0 R
+  /Annots [ 131 0 R ]
+  /TrimBox [ 0 0 595.2756 841.8898 ]
+  /BleedBox [ 0 0 595.2756 841.8898 ]
+>>
+endobj
+xref
+1 1
+0003778783 00000 n 
+3 1
+0003779118 00000 n 
+6 1
+0003783033 00000 n 
+8 1
+0003783234 00000 n 
+26 1
+0003783566 00000 n 
+29 1
+0003783790 00000 n 
+31 1
+0003783993 00000 n 
+33 1
+0003784196 00000 n 
+35 1
+0003784399 00000 n 
+37 1
+0003784602 00000 n 
+39 1
+0003784805 00000 n 
+42 1
+0003785029 00000 n 
+45 1
+0003785253 00000 n 
+47 1
+0003785456 00000 n 
+49 1
+0003785659 00000 n 
+53 1
+0003785890 00000 n 
+59 1
+0003786135 00000 n 
+61 1
+0003786338 00000 n 
+63 1
+0003786541 00000 n 
+65 1
+0003786744 00000 n 
+68 1
+0003786968 00000 n 
+70 1
+0003787171 00000 n 
+75 1
+0003787409 00000 n 
+79 1
+0003787640 00000 n 
+87 1
+0003787899 00000 n 
+90 1
+0003788123 00000 n 
+93 1
+0003788347 00000 n 
+97 1
+0003788578 00000 n 
+99 1
+0003788781 00000 n 
+101 1
+0003788984 00000 n 
+104 1
+0003789211 00000 n 
+108 1
+0003789446 00000 n 
+114 1
+0003789697 00000 n 
+122 1
+0003789964 00000 n 
+124 1
+0003790169 00000 n 
+126 1
+0003790374 00000 n 
+130 1
+0003790609 00000 n 
+trailer
+<<
+/Size 272
+/Root 3 0 R
+/Info 2 0 R
+/Prev 3777893
+>>
+startxref
+3790836
+%%EOF

@@ -1,8 +1,593 @@
 {
+  "/open-books/beej-c-programming/book.pdf": {
+    "length": 1451890,
+    "headHash": 2303439334,
+    "indexHash": 2983726255
+  },
+  "/open-books/beej-network-programming/book.pdf": {
+    "length": 645322,
+    "headHash": 1334425396,
+    "indexHash": 3886488821
+  },
+  "/open-books/book-of-proof-3e/book.pdf": {
+    "length": 1841432,
+    "headHash": 80793195,
+    "indexHash": 4098629426
+  },
+  "/open-books/boyd-convex-optimization/book.pdf": {
+    "length": 6881335,
+    "headHash": 1538012903,
+    "indexHash": 1533362578
+  },
+  "/open-books/clp-1-differential-calculus/book.pdf": {
+    "length": 3671038,
+    "headHash": 3107415771,
+    "indexHash": 2259894559
+  },
+  "/open-books/clp-2-integral-calculus/book.pdf": {
+    "length": 2517546,
+    "headHash": 4252768610,
+    "indexHash": 4196172013
+  },
+  "/open-books/clp-3-multivariable-calculus/book.pdf": {
+    "length": 3310254,
+    "headHash": 843767480,
+    "indexHash": 3692222305
+  },
+  "/open-books/clp-4-vector-calculus/book.pdf": {
+    "length": 2025386,
+    "headHash": 1873989012,
+    "indexHash": 1906959293
+  },
+  "/open-books/cs229-machine-learning/book.pdf": {
+    "length": 5355993,
+    "headHash": 221996092,
+    "indexHash": 3864671048
+  },
+  "/open-books/discrete-math-open-intro/book.pdf": {
+    "length": 2011484,
+    "headHash": 2420097406,
+    "indexHash": 1230994516
+  },
+  "/open-books/foundations-of-data-science/book.pdf": {
+    "length": 2493724,
+    "headHash": 1815940384,
+    "indexHash": 57413183
+  },
+  "/open-books/fpb-561a7cb0/book.pdf": {
+    "length": 410039,
+    "headHash": 2506330126,
+    "indexHash": 3087592989
+  },
+  "/open-books/fpb-a-brief-introduction-to-mach-f057156a/book.pdf": {
+    "length": 2234389,
+    "headHash": 3641599137,
+    "indexHash": 3672105197
+  },
+  "/open-books/fpb-a-computational-logic-1979-80737eb1/book.pdf": {
+    "length": 1021678,
+    "headHash": 782939515,
+    "indexHash": 3563140774
+  },
+  "/open-books/fpb-a-first-course-in-complex-an-a49b7f9e/book.pdf": {
+    "length": 1857395,
+    "headHash": 207900712,
+    "indexHash": 2427658813
+  },
+  "/open-books/fpb-a-practical-introduction-to--3ade4f29/book.pdf": {
+    "length": 2095941,
+    "headHash": 1969825762,
+    "indexHash": 2780003039
+  },
+  "/open-books/fpb-a-short-introduction-to-oper-4d366076/book.pdf": {
+    "length": 1097079,
+    "headHash": 2348240119,
+    "indexHash": 3333316936
+  },
+  "/open-books/fpb-advanced-linux-the-linux-she-108ddbf3/book.pdf": {
+    "length": 1021075,
+    "headHash": 111139878,
+    "indexHash": 250382544
+  },
+  "/open-books/fpb-aibook-a-human-survival-guid-0cd9da2e/book.pdf": {
+    "length": 4689616,
+    "headHash": 2797582415,
+    "indexHash": 3309169731
+  },
+  "/open-books/fpb-aipython-python-code-for-und-289c0830/book.pdf": {
+    "length": 2788307,
+    "headHash": 1919041497,
+    "indexHash": 2437724528
+  },
+  "/open-books/fpb-algorithms-and-complexity-2990c423/book.pdf": {
+    "length": 858543,
+    "headHash": 203125173,
+    "indexHash": 3561304669
+  },
+  "/open-books/fpb-algorithms-and-data-structur-27cbe145/book.pdf": {
+    "length": 5467799,
+    "headHash": 2334980881,
+    "indexHash": 96431328
+  },
+  "/open-books/fpb-algorithms-and-data-structur-500b152d/book.pdf": {
+    "length": 2409417,
+    "headHash": 4257797825,
+    "indexHash": 2750471225
+  },
+  "/open-books/fpb-algorithms-for-reinforcement-5510a5f5/book.pdf": {
+    "length": 1623436,
+    "headHash": 2479286955,
+    "indexHash": 603059910
+  },
+  "/open-books/fpb-an-introduction-to-the-usa-c-2d3fe7b8/book.pdf": {
+    "length": 895235,
+    "headHash": 246914062,
+    "indexHash": 3203676802
+  },
+  "/open-books/fpb-an-introduction-to-the-usa-c-63bfebbc/book.pdf": {
+    "length": 935706,
+    "headHash": 3816900351,
+    "indexHash": 3957364389
+  },
+  "/open-books/fpb-ansi-common-lisp-standard-dr-3db87b6f/book.pdf": {
+    "length": 3232461,
+    "headHash": 1595094417,
+    "indexHash": 839157674
+  },
+  "/open-books/fpb-arduino-tips-tricks-and-tech-2241a554/book.pdf": {
+    "length": 3778782,
+    "headHash": 1836536697,
+    "indexHash": 3370178251
+  },
+  "/open-books/fpb-assemblers-and-loaders-1993-57867f14/book.pdf": {
+    "length": 1562198,
+    "headHash": 456417301,
+    "indexHash": 3915620149
+  },
+  "/open-books/fpb-barcode-overview-e47abcc0/book.pdf": {
+    "length": 2071439,
+    "headHash": 132729340,
+    "indexHash": 219063506
+  },
+  "/open-books/fpb-beanshell-simple-java-script-077e08af/book.pdf": {
+    "length": 502481,
+    "headHash": 3913186826,
+    "indexHash": 763788468
+  },
+  "/open-books/fpb-book-of-proof-f95d990a/book.pdf": {
+    "length": 1841432,
+    "headHash": 80793195,
+    "indexHash": 4098629426
+  },
+  "/open-books/fpb-c-programming-yellow-book-a7e0ee5f/book.pdf": {
+    "length": 1885825,
+    "headHash": 604705414,
+    "indexHash": 3830895475
+  },
+  "/open-books/fpb-clever-algorithms-nature-ins-9bf940f7/book.pdf": {
+    "length": 1888511,
+    "headHash": 2610278606,
+    "indexHash": 143319009
+  },
+  "/open-books/fpb-code-simplicity-the-fundamen-7e7dfe3f/book.pdf": {
+    "length": 658981,
+    "headHash": 4179387977,
+    "indexHash": 3933284882
+  },
+  "/open-books/fpb-compiling-scala-for-the-java-32915a14/book.pdf": {
+    "length": 584138,
+    "headHash": 627671518,
+    "indexHash": 138962694
+  },
+  "/open-books/fpb-computer-science-ii-c96de68f/book.pdf": {
+    "length": 1092268,
+    "headHash": 1233391486,
+    "indexHash": 4096888632
+  },
+  "/open-books/fpb-cuda-c-best-practices-guide-d8af1ff7/book.pdf": {
+    "length": 2337407,
+    "headHash": 2805193063,
+    "indexHash": 1938604227
+  },
+  "/open-books/fpb-data-structures-and-algorith-79108d98/book.pdf": {
+    "length": 3625787,
+    "headHash": 1841135001,
+    "indexHash": 820742267
+  },
+  "/open-books/fpb-database-explorations-7f83e306/book.pdf": {
+    "length": 3271625,
+    "headHash": 251912283,
+    "indexHash": 1590117193
+  },
+  "/open-books/fpb-databases-types-and-the-rela-4bf87a16/book.pdf": {
+    "length": 3588547,
+    "headHash": 4022896086,
+    "indexHash": 1566930282
+  },
+  "/open-books/fpb-designing-event-driven-syste-6a40acb8/book.pdf": {
+    "length": 6010418,
+    "headHash": 1093765985,
+    "indexHash": 109150977
+  },
+  "/open-books/fpb-designing-virtual-worlds-7f39d5c7/book.pdf": {
+    "length": 5205807,
+    "headHash": 1275664560,
+    "indexHash": 96010653
+  },
+  "/open-books/fpb-developing-time-oriented-dat-b01add61/book.pdf": {
+    "length": 5003142,
+    "headHash": 3633816898,
+    "indexHash": 3041825644
+  },
+  "/open-books/fpb-django-official-documentatio-a8ad4e1f/book.pdf": {
+    "length": 5102009,
+    "headHash": 2677272828,
+    "indexHash": 3928555662
+  },
+  "/open-books/fpb-django-rest-framework-a8fc2097/book.pdf": {
+    "length": 980093,
+    "headHash": 116455538,
+    "indexHash": 3649589928
+  },
+  "/open-books/fpb-foundations-of-constructive--507c66d7/book.pdf": {
+    "length": 4459623,
+    "headHash": 2316370246,
+    "indexHash": 731060518
+  },
+  "/open-books/fpb-foundations-of-data-science-3bd8f817/book.pdf": {
+    "length": 2493724,
+    "headHash": 1815940384,
+    "indexHash": 57413183
+  },
+  "/open-books/fpb-gnu-cobol-programmers-guide-9be3eb3e/book.pdf": {
+    "length": 1770691,
+    "headHash": 1475021423,
+    "indexHash": 3118862918
+  },
+  "/open-books/fpb-graphql-or-bust-522c7e4d/book.pdf": {
+    "length": 2591432,
+    "headHash": 2429316566,
+    "indexHash": 457190749
+  },
+  "/open-books/fpb-internet-advertising-an-inte-bf34a00d/book.pdf": {
+    "length": 1717115,
+    "headHash": 1196682475,
+    "indexHash": 2831436028
+  },
+  "/open-books/fpb-introduction-to-linux-a-hand-66493282/book.pdf": {
+    "length": 1600364,
+    "headHash": 3010674720,
+    "indexHash": 3561198351
+  },
+  "/open-books/fpb-introduction-to-networking-997c25c9/book.pdf": {
+    "length": 2050808,
+    "headHash": 913881903,
+    "indexHash": 1241660908
+  },
+  "/open-books/fpb-introduction-to-probability-94d9b1c0/book.pdf": {
+    "length": 2993135,
+    "headHash": 533301792,
+    "indexHash": 2831849314
+  },
+  "/open-books/fpb-introduction-to-python-for-e-afd1effd/book.pdf": {
+    "length": 4300284,
+    "headHash": 3679758198,
+    "indexHash": 2030370099
+  },
+  "/open-books/fpb-introduction-to-quantum-info-364281c3/book.pdf": {
+    "length": 702355,
+    "headHash": 223837435,
+    "indexHash": 2171377239
+  },
+  "/open-books/fpb-intrusion-detection-systems--0314f0ea/book.pdf": {
+    "length": 2651136,
+    "headHash": 2487487714,
+    "indexHash": 3134657405
+  },
+  "/open-books/fpb-kubernetes-deployment-securi-af6e06ba/book.pdf": {
+    "length": 1680959,
+    "headHash": 2589826437,
+    "indexHash": 3216980216
+  },
+  "/open-books/fpb-layman-s-guide-to-powershell-8e171b81/book.pdf": {
+    "length": 1803394,
+    "headHash": 2370921500,
+    "indexHash": 2537825572
+  },
+  "/open-books/fpb-learn-arduino-cd40abf4/book.pdf": {
+    "length": 2575288,
+    "headHash": 1432829915,
+    "indexHash": 874374748
+  },
+  "/open-books/fpb-learn-programming-with-ocaml-6d20fc3e/book.pdf": {
+    "length": 1987311,
+    "headHash": 3978275983,
+    "indexHash": 2505816148
+  },
+  "/open-books/fpb-learning-algorithm-7f58892d/book.pdf": {
+    "length": 3791552,
+    "headHash": 724228982,
+    "indexHash": 702379494
+  },
+  "/open-books/fpb-learning-coldfusion-bd41cd8d/book.pdf": {
+    "length": 1043742,
+    "headHash": 762687138,
+    "indexHash": 1784988804
+  },
+  "/open-books/fpb-learning-dart-1b9417b2/book.pdf": {
+    "length": 998499,
+    "headHash": 1470422695,
+    "indexHash": 327153999
+  },
+  "/open-books/fpb-learning-gnu-c-f63178f2/book.pdf": {
+    "length": 352355,
+    "headHash": 766164626,
+    "indexHash": 3901842598
+  },
+  "/open-books/fpb-learning-jenkins-be6259eb/book.pdf": {
+    "length": 1610503,
+    "headHash": 209823439,
+    "indexHash": 3437216030
+  },
+  "/open-books/fpb-learning-kotlin-7fce672c/book.pdf": {
+    "length": 1326242,
+    "headHash": 3604056254,
+    "indexHash": 1994830494
+  },
+  "/open-books/fpb-learning-laravel-1e43ce2b/book.pdf": {
+    "length": 1651818,
+    "headHash": 2714060676,
+    "indexHash": 462795327
+  },
+  "/open-books/fpb-learning-lua-ebook-d27f764a/book.pdf": {
+    "length": 1170908,
+    "headHash": 291842141,
+    "indexHash": 378521853
+  },
+  "/open-books/fpb-learning-microsoft-sql-serve-2128b1ba/book.pdf": {
+    "length": 2636379,
+    "headHash": 4146183513,
+    "indexHash": 997230054
+  },
+  "/open-books/fpb-learning-mongodb-a64f0b00/book.pdf": {
+    "length": 1258569,
+    "headHash": 3052605651,
+    "indexHash": 2112539304
+  },
+  "/open-books/fpb-learning-mysql-c5e6ad8b/book.pdf": {
+    "length": 2185288,
+    "headHash": 2244746404,
+    "indexHash": 2076543392
+  },
+  "/open-books/fpb-learning-rust-ebook-14278dcd/book.pdf": {
+    "length": 1528865,
+    "headHash": 308676932,
+    "indexHash": 2965686209
+  },
+  "/open-books/fpb-learning-sass-7bff46d1/book.pdf": {
+    "length": 1032884,
+    "headHash": 1600201719,
+    "indexHash": 602440140
+  },
+  "/open-books/fpb-learning-sql-f1c701d9/book.pdf": {
+    "length": 2054614,
+    "headHash": 2238602335,
+    "indexHash": 197244647
+  },
+  "/open-books/fpb-learning-the-elixir-language-ae8af6a1/book.pdf": {
+    "length": 1227856,
+    "headHash": 3928197511,
+    "indexHash": 3819199051
+  },
+  "/open-books/fpb-learning-vue-js-e21e301f/book.pdf": {
+    "length": 1210084,
+    "headHash": 520797569,
+    "indexHash": 3462974863
+  },
+  "/open-books/fpb-let-s-build-a-compiler-ff1a0187/book.pdf": {
+    "length": 1172324,
+    "headHash": 2856264338,
+    "indexHash": 421744457
+  },
+  "/open-books/fpb-lies-damned-lies-or-statisti-ecb3a00e/book.pdf": {
+    "length": 1859205,
+    "headHash": 1911769051,
+    "indexHash": 3148129649
+  },
+  "/open-books/fpb-linear-algebra-201e3b44/book.pdf": {
+    "length": 5895711,
+    "headHash": 3665950713,
+    "indexHash": 1535567322
+  },
+  "/open-books/fpb-linux-administration-ii-linu-d8361dfe/book.pdf": {
+    "length": 1280143,
+    "headHash": 796910622,
+    "indexHash": 1088209887
+  },
+  "/open-books/fpb-linux-networking-324da9a3/book.pdf": {
+    "length": 6095941,
+    "headHash": 522349196,
+    "indexHash": 1773229870
+  },
+  "/open-books/fpb-linux-security-36c66d08/book.pdf": {
+    "length": 1268014,
+    "headHash": 1309264789,
+    "indexHash": 3331359194
+  },
+  "/open-books/fpb-linux-servers-2a854e7f/book.pdf": {
+    "length": 6174258,
+    "headHash": 2775143216,
+    "indexHash": 4192107714
+  },
+  "/open-books/fpb-linux-system-administration-4f38b16e/book.pdf": {
+    "length": 3225107,
+    "headHash": 2643264395,
+    "indexHash": 2852734657
+  },
+  "/open-books/fpb-mastering-generative-ai-and--776c6f66/book.pdf": {
+    "length": 1795590,
+    "headHash": 83728389,
+    "indexHash": 773271485
+  },
+  "/open-books/fpb-mathematics-for-machine-lear-28cb9263/book.pdf": {
+    "length": 711243,
+    "headHash": 2596667218,
+    "indexHash": 189695130
+  },
+  "/open-books/fpb-mature-optimization-935c932e/book.pdf": {
+    "length": 1759700,
+    "headHash": 3432434874,
+    "indexHash": 2707292045
+  },
+  "/open-books/fpb-microsoft-technologies-3-dev-04dfa129/book.pdf": {
+    "length": 2783896,
+    "headHash": 3565542051,
+    "indexHash": 4282389824
+  },
+  "/open-books/fpb-modern-c-tutorial-c-11-14-17-3c176254/book.pdf": {
+    "length": 1944341,
+    "headHash": 2282234089,
+    "indexHash": 1523776808
+  },
+  "/open-books/fpb-object-oriented-programming--61f1304c/book.pdf": {
+    "length": 2684141,
+    "headHash": 1110296560,
+    "indexHash": 4023260300
+  },
+  "/open-books/fpb-program-proof-3ee40b4d/book.pdf": {
+    "length": 2806510,
+    "headHash": 2788846446,
+    "indexHash": 793497645
+  },
+  "/open-books/fpb-programming-from-the-ground--8d70bf11/book.pdf": {
+    "length": 1383853,
+    "headHash": 2867395757,
+    "indexHash": 3302694095
+  },
+  "/open-books/fpb-programming-languages-applic-63b5787d/book.pdf": {
+    "length": 4918908,
+    "headHash": 1692945426,
+    "indexHash": 2311556866
+  },
+  "/open-books/fpb-python-programming-exercises-2449b4d2/book.pdf": {
+    "length": 1580443,
+    "headHash": 1432278873,
+    "indexHash": 2726563864
+  },
+  "/open-books/fpb-raku-one-liners-c73c3460/book.pdf": {
+    "length": 797466,
+    "headHash": 3930688126,
+    "indexHash": 1142919302
+  },
+  "/open-books/fpb-scala-by-example-bcf7e7a1/book.pdf": {
+    "length": 886530,
+    "headHash": 3045747410,
+    "indexHash": 130665984
+  },
+  "/open-books/fpb-seven-sketches-in-compositio-22346443/book.pdf": {
+    "length": 3032448,
+    "headHash": 3066000846,
+    "indexHash": 4156363728
+  },
+  "/open-books/fpb-sml-document-35a01e0f/book.pdf": {
+    "length": 576960,
+    "headHash": 1909581955,
+    "indexHash": 3053795128
+  },
+  "/open-books/fpb-software-technical-writing-a-583819b0/book.pdf": {
+    "length": 4180912,
+    "headHash": 3846596845,
+    "indexHash": 2943243464
+  },
+  "/open-books/fpb-start-programming-using-obje-8730ed2e/book.pdf": {
+    "length": 886470,
+    "headHash": 1739163931,
+    "indexHash": 473848025
+  },
+  "/open-books/fpb-subversion-version-control-0e3ac669/book.pdf": {
+    "length": 2965193,
+    "headHash": 2502747054,
+    "indexHash": 1707014901
+  },
+  "/open-books/fpb-the-basics-of-c-programming-5a5af62b/book.pdf": {
+    "length": 526826,
+    "headHash": 1015740576,
+    "indexHash": 2687664433
+  },
+  "/open-books/fpb-the-code-challenge-book-1139d20a/book.pdf": {
+    "length": 2945307,
+    "headHash": 1272065764,
+    "indexHash": 3157342643
+  },
+  "/open-books/fpb-the-haskell-road-to-logic-ma-361cba0d/book.pdf": {
+    "length": 1472840,
+    "headHash": 3075844283,
+    "indexHash": 3341706993
+  },
+  "/open-books/fpb-the-little-asp-net-core-book-1e9693d5/book.pdf": {
+    "length": 807858,
+    "headHash": 3652031312,
+    "indexHash": 1050569391
+  },
+  "/open-books/fpb-the-not-so-short-introductio-73ea898a/book.pdf": {
+    "length": 2262188,
+    "headHash": 457880546,
+    "indexHash": 1205624745
+  },
+  "/open-books/fpb-the-open-logic-text-b3262330/book.pdf": {
+    "length": 4382978,
+    "headHash": 1827452970,
+    "indexHash": 2621257619
+  },
+  "/open-books/fpb-think-raku-19f0e6b2/book.pdf": {
+    "length": 2276513,
+    "headHash": 269787002,
+    "indexHash": 3950559212
+  },
+  "/open-books/fpb-yaml-tutorial-566b4fb0/book.pdf": {
+    "length": 1052146,
+    "headHash": 1546323733,
+    "indexHash": 4047692379
+  },
+  "/open-books/fpb-yet-another-introductory-num-aa67b8cc/book.pdf": {
+    "length": 881013,
+    "headHash": 4192998455,
+    "indexHash": 3369786294
+  },
+  "/open-books/fpb-yii-2-0-82534011/book.pdf": {
+    "length": 4859433,
+    "headHash": 3454463326,
+    "indexHash": 4140793976
+  },
   "/open-books/hello-algo-zh-complete/book.pdf": {
     "length": 16176086,
     "headHash": 2894768238,
     "indexHash": 45935209
+  },
+  "/open-books/interactive-linear-algebra/book.pdf": {
+    "length": 4515699,
+    "headHash": 2609269786,
+    "indexHash": 1765393362
+  },
+  "/open-books/ipsur-probability-statistics-r/book.pdf": {
+    "length": 1854755,
+    "headHash": 4140493059,
+    "indexHash": 2277588869
+  },
+  "/open-books/linear-book/book.pdf": {
+    "length": 7626685,
+    "headHash": 2157838158,
+    "indexHash": 1062903683
+  },
+  "/open-books/notes-on-diffy-qs/book.pdf": {
+    "length": 4104777,
+    "headHash": 3835680791,
+    "indexHash": 167979625
+  },
+  "/open-books/open-data-structures-cpp/book.pdf": {
+    "length": 1519810,
+    "headHash": 3626554190,
+    "indexHash": 1485736358
   },
   "/open-books/openstax-economics-3e/book.pdf": {
     "length": 49444584,
@@ -19,6 +604,406 @@
     "headHash": 1921102044,
     "indexHash": 163595711
   },
+  "/open-books/otl-a-cool-brisk-walk-through-di-c62ed286/book.pdf": {
+    "length": 1753103,
+    "headHash": 614002649,
+    "indexHash": 283400922
+  },
+  "/open-books/otl-a-guide-to-matlab-for-me-160-f718b122/book.pdf": {
+    "length": 2614806,
+    "headHash": 3586446220,
+    "indexHash": 1308516143
+  },
+  "/open-books/otl-a-people-s-history-of-struct-c77f5199/book.pdf": {
+    "length": 1850539,
+    "headHash": 2144809570,
+    "indexHash": 3980706837
+  },
+  "/open-books/otl-a-primer-of-real-analysis-f4df6862/book.pdf": {
+    "length": 2661083,
+    "headHash": 955904434,
+    "indexHash": 3124391336
+  },
+  "/open-books/otl-advanced-community-college-e-87f37988/book.pdf": {
+    "length": 2851889,
+    "headHash": 3080283084,
+    "indexHash": 2593762799
+  },
+  "/open-books/otl-an-introduction-to-formal-lo-8f576b5e/book.pdf": {
+    "length": 638146,
+    "headHash": 1109856785,
+    "indexHash": 841912914
+  },
+  "/open-books/otl-an-introduction-to-philosoph-6b1ac64a/book.pdf": {
+    "length": 1048479,
+    "headHash": 3541574972,
+    "indexHash": 352458823
+  },
+  "/open-books/otl-an-intuitive-interactive-int-45f29193/book.pdf": {
+    "length": 2734947,
+    "headHash": 3957530735,
+    "indexHash": 2362255522
+  },
+  "/open-books/otl-beyond-race-cultural-influen-e5c6ba93/book.pdf": {
+    "length": 2691507,
+    "headHash": 294678702,
+    "indexHash": 3865660288
+  },
+  "/open-books/otl-business-law-ethics-and-sust-c7022771/book.pdf": {
+    "length": 6859449,
+    "headHash": 1749145886,
+    "indexHash": 675723038
+  },
+  "/open-books/otl-cases-on-social-issues-for-c-aea3c2bd/book.pdf": {
+    "length": 3441999,
+    "headHash": 4257780206,
+    "indexHash": 2830271626
+  },
+  "/open-books/otl-college-trigonometry-2b8c2762/book.pdf": {
+    "length": 5095810,
+    "headHash": 1282664281,
+    "indexHash": 301832539
+  },
+  "/open-books/otl-combinatorics-a6c8e34e/book.pdf": {
+    "length": 1551941,
+    "headHash": 3810229968,
+    "indexHash": 1303617574
+  },
+  "/open-books/otl-common-client-issues-in-coun-2cb65036/book.pdf": {
+    "length": 1805755,
+    "headHash": 118402245,
+    "indexHash": 2812714927
+  },
+  "/open-books/otl-communication-for-college-ca-b00aa036/book.pdf": {
+    "length": 2686022,
+    "headHash": 2439272255,
+    "indexHash": 1819654534
+  },
+  "/open-books/otl-computer-systems-security-pl-f660bc5b/book.pdf": {
+    "length": 3801363,
+    "headHash": 2606859104,
+    "indexHash": 4076838581
+  },
+  "/open-books/otl-conversaciones-corrientes-te-dafa967d/book.pdf": {
+    "length": 3585986,
+    "headHash": 2701862360,
+    "indexHash": 3001339014
+  },
+  "/open-books/otl-culturally-responsive-comput-9bd4fddf/book.pdf": {
+    "length": 3382605,
+    "headHash": 2119037488,
+    "indexHash": 1781109595
+  },
+  "/open-books/otl-data-analysis-in-the-psychol-1dd9eb8c/book.pdf": {
+    "length": 2663697,
+    "headHash": 2710527669,
+    "indexHash": 2575574232
+  },
+  "/open-books/otl-developing-new-products-and--338efdaf/book.pdf": {
+    "length": 4173620,
+    "headHash": 2563679631,
+    "indexHash": 3285168397
+  },
+  "/open-books/otl-direct-energy-599418b0/book.pdf": {
+    "length": 5670620,
+    "headHash": 4135083905,
+    "indexHash": 548706393
+  },
+  "/open-books/otl-educational-psychology-991f8606/book.pdf": {
+    "length": 2915354,
+    "headHash": 1166295699,
+    "indexHash": 1280888506
+  },
+  "/open-books/otl-enhancing-inclusion-diversit-151ad7b6/book.pdf": {
+    "length": 2539468,
+    "headHash": 1016410986,
+    "indexHash": 1559689028
+  },
+  "/open-books/otl-euclidean-plane-and-its-rela-a588346d/book.pdf": {
+    "length": 2489617,
+    "headHash": 3843993909,
+    "indexHash": 763925889
+  },
+  "/open-books/otl-fundamentals-of-electrical-e-2edf492e/book.pdf": {
+    "length": 3540677,
+    "headHash": 2802008862,
+    "indexHash": 898400507
+  },
+  "/open-books/otl-general-biology-5f3a531d/book.pdf": {
+    "length": 6654253,
+    "headHash": 727387157,
+    "indexHash": 1368564176
+  },
+  "/open-books/otl-how-to-think-like-a-computer-75ab4715/book.pdf": {
+    "length": 1024265,
+    "headHash": 1579554348,
+    "indexHash": 1537435829
+  },
+  "/open-books/otl-human-geography-fb1c95d4/book.pdf": {
+    "length": 5299260,
+    "headHash": 3410217540,
+    "indexHash": 1336095786
+  },
+  "/open-books/otl-introduction-to-financial-ac-c4e73298/book.pdf": {
+    "length": 5780045,
+    "headHash": 1151103997,
+    "indexHash": 48232704
+  },
+  "/open-books/otl-introduction-to-game-theory--35c82a90/book.pdf": {
+    "length": 586344,
+    "headHash": 3415961592,
+    "indexHash": 19712460
+  },
+  "/open-books/otl-introduction-to-the-nonprofi-472dfd4d/book.pdf": {
+    "length": 8887879,
+    "headHash": 1605545138,
+    "indexHash": 431761704
+  },
+  "/open-books/otl-java-java-java-object-orient-df1dc511/book.pdf": {
+    "length": 5885059,
+    "headHash": 1005723754,
+    "indexHash": 4034361682
+  },
+  "/open-books/otl-java-with-bluej-87fae898/book.pdf": {
+    "length": 3932609,
+    "headHash": 3252658296,
+    "indexHash": 1112894060
+  },
+  "/open-books/otl-java-with-bluej-part-2-b1229e5b/book.pdf": {
+    "length": 2312838,
+    "headHash": 1515434920,
+    "indexHash": 999917818
+  },
+  "/open-books/otl-knowledge-for-humans-65d0b776/book.pdf": {
+    "length": 3557377,
+    "headHash": 2853810767,
+    "indexHash": 407436016
+  },
+  "/open-books/otl-leading-change-in-health-sys-cfacbe67/book.pdf": {
+    "length": 1951821,
+    "headHash": 4248897185,
+    "indexHash": 4186530329
+  },
+  "/open-books/otl-learning-from-arguments-an-i-e273a907/book.pdf": {
+    "length": 2203838,
+    "headHash": 2837835807,
+    "indexHash": 773915983
+  },
+  "/open-books/otl-learning-statistics-with-r-a-c7cabfd5/book.pdf": {
+    "length": 3826416,
+    "headHash": 2428471931,
+    "indexHash": 2953084361
+  },
+  "/open-books/otl-making-games-with-python-pyg-2db42e19/book.pdf": {
+    "length": 4563284,
+    "headHash": 1200494129,
+    "indexHash": 1951108079
+  },
+  "/open-books/otl-math-in-society-8159777c/book.pdf": {
+    "length": 8696290,
+    "headHash": 829865835,
+    "indexHash": 1841438341
+  },
+  "/open-books/otl-methods-of-teaching-early-li-1e7be80c/book.pdf": {
+    "length": 6748421,
+    "headHash": 2921072237,
+    "indexHash": 2575170659
+  },
+  "/open-books/otl-music-fundamentals-2-rhythm--76d7ec8f/book.pdf": {
+    "length": 880718,
+    "headHash": 2870823420,
+    "indexHash": 3712285692
+  },
+  "/open-books/otl-object-oriented-reengineerin-c499b7c2/book.pdf": {
+    "length": 2808177,
+    "headHash": 915617010,
+    "indexHash": 1154736929
+  },
+  "/open-books/otl-oral-communication-for-non-n-85bf1c92/book.pdf": {
+    "length": 1182339,
+    "headHash": 3383839406,
+    "indexHash": 916532035
+  },
+  "/open-books/otl-people-learning-and-developm-30f91824/book.pdf": {
+    "length": 3671353,
+    "headHash": 1462034875,
+    "indexHash": 3959109782
+  },
+  "/open-books/otl-philosophical-ethics-fa575ca5/book.pdf": {
+    "length": 3059531,
+    "headHash": 3524185459,
+    "indexHash": 2416694100
+  },
+  "/open-books/otl-plan-para-el-xito-en-la-univ-af1e38a0/book.pdf": {
+    "length": 3103004,
+    "headHash": 226585807,
+    "indexHash": 784112763
+  },
+  "/open-books/otl-practicing-and-presenting-so-f44ca6a6/book.pdf": {
+    "length": 1707801,
+    "headHash": 956103750,
+    "indexHash": 2992816641
+  },
+  "/open-books/otl-producing-open-source-softwa-f97803b1/book.pdf": {
+    "length": 1171593,
+    "headHash": 4247187526,
+    "indexHash": 184792861
+  },
+  "/open-books/otl-programming-languages-applic-c8e875bb/book.pdf": {
+    "length": 743363,
+    "headHash": 296402488,
+    "indexHash": 3160945457
+  },
+  "/open-books/otl-proofs-and-concepts-the-fund-2100b60b/book.pdf": {
+    "length": 1009863,
+    "headHash": 3772985675,
+    "indexHash": 3695818513
+  },
+  "/open-books/otl-public-speaking-as-performan-93415924/book.pdf": {
+    "length": 1243174,
+    "headHash": 1505338533,
+    "indexHash": 3227801334
+  },
+  "/open-books/otl-reflective-practice-in-early-1970aaf3/book.pdf": {
+    "length": 1124571,
+    "headHash": 234131427,
+    "indexHash": 3261982929
+  },
+  "/open-books/otl-rhetoric-matters-a-guide-to--a7173f8a/book.pdf": {
+    "length": 3492708,
+    "headHash": 1867535550,
+    "indexHash": 4092602199
+  },
+  "/open-books/otl-six-steps-to-job-search-succ-6f6e3ad2/book.pdf": {
+    "length": 5313083,
+    "headHash": 2379041071,
+    "indexHash": 2507174892
+  },
+  "/open-books/otl-statistical-inference-for-ev-45e8158f/book.pdf": {
+    "length": 6517420,
+    "headHash": 2622511504,
+    "indexHash": 2375028107
+  },
+  "/open-books/otl-supporting-english-language--f84b95c6/book.pdf": {
+    "length": 1514790,
+    "headHash": 2494608365,
+    "indexHash": 4032993413
+  },
+  "/open-books/otl-supporting-secondary-teacher-cf9ee211/book.pdf": {
+    "length": 5088057,
+    "headHash": 3362572788,
+    "indexHash": 1030367578
+  },
+  "/open-books/otl-symbiotic-posthumanist-ecolo-0f8bdc55/book.pdf": {
+    "length": 3490273,
+    "headHash": 4140779620,
+    "indexHash": 1070317663
+  },
+  "/open-books/otl-technology-in-schools-408421f2/book.pdf": {
+    "length": 951061,
+    "headHash": 4148716017,
+    "indexHash": 2943447587
+  },
+  "/open-books/otl-the-american-journalism-hand-b52d4863/book.pdf": {
+    "length": 1173321,
+    "headHash": 2598310709,
+    "indexHash": 2593536834
+  },
+  "/open-books/otl-the-art-of-polynomial-interp-f74ba7f8/book.pdf": {
+    "length": 2128618,
+    "headHash": 545377644,
+    "indexHash": 2111599661
+  },
+  "/open-books/otl-the-asynchronous-cookbook-dd692300/book.pdf": {
+    "length": 808816,
+    "headHash": 2261212486,
+    "indexHash": 137804002
+  },
+  "/open-books/otl-the-bible-and-music-79012370/book.pdf": {
+    "length": 2022397,
+    "headHash": 1483787727,
+    "indexHash": 1147760393
+  },
+  "/open-books/otl-the-international-journalism-a8c131b2/book.pdf": {
+    "length": 947673,
+    "headHash": 1592301992,
+    "indexHash": 2783005067
+  },
+  "/open-books/otl-think-bayes-bayesian-statist-bd2a4f7f/book.pdf": {
+    "length": 2546224,
+    "headHash": 3074208422,
+    "indexHash": 2274884305
+  },
+  "/open-books/otl-whitman-calculus-78f05b1d/book.pdf": {
+    "length": 2398631,
+    "headHash": 1461654872,
+    "indexHash": 1758485242
+  },
+  "/open-books/otl-writing-as-inquiry-a-guide-t-68602941/book.pdf": {
+    "length": 4615060,
+    "headHash": 3030692753,
+    "indexHash": 1748360814
+  },
+  "/open-books/otl-writing-rhetorically-framing-c3fad334/book.pdf": {
+    "length": 1114632,
+    "headHash": 2191031598,
+    "indexHash": 995943613
+  },
+  "/open-books/otl-yet-another-introductory-num-cc4ddf03/book.pdf": {
+    "length": 881013,
+    "headHash": 4192998455,
+    "indexHash": 3369786294
+  },
+  "/open-books/probability-grinstead-snell/book.pdf": {
+    "length": 2993135,
+    "headHash": 533301792,
+    "indexHash": 2831849314
+  },
+  "/open-books/sutton-barto-rl-2e/book.pdf": {
+    "length": 4156279,
+    "headHash": 1150514500,
+    "indexHash": 2641517695
+  },
+  "/open-books/think-complexity-2e/book.pdf": {
+    "length": 6363424,
+    "headHash": 3319949652,
+    "indexHash": 3700665069
+  },
+  "/open-books/think-cpp-downey/book.pdf": {
+    "length": 832359,
+    "headHash": 601038730,
+    "indexHash": 3884950126
+  },
+  "/open-books/think-data-structures/book.pdf": {
+    "length": 938479,
+    "headHash": 4127155963,
+    "indexHash": 137562742
+  },
+  "/open-books/think-dsp/book.pdf": {
+    "length": 4276930,
+    "headHash": 4268421170,
+    "indexHash": 2525508846
+  },
+  "/open-books/think-java-2e/book.pdf": {
+    "length": 1957655,
+    "headHash": 1967129579,
+    "indexHash": 745061176
+  },
+  "/open-books/think-os/book.pdf": {
+    "length": 368105,
+    "headHash": 2159306877,
+    "indexHash": 2361295255
+  },
+  "/open-books/thinkpython2-cn/book.pdf": {
+    "length": 1281880,
+    "headHash": 3357886210,
+    "indexHash": 2943995208
+  },
+  "/open-books/thinkstats2/book.pdf": {
+    "length": 2088824,
+    "headHash": 3989119099,
+    "indexHash": 2576198000
+  },
   "/open-books/university-physics-volume-1/book.pdf": {
     "length": 81497906,
     "headHash": 3794032049,
@@ -33,5 +1018,10 @@
     "length": 53457236,
     "headHash": 717668525,
     "indexHash": 3607174529
+  },
+  "/open-books/xv6-riscv-os/book.pdf": {
+    "length": 769315,
+    "headHash": 987916139,
+    "indexHash": 173669565
   }
 }
