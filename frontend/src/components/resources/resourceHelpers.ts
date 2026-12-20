@@ -1,6 +1,15 @@
-import type { ResourceKind, ResourceStatus, ResourceVO } from '@/api/modules/resource'
+import type { ResourceKind, ResourceSortBy, ResourceStatus, ResourceVO } from '@/api/modules/resource'
 
 export type ResourceTab = 'featured' | 'bookmarks' | 'admin'
+
+export const RESOURCE_SORT_OPTIONS: { value: ResourceSortBy; label: string }[] = [
+  { value: 'DEFAULT', label: '综合推荐' },
+  { value: 'VIEWS', label: '最多浏览' },
+  { value: 'BOOKMARKS', label: '最多收藏' },
+  { value: 'LATEST', label: '最新上架' }
+]
+
+export const RESOURCE_HOT_SUBJECT_COUNT = 10
 
 export interface MutationOverride<T> {
   value: T

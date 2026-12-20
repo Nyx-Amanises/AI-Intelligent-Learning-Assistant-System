@@ -17,6 +17,8 @@ public class ResourcePageQuery {
     private String resourceKind;
     @Pattern(regexp = "OPEN_RESOURCE|CATALOG_ONLY", message = "资源访问方式不正确")
     private String accessMode;
+    @Pattern(regexp = "DEFAULT|VIEWS|BOOKMARKS|LATEST", message = "排序方式不正确")
+    private String sortBy;
     @NotNull
     private Boolean bookmarkedOnly = false;
     @NotNull

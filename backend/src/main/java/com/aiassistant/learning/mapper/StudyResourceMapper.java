@@ -40,17 +40,29 @@ public interface StudyResourceMapper {
 
     @Select("<script>" + COLUMNS + FILTERS + """
              ORDER BY <choose><when test="admin">r.id DESC</when>
+               <when test="sortBy == 'VIEWS'">COALESCE(r.view_count, 0) DESC, r.id DESC</when>
+               <when test="sortBy == 'BOOKMARKS'">
+                 (SELECT COUNT(*) FROM study_resource_user u2 WHERE u2.resource_id = r.id AND u2.bookmarked = TRUE) DESC,
+                 COALESCE(r.view_count, 0) DESC, r.id DESC
+               </when>
+               <when test="sortBy == 'LATEST'">r.id DESC</when>
                <otherwise>CASE WHEN r.document_url LIKE '%/book.pdf' THEN 0
                  WHEN r.document_url LIKE '%/full.txt' THEN 1 ELSE 2 END ASC,
                  CASE WHEN r.resource_kind = 'KNOWLEDGE_CARD' THEN 1 ELSE 0 END ASC,
                  CASE WHEN LOWER(r.language_code) LIKE 'zh%' THEN 0 ELSE 1 END ASC, r.id ASC</otherwise></choose>
              LIMIT #{size} OFFSET #{offset}</script>
             """)
-    List<StudyResource> findPage(@Param("userId") Long userId, @Param("status") String status,
+    List<StudyResource> findPageSorted(@Param("userId") Long userId, @Param("status") String status,
             @Param("keyword") String keyword, @Param("subject") String subject,
             @Param("bookmarkedOnly") boolean bookmarkedOnly, @Param("offset") long offset,
             @Param("size") long size, @Param("admin") boolean admin, @Param("resourceKind") String resourceKind,
-            @Param("accessMode") String accessMode);
+            @Param("accessMode") String accessMode, @Param("sortBy") String sortBy);
+
+    default List<StudyResource> findPage(Long userId, String status, String keyword, String subject,
+            boolean bookmarkedOnly, long offset, long size, boolean admin, String resourceKind, String accessMode) {
+        return findPageSorted(userId, status, keyword, subject, bookmarkedOnly, offset, size, admin, resourceKind,
+                accessMode, null);
+    }
 
     @Select("<script>SELECT COUNT(*) FROM study_resource r " + FILTERS + "</script>")
     long countPage(@Param("userId") Long userId, @Param("status") String status,

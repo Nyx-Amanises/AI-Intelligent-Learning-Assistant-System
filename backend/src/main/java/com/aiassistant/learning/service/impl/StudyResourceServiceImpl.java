@@ -1041,8 +1041,14 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         long size = query.getSize();
         long total = resourceMapper.countPage(userId, status, query.getKeyword(), subject, bookmarkedOnly,
                 query.getResourceKind(), query.getAccessMode());
-        List<StudyResource> resources = resourceMapper.findPage(userId, status, query.getKeyword(), subject,
-                bookmarkedOnly, (query.getCurrent() - 1) * size, size, admin, query.getResourceKind(), query.getAccessMode());
+        String sortBy = query.getSortBy();
+        boolean useCustomSort = !admin && sortBy != null && !sortBy.isBlank() && !"DEFAULT".equalsIgnoreCase(sortBy);
+        List<StudyResource> resources = useCustomSort
+                ? resourceMapper.findPageSorted(userId, status, query.getKeyword(), subject,
+                        bookmarkedOnly, (query.getCurrent() - 1) * size, size, false, query.getResourceKind(),
+                        query.getAccessMode(), sortBy.toUpperCase(java.util.Locale.ROOT))
+                : resourceMapper.findPage(userId, status, query.getKeyword(), subject,
+                        bookmarkedOnly, (query.getCurrent() - 1) * size, size, admin, query.getResourceKind(), query.getAccessMode());
         Map<Long, StudyResourceUser> links = visibleLinks(userId, resources);
         Map<Long, Long> counts = bookmarkCounts(resources);
         return PageVO.<ResourceVO>builder().current(query.getCurrent()).size(size).total(total)

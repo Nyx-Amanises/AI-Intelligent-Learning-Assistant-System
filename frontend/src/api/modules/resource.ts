@@ -4,6 +4,7 @@ export type ResourceType = 'INTERNAL' | 'EXTERNAL'
 export type ResourceStatus = 'DRAFT' | 'PUBLISHED' | 'WITHDRAWN'
 export type ResourceKind = 'TEXTBOOK' | 'COURSE_PACK' | 'REVIEW_PACK' | 'KNOWLEDGE_CARD'
 export type ResourceAccessMode = 'OPEN_RESOURCE' | 'CATALOG_ONLY'
+export type ResourceSortBy = 'DEFAULT' | 'VIEWS' | 'BOOKMARKS' | 'LATEST'
 export type ResourceOcrStatus = 'NOT_NEEDED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
 
 export interface ResourceVO {
@@ -58,6 +59,7 @@ export interface ResourcePageParams {
   subject?: string
   resourceKind?: ResourceKind
   accessMode?: ResourceAccessMode
+  sortBy?: ResourceSortBy
   bookmarkedOnly?: boolean
   current: number
   size: number

@@ -53,6 +53,21 @@
         </button>
       </nav>
       <div class="resource-toolbar__actions">
+        <el-select
+          v-if="activeTab !== 'admin' && !showRecommendations"
+          :model-value="sortBy"
+          class="resource-sort-select"
+          size="default"
+          aria-label="排序方式"
+          @change="changeSortBy"
+        >
+          <el-option
+            v-for="opt in RESOURCE_SORT_OPTIONS"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
         <button
           v-if="userStore.isAdmin"
           class="resource-upload-btn"
@@ -74,15 +89,30 @@
       </div>
     </div>
 
-    <nav v-if="activeTab !== 'admin'" class="resource-subjects" aria-label="课程">
+    <nav
+      v-if="activeTab !== 'admin'"
+      class="resource-subjects"
+      :class="{ 'resource-subjects--expanded': subjectsExpanded }"
+      aria-label="课程"
+    >
       <button
-        v-for="course in RESOURCE_SUBJECTS"
+        v-for="course in displayedSubjects"
         :key="course.value"
         type="button"
         :aria-pressed="subject === course.value"
         @click="changeSubject(course.value)"
       >
         {{ course.label }}
+      </button>
+      <button
+        v-if="hiddenSubjectCount > 0"
+        type="button"
+        class="resource-subjects__toggle"
+        :aria-expanded="subjectsExpanded"
+        @click="subjectsExpanded = !subjectsExpanded"
+      >
+        {{ subjectsExpanded ? '收起' : `更多 (${hiddenSubjectCount})` }}
+        <AppIcon :name="subjectsExpanded ? 'chevron-up' : 'chevron-down'" :size="14" />
       </button>
     </nav>
 
@@ -211,7 +241,9 @@ import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vu
 import type { RecentReadingItem } from '@/composables/useRecentReading'
 import {
   RESOURCE_BROWSE_KINDS,
+  RESOURCE_HOT_SUBJECT_COUNT,
   RESOURCE_PAGE_SIZE,
+  RESOURCE_SORT_OPTIONS,
   RESOURCE_STATUS_OPTIONS,
   RESOURCE_SUBJECTS,
   resolveOpenBookPdfUrl,
@@ -239,6 +271,7 @@ import {
   setResourceStatusApi,
   triggerAdminResourceOcrApi,
   type ResourceKind,
+  type ResourceSortBy,
   type ResourceStatus,
   type ResourceVO
 } from '@/api/modules/resource'
@@ -259,6 +292,18 @@ const accessMode = computed(() => {
   if (route.query.tab === 'admin') return undefined
   return route.query.accessMode === 'OPEN_RESOURCE' ? route.query.accessMode : undefined
 })
+const sortBy = computed<ResourceSortBy>(
+  () => RESOURCE_SORT_OPTIONS.find((item) => item.value === route.query.sortBy)?.value || 'DEFAULT'
+)
+const subjectsExpanded = ref(false)
+const displayedSubjects = computed(() => {
+  if (subjectsExpanded.value) return RESOURCE_SUBJECTS
+  const hot = RESOURCE_SUBJECTS.slice(0, RESOURCE_HOT_SUBJECT_COUNT)
+  if (!subject.value || hot.some((item) => item.value === subject.value)) return hot
+  const active = RESOURCE_SUBJECTS.find((item) => item.value === subject.value)
+  return active ? [...hot, active] : hot
+})
+const hiddenSubjectCount = computed(() => Math.max(0, RESOURCE_SUBJECTS.length - RESOURCE_HOT_SUBJECT_COUNT))
 
 const practiceTarget = computed(() => {
   const materialId = Number(route.query.practiceMaterialId)
@@ -432,6 +477,11 @@ const changeSubject = (value: string) =>
     practiceMaterialId: undefined,
     page: undefined
   })
+const changeSortBy = (value: ResourceSortBy) =>
+  updateQuery({
+    sortBy: value && value !== 'DEFAULT' ? value : undefined,
+    page: undefined
+  })
 const changePage = (page: number) => updateQuery({ page: page > 1 ? String(page) : undefined })
 const clearKnowledgePoint = () =>
   updateQuery({ knowledgePoint: undefined, practiceMaterialId: undefined, page: undefined })
@@ -478,6 +528,7 @@ const loadResources = async () => {
               subject: subject.value || undefined,
               resourceKind: resourceKind.value,
               accessMode: accessMode.value,
+              sortBy: sortBy.value !== 'DEFAULT' ? sortBy.value : undefined,
               bookmarkedOnly: activeTab.value === 'bookmarks',
               current: currentPage.value,
               size: RESOURCE_PAGE_SIZE
@@ -851,6 +902,7 @@ const listKey = computed(() =>
     subject: subject.value,
     resourceKind: resourceKind.value,
     accessMode: accessMode.value,
+    sortBy: sortBy.value,
     status: adminStatus.value,
     page: currentPage.value
   })
@@ -976,6 +1028,13 @@ onUnmounted(() => {
   flex: 0 0 auto;
   gap: 8px;
 }
+.resource-sort-select {
+  width: 118px;
+}
+.resource-sort-select :deep(.el-select__wrapper) {
+  min-height: 36px;
+  border-radius: 10px;
+}
 .resource-upload-btn {
   display: inline-flex;
   align-items: center;
@@ -1062,6 +1121,17 @@ onUnmounted(() => {
   scrollbar-width: none;
   gap: 3px;
   margin: -4px 0 14px;
+}
+.resource-subjects--expanded {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.resource-subjects__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--nav-active, #1677ff) !important;
+  font-weight: 500;
 }
 .resource-subjects button {
   flex-shrink: 0;
