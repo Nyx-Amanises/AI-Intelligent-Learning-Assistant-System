@@ -13,7 +13,7 @@
     @close="cleanupPending"
   >
     <template #header="{ titleId }">
-      <h2 :id="titleId" class="visually-hidden">搜索资料</h2>
+      <h2 :id="titleId" class="visually-hidden">全局搜索与快捷跳转</h2>
     </template>
     <form class="search-palette__field" role="search" @submit.prevent="runActive">
       <AppIcon name="search" :size="20" />
@@ -24,8 +24,8 @@
         enterkeyhint="search"
         autocomplete="off"
         spellcheck="false"
-        placeholder="搜索我的资料或学习资源…"
-        aria-label="搜索资料"
+        :placeholder="isLoggedIn ? '搜索资料、笔记或跳转功能页…' : '搜索公开教材、课程或讲义…'"
+        aria-label="全局搜索"
         aria-controls="search-palette-results"
         :aria-activedescendant="results[activeIndex] ? 'search-result-' + activeIndex : undefined"
         @keydown.down.prevent="move(1)"
@@ -34,7 +34,7 @@
       <button type="button" class="search-palette__cancel" @click="emit('update:modelValue', false)">取消</button>
     </form>
     <div class="search-palette__group-row">
-      <p class="search-palette__group">{{ keyword.trim() ? '资料搜索结果' : '常用资料' }}</p>
+      <p class="search-palette__group">{{ keyword.trim() ? '搜索结果与快捷跳转' : isLoggedIn ? '常用内容' : '热门资料' }}</p>
       <span v-if="loading" class="search-palette__status">正在检索…</span>
     </div>
     <ul
@@ -42,7 +42,7 @@
       id="search-palette-results"
       class="search-palette__results"
       role="listbox"
-      aria-label="资料搜索结果"
+      aria-label="搜索结果"
     >
       <li
         v-for="(item, index) in results"
@@ -55,8 +55,8 @@
         @mousemove="activeIndex = index"
         @click="run(item)"
       >
-        <span v-if="item.kind === 'search'" class="search-palette__icon">
-          <AppIcon name="search" :size="18" />
+        <span v-if="item.kind === 'search' || item.kind === 'page' || item.kind === 'note'" class="search-palette__icon">
+          <AppIcon :name="item.icon || 'search'" :size="18" />
         </span>
         <MaterialTypeBadge v-else :type="item.fileType" :filename="item.filename" :size="34" />
         <span class="search-palette__text">
@@ -81,28 +81,34 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
+import { getNotesApi, type PersonalNote } from '@/api/modules/note'
 import { getResourcePageApi, type ResourceVO } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
 import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
+import { allNavigationItems } from '@/config/navigation'
+import { useUserStore } from '@/stores/user'
 import { formatRelativeDay } from '@/utils/format'
 import { formatMaterialType } from '@/utils/labels'
 
 interface SearchResult {
   id: string
-  kind: 'material' | 'resource' | 'search'
+  kind: 'material' | 'resource' | 'note' | 'page' | 'search'
   label: string
   hint: string
+  icon?: string
   fileType?: string | null
   filename?: string | null
   to: { path: string; query?: Record<string, string> }
 }
 
-/** Ctrl K 打开的资料搜索面板：仅搜索资料，默认展示常用资料列表。 */
+/** Ctrl K 全局命令与搜索面板：未登录仅检索公开资料；登录后支持资料、笔记与功能页快捷跳转。 */
 defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const router = useRouter()
 const route = useRoute()
+const userStore = useUserStore()
+const isLoggedIn = computed(() => Boolean(userStore.token))
 const inputRef = ref<HTMLInputElement | null>(null)
 const keyword = ref('')
 const activeIndex = ref(0)
@@ -151,38 +157,90 @@ const mapResourceItem = (item: ResourceVO): SearchResult => ({
   to: { path: '/resources', query: { resourceId: String(item.id) } }
 })
 
+const mapNoteItem = (item: PersonalNote): SearchResult => ({
+  id: `note-${item.id}`,
+  kind: 'note',
+  icon: 'edit',
+  label: item.title?.trim() || '未命名笔记',
+  hint: [
+    '我的笔记',
+    item.notebookName || '',
+    item.updatedAt ? `${formatRelativeDay(item.updatedAt)}更新` : ''
+  ]
+    .filter(Boolean)
+    .join(' · '),
+  to: { path: '/notes', query: { noteId: String(item.id) } }
+})
+
+const matchPageItems = (queryText: string): SearchResult[] => {
+  if (!isLoggedIn.value) return []
+  const q = queryText.trim().toLowerCase()
+  if (!q) return []
+  return allNavigationItems
+    .filter((item) => !item.adminOnly || userStore.isAdmin)
+    .filter((item) => {
+      const haystack = `${item.label} ${item.keywords || ''}`.toLowerCase()
+      return haystack.includes(q)
+    })
+    .slice(0, 3)
+    .map((item) => ({
+      id: `page-${item.path}-${item.query?.view || item.query?.tab || 'root'}`,
+      kind: 'page' as const,
+      icon: item.icon,
+      label: item.label,
+      hint: '功能页快捷跳转',
+      to: { path: item.path, query: item.query }
+    }))
+}
+
 const fetchMaterialsAndResources = async (queryText: string) => {
   const seq = ++requestSeq
   loading.value = true
   const trimmed = queryText.trim()
   try {
-    const [materialRes, resourceRes] = await Promise.allSettled([
-      getMaterialPageApi({ current: 1, size: trimmed ? 4 : 5, keyword: trimmed || undefined }),
-      getResourcePageApi({ current: 1, size: trimmed ? 4 : 6, keyword: trimmed || undefined })
+    const loggedIn = isLoggedIn.value
+    const [materialRes, resourceRes, noteRes] = await Promise.allSettled([
+      loggedIn
+        ? getMaterialPageApi({ current: 1, size: trimmed ? 3 : 4, keyword: trimmed || undefined })
+        : Promise.resolve(null),
+      getResourcePageApi({ current: 1, size: trimmed ? 4 : 6, keyword: trimmed || undefined }),
+      loggedIn
+        ? getNotesApi({ pageNum: 1, pageSize: trimmed ? 3 : 2, keyword: trimmed || undefined })
+        : Promise.resolve(null)
     ])
     if (seq !== requestSeq) return
 
     const myMaterials: MaterialPageItem[] =
-      materialRes.status === 'fulfilled' && Array.isArray(materialRes.value.data?.data?.records)
+      materialRes.status === 'fulfilled' && Array.isArray(materialRes.value?.data?.data?.records)
         ? materialRes.value.data.data.records
         : []
     const openResources: ResourceVO[] =
-      resourceRes.status === 'fulfilled' && Array.isArray(resourceRes.value.data?.data?.records)
+      resourceRes.status === 'fulfilled' && Array.isArray(resourceRes.value?.data?.data?.records)
         ? resourceRes.value.data.data.records
+        : []
+    const myNotes: PersonalNote[] =
+      noteRes.status === 'fulfilled' && Array.isArray(noteRes.value?.data?.data?.records)
+        ? noteRes.value.data.data.records
         : []
 
     const materialResults = myMaterials.map(mapMaterialItem)
+    const noteResults = myNotes.map(mapNoteItem)
     const seenTitles = new Set(myMaterials.map((item) => item.title.trim().toLowerCase()))
     const resourceResults = openResources
       .filter((item) => !seenTitles.has(item.title.trim().toLowerCase()))
       .map(mapResourceItem)
 
     if (!trimmed) {
-      const pickedMine = materialResults.slice(0, 4)
-      const remaining = Math.max(0, 6 - pickedMine.length)
-      defaultItems.value = [...pickedMine, ...resourceResults.slice(0, remaining)]
+      const pickedMine = materialResults.slice(0, 3)
+      const pickedNotes = noteResults.slice(0, 2)
+      const remaining = Math.max(0, 6 - pickedMine.length - pickedNotes.length)
+      defaultItems.value = [...pickedMine, ...pickedNotes, ...resourceResults.slice(0, remaining)]
     } else {
-      matchedItems.value = [...materialResults.slice(0, 4), ...resourceResults.slice(0, 4)].slice(0, 6)
+      matchedItems.value = [
+        ...materialResults.slice(0, 3),
+        ...noteResults.slice(0, 3),
+        ...resourceResults.slice(0, 3)
+      ].slice(0, 7)
     }
   } finally {
     if (seq === requestSeq) {
@@ -196,23 +254,27 @@ const results = computed<SearchResult[]>(() => {
   if (!text) {
     return defaultItems.value
   }
-  return [
-    ...matchedItems.value,
-    {
+  const pageMatches = matchPageItems(text)
+  const searchActions: SearchResult[] = []
+  if (isLoggedIn.value) {
+    searchActions.push({
       id: 'materials-search',
       kind: 'search',
+      icon: 'search',
       label: `在我的资料中搜索“${text}”`,
       hint: '前往我的资料查看全部匹配资料',
       to: { path: '/materials', query: { view: 'library', keyword: text } }
-    },
-    {
-      id: 'resources-search',
-      kind: 'search',
-      label: `在「找资料」查找“${text}”`,
-      hint: '搜索公开教材、课程讲义与复习资料',
-      to: { path: '/resources', query: { keyword: text } }
-    }
-  ]
+    })
+  }
+  searchActions.push({
+    id: 'resources-search',
+    kind: 'search',
+    icon: 'search',
+    label: `在「找资料」查找“${text}”`,
+    hint: '搜索公开教材、课程讲义与复习资料',
+    to: { path: '/resources', query: { keyword: text } }
+  })
+  return [...pageMatches, ...matchedItems.value, ...searchActions]
 })
 
 watch(keyword, (nextValue) => {
