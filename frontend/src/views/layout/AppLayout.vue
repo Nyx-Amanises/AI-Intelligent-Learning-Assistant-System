@@ -22,13 +22,7 @@
     <div class="learning-shell__main">
       <WorkspaceTopbar :scrolled="scrolled" @search="searchVisible = true" />
 
-      <main
-        id="workspace-content"
-        class="workspace-content"
-        tabindex="-1"
-        @touchstart.passive="handleTouchStart"
-        @touchend.passive="handleTouchEnd"
-      >
+      <main id="workspace-content" class="workspace-content" tabindex="-1">
         <PwaStatusBanner />
         <div class="workspace-view-container">
           <RouterView v-slot="{ Component, route: currentRoute }">
@@ -42,7 +36,10 @@
       </main>
     </div>
 
-    <WorkspaceBottomNav />
+    <WorkspaceBottomNav
+      :assistant-active="assistantVisible"
+      @open-assistant="openAssistant({ fullscreen: true })"
+    />
     <WorkspaceSearchDialog v-model="searchVisible" />
     <LoginPromptDialog />
     <NoteEditorDrawer v-if="noteRequest" @ask-assistant="openAssistant" />
@@ -65,7 +62,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
-import { RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
 import { getProfileApi } from '@/api/modules/auth'
 import AssistantDrawer from '@/components/AssistantDrawer.vue'
 import FloatingAssistant from '@/components/FloatingAssistant.vue'
@@ -77,7 +74,7 @@ import WorkspaceTopbar from '@/components/layout/WorkspaceTopbar.vue'
 import LoginPromptDialog from '@/components/layout/LoginPromptDialog.vue'
 import PwaStatusBanner from '@/components/layout/PwaStatusBanner.vue'
 import { APP_NAME } from '@/config/brand'
-import { primaryLinks, resolveRouteBreadcrumb } from '@/config/navigation'
+import { resolveRouteBreadcrumb } from '@/config/navigation'
 import { isStudyContextPath } from '@/composables/useAssistantLauncherPrefs'
 import { usePageProgress } from '@/composables/usePageProgress'
 import { useUserStore } from '@/stores/user'
@@ -91,7 +88,6 @@ const { request: noteRequest } = useNoteWorkspace()
 const userStore = useUserStore()
 const { openLoginPrompt } = useLoginPrompt()
 const pageProgress = usePageProgress()
-const router = useRouter()
 const route = useRoute()
 const isStudyContext = computed(() => isStudyContextPath(route.path))
 const assistantVisible = ref(false)
@@ -153,40 +149,6 @@ const syncTitle = () => {
   document.title = pageLabel ? `${pageLabel} · ${APP_NAME}` : APP_NAME
 }
 watch(() => route.fullPath, syncTitle)
-
-// 手机上左右滑动切换主导航；从可横向滚动的区域或输入控件开始的滑动不处理。
-const SWIPE_PATHS = primaryLinks.map((item) => item.path)
-const SWIPE_IGNORE = 'input, textarea, select, [contenteditable], .el-slider, .el-input-number, .floating-assistant'
-let touchStartX = 0
-let touchStartY = 0
-let touchStartTime = 0
-let touchIgnored = false
-
-const startsInScrollableRow = (target: EventTarget | null) => {
-  for (let node = target as HTMLElement | null; node && node !== document.body; node = node.parentElement) {
-    if (node.scrollWidth > node.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return true
-  }
-  return false
-}
-function handleTouchStart(event: TouchEvent) {
-  if (event.touches.length !== 1) return
-  const target = event.target as HTMLElement | null
-  touchIgnored = Boolean(target?.closest(SWIPE_IGNORE)) || startsInScrollableRow(target)
-  touchStartX = event.touches[0].clientX
-  touchStartY = event.touches[0].clientY
-  touchStartTime = Date.now()
-}
-
-function handleTouchEnd(event: TouchEvent) {
-  if (touchIgnored || event.changedTouches.length !== 1) return
-  const deltaX = event.changedTouches[0].clientX - touchStartX
-  const deltaY = event.changedTouches[0].clientY - touchStartY
-  if (Date.now() - touchStartTime > 400 || Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY) * 1.5) return
-  const index = SWIPE_PATHS.indexOf(route.path)
-  if (index === -1) return
-  const next = SWIPE_PATHS[index + (deltaX < 0 ? 1 : -1)]
-  if (next) void router.push(next)
-}
 
 onMounted(() => {
   window.addEventListener('keydown', handleShortcut)
@@ -320,7 +282,7 @@ onUnmounted(() => {
     padding-left: 0;
   }
   .workspace-content {
-    padding: 16px 16px 28px;
+    padding: 16px 16px 88px;
   }
   .learning-shell--home .workspace-content {
     padding: 16px 16px 92px;

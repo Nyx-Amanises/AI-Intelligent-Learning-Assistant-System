@@ -812,7 +812,7 @@ watch(
         resourceId: props.detail.id,
         title: props.detail.title,
         subject: props.detail.subject,
-        coverUrl: props.detail.coverUrl,
+        coverUrl: props.detail.coverUrl ?? undefined,
         resourceKind: props.detail.resourceKind,
         currentPage: page && page > 0 ? page : 1,
         totalPages: totalPages > 0 ? totalPages : undefined,
@@ -824,7 +824,7 @@ watch(
         resourceId: props.detail.id,
         title: props.detail.title,
         subject: props.detail.subject,
-        coverUrl: props.detail.coverUrl,
+        coverUrl: props.detail.coverUrl ?? undefined,
         resourceKind: props.detail.resourceKind,
         percent
       })

@@ -1,33 +1,83 @@
 <template>
-  <nav v-if="route.path === '/resources'" class="bottom-nav" aria-label="首页快捷导航">
+  <nav v-if="showBottomNav" class="bottom-nav" aria-label="移动端主导航">
     <RouterLink
-      v-for="item in homeLinks"
-      :key="item.path"
-      :to="item.path"
+      to="/resources"
       class="bottom-nav__item"
-      :aria-label="item.label"
+      :class="{ 'is-active': !assistantActive && route.path === '/resources' }"
+      :aria-current="!assistantActive && route.path === '/resources' ? 'page' : undefined"
     >
-      <MobileIcon :name="item.icon" :size="26" />
+      <AppIcon name="search" :size="21" />
+      <span>找资料</span>
+    </RouterLink>
+
+    <button
+      type="button"
+      class="bottom-nav__item"
+      :class="{ 'is-active': assistantActive }"
+      aria-label="打开 AI 助教"
+      @click="emit('open-assistant')"
+    >
+      <AppIcon name="assistant" :size="21" />
+      <span>AI 助教</span>
+    </button>
+
+    <RouterLink
+      to="/materials"
+      class="bottom-nav__item"
+      :class="{ 'is-active': !assistantActive && isContentActive }"
+      :aria-current="!assistantActive && isContentActive ? 'page' : undefined"
+    >
+      <AppIcon name="grid" :size="21" />
+      <span>我的内容</span>
+    </RouterLink>
+
+    <RouterLink
+      to="/analytics"
+      class="bottom-nav__item"
+      :class="{ 'is-active': !assistantActive && isLearningActive }"
+      :aria-current="!assistantActive && isLearningActive ? 'page' : undefined"
+    >
+      <AppIcon name="analytics" :size="21" />
+      <span>我的学习</span>
     </RouterLink>
   </nav>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import MobileIcon from '@/components/MobileIcon.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import { isPracticePath } from '@/config/navigation'
 
-/** 首页的手机入口，进入子页后使用顶栏返回。 */
+defineProps<{
+  assistantActive?: boolean
+}>()
+
+const emit = defineEmits<{
+  'open-assistant': []
+}>()
+
 const route = useRoute()
-const homeLinks = [
-  { path: '/materials', label: '我的内容', icon: 'archive' },
-  { path: '/analytics', label: '我的学习与偏好', icon: 'chart-settings' }
-]
+
+const isContentActive = computed(
+  () => ['/materials', '/summary', '/notes'].includes(route.path) || isPracticePath(route.path)
+)
+const isLearningActive = computed(() => ['/analytics', '/mastery', '/profile'].includes(route.path))
+
+const showBottomNav = computed(() => {
+  if (route.path === '/resources') return true
+  if (route.path === '/materials' && !route.query.materialId) return true
+  if (route.path === '/analytics' && route.query.view !== 'details') return true
+  if (route.path === '/profile' && !route.query.view) return true
+  return false
+})
 </script>
 
 <style scoped>
 .bottom-nav {
   display: none;
 }
+
 @media (max-width: 760px) {
   .bottom-nav {
     position: fixed;
@@ -35,24 +85,44 @@ const homeLinks = [
     bottom: 0;
     left: 0;
     z-index: 40;
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
-    justify-content: space-around;
-    height: calc(64px + env(safe-area-inset-bottom));
-    padding: 6px 16px calc(8px + env(safe-area-inset-bottom));
+    height: calc(62px + env(safe-area-inset-bottom));
+    padding: 4px 8px calc(6px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     background: var(--topbar-bg);
+    backdrop-filter: blur(12px);
   }
+
   .bottom-nav__item {
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 44px;
-    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 48px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    transition: color var(--duration-fast) ease;
   }
+
+  .bottom-nav__item.is-active {
+    color: var(--nav-active, var(--brand));
+    font-weight: 600;
+  }
+
   .bottom-nav__item:active {
-    color: var(--brand);
     opacity: 0.7;
   }
 }
