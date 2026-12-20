@@ -1,30 +1,57 @@
 <template>
   <Teleport to="body">
-    <button
+    <div
       v-if="selected"
       ref="menu"
       class="selection-assistant"
-      type="button"
+      role="toolbar"
+      aria-label="选中文本快捷操作"
       :style="{ left: `${position.left}px`, top: `${position.top}px` }"
-      aria-label="引用选中文字向 AI 提问"
-      title="把选文带入 AI 助手，可补充问题后发送"
-      @mousedown.prevent
-      @click="ask"
     >
-      <AssistantMark :size="18" />
-      <span>问 AI</span>
-    </button>
+      <button
+        class="selection-assistant__btn selection-assistant__btn--ai"
+        type="button"
+        aria-label="引用选中文字向 AI 提问"
+        title="把选文带入 AI 助手，可补充问题后发送"
+        @mousedown.prevent
+        @click="ask"
+      >
+        <AssistantMark :size="17" />
+        <span>问 AI</span>
+      </button>
+      <template v-if="selected.sourceType !== 'note'">
+        <span class="selection-assistant__sep" aria-hidden="true" />
+        <button
+          class="selection-assistant__btn selection-assistant__btn--note"
+          type="button"
+          aria-label="摘录选中文字到笔记"
+          title="将选文、来源与页码摘录到我的笔记"
+          @mousedown.prevent
+          @click="excerptToNote"
+        >
+          <AppIcon name="edit" :size="15" />
+          <span>摘录到笔记</span>
+        </button>
+      </template>
+    </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import AppIcon from '@/components/AppIcon.vue'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import type { NoteSourceType } from '@/api/modules/note'
 import { selectionQuestionPrompt, type SelectedReadingText } from '@/utils/selectionAssistant'
+import { readStorage } from '@/utils/storage'
 
 const emit = defineEmits<{ ask: [request: { prompt: string }] }>()
 const route = useRoute()
+const { createNote } = useNoteWorkspace()
+const { openLoginPrompt } = useLoginPrompt()
 const menu = ref<HTMLElement>()
 const selected = ref<SelectedReadingText>()
 const position = reactive({ left: 0, top: 0 })
@@ -84,7 +111,8 @@ function updateSelection() {
     sourceType: scope.getAttribute('data-ai-source-type') || undefined,
     page
   }
-  position.left = Math.max(8, Math.min(window.innerWidth - 104, rect.left))
+  const toolbarWidth = selected.value.sourceType === 'note' ? 104 : 214
+  position.left = Math.max(8, Math.min(window.innerWidth - toolbarWidth, rect.left))
   position.top = Math.max(8, Math.min(window.innerHeight - 48, rect.top > 48 ? rect.top - 42 : rect.bottom + 8))
 }
 function scheduleUpdate() {
@@ -110,6 +138,30 @@ function ask() {
   hide()
   window.getSelection()?.removeAllRanges()
   emit('ask', { prompt })
+}
+function excerptToNote() {
+  if (!selected.value) return
+  const current = selected.value
+  hide()
+  window.getSelection()?.removeAllRanges()
+  if (!readStorage('token')) {
+    openLoginPrompt({
+      title: '登录后摘录到我的笔记',
+      description: '登录账号后即可将选中原文、书名与页码一键摘录到个人笔记。',
+      redirect: route.fullPath
+    })
+    return
+  }
+  const sourceType: NoteSourceType =
+    current.sourceType === 'resource' ? 'RESOURCE' : current.sourceType === 'material' ? 'MATERIAL' : 'GENERAL'
+  const parsedId = current.sourceId && /^\d+$/.test(current.sourceId) ? Number(current.sourceId) : null
+  createNote({
+    sourceType,
+    sourceId: parsedId && Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : null,
+    pageNumber: current.page ?? null,
+    sourceTitle: current.title.trim().slice(0, 200) || null,
+    sourceExcerpt: current.text.trim().slice(0, 2000)
+  })
 }
 watch(() => route.fullPath, hide)
 onMounted(() => {
@@ -139,37 +191,62 @@ onBeforeUnmount(() => {
   z-index: 6000;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 13px 0 11px;
-  border: 1px solid color-mix(in srgb, #2563eb 28%, var(--line-strong));
-  border-radius: 10px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, #2563eb 24%, var(--line-strong));
+  border-radius: 11px;
   background: var(--panel);
-  color: #2563eb;
   box-shadow: var(--shadow-md);
+  user-select: none;
+}
+.selection-assistant__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   font: inherit;
   font-size: 13px;
   font-weight: 550;
+  white-space: nowrap;
   cursor: pointer;
-  user-select: none;
   transition:
     background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease;
+    color var(--duration-fast) ease;
 }
-.selection-assistant:hover {
-  border-color: color-mix(in srgb, #2563eb 52%, var(--line));
-  background: color-mix(in srgb, #2563eb 8%, var(--panel));
+.selection-assistant__btn--ai {
+  color: #2563eb;
 }
-.selection-assistant:focus-visible {
+.selection-assistant__btn--ai:hover {
+  background: color-mix(in srgb, #2563eb 10%, var(--panel));
+}
+.selection-assistant__btn--note {
+  color: var(--text);
+}
+.selection-assistant__btn--note:hover {
+  background: var(--bg-secondary);
+  color: var(--nav-active, #2563eb);
+}
+.selection-assistant__btn:focus-visible {
   outline: 2px solid #2563eb;
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+.selection-assistant__sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--line);
 }
 :global(html[data-theme='dark'] .selection-assistant) {
-  border-color: rgb(96 165 250 / 36%);
+  border-color: rgb(96 165 250 / 34%);
+}
+:global(html[data-theme='dark'] .selection-assistant__btn--ai) {
   color: #60a5fa;
 }
-:global(html[data-theme='dark'] .selection-assistant:hover) {
-  border-color: rgb(96 165 250 / 60%);
-  background: rgb(59 130 246 / 16%);
+:global(html[data-theme='dark'] .selection-assistant__btn--ai:hover) {
+  background: rgb(59 130 246 / 18%);
 }
 </style>

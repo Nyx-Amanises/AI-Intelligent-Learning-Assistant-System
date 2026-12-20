@@ -744,7 +744,10 @@ onMounted(async () => {
   const queryId = Number(route.query.materialId)
   if (queryId) {
     filterMaterialId.value = queryId
-    if (materials.value.some((item) => item.id === queryId)) materialId.value = queryId
+    if (materials.value.some((item) => item.id === queryId)) {
+      materialId.value = queryId
+      if (route.query.generate === '1') generateDialogVisible.value = true
+    }
   }
 })
 

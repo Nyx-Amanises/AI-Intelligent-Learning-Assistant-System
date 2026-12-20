@@ -2,15 +2,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import SelectionAssistant from '@/components/SelectionAssistant.vue'
+import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { selectionQuestionPrompt } from '@/utils/selectionAssistant'
 
 vi.mock('vue-router', () => ({ useRoute: () => reactive({ fullPath: '/resources' }) }))
 
 afterEach(() => {
   window.getSelection()?.removeAllRanges()
+  localStorage.clear()
 })
 
-describe('划词问 AI', () => {
+describe('划词问 AI 与摘录到笔记', () => {
   it('保留选文、标题和页码，超长选文仍低于消息长度限制', () => {
     const prompt = selectionQuestionPrompt({
       text: '选文'.repeat(5000),
@@ -27,6 +29,8 @@ describe('划词问 AI', () => {
   it('选择阅读正文显示入口，点击只带选文打开草稿，输入框选文不显示入口', async () => {
     const source = document.createElement('article')
     source.dataset.aiSourceTitle = '线性代数'
+    source.dataset.aiSourceId = '88'
+    source.dataset.aiSourceType = 'resource'
     source.innerHTML = '<p data-page="7">向量空间</p><textarea>用户草稿</textarea>'
     document.body.append(source)
     const textNode = source.querySelector('p')!.firstChild!
@@ -50,6 +54,27 @@ describe('划词问 AI', () => {
     expect(wrapper.emitted('ask')?.[0]).toEqual([{ prompt: expect.stringContaining('来源：《线性代数》，第 7 页') }])
     expect(wrapper.emitted('ask')?.[0]).toEqual([{ prompt: expect.stringContaining('向量空间') }])
     expect(document.querySelector('[aria-label="引用选中文字向 AI 提问"]')).toBeNull()
+
+    // 重新选中后点击「摘录到笔记」，应自动填入书名、页码和选文
+    localStorage.setItem('token', 'mock-token')
+    const noteRange = document.createRange()
+    noteRange.selectNodeContents(textNode)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(noteRange)
+    document.dispatchEvent(new Event('selectionchange'))
+    await flushPromises()
+    const excerptButton = document.querySelector<HTMLButtonElement>('[aria-label="摘录选中文字到笔记"]')
+    expect(excerptButton).not.toBeNull()
+    excerptButton!.click()
+    await flushPromises()
+    const { request } = useNoteWorkspace()
+    expect(request.value?.context).toEqual({
+      sourceType: 'RESOURCE',
+      sourceId: 88,
+      pageNumber: 7,
+      sourceTitle: '线性代数',
+      sourceExcerpt: '向量空间'
+    })
 
     const inputRange = document.createRange()
     inputRange.selectNodeContents(source.querySelector('textarea')!)

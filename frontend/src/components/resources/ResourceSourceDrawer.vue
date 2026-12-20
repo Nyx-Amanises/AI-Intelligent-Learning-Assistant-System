@@ -58,6 +58,37 @@
       @total-pages="readerTotalPages = $event"
     >
       <template #toolbar-end>
+        <el-dropdown
+          v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
+          trigger="click"
+          placement="bottom-end"
+          :disabled="importingId !== null"
+          @command="(cmd: string) => handleQuickStudyCommand(cmd, detail!)"
+        >
+          <button
+            type="button"
+            class="reader-quick-study-btn"
+            :disabled="importingId !== null"
+            aria-label="基于本书生成总结或出题"
+            title="基于本书生成学习总结或练习题集"
+          >
+            <AppIcon name="spark" :size="15" />
+            <span>{{ importingId === detail.id ? '准备中…' : 'AI 导学' }}</span>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="summary">
+                <AppIcon name="summary" :size="15" />
+                <span style="margin-left: 6px">基于本书生成总结</span>
+              </el-dropdown-item>
+              <el-dropdown-item command="quiz">
+                <AppIcon name="quiz" :size="15" />
+                <span style="margin-left: 6px">基于本书生成练习题</span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
         <a
           v-if="
             !isAdminTab &&
@@ -193,6 +224,37 @@
               <path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5" />
             </svg>
           </a>
+
+          <el-dropdown
+            v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
+            trigger="click"
+            placement="bottom-end"
+            :disabled="importingId !== null"
+            @command="(cmd: string) => handleQuickStudyCommand(cmd, detail!)"
+          >
+            <button
+              type="button"
+              class="reader-quick-study-btn"
+              :disabled="importingId !== null"
+              aria-label="基于本书生成总结或出题"
+              title="基于本书生成学习总结或练习题集"
+            >
+              <AppIcon name="spark" :size="15" />
+              <span>{{ importingId === detail.id ? '准备中…' : 'AI 导学' }}</span>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="summary">
+                  <AppIcon name="summary" :size="15" />
+                  <span style="margin-left: 6px">基于本书生成总结</span>
+                </el-dropdown-item>
+                <el-dropdown-item command="quiz">
+                  <AppIcon name="quiz" :size="15" />
+                  <span style="margin-left: 6px">基于本书生成练习题</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
 
           <button
             v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
@@ -598,6 +660,7 @@ const emit = defineEmits<{
   closed: []
   reload: [id: number]
   'start-learning': [item: ResourceVO]
+  'quick-study': [item: ResourceVO, target: 'summary' | 'quiz']
   'toggle-bookmark': [item: ResourceVO]
   'change-status': [item: ResourceVO, status: ResourceStatus]
   'trigger-ocr': [item: ResourceVO]
@@ -789,6 +852,12 @@ watch(
 
 const { openLoginPrompt } = useLoginPrompt()
 
+const handleQuickStudyCommand = (command: string, item: ResourceVO) => {
+  if (command === 'summary' || command === 'quiz') {
+    emit('quick-study', item, command)
+  }
+}
+
 const recordResourceNote = () => {
   if (!props.detail) return
   if (!readStorage('token')) {
@@ -859,6 +928,35 @@ onUnmounted(() => {
   opacity: 0.45;
   cursor: default;
 }
+.reader-quick-study-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--nav-active, var(--brand)) 36%, var(--line-strong));
+  border-radius: 999px;
+  background: var(--nav-active-soft, color-mix(in srgb, var(--brand) 10%, var(--panel)));
+  color: var(--nav-active, var(--brand));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+
+.reader-quick-study-btn:hover:not(:disabled) {
+  border-color: var(--nav-active, var(--brand));
+}
+
+.reader-quick-study-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .reader-import-btn {
   height: 32px;
   padding: 0 12px;

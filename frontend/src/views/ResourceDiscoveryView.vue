@@ -204,6 +204,7 @@
       @closed="closeSource"
       @reload="loadDetail"
       @start-learning="startLearning"
+      @quick-study="quickStudyResource"
       @toggle-bookmark="toggleBookmark"
       @change-status="changeResourceStatus"
       @trigger-ocr="triggerResourceOcr"
@@ -677,6 +678,39 @@ const startLearning = async (item: ResourceVO) => {
     await router.push({ path: '/materials', query: { ...returnContext, materialId: String(materialId) } })
   } catch {
     if (!disposed) ElMessage.error('暂时无法开始学习，请重试')
+  } finally {
+    if (!disposed) importingId.value = null
+  }
+}
+
+const quickStudyResource = async (item: ResourceVO, target: 'summary' | 'quiz') => {
+  if (!userStore.token) {
+    openLoginPrompt({
+      title: target === 'summary' ? '登录后生成学习总结' : '登录后生成练习题集',
+      description: `登录账号后将自动导入《${item.title}》到我的资料，并立即为你${target === 'summary' ? '生成学习总结' : '生成练习题集'}。`,
+      redirect: route.fullPath
+    })
+    return
+  }
+  if (disposed || importingId.value !== null || item.resourceType !== 'INTERNAL' || item.status !== 'PUBLISHED') return
+  importingId.value = item.id
+  try {
+    let materialId = item.materialId
+    if (!materialId) {
+      const response = await importResourceApi(item.id)
+      if (disposed) return
+      materialId = Number(response.data.data?.materialId)
+      if (!Number.isSafeInteger(materialId) || materialId <= 0) throw new Error('invalid material')
+      resources.value = resources.value.map((row) => (row.id === item.id ? { ...row, materialId } : row))
+      if (detail.value?.id === item.id) detail.value = { ...detail.value, materialId }
+    }
+    sourceVisible.value = false
+    await router.push({
+      path: target === 'summary' ? '/summary' : '/quiz',
+      query: { materialId: String(materialId), generate: '1' }
+    })
+  } catch {
+    if (!disposed) ElMessage.error('自动导入资料失败，请稍后重试')
   } finally {
     if (!disposed) importingId.value = null
   }
