@@ -4,7 +4,7 @@
       <!-- 阶段 1：参考图 7 的极简欢迎页（Landing） -->
       <section v-if="stage === 'landing'" key="landing" class="landing-screen" aria-labelledby="landing-hero-title">
         <header class="landing-header">
-          <RouterLink to="/resources" class="landing-brand" :aria-label="APP_NAME + '，返回资料库'">
+          <RouterLink to="/resources" class="landing-brand" :aria-label="APP_NAME + '，前往找资料'">
             <span class="landing-brand__mark" aria-hidden="true">
               <img :src="xingyueMark" alt="" class="landing-brand__img" />
             </span>
@@ -47,7 +47,7 @@
               <button type="button" class="landing-cta" @click="enterAuth('login')">
                 登录 {{ APP_NAME }}
               </button>
-              <RouterLink to="/resources" class="landing-browse">浏览资料库</RouterLink>
+              <RouterLink to="/resources" class="landing-browse">浏览找资料</RouterLink>
             </div>
           </div>
 
@@ -1966,6 +1966,12 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     padding: 28px 24px;
   }
   .google-oauth-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .landing-top-login {
     display: none;
   }
 }

@@ -62,11 +62,12 @@ const docked = computed(
 )
 const confirmationOpen = ref(false)
 const searchSurfaceOpen = ref(false)
+const hasVisibleDialog = ref(false)
 const floatingZIndex = ref(100)
 const hiddenByMode = computed(() => {
   if (floatingAssistantMode.value === 'hidden') return true
   if (floatingAssistantMode.value === 'study') {
-    return !props.studyContext && !docked.value && !inDialog.value
+    return !props.studyContext && !docked.value && !inDialog.value && !hasVisibleDialog.value
   }
   return false
 })
@@ -87,6 +88,8 @@ let verticalRatio = 0.72
 let pointer: { id: number; x: number; y: number; originX: number; originY: number } | null = null
 let bodyObserver: MutationObserver | null = null
 const overlayAttrObservers = new Map<HTMLElement, MutationObserver>()
+let dialogContentObserver: MutationObserver | null = null
+let observedDialogEl: HTMLElement | null = null
 let resizeObserver: ResizeObserver | null = null
 let frame = 0
 
@@ -197,6 +200,30 @@ async function syncSurface() {
     return
   }
   const { element: topDialog, zIndex: topZ } = topVisibleDialog()
+  hasVisibleDialog.value = Boolean(topDialog)
+  if (observedDialogEl !== topDialog) {
+    dialogContentObserver?.disconnect()
+    dialogContentObserver = null
+    observedDialogEl = topDialog
+    if (topDialog) {
+      dialogContentObserver = new MutationObserver((records) => {
+        if (
+          records.some(
+            (record) =>
+              !(record.target instanceof Element) || !record.target.closest('.floating-assistant, .book-reader__stage')
+          )
+        ) {
+          scheduleSync()
+        }
+      })
+      dialogContentObserver.observe(topDialog, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true,
+        subtree: true
+      })
+    }
+  }
   let maxLayer = topZ
   for (const el of document.querySelectorAll<HTMLElement>('.note-modal-overlay, .note-workspace-layer')) {
     if (!isVisible(el)) continue
@@ -345,6 +372,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   bodyObserver?.disconnect()
+  dialogContentObserver?.disconnect()
+  dialogContentObserver = null
+  observedDialogEl = null
   for (const obs of overlayAttrObservers.values()) obs.disconnect()
   overlayAttrObservers.clear()
   resizeObserver?.disconnect()
@@ -410,20 +440,22 @@ defineExpose({ buttonRef })
   position: static;
   z-index: auto;
   flex-shrink: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
+  border: 1px solid var(--assistant-border);
+  border-radius: 9px;
+  background: var(--assistant-tint);
+  color: var(--assistant-ink);
   box-shadow: none;
   touch-action: manipulation;
   transition:
     background-color 150ms ease,
+    border-color 150ms ease,
     color 150ms ease;
 }
 
 .floating-assistant--docked:hover {
-  background: rgb(0 0 0 / 6%);
-  color: var(--nav-active, #1677ff);
+  border-color: var(--assistant-ink);
+  background: color-mix(in srgb, var(--assistant-ink) 14%, var(--panel));
+  color: var(--assistant-ink);
   box-shadow: none;
 }
 
