@@ -222,25 +222,18 @@ export const buildSidebarEntries = (isAdmin: boolean): SidebarRailEntry[] => {
       key: 'content',
       label: '我的内容',
       icon: 'grid',
-      to: '/materials',
+      to: { path: '/materials', query: { view: 'library' } },
       groups: [
         {
           title: '资料与阅读',
           column: 0,
           items: [
             {
-              key: 'content-hub',
-              label: '内容总览',
-              icon: 'grid',
-              to: '/materials',
-              match: (route) => isMaterialHubRoute(route)
-            },
-            {
               key: 'materials-library',
               label: '我的资料',
               icon: 'materials',
               to: { path: '/materials', query: { view: 'library' } },
-              match: (route) => isMaterialLibraryRoute(route)
+              match: (route) => route.path === '/materials'
             },
             {
               key: 'summary',
@@ -291,7 +284,7 @@ export const buildSidebarEntries = (isAdmin: boolean): SidebarRailEntry[] => {
       key: 'insight',
       label: '我的学习',
       icon: 'analytics',
-      to: '/analytics',
+      to: { path: '/analytics', query: { view: 'overview' } },
       groups: [
         {
           title: '学习洞察',

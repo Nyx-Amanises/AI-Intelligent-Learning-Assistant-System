@@ -2,7 +2,12 @@
   <div class="mobile-learning-center" :class="{ 'mobile-learning-center--detail': view !== 'learning' }">
     <header class="learning-desktop-heading">
       <div>
-        <RouterLink v-if="view !== 'learning'" to="/analytics" aria-label="返回我的学习" class="learning-desktop-back">
+        <RouterLink
+          v-if="view !== 'learning' && (isMobileViewport || view !== 'overview')"
+          :to="isMobileViewport ? '/analytics' : { path: '/analytics', query: { view: 'overview' } }"
+          :aria-label="isMobileViewport ? '返回我的学习' : '返回学习概览'"
+          class="learning-desktop-back"
+        >
           <MobileIcon name="back" :size="22" />
         </RouterLink>
         <h1>{{ view === 'overview' ? '学习概览' : view === 'calendar' ? '学习日历' : '我的学习' }}</h1>
@@ -149,7 +154,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
@@ -170,9 +175,15 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'reload-materials': [] }>()
 const route = useRoute()
-const view = computed(() =>
-  route.query.view === 'overview' || route.query.view === 'calendar' ? route.query.view : 'learning'
-)
+const mobileViewport = typeof window !== 'undefined' ? window.matchMedia('(max-width: 760px)') : null
+const isMobileViewport = ref(Boolean(mobileViewport?.matches))
+const updateMobileViewport = (event: MediaQueryListEvent) => {
+  isMobileViewport.value = event.matches
+}
+const view = computed(() => {
+  if (route.query.view === 'overview' || route.query.view === 'calendar') return route.query.view
+  return isMobileViewport.value ? 'learning' : 'overview'
+})
 const draft = ref<{
   sessionId: number
   sessionName: string
@@ -236,8 +247,12 @@ watch(
   },
   { immediate: true }
 )
+onMounted(() => {
+  mobileViewport?.addEventListener('change', updateMobileViewport)
+})
 onUnmounted(() => {
   active = false
+  mobileViewport?.removeEventListener('change', updateMobileViewport)
 })
 
 const material = computed(() =>

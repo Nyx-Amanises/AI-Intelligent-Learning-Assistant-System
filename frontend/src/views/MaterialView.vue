@@ -6,7 +6,7 @@
   >
     <header v-show="!showContentHub || !isMobileViewport" class="page-header">
       <div class="page-title-row">
-        <PageBackButton v-if="!showContentHub" />
+        <PageBackButton v-if="!showContentHub && (isMobileViewport || Boolean(route.query.from))" />
         <div>
           <h1 id="material-library-title" class="page-title">{{ showContentHub ? '我的内容' : '我的资料' }}</h1>
           <p class="page-desc">上传讲义、教材或笔记，解析完成后可以阅读原文、生成总结和练习题。</p>
@@ -349,7 +349,11 @@ const updateMobileViewport = (event: MediaQueryListEvent) => {
 }
 const showContentHub = computed(
   () =>
-    route.query.view !== 'library' && !route.query.keyword && !route.query.materialId && route.query.action !== 'upload'
+    isMobileViewport.value &&
+    route.query.view !== 'library' &&
+    !route.query.keyword &&
+    !route.query.materialId &&
+    route.query.action !== 'upload'
 )
 const showBookmarks = computed(() => route.query.collection === 'bookmarks')
 const changeCollection = (bookmarks: boolean) =>
