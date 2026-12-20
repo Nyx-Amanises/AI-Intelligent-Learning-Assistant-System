@@ -172,7 +172,7 @@
               </span>
               <span class="yuque-action-card__body">
                 <strong>新建文档</strong>
-                <small>记录课堂重点、摘录与解题思路</small>
+                <small>记录课堂重点与思路</small>
               </span>
             </button>
 
@@ -182,17 +182,17 @@
               </span>
               <span class="yuque-action-card__body">
                 <strong>新建知识库</strong>
-                <small>按课程或专题归档你的学习文档</small>
+                <small>按课程专题归档文档</small>
               </span>
             </button>
 
-            <RouterLink to="/materials" class="yuque-action-card">
+            <RouterLink :to="{ path: '/materials', query: { view: 'library' } }" class="yuque-action-card">
               <span class="yuque-action-card__icon yuque-action-card__icon--amber">
                 <AppIcon name="book-open" :size="18" />
               </span>
               <span class="yuque-action-card__body">
                 <strong>从阅读摘录</strong>
-                <small>在资料库阅读原文并随手记笔记</small>
+                <small>在我的资料边读边记</small>
               </span>
             </RouterLink>
 
@@ -202,7 +202,7 @@
               </span>
               <span class="yuque-action-card__body">
                 <strong>学习总结</strong>
-                <small>查看 AI 提炼的资料重点与提纲</small>
+                <small>查看 AI 提炼的提纲</small>
               </span>
             </RouterLink>
           </div>
@@ -1213,12 +1213,20 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-radius: 10px;
   background: var(--bg-secondary);
 }
 
+.yuque-filter-pills::-webkit-scrollbar {
+  display: none;
+}
+
 .yuque-filter-pills button {
+  flex-shrink: 0;
   height: 30px;
   padding: 0 12px;
   border: 0;
@@ -1228,6 +1236,7 @@ onBeforeUnmount(() => {
   font: inherit;
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) ease,
@@ -1458,33 +1467,79 @@ onBeforeUnmount(() => {
   .yuque-shell {
     grid-template-columns: minmax(0, 1fr);
     min-height: auto;
+    border-radius: 14px;
   }
   .yuque-sidebar {
+    gap: 10px;
+    padding: 12px 14px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
+  /* 移动端下方文档区已有完整筛选胶囊，隐藏侧栏重复视图导航，把首屏还给内容 */
   .yuque-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: none;
   }
-  .yuque-nav__item {
-    width: auto;
+  .yuque-kb-section {
+    gap: 6px;
+    padding-top: 2px;
   }
   .yuque-kb-list {
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     gap: 6px;
+  }
+  .yuque-kb-list::-webkit-scrollbar {
+    display: none;
+  }
+  .yuque-kb-item {
+    flex-shrink: 0;
+    width: auto;
   }
   .yuque-kb-item__more,
   .yuque-doc-row__more {
     opacity: 1;
   }
   .yuque-main {
-    padding: 18px 16px 24px;
+    gap: 18px;
+    padding: 16px 14px 24px;
+  }
+  .yuque-action-cards {
+    gap: 10px;
+  }
+  .yuque-action-card {
+    gap: 10px;
+    padding: 11px 10px;
+  }
+  .yuque-action-card__icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .yuque-action-card__body strong {
+    font-size: 13px;
+  }
+  .yuque-action-card__body small {
+    font-size: 11px;
+  }
+  .yuque-docs-toolbar {
+    gap: 8px;
+  }
+  .yuque-filter-pills {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .yuque-filter-pills button {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  .yuque-refresh-btn {
+    flex-shrink: 0;
   }
   .yuque-doc-row {
-    grid-template-columns: minmax(0, 1fr) 88px 30px;
+    grid-template-columns: minmax(0, 1fr) 84px 30px;
   }
   .yuque-doc-row__kb {
     display: none;
