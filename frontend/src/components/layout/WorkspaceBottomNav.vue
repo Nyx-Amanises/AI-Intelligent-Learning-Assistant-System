@@ -5,6 +5,7 @@
       class="bottom-nav__item"
       :class="{ 'is-active': !assistantActive && route.path === '/resources' }"
       :aria-current="!assistantActive && route.path === '/resources' ? 'page' : undefined"
+      @click="emit('close-assistant')"
     >
       <AppIcon name="search" :size="21" />
       <span>找资料</span>
@@ -26,6 +27,7 @@
       class="bottom-nav__item"
       :class="{ 'is-active': !assistantActive && isContentActive }"
       :aria-current="!assistantActive && isContentActive ? 'page' : undefined"
+      @click="emit('close-assistant')"
     >
       <AppIcon name="grid" :size="21" />
       <span>我的内容</span>
@@ -36,6 +38,7 @@
       class="bottom-nav__item"
       :class="{ 'is-active': !assistantActive && isLearningActive }"
       :aria-current="!assistantActive && isLearningActive ? 'page' : undefined"
+      @click="emit('close-assistant')"
     >
       <AppIcon name="analytics" :size="21" />
       <span>我的学习</span>
@@ -49,12 +52,13 @@ import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import { isPracticePath } from '@/config/navigation'
 
-defineProps<{
+const props = defineProps<{
   assistantActive?: boolean
 }>()
 
 const emit = defineEmits<{
   'open-assistant': []
+  'close-assistant': []
 }>()
 
 const route = useRoute()
@@ -65,6 +69,7 @@ const isContentActive = computed(
 const isLearningActive = computed(() => ['/analytics', '/mastery', '/profile'].includes(route.path))
 
 const showBottomNav = computed(() => {
+  if (props.assistantActive) return true
   if (route.path === '/resources') return true
   if (route.path === '/materials' && !route.query.materialId) return true
   if (route.path === '/analytics' && route.query.view !== 'details') return true

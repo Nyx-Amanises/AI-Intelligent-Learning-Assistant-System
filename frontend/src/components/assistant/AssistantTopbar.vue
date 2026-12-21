@@ -143,9 +143,9 @@
         </svg>
       </button>
       <button
+        v-if="!workspaceMode"
         type="button"
         class="assistant-top-button assistant-top-button--close"
-        :class="{ 'assistant-top-button--mobile-only': workspaceMode }"
         :aria-label="`关闭${ASSISTANT_NAME}`"
         title="关闭"
         @click="emit('close')"
@@ -325,7 +325,7 @@ defineExpose({ menuButtonRef })
 
 @media (max-width: 900px) {
   .assistant-topbar {
-    grid-template-columns: 76px minmax(0, 1fr) 76px;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
     min-height: 50px;
     margin-bottom: 0;
     padding: 4px 0;

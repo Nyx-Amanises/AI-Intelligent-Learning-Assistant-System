@@ -316,6 +316,17 @@ const overlayStyle = computed(() => {
       height: `${viewport.height}px`
     }
   }
+  // 移动端通过底栏打开 AI 助教时，保留下方 4 格导航栏，不遮挡切换入口
+  if (workspaceDocked.value && viewport.width <= 760 && !readerHost.value) {
+    const bottomNavHeight = document.querySelector<HTMLElement>('.bottom-nav')?.getBoundingClientRect().height || 62
+    return {
+      zIndex: 35,
+      top: `${viewport.top}px`,
+      left: `${viewport.left}px`,
+      width: `${viewport.width}px`,
+      height: `${Math.max(0, viewport.height - bottomNavHeight)}px`
+    }
+  }
   return {
     zIndex: overlayZIndex.value,
     top: `${viewport.top}px`,
@@ -1123,8 +1134,8 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
   .assistant-panel,
   .assistant-panel--maximized {
     width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
+    height: 100%;
+    max-height: 100%;
     border: 0;
     border-radius: 0;
     box-shadow: none;
@@ -1132,6 +1143,10 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
 
   .assistant-main {
     padding: env(safe-area-inset-top, 0px) 14px max(10px, env(safe-area-inset-bottom));
+  }
+
+  .assistant-overlay--workspace .assistant-main {
+    padding-bottom: 10px;
   }
   .assistant-fab {
     right: 16px;

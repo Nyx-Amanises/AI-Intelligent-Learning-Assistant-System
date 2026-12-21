@@ -37,8 +37,9 @@
     </div>
 
     <WorkspaceBottomNav
-      :assistant-active="assistantVisible"
+      :assistant-active="assistantVisible && assistantWorkspaceOpen"
       @open-assistant="openAssistant({ fullscreen: true })"
+      @close-assistant="assistantVisible = false"
     />
     <WorkspaceSearchDialog v-model="searchVisible" />
     <LoginPromptDialog />
