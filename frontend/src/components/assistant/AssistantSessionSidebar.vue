@@ -122,7 +122,8 @@
               :class="{
                 'assistant-session-card--active': !selectionMode && activeSessionId === item.id,
                 'assistant-session-card--selected': selectionMode && isSelected(item.id),
-                'assistant-session-card--pinned': isSessionPinned(item)
+                'assistant-session-card--pinned': isSessionPinned(item),
+                'assistant-session-card--menu-open': openMenuSessionId === item.id
               }"
             >
               <button
@@ -149,26 +150,70 @@
                 placement="bottom-start"
                 popper-class="assistant-session-menu"
                 :disabled="busySessionIds.includes(item.id) || deleting"
+                @visible-change="(open: boolean) => handleMenuVisibleChange(item.id, open)"
                 @command="handleCommand(item, $event)"
               >
                 <button
                   type="button"
                   class="assistant-session-card__menu-button"
+                  :class="{ 'is-pinned': isSessionPinned(item) }"
                   :disabled="busySessionIds.includes(item.id) || deleting"
                   :aria-label="`${item.title || '新对话'}的更多操作`"
                   @click.stop
                 >
-                  <AppIcon name="more-horizontal" :size="15" />
+                  <svg
+                    v-if="isSessionPinned(item)"
+                    class="session-icon-pin"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 4h8" />
+                    <path d="M9.5 4v5.2L7 12.5V14h10v-1.5L14.5 9.2V4" />
+                    <path d="M12 14v6" />
+                  </svg>
+                  <svg
+                    class="session-icon-more"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="5.5" r="1.75" />
+                    <circle cx="12" cy="12" r="1.75" />
+                    <circle cx="12" cy="18.5" r="1.75" />
+                  </svg>
                 </button>
                 <template #dropdown>
                   <el-dropdown-menu>
+                    <el-dropdown-item :command="isSessionPinned(item) ? 'unpin' : 'pin'">
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M8 4h8" />
+                        <path d="M9.5 4v5.2L7 12.5V14h10v-1.5L14.5 9.2V4" />
+                        <path d="M12 14v6" />
+                      </svg>
+                      <span>{{ isSessionPinned(item) ? '取消置顶' : '置顶' }}</span>
+                    </el-dropdown-item>
                     <el-dropdown-item command="rename">
                       <AppIcon name="pencil-line" :size="16" />
                       <span>重命名</span>
-                    </el-dropdown-item>
-                    <el-dropdown-item :command="isSessionPinned(item) ? 'unpin' : 'pin'">
-                      <AppIcon name="pin" :size="16" />
-                      <span>{{ isSessionPinned(item) ? '取消置顶' : '置顶' }}</span>
                     </el-dropdown-item>
                     <el-dropdown-item command="multi-select">
                       <AppIcon name="multi-select" :size="16" />
@@ -375,6 +420,16 @@ const groupedSessions = computed(() => {
     .filter(([, items]) => items.length > 0)
     .map(([label, items]) => ({ label, items }))
 })
+
+const openMenuSessionId = ref<number | null>(null)
+
+const handleMenuVisibleChange = (sessionId: number, open: boolean) => {
+  if (open) {
+    openMenuSessionId.value = sessionId
+  } else if (openMenuSessionId.value === sessionId) {
+    openMenuSessionId.value = null
+  }
+}
 
 const handleItemClick = (sessionId: number) => {
   if (!props.selectionMode) {
@@ -662,19 +717,20 @@ defineExpose({ rootRef, focusSearch })
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 4px 2px 2px;
-  border-radius: 11px;
+  padding: 2px 4px 2px 4px;
+  border-radius: 999px;
   background: transparent;
   transition: background-color var(--duration-fast) ease;
 }
 
-.assistant-session-card:hover {
+.assistant-session-card:hover,
+.assistant-session-card--menu-open {
   background: var(--bg-secondary);
 }
 
 .assistant-session-card--active,
 .assistant-session-card--selected {
-  background: color-mix(in srgb, #4d6bfe 12%, var(--panel));
+  background: color-mix(in srgb, #1a73e8 11%, var(--panel));
 }
 
 .assistant-session-card__select {
@@ -684,11 +740,11 @@ defineExpose({ rootRef, focusSearch })
   gap: 8px;
   min-width: 0;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text);
   font: inherit;
   font-size: 13.5px;
   text-align: left;
@@ -740,13 +796,13 @@ defineExpose({ rootRef, focusSearch })
   display: grid;
   flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
   opacity: 0;
   cursor: pointer;
   transition:
@@ -755,15 +811,57 @@ defineExpose({ rootRef, focusSearch })
     color var(--duration-fast) ease;
 }
 
+/* 置顶会话默认常驻清晰图钉；悬停/展开菜单时切换为清晰竖排三点 ⋮ */
+.assistant-session-card__menu-button.is-pinned {
+  opacity: 1;
+}
+
+.assistant-session-card__menu-button.is-pinned .session-icon-more {
+  display: none;
+}
+
+.assistant-session-card:hover .assistant-session-card__menu-button.is-pinned .session-icon-pin,
+.assistant-session-card--menu-open .assistant-session-card__menu-button.is-pinned .session-icon-pin,
+.assistant-session-card__menu-button.is-pinned:focus-visible .session-icon-pin {
+  display: none;
+}
+
+.assistant-session-card:hover .assistant-session-card__menu-button.is-pinned .session-icon-more,
+.assistant-session-card--menu-open .assistant-session-card__menu-button.is-pinned .session-icon-more,
+.assistant-session-card__menu-button.is-pinned:focus-visible .session-icon-more {
+  display: block;
+}
+
 .assistant-session-card:hover .assistant-session-card__menu-button,
 .assistant-session-card--active .assistant-session-card__menu-button,
+.assistant-session-card--menu-open .assistant-session-card__menu-button,
 .assistant-session-card__menu-button:focus-visible {
   opacity: 1;
 }
 
+.assistant-session-card:hover .assistant-session-card__menu-button,
+.assistant-session-card--menu-open .assistant-session-card__menu-button {
+  background: rgb(15 23 42 / 7%);
+}
+
 .assistant-session-card__menu-button:hover:not(:disabled) {
-  background: var(--panel);
+  background: rgb(15 23 42 / 12%);
   color: var(--text);
+}
+
+:global(html[data-theme='dark'] .assistant-session-card:hover .assistant-session-card__menu-button),
+:global(html[data-theme='dark'] .assistant-session-card--menu-open .assistant-session-card__menu-button) {
+  background: rgb(255 255 255 / 10%);
+}
+
+:global(html[data-theme='dark'] .assistant-session-card__menu-button:hover:not(:disabled)) {
+  background: rgb(255 255 255 / 16%);
+}
+
+@media (hover: none) {
+  .assistant-session-card__menu-button {
+    opacity: 0.9;
+  }
 }
 
 /* 底部批量操作栏 */
