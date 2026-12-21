@@ -140,14 +140,18 @@
           >
             <AppIcon name="arrow-left" :size="22" />
           </button>
-          <div class="mobile-auth-topbar__brand">
-            <img :src="xingyueMark" alt="" class="mobile-auth-topbar__logo" />
-            <strong>{{ mode === 'reset' ? '重置密码' : isRegister ? `注册 ${APP_NAME}` : APP_NAME }}</strong>
-          </div>
-          <span class="mobile-auth-topbar__spacer" aria-hidden="true" />
         </header>
 
         <div class="google-card">
+          <div class="mobile-auth-hero">
+            <img :src="xingyueMark" :alt="APP_NAME" class="mobile-auth-hero__logo" />
+            <h2 class="mobile-auth-hero__title">
+              {{ mode === 'reset' ? '重置密码' : isRegister ? `加入 ${APP_NAME}` : `欢迎回到 ${APP_NAME}` }}
+            </h2>
+            <p class="mobile-auth-hero__desc">
+              {{ mode === 'reset' ? '通过已绑定邮箱验证并设置新密码' : isRegister ? '开启你的 AI 智能学习工作台' : '你的 AI 智能学习助手' }}
+            </p>
+          </div>
           <div class="google-card__left">
             <button type="button" class="google-back-chip" aria-label="返回" title="返回" @click="stage = 'landing'">
               <AppIcon name="arrow-left" :size="22" />
@@ -2004,6 +2008,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 }
 
 .mobile-auth-topbar,
+.mobile-auth-hero,
 .google-text-btn__mobile {
   display: none;
 }
@@ -2013,32 +2018,34 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     display: none;
   }
 
-  /* 移动端登录/注册页：脱去卡片外壳，满屏通栏白底 + 顶栏返回与品牌同行 */
+  /* 移动端登录/注册页：无卡片通栏满屏 + 极淡顶部氛围光晕 + 黄金比例垂直居中 */
   .auth-portal--card {
-    background: var(--panel);
+    background:
+      radial-gradient(ellipse 90% 34% at 50% 0%, color-mix(in srgb, #1677ff 7%, transparent), transparent 72%),
+      var(--panel);
   }
 
   .google-stage {
+    position: relative;
     align-items: stretch;
     justify-content: flex-start;
-    padding: env(safe-area-inset-top, 0px) 0 max(20px, env(safe-area-inset-bottom));
+    min-height: 100dvh;
+    padding: env(safe-area-inset-top, 0px) 0 max(18px, env(safe-area-inset-bottom));
   }
 
   .mobile-auth-topbar {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    display: flex;
     align-items: center;
-    height: 54px;
-    padding: 0 12px;
-    border-bottom: 1px solid var(--line-subtle, var(--line));
-    background: var(--panel);
+    height: 48px;
+    padding: 4px 12px 0;
+    flex-shrink: 0;
   }
 
   .mobile-auth-topbar__back {
     display: grid;
     place-items: center;
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -2052,38 +2059,15 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     background: var(--bg-secondary);
   }
 
-  .mobile-auth-topbar__brand {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .mobile-auth-topbar__logo {
-    width: 28px;
-    height: 28px;
-    display: block;
-    object-fit: contain;
-    flex-shrink: 0;
-  }
-
-  .mobile-auth-topbar__brand strong {
-    color: var(--text);
-    font-size: 16.5px;
-    font-weight: 650;
-    letter-spacing: 0.01em;
-    white-space: nowrap;
-  }
-
-  .mobile-auth-topbar__spacer {
-    width: 38px;
-    height: 38px;
-  }
-
   .google-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
     width: 100%;
-    padding: 20px 22px 16px;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 8px 26px 28px;
     gap: 0;
     border: 0;
     border-radius: 0;
@@ -2095,21 +2079,54 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     display: none;
   }
 
-  /* 移动端改为轻量化下划线 Tab */
+  .mobile-auth-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    margin-bottom: 28px;
+  }
+
+  .mobile-auth-hero__logo {
+    width: 68px;
+    height: 68px;
+    display: block;
+    object-fit: contain;
+    margin-bottom: 12px;
+  }
+
+  .mobile-auth-hero__title {
+    margin: 0;
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+
+  .mobile-auth-hero__desc {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  /* 移动端极简居中无底线 Tab（仅保留短指示条，消除双横线压抑感） */
   .register-method-tabs {
     display: flex;
     align-items: center;
-    gap: 24px;
-    margin-bottom: 20px;
+    justify-content: center;
+    gap: 28px;
+    margin-bottom: 22px;
     padding: 0;
-    border-bottom: 1px solid var(--line);
+    border: 0;
     border-radius: 0;
     background: transparent;
   }
 
   .register-method-tabs button {
     position: relative;
-    height: 40px;
+    height: 36px;
     padding: 0 2px;
     border-radius: 0;
     background: transparent;
@@ -2128,23 +2145,48 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 
   .register-method-tabs button.is-active::after {
     position: absolute;
-    right: 0;
-    bottom: -1px;
-    left: 0;
-    height: 2.5px;
+    left: 50%;
+    bottom: 0;
+    width: 24px;
+    height: 3px;
     border-radius: 999px;
     background: var(--nav-active, #1677ff);
+    transform: translateX(-50%);
     content: '';
   }
 
-  .g-field input,
-  .auth-code-btn {
+  .auth-form {
+    gap: 15px;
+  }
+
+  .g-field label {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .g-field input {
     height: 48px;
-    border-radius: 12px;
+    padding: 0 15px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    background: var(--bg-secondary);
     font-size: 16px;
   }
 
+  .g-field input:focus {
+    background: var(--panel);
+    border-color: #1677ff;
+    box-shadow: 0 0 0 3px rgb(22 119 255 / 12%);
+  }
+
+  .g-field.is-invalid input {
+    border-color: var(--red);
+    background: var(--panel);
+  }
+
   .auth-code-btn {
+    height: 48px;
+    border-radius: 13px;
     font-size: 13.5px;
   }
 
@@ -2158,20 +2200,22 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   .google-form-footer {
     flex-direction: column-reverse;
     align-items: stretch;
-    gap: 10px;
+    gap: 12px;
     margin-top: 8px;
   }
 
   .google-primary-btn {
     width: 100%;
     height: 48px;
-    border-radius: 12px;
+    border-radius: 13px;
     font-size: 15.5px;
+    font-weight: 600;
+    box-shadow: 0 10px 22px -10px rgb(22 119 255 / 62%);
   }
 
   .google-text-btn {
     width: 100%;
-    height: 36px;
+    height: 34px;
     padding: 0;
     color: var(--nav-active, #1677ff);
     font-size: 13.5px;
@@ -2199,9 +2243,9 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     font-weight: 600;
   }
 
-  /* 第三方登录收拢为居中横排圆形图标按钮，一屏完整展示 */
+  /* 第三方登录收拢为底部居中圆形图标，呼吸感充足 */
   .oauth-divider {
-    margin: 14px 0 4px;
+    margin: 22px 0 8px;
   }
 
   .oauth-buttons {
@@ -2217,6 +2261,9 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     height: 48px;
     padding: 0;
     border-radius: 50%;
+    border-color: var(--line);
+    background: var(--panel);
+    box-shadow: 0 2px 8px rgb(15 23 42 / 5%);
   }
 
   .oauth-provider-btn span {
@@ -2224,8 +2271,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   }
 
   .google-stage__footer {
-    margin-top: auto;
-    padding: 16px 22px 4px;
+    display: none;
   }
 }
 
