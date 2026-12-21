@@ -129,8 +129,24 @@
         </div>
       </section>
 
-      <!-- 阶段 2：参考图 8 的 Google 风格水平双栏卡片 -->
+      <!-- 阶段 2：桌面端 Google 双栏卡片，移动端无卡片满屏白底 + 紧致顶栏 -->
       <section v-else key="auth" class="google-stage" aria-labelledby="login-form-title">
+        <header class="mobile-auth-topbar">
+          <button
+            type="button"
+            class="mobile-auth-topbar__back"
+            :aria-label="mode === 'reset' ? '返回登录' : '返回'"
+            @click="mode === 'reset' ? switchMode('login') : (stage = 'landing')"
+          >
+            <AppIcon name="arrow-left" :size="22" />
+          </button>
+          <div class="mobile-auth-topbar__brand">
+            <img :src="xingyueMark" alt="" class="mobile-auth-topbar__logo" />
+            <strong>{{ mode === 'reset' ? '重置密码' : isRegister ? `注册 ${APP_NAME}` : APP_NAME }}</strong>
+          </div>
+          <span class="mobile-auth-topbar__spacer" aria-hidden="true" />
+        </header>
+
         <div class="google-card">
           <div class="google-card__left">
             <button type="button" class="google-back-chip" aria-label="返回" title="返回" @click="stage = 'landing'">
@@ -338,7 +354,8 @@
 
                 <div class="google-form-footer">
                   <button type="button" class="google-text-btn" :disabled="submitting" @click="switchMode('register')">
-                    创建账号
+                    <span class="google-text-btn__desktop">创建账号</span>
+                    <span class="google-text-btn__mobile">还没有账号？<strong>立即注册</strong></span>
                   </button>
                   <button type="submit" class="google-primary-btn" :disabled="submitting">
                     {{ submitting ? '登录中…' : '登录' }}
@@ -350,19 +367,23 @@
                   <button
                     type="button"
                     class="oauth-provider-btn"
+                    aria-label="使用 Google 继续"
+                    title="使用 Google 继续"
                     :disabled="submitting || oauthLoading !== null"
                     @click="startOAuthLogin('GOOGLE')"
                   >
-                    <AppIcon name="google" :size="18" />
+                    <AppIcon name="google" :size="20" />
                     <span>{{ oauthLoading === 'GOOGLE' ? '跳转中…' : '使用 Google 继续' }}</span>
                   </button>
                   <button
                     type="button"
                     class="oauth-provider-btn"
+                    aria-label="使用 GitHub 继续"
+                    title="使用 GitHub 继续"
                     :disabled="submitting || oauthLoading !== null"
                     @click="startOAuthLogin('GITHUB')"
                   >
-                    <AppIcon name="github" :size="18" />
+                    <AppIcon name="github" :size="20" />
                     <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
                   </button>
                 </div>
@@ -438,19 +459,23 @@
                   <button
                     type="button"
                     class="oauth-provider-btn"
+                    aria-label="使用 Google 继续"
+                    title="使用 Google 继续"
                     :disabled="submitting || oauthLoading !== null"
                     @click="startOAuthLogin('GOOGLE')"
                   >
-                    <AppIcon name="google" :size="18" />
+                    <AppIcon name="google" :size="20" />
                     <span>{{ oauthLoading === 'GOOGLE' ? '跳转中…' : '使用 Google 继续' }}</span>
                   </button>
                   <button
                     type="button"
                     class="oauth-provider-btn"
+                    aria-label="使用 GitHub 继续"
+                    title="使用 GitHub 继续"
                     :disabled="submitting || oauthLoading !== null"
                     @click="startOAuthLogin('GITHUB')"
                   >
-                    <AppIcon name="github" :size="18" />
+                    <AppIcon name="github" :size="20" />
                     <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
                   </button>
                 </div>
@@ -542,7 +567,11 @@
                   :disabled="submitting"
                   @click="switchMode(isRegister ? 'login' : 'register')"
                 >
-                  {{ isRegister ? '已有账号？直接登录' : '创建账号' }}
+                  <span class="google-text-btn__desktop">{{ isRegister ? '已有账号？直接登录' : '创建账号' }}</span>
+                  <span class="google-text-btn__mobile">
+                    <template v-if="isRegister">已有账号？<strong>直接登录</strong></template>
+                    <template v-else>还没有账号？<strong>立即注册</strong></template>
+                  </span>
                 </button>
                 <button type="submit" class="google-primary-btn" :disabled="submitting">
                   {{ submitting ? (isRegister ? '创建中…' : '登录中…') : isRegister ? '注册' : '登录' }}
@@ -555,19 +584,23 @@
                 <button
                   type="button"
                   class="oauth-provider-btn"
+                  aria-label="使用 Google 继续"
+                  title="使用 Google 继续"
                   :disabled="submitting || oauthLoading !== null"
                   @click="startOAuthLogin('GOOGLE')"
                 >
-                  <AppIcon name="google" :size="18" />
+                  <AppIcon name="google" :size="20" />
                   <span>{{ oauthLoading === 'GOOGLE' ? '跳转中…' : '使用 Google 继续' }}</span>
                 </button>
                 <button
                   type="button"
                   class="oauth-provider-btn"
+                  aria-label="使用 GitHub 继续"
+                  title="使用 GitHub 继续"
                   :disabled="submitting || oauthLoading !== null"
                   @click="startOAuthLogin('GITHUB')"
                 >
-                  <AppIcon name="github" :size="18" />
+                  <AppIcon name="github" :size="20" />
                   <span>{{ oauthLoading === 'GITHUB' ? '跳转中…' : '使用 GitHub 继续' }}</span>
                 </button>
               </div>
@@ -1970,15 +2003,234 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
   }
 }
 
+.mobile-auth-topbar,
+.google-text-btn__mobile {
+  display: none;
+}
+
 @media (max-width: 760px) {
   .landing-top-login {
     display: none;
   }
+
+  /* 移动端登录/注册页：脱去卡片外壳，满屏通栏白底 + 顶栏返回与品牌同行 */
+  .auth-portal--card {
+    background: var(--panel);
+  }
+
+  .google-stage {
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: env(safe-area-inset-top, 0px) 0 max(20px, env(safe-area-inset-bottom));
+  }
+
+  .mobile-auth-topbar {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    height: 54px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line-subtle, var(--line));
+    background: var(--panel);
+  }
+
+  .mobile-auth-topbar__back {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .mobile-auth-topbar__back:active {
+    background: var(--bg-secondary);
+  }
+
+  .mobile-auth-topbar__brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .mobile-auth-topbar__logo {
+    width: 28px;
+    height: 28px;
+    display: block;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .mobile-auth-topbar__brand strong {
+    color: var(--text);
+    font-size: 16.5px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .mobile-auth-topbar__spacer {
+    width: 38px;
+    height: 38px;
+  }
+
+  .google-card {
+    width: 100%;
+    padding: 20px 22px 16px;
+    gap: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .google-card__left {
+    display: none;
+  }
+
+  /* 移动端改为轻量化下划线 Tab */
+  .register-method-tabs {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin-bottom: 20px;
+    padding: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .register-method-tabs button {
+    position: relative;
+    height: 40px;
+    padding: 0 2px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .register-method-tabs button.is-active {
+    background: transparent;
+    box-shadow: none;
+    color: var(--text);
+    font-weight: 650;
+  }
+
+  .register-method-tabs button.is-active::after {
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2.5px;
+    border-radius: 999px;
+    background: var(--nav-active, #1677ff);
+    content: '';
+  }
+
+  .g-field input,
+  .auth-code-btn {
+    height: 48px;
+    border-radius: 12px;
+    font-size: 16px;
+  }
+
+  .auth-code-btn {
+    font-size: 13.5px;
+  }
+
+  .google-forgot-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: -6px;
+  }
+
+  /* 全宽主按钮 + 下方居中注册引导 */
+  .google-form-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 8px;
+  }
+
+  .google-primary-btn {
+    width: 100%;
+    height: 48px;
+    border-radius: 12px;
+    font-size: 15.5px;
+  }
+
+  .google-text-btn {
+    width: 100%;
+    height: 36px;
+    padding: 0;
+    color: var(--nav-active, #1677ff);
+    font-size: 13.5px;
+    font-weight: 500;
+    text-align: center;
+  }
+
+  .google-text-btn:hover:not(:disabled) {
+    background: transparent;
+  }
+
+  .google-text-btn__desktop {
+    display: none;
+  }
+
+  .google-text-btn__mobile {
+    display: inline;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .google-text-btn__mobile strong {
+    margin-left: 3px;
+    color: var(--nav-active, #1677ff);
+    font-weight: 600;
+  }
+
+  /* 第三方登录收拢为居中横排圆形图标按钮，一屏完整展示 */
+  .oauth-divider {
+    margin: 14px 0 4px;
+  }
+
+  .oauth-buttons {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    margin-top: 4px;
+  }
+
+  .oauth-provider-btn {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .oauth-provider-btn span {
+    display: none;
+  }
+
+  .google-stage__footer {
+    margin-top: auto;
+    padding: 16px 22px 4px;
+  }
 }
 
 @media (max-width: 560px) {
-  .g-row-2,
-  .oauth-buttons {
+  .g-row-2 {
     grid-template-columns: minmax(0, 1fr);
   }
 }
