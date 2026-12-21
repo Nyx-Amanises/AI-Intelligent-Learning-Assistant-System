@@ -433,4 +433,34 @@ onUnmounted(() => {
     padding: 12px 20px 20px;
   }
 }
+@media (max-width: 640px) {
+  .mobile-study-calendar {
+    padding: 14px 14px 18px;
+  }
+  .mobile-study-calendar__month {
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0 14px;
+  }
+  .mobile-study-calendar__month-nav {
+    gap: 2px;
+    min-width: 0;
+  }
+  .mobile-study-calendar__month h2 {
+    min-width: 96px;
+    font-size: 15.5px;
+    font-weight: 600;
+  }
+  .mobile-study-calendar__month-nav button {
+    width: 32px;
+    height: 32px;
+  }
+  .mobile-study-calendar__checkin-btn {
+    position: static;
+    flex-shrink: 0;
+    height: 34px;
+    padding: 0 15px;
+    font-size: 13.5px;
+  }
+}
 </style>
