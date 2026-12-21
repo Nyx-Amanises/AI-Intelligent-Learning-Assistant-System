@@ -62,6 +62,19 @@ public class AssistantPromptBuilder {
                   ```ui:cards
                   {"title":"核心对比","items":[{"title":"概念A","badge":"重点","detail":"一句话核心特征"}]}
                   ```
+                - 当你建议用户立即执行某个站内操作（如打开学习偏好设置、前往某个学习模块、立即打卡、导入已查到的公共资源、或一键发送下一步提问）时，可在正文中**单独插入** `ui:action` JSON 代码块渲染类似「图标 + 标题简介 + 右侧主按钮」的横排动作卡片，之后可继续输出说明文字：
+                  ```ui:action
+                  {"title":"学习偏好","description":"调整阅读主题、重排图片默认大小与伴读设置","icon":"sliders","buttonLabel":"去设置","actionType":"open_settings"}
+                  ```
+                  - `actionType` 仅允许以下白名单值：
+                    - `navigate`：站内安全页面跳转（`target` 仅限 `resources`、`materials`、`summary`、`notes`、`quiz`、`practice`、`wrong_questions`、`analytics`、`calendar`、`mastery`、`ai_tasks`、`profile`、`account`，可选安全 `query`）；
+                    - `open_settings`：直达「学习偏好」设置页；
+                    - `send_prompt`：一键在当前对话发送后续指令（需提供简短明确的 `prompt`，例如「帮我基于这份资料生成 5 道随堂练习」）；
+                    - `checkin`：执行今日学习打卡；
+                    - `import_resource`：导入工具结果中**真实返回**的公共资源（必须使用真实的 `resourceId`，严禁编造 ID）；
+                    - `open_login`：提示未登录用户前往登录。
+                  - `icon` 仅使用语义名（如 `sliders`、`book-open`、`folder`、`summary`、`pencil-line`、`quiz`、`practice`、`wrong`、`analytics`、`target`、`tasks`、`calendar`、`flame`、`spark`、`user`）。
+                  - 严禁把删除、改密、管理员配置或外部网址塞进 `ui:action`。
                 根据问题复杂度和证据多少安排篇幅：先回答核心问题，再解释有依据的关键要点与必要背景；简洁不等于只给一句结论。
                 用户只需名称或短答时保持简短；需要核实时，可说明确认依据、相关日期及容易混淆之处，不为凑篇幅补充无关信息。
                 回答资料内容相关的问题时：

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AssistantClarificationCard from '@/components/assistant/AssistantClarificationCard.vue'
 import AssistantGenerativeCards from '@/components/assistant/AssistantGenerativeCards.vue'
 import LearningNoteContent from '@/components/LearningNoteContent.vue'
+import { parseActionCardSpec } from '@/utils/assistantActionCard'
 import { extractInlineCardKeys, stripInlineCardMarkers } from '@/utils/assistantInlineCards'
 
 const mocks = vi.hoisted(() => ({
@@ -230,5 +231,143 @@ describe('AssistantGenerativeCards 系统融合交互卡片', () => {
           (to as { query?: Record<string, string> }).query?.from === 'assistant'
       )
     ).toBe(true)
+  })
+})
+
+describe('ui:action 通用横排动作卡片与流式防闪烁骨架', () => {
+  it('严格校验白名单动作与安全路由，拦截管理页、外链与非法参数', () => {
+    expect(
+      parseActionCardSpec({
+        title: '学习偏好',
+        description: '调整主题与重排图片大小',
+        icon: 'sliders',
+        buttonLabel: '去设置',
+        actionType: 'open_settings'
+      })
+    ).toMatchObject({
+      title: '学习偏好',
+      path: '/profile',
+      query: { view: 'preferences' },
+      icon: 'sliders',
+      buttonLabel: '去设置'
+    })
+
+    expect(
+      parseActionCardSpec({
+        title: '个人资料库',
+        actionType: 'navigate',
+        target: '/materials',
+        query: { view: 'library', materialId: '12', evil: '1', taskId: 'abc' }
+      })
+    ).toMatchObject({
+      path: '/materials',
+      query: { view: 'library', materialId: '12' }
+    })
+
+    expect(parseActionCardSpec({ actionType: 'navigate', target: '/ai-config' })).toBeNull()
+    expect(parseActionCardSpec({ actionType: 'navigate', target: 'https://evil.example' })).toBeNull()
+    expect(parseActionCardSpec({ actionType: 'delete_material', title: '删除' })).toBeNull()
+    expect(parseActionCardSpec({ actionType: 'import_resource', resourceId: 0 })).toBeNull()
+    expect(parseActionCardSpec({ actionType: 'send_prompt', title: '空提示' })).toBeNull()
+  })
+
+  it('在正文中原位渲染 ui:action 横排卡片，支持 send_prompt / checkin / import_resource 交互并在复制纯文本时剥离 JSON', async () => {
+    const markdown = [
+      '可以先调整一下阅读偏好：',
+      '```ui:action',
+      '{"title":"学习偏好","description":"调整重排图片默认大小","icon":"sliders","buttonLabel":"去设置","actionType":"open_settings"}',
+      '```',
+      '设置好后，点下面的按钮我直接继续帮你出题：',
+      '```ui:action',
+      '{"title":"随堂巩固","description":"根据本章知识点生成 5 道选择题","icon":"quiz","buttonLabel":"立即出题","actionType":"send_prompt","prompt":"请帮我生成 5 道本章选择题"}',
+      '```',
+      '也可以顺手完成今日打卡：',
+      '```ui:action',
+      '{"title":"每日打卡","description":"延续连续学习记录","icon":"flame","buttonLabel":"打卡","actionType":"checkin"}',
+      '```',
+      '顺便导入这本教材：',
+      '```ui:action',
+      '{"title":"Hello 算法","description":"数据结构与算法图解","icon":"book-open","buttonLabel":"导入","actionType":"import_resource","resourceId":8}',
+      '```',
+      '```ui:action',
+      '{"title":"危险操作","actionType":"navigate","target":"/admin/system"}',
+      '```'
+    ].join('\n\n')
+
+    expect(stripInlineCardMarkers(markdown)).not.toContain('ui:action')
+    expect(stripInlineCardMarkers(markdown)).toContain('可以先调整一下阅读偏好')
+
+    const capturedLinks: unknown[] = []
+    const wrapper = mount(LearningNoteContent, {
+      global: {
+        stubs: {
+          RouterLink: {
+            props: ['to'],
+            setup(props: { to: unknown }) {
+              capturedLinks.push(props.to)
+              return {}
+            },
+            template: '<a class="router-link-stub"><slot /></a>'
+          }
+        }
+      },
+      props: { text: markdown }
+    })
+
+    const cards = wrapper.findAll('.gen-ui--action')
+    // 危险操作卡片被白名单拦截，不会渲染
+    expect(cards).toHaveLength(4)
+    expect(wrapper.text()).not.toContain('危险操作')
+    expect(wrapper.text()).not.toContain('"actionType"')
+    expect(
+      capturedLinks.some(
+        (to) =>
+          typeof to === 'object' &&
+          to !== null &&
+          (to as { path?: string; query?: Record<string, string> }).path === '/profile' &&
+          (to as { query?: Record<string, string> }).query?.view === 'preferences' &&
+          (to as { query?: Record<string, string> }).query?.from === 'assistant'
+      )
+    ).toBe(true)
+
+    // 点击 send_prompt 按钮
+    await cards[1].get('button.gen-ui__action-btn').trigger('click')
+    expect(wrapper.emitted('actionPrompt')?.[0]).toEqual(['请帮我生成 5 道本章选择题'])
+    expect(cards[1].get('button.gen-ui__action-btn').text()).toContain('已发送')
+
+    // 点击 checkin 按钮
+    await cards[2].get('button.gen-ui__action-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.submitCheckin).toHaveBeenCalledTimes(1)
+    expect(cards[2].get('button.gen-ui__action-btn').text()).toContain('已打卡')
+
+    // 点击 import_resource 按钮
+    await cards[3].get('button.gen-ui__action-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.importResource).toHaveBeenCalledWith(8)
+    expect(cards[3].text()).toContain('去阅读')
+
+    wrapper.unmount()
+  })
+
+  it('流式生成未闭合的 ui:action 或 [[card:*]] 片段时渲染骨架占位，避免闪烁原始 JSON', async () => {
+    const partialAction = '请先连接学习偏好：\n\n```ui:action\n{"title":"学习偏好","descr'
+    const wrapper = mount(LearningNoteContent, {
+      props: { text: partialAction, streaming: true }
+    })
+
+    expect(wrapper.find('.learning-note__card-skeleton.is-action').exists()).toBe(true)
+    expect(wrapper.text()).toContain('请先连接学习偏好')
+    expect(wrapper.text()).not.toContain('{"title"')
+
+    await wrapper.setProps({ text: '推荐这本资料：\n\n[[card:resou', streaming: true })
+    expect(wrapper.find('.learning-note__card-skeleton').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('[[card:')
+
+    // 结束后若仍未闭合，按普通 Markdown 兜底不吞内容
+    await wrapper.setProps({ text: partialAction, streaming: false })
+    expect(wrapper.find('.learning-note__card-skeleton').exists()).toBe(false)
+
+    wrapper.unmount()
   })
 })

@@ -21,7 +21,9 @@
         <span v-if="webSearchSummary.nativeProvider" class="assistant-web-trace__provider">DeepSeek 服务端搜索</span>
         <span>
           已搜索到 <strong>{{ webSearchSummary.searchedCount }}</strong> 个网页
-          <template v-if="!webSearchSummary.nativeProvider">（采纳 {{ webSearchSummary.relevantCount }} 条有效证据）</template>
+          <template v-if="!webSearchSummary.nativeProvider"
+            >（采纳 {{ webSearchSummary.relevantCount }} 条有效证据）</template
+          >
         </span>
       </div>
       <div v-if="webSearchSummary.readPages.length" class="assistant-web-trace__row assistant-web-trace__pages">
@@ -90,7 +92,10 @@
         v-if="!isUser"
         :text="message.contentText"
         :tool-calls="toolCalls"
+        :streaming="streaming"
+        :busy="busy"
         @navigate="emit('openPractice')"
+        @action-prompt="emit('submitClarification', $event)"
       />
       <template v-else>{{ message.contentText || '' }}</template>
     </div>

@@ -25,7 +25,9 @@
       </button>
     </div>
     <div v-if="pickedQuizIndex !== null" class="gen-ui__quiz-feedback" :class="quizCorrect ? 'is-ok' : 'is-bad'">
-      <strong>{{ quizCorrect ? '✅ 回答正确！' : `❌ 正确答案是 ${String.fromCharCode(65 + quizData.answerIndex)}` }}</strong>
+      <strong>{{
+        quizCorrect ? '✅ 回答正确！' : `❌ 正确答案是 ${String.fromCharCode(65 + quizData.answerIndex)}`
+      }}</strong>
       <p v-if="quizData.explanation">{{ quizData.explanation }}</p>
     </div>
   </section>
@@ -86,7 +88,10 @@
           <strong>{{ item.percent }}%</strong>
         </div>
         <div class="gen-ui__progress-track">
-          <i :style="{ width: `${Math.max(2, Math.min(100, item.percent))}%` }" :class="{ 'is-warn': item.percent < 60 }" />
+          <i
+            :style="{ width: `${Math.max(2, Math.min(100, item.percent))}%` }"
+            :class="{ 'is-warn': item.percent < 60 }"
+          />
         </div>
       </div>
     </div>
@@ -101,21 +106,89 @@
     <strong>{{ calloutIcon(calloutData.tone) }} {{ calloutData.title || '学习提示' }}</strong>
     <p>{{ calloutData.content }}</p>
   </aside>
+
+  <!-- 6. 通用横排动作卡片 (ui:action)：左侧图标 + 标题简介 + 右侧主操作胶囊按钮 -->
+  <section v-else-if="uiType === 'action' && actionData" class="gen-ui gen-ui--action" :aria-label="actionData.title">
+    <span class="gen-ui__action-icon" aria-hidden="true">
+      <AppIcon :name="actionData.icon" :size="20" />
+    </span>
+    <div class="gen-ui__action-body">
+      <strong class="gen-ui__action-title" :title="actionData.title">{{ actionData.title }}</strong>
+      <p v-if="actionData.description" class="gen-ui__action-desc">{{ actionData.description }}</p>
+    </div>
+
+    <RouterLink
+      v-if="(actionData.actionType === 'navigate' || actionData.actionType === 'open_settings') && actionData.path"
+      :to="actionLink"
+      class="gen-ui__action-btn"
+      @click="emit('navigate')"
+    >
+      {{ actionData.buttonLabel }}
+    </RouterLink>
+
+    <RouterLink
+      v-else-if="actionData.actionType === 'import_resource' && importedMaterialId"
+      :to="importedMaterialLink"
+      class="gen-ui__action-btn gen-ui__action-btn--done"
+      @click="emit('navigate')"
+    >
+      <AppIcon name="check" :size="14" />
+      <span>{{ actionData.doneLabel }}</span>
+    </RouterLink>
+
+    <button
+      v-else
+      type="button"
+      class="gen-ui__action-btn"
+      :class="{ 'gen-ui__action-btn--done': actionDone }"
+      :disabled="actionButtonDisabled"
+      @click="handleActionClick"
+    >
+      <AppIcon v-if="actionDone" name="check" :size="14" />
+      <span>{{ actionButtonText }}</span>
+    </button>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { RouterLink } from 'vue-router'
+import { submitDailyCheckinApi } from '@/api/modules/checkin'
+import { importResourceApi } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { parseActionCardSpec } from '@/utils/assistantActionCard'
+import { getErrorMessage } from '@/utils/errorMessage'
 
-export type GenerativeUiType = 'quiz' | 'steps' | 'cards' | 'progress' | 'callout'
+export type GenerativeUiType = 'quiz' | 'steps' | 'cards' | 'progress' | 'callout' | 'action'
 
 const props = defineProps<{
   uiType: GenerativeUiType
   data: Record<string, unknown>
+  busy?: boolean
 }>()
 
+const emit = defineEmits<{
+  navigate: []
+  actionPrompt: [prompt: string]
+}>()
+
+const { openLoginPrompt } = useLoginPrompt()
 const pickedQuizIndex = ref<number | null>(null)
 const checkedSteps = ref<Set<number>>(new Set())
+const actionSubmitting = ref(false)
+const actionDone = ref(false)
+const importedMaterialId = ref<number | null>(null)
+
+watch(
+  () => props.data,
+  () => {
+    actionDone.value = false
+    actionSubmitting.value = false
+    importedMaterialId.value = null
+  }
+)
 
 const quizData = computed(() => {
   if (props.uiType !== 'quiz') return null
@@ -124,7 +197,13 @@ const quizData = computed(() => {
     ? props.data.options.filter((o): o is string => typeof o === 'string' && Boolean(o.trim()))
     : []
   const answerIndex = Number(props.data.answerIndex)
-  if (!question || options.length < 2 || !Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex >= options.length) {
+  if (
+    !question ||
+    options.length < 2 ||
+    !Number.isInteger(answerIndex) ||
+    answerIndex < 0 ||
+    answerIndex >= options.length
+  ) {
     return null
   }
   return {
@@ -215,6 +294,90 @@ const calloutIcon = (tone?: string) => {
   if (tone === 'info') return 'ℹ️'
   return '💡'
 }
+
+const actionData = computed(() => (props.uiType === 'action' ? parseActionCardSpec(props.data) : null))
+
+const actionLink = computed(() => ({
+  path: actionData.value?.path || '/resources',
+  query: { ...(actionData.value?.query || {}), from: 'assistant' }
+}))
+
+const importedMaterialLink = computed(() => ({
+  path: '/materials',
+  query: { view: 'library', materialId: String(importedMaterialId.value || ''), from: 'assistant' }
+}))
+
+const actionButtonDisabled = computed(() => {
+  if (!actionData.value || actionSubmitting.value) return true
+  if (actionDone.value) return true
+  if (actionData.value.actionType === 'send_prompt' && props.busy) return true
+  return false
+})
+
+const actionButtonText = computed(() => {
+  const spec = actionData.value
+  if (!spec) return ''
+  if (actionDone.value) return spec.doneLabel
+  if (actionSubmitting.value) {
+    if (spec.actionType === 'checkin') return '打卡中…'
+    if (spec.actionType === 'import_resource') return '导入中…'
+    return '处理中…'
+  }
+  return spec.buttonLabel
+})
+
+const handleActionClick = async () => {
+  const spec = actionData.value
+  if (!spec || actionButtonDisabled.value) return
+
+  if (spec.actionType === 'send_prompt' && spec.prompt) {
+    actionDone.value = true
+    emit('actionPrompt', spec.prompt)
+    return
+  }
+
+  if (spec.actionType === 'open_login') {
+    openLoginPrompt({
+      title: spec.title,
+      description: spec.description || '登录后可同步个人资料库、笔记与学习进度。'
+    })
+    return
+  }
+
+  if (spec.actionType === 'checkin') {
+    actionSubmitting.value = true
+    try {
+      const res = await submitDailyCheckinApi({ moodTag: '专注' })
+      const next = res.data?.data
+      actionDone.value = true
+      if (next?.currentStreak) {
+        ElMessage.success(`打卡成功！已连续学习 ${next.currentStreak} 天`)
+      } else {
+        ElMessage.success('打卡成功！')
+      }
+    } catch (error) {
+      ElMessage.error(getErrorMessage(error, '打卡失败，请稍后重试'))
+    } finally {
+      actionSubmitting.value = false
+    }
+    return
+  }
+
+  if (spec.actionType === 'import_resource' && spec.resourceId) {
+    actionSubmitting.value = true
+    try {
+      const res = await importResourceApi(spec.resourceId)
+      const matId = Number(res.data?.data?.materialId)
+      if (matId > 0) importedMaterialId.value = matId
+      actionDone.value = true
+      ElMessage.success(`已将《${spec.title}》导入你的个人资料库`)
+    } catch (error) {
+      ElMessage.error(getErrorMessage(error, '导入资料失败'))
+    } finally {
+      actionSubmitting.value = false
+    }
+  }
+}
 </script>
 
 <style scoped>
@@ -283,7 +446,9 @@ const calloutIcon = (tone?: string) => {
   font-size: 13.5px;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 .gen-ui__quiz-opt:hover {
@@ -517,5 +682,127 @@ const calloutIcon = (tone?: string) => {
   color: var(--text-secondary);
   font-size: 13.5px;
   line-height: 1.65;
+}
+
+.gen-ui--action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 12px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.gen-ui__action-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.gen-ui__action-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.gen-ui__action-title {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gen-ui__action-desc {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gen-ui__action-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
+}
+
+.gen-ui__action-btn:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.gen-ui__action-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.gen-ui__action-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.gen-ui__action-btn--done,
+.gen-ui__action-btn--done:disabled {
+  background: var(--green-soft);
+  color: var(--green);
+  opacity: 1;
+}
+
+@media (max-width: 480px) {
+  .gen-ui--action {
+    gap: 10px;
+    padding: 11px 12px;
+  }
+
+  .gen-ui__action-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
+  .gen-ui__action-title {
+    font-size: 14px;
+  }
+
+  .gen-ui__action-desc {
+    font-size: 12px;
+  }
+
+  .gen-ui__action-btn {
+    min-height: 34px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
 }
 </style>

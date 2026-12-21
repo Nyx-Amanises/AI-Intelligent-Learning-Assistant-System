@@ -1,7 +1,28 @@
 <template>
   <div ref="containerRef" class="learning-note" @click="handleContainerClick">
     <template v-for="(segment, sIdx) in rendered.segments" :key="sIdx">
-      <GenerativeUiBlock v-if="segment.kind === 'ui'" :ui-type="segment.uiType" :data="segment.data" />
+      <GenerativeUiBlock
+        v-if="segment.kind === 'ui'"
+        :ui-type="segment.uiType"
+        :data="segment.data"
+        :busy="busy"
+        @navigate="emit('navigate')"
+        @action-prompt="emit('actionPrompt', $event)"
+      />
+      <div
+        v-else-if="segment.kind === 'ui-skeleton'"
+        class="learning-note__card-skeleton"
+        :class="{ 'is-action': segment.uiType === 'action' }"
+        role="status"
+        aria-label="正在生成交互卡片"
+      >
+        <span class="learning-note__skeleton-icon" aria-hidden="true" />
+        <span class="learning-note__skeleton-lines" aria-hidden="true">
+          <i class="is-title" />
+          <i class="is-desc" />
+        </span>
+        <span class="learning-note__skeleton-pill" aria-hidden="true" />
+      </div>
       <AssistantGenerativeCards
         v-else-if="segment.kind === 'tool-card' && toolCalls?.length"
         :tools="toolCalls"
@@ -52,10 +73,15 @@ import type { InlineToolCardKey } from '@/utils/assistantInlineCards'
 const props = defineProps<{
   text?: string | null
   toolCalls?: AssistantToolCall[]
+  /** 是否处于流式输出中；启用时未闭合的卡片块先显示骨架占位，避免闪烁原始 JSON。 */
+  streaming?: boolean
+  /** 当前对话是否正在发送/生成回复（用于禁用卡片内继续提问按钮）。 */
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
   navigate: []
+  actionPrompt: [prompt: string]
 }>()
 
 const containerRef = ref<HTMLElement | null>(null)
@@ -96,7 +122,7 @@ const EMOJI_SHORTCODES: Record<string, string> = {
   link: '🔗'
 }
 
-const GENERATIVE_UI_TYPES = new Set<GenerativeUiType>(['quiz', 'steps', 'cards', 'progress', 'callout'])
+const GENERATIVE_UI_TYPES = new Set<GenerativeUiType>(['quiz', 'steps', 'cards', 'progress', 'callout', 'action'])
 
 const isSafeHttpUrl = (rawUrl: string) => {
   try {
@@ -266,10 +292,14 @@ const mdRenderer = createMarkdownRenderer()
 type ContentSegment =
   | { kind: 'markdown'; html: string }
   | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown> }
+  | { kind: 'ui-skeleton'; uiType: GenerativeUiType | 'card' }
   | { kind: 'tool-card'; cardKey: InlineToolCardKey }
 
 const EMBEDDED_BLOCK_REGEX =
-  /```ui:(quiz|steps|cards|progress|callout)\s*\r?\n([\s\S]*?)```|\[\[\s*card\s*:\s*(resources|materials|checkin|analytics|nav)\s*\]\]/gi
+  /```ui:(quiz|steps|cards|progress|callout|action)\s*\r?\n([\s\S]*?)```|\[\[\s*card\s*:\s*(resources|materials|checkin|analytics|nav)\s*\]\]/gi
+
+const PARTIAL_UI_BLOCK_REGEX = /```ui:(quiz|steps|cards|progress|callout|action)\b[\s\S]*$/i
+const PARTIAL_CARD_MARKER_REGEX = /\[\[\s*card(?:\s*:\s*[a-z_]*)?$/i
 
 const rendered = computed(() => {
   const source = props.text || ''
@@ -307,16 +337,32 @@ const rendered = computed(() => {
       }
       if (parsed) {
         result.push({ kind: 'ui', uiType, data: parsed })
-      } else {
+      } else if (uiType !== 'action') {
         result.push({ kind: 'markdown', html: mdRenderer.render(match[0], env) })
       }
     }
     lastIndex = match.index + match[0].length
   }
 
-  const tail = expanded.slice(lastIndex)
-  if (tail.trim() || !result.length) {
+  let tail = expanded.slice(lastIndex)
+  let pendingSkeleton: GenerativeUiType | 'card' | null = null
+  if (props.streaming && tail) {
+    const partialUi = tail.match(PARTIAL_UI_BLOCK_REGEX)
+    const partialCard = partialUi ? null : tail.match(PARTIAL_CARD_MARKER_REGEX)
+    if (partialUi && partialUi.index !== undefined) {
+      pendingSkeleton = partialUi[1].toLowerCase() as GenerativeUiType
+      tail = tail.slice(0, partialUi.index)
+    } else if (partialCard && partialCard.index !== undefined) {
+      pendingSkeleton = 'card'
+      tail = tail.slice(0, partialCard.index)
+    }
+  }
+
+  if (tail.trim() || (!result.length && !pendingSkeleton)) {
     result.push({ kind: 'markdown', html: mdRenderer.render(tail, env) })
+  }
+  if (pendingSkeleton) {
+    result.push({ kind: 'ui-skeleton', uiType: pendingSkeleton })
   }
 
   return { segments: result, codeBlocks: env.codeBlocks }
@@ -705,6 +751,72 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   .learning-note :deep(.learning-note__table th),
   .learning-note :deep(.learning-note__table td) {
     padding: 7px 9px;
+  }
+}
+
+.learning-note__card-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 18px;
+  padding: 12px 14px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.learning-note__skeleton-icon,
+.learning-note__skeleton-lines i,
+.learning-note__skeleton-pill {
+  background: linear-gradient(90deg, var(--bg-secondary) 25%, var(--bg) 50%, var(--bg-secondary) 75%);
+  background-size: 200% 100%;
+  animation: learning-note-shimmer 1.3s ease-in-out infinite;
+}
+.learning-note__skeleton-icon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+.learning-note__skeleton-lines {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+}
+.learning-note__skeleton-lines i {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+}
+.learning-note__skeleton-lines i.is-title {
+  width: 46%;
+}
+.learning-note__skeleton-lines i.is-desc {
+  width: 82%;
+  height: 10px;
+}
+.learning-note__skeleton-pill {
+  flex: none;
+  width: 78px;
+  height: 36px;
+  border-radius: 999px;
+}
+.learning-note__card-skeleton:not(.is-action) .learning-note__skeleton-pill {
+  display: none;
+}
+@keyframes learning-note-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .learning-note__skeleton-icon,
+  .learning-note__skeleton-lines i,
+  .learning-note__skeleton-pill {
+    animation: none;
   }
 }
 </style>

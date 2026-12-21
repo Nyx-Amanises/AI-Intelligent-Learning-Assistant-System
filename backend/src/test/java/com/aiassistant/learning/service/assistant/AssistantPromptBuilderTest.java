@@ -23,6 +23,17 @@ class AssistantPromptBuilderTest {
     }
 
     @Test
+    void systemPromptIncludesSafeActionCardWhitelist() {
+        String prompt = builder.buildSystemPrompt();
+
+        assertTrue(prompt.contains("```ui:action"));
+        assertTrue(prompt.contains("open_settings"));
+        assertTrue(prompt.contains("send_prompt"));
+        assertTrue(prompt.contains("import_resource"));
+        assertTrue(prompt.contains("严禁把删除、改密、管理员配置或外部网址塞进 `ui:action`"));
+    }
+
+    @Test
     void expandsRetrievedSnippetsWithTheSameNumbersShownToTheUser() {
         String resultJson = """
                 {"materialId":42,"materialTitle":"生物必修1","evidenceLevel":"WEAK","degraded":true,
