@@ -26,7 +26,7 @@ export const RESOURCE_BROWSE_KINDS: { value: ResourceKind; label: string }[] = [
 ]
 
 export const RESOURCE_SUBJECTS = [
-  { value: '', label: '全部' },
+  { value: '', label: '全部学科' },
   { value: '计算机', label: '计算机' },
   { value: '人工智能', label: '人工智能' },
   { value: '操作系统', label: '操作系统' },

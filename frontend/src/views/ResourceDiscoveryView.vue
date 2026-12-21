@@ -28,93 +28,97 @@
       @open="openRecent"
     />
 
-    <div class="resource-toolbar">
-      <nav class="resource-tabs" aria-label="资源分类">
-        <button type="button" :aria-pressed="activeTab === 'featured' && !resourceKind" @click="changeKind()">
-          全部
+    <div class="resource-filters">
+      <div class="resource-toolbar">
+        <nav class="resource-tabs" aria-label="资源分类">
+          <button type="button" :aria-pressed="activeTab === 'featured' && !resourceKind" @click="changeKind()">
+            全部
+          </button>
+          <button
+            v-for="kind in RESOURCE_BROWSE_KINDS"
+            :key="kind.value"
+            type="button"
+            :aria-pressed="activeTab === 'featured' && resourceKind === kind.value"
+            @click="changeKind(kind.value)"
+          >
+            {{ kind.label }}
+          </button>
+          <button type="button" :aria-pressed="activeTab === 'bookmarks'" @click="changeTab('bookmarks')">收藏</button>
+          <button
+            v-if="userStore.isAdmin"
+            type="button"
+            :aria-pressed="activeTab === 'admin'"
+            @click="changeTab('admin')"
+          >
+            管理
+          </button>
+        </nav>
+        <div class="resource-toolbar__actions">
+          <el-select
+            v-if="activeTab !== 'admin' && !showRecommendations"
+            :model-value="sortBy"
+            class="resource-sort-select"
+            size="default"
+            aria-label="排序方式"
+            @change="changeSortBy"
+          >
+            <el-option
+              v-for="opt in RESOURCE_SORT_OPTIONS"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+          <div class="resource-toolbar__right">
+            <button
+              v-if="userStore.isAdmin"
+              class="resource-upload-btn"
+              type="button"
+              @click="uploadDialogVisible = true"
+            >
+              <AppIcon name="upload" :size="15" />
+              <span>上传书籍</span>
+            </button>
+            <button
+              class="resource-icon-button"
+              type="button"
+              aria-label="刷新资源"
+              :disabled="loading"
+              @click="loadResources"
+            >
+              <AppIcon name="refresh" :size="18" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <nav
+        v-if="activeTab !== 'admin'"
+        class="resource-subjects"
+        :class="{ 'resource-subjects--expanded': subjectsExpanded }"
+        aria-label="课程"
+      >
+        <button
+          v-for="course in displayedSubjects"
+          :key="course.value"
+          type="button"
+          :aria-pressed="subject === course.value"
+          @click="changeSubject(course.value)"
+        >
+          {{ course.label }}
         </button>
         <button
-          v-for="kind in RESOURCE_BROWSE_KINDS"
-          :key="kind.value"
+          v-if="hiddenSubjectCount > 0"
           type="button"
-          :aria-pressed="activeTab === 'featured' && resourceKind === kind.value"
-          @click="changeKind(kind.value)"
+          class="resource-subjects__toggle"
+          :aria-expanded="subjectsExpanded"
+          @click="subjectsExpanded = !subjectsExpanded"
         >
-          {{ kind.label }}
-        </button>
-        <button type="button" :aria-pressed="activeTab === 'bookmarks'" @click="changeTab('bookmarks')">收藏</button>
-        <button
-          v-if="userStore.isAdmin"
-          type="button"
-          :aria-pressed="activeTab === 'admin'"
-          @click="changeTab('admin')"
-        >
-          管理
+          {{ subjectsExpanded ? '收起' : `更多 (${hiddenSubjectCount})` }}
+          <AppIcon :name="subjectsExpanded ? 'chevron-up' : 'chevron-down'" :size="14" />
         </button>
       </nav>
-      <div class="resource-toolbar__actions">
-        <el-select
-          v-if="activeTab !== 'admin' && !showRecommendations"
-          :model-value="sortBy"
-          class="resource-sort-select"
-          size="default"
-          aria-label="排序方式"
-          @change="changeSortBy"
-        >
-          <el-option
-            v-for="opt in RESOURCE_SORT_OPTIONS"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-        <button
-          v-if="userStore.isAdmin"
-          class="resource-upload-btn"
-          type="button"
-          @click="uploadDialogVisible = true"
-        >
-          <AppIcon name="upload" :size="15" />
-          <span>上传书籍</span>
-        </button>
-        <button
-          class="resource-icon-button"
-          type="button"
-          aria-label="刷新资源"
-          :disabled="loading"
-          @click="loadResources"
-        >
-          <AppIcon name="refresh" :size="18" />
-        </button>
-      </div>
     </div>
-
-    <nav
-      v-if="activeTab !== 'admin'"
-      class="resource-subjects"
-      :class="{ 'resource-subjects--expanded': subjectsExpanded }"
-      aria-label="课程"
-    >
-      <button
-        v-for="course in displayedSubjects"
-        :key="course.value"
-        type="button"
-        :aria-pressed="subject === course.value"
-        @click="changeSubject(course.value)"
-      >
-        {{ course.label }}
-      </button>
-      <button
-        v-if="hiddenSubjectCount > 0"
-        type="button"
-        class="resource-subjects__toggle"
-        :aria-expanded="subjectsExpanded"
-        @click="subjectsExpanded = !subjectsExpanded"
-      >
-        {{ subjectsExpanded ? '收起' : `更多 (${hiddenSubjectCount})` }}
-        <AppIcon :name="subjectsExpanded ? 'chevron-up' : 'chevron-down'" :size="14" />
-      </button>
-    </nav>
 
     <p v-if="knowledgePoint && activeTab !== 'admin'" class="resource-context">
       <span>补强：{{ knowledgePoint }}</span>
@@ -1043,6 +1047,10 @@ onUnmounted(() => {
   min-height: 46px;
   border-radius: 12px;
 }
+.resource-filters {
+  display: flex;
+  flex-direction: column;
+}
 .resource-toolbar {
   display: flex;
   align-items: center;
@@ -1050,16 +1058,22 @@ onUnmounted(() => {
   gap: 8px;
   margin-bottom: 12px;
 }
-@media (max-width: 640px) {
+.resource-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  /* 移动端：分类 Tab(1) → 学科条(2) → 左排序/右上传与刷新(3)，层次清晰不割裂 */
   .resource-toolbar {
-    flex-wrap: wrap;
-    gap: 6px;
+    display: contents;
   }
   .resource-tabs {
-    flex: 1 1 100%;
+    order: 1;
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
+    margin-bottom: 4px;
   }
   .resource-tabs::-webkit-scrollbar {
     display: none;
@@ -1069,9 +1083,40 @@ onUnmounted(() => {
     min-height: 36px;
     white-space: nowrap;
   }
+  .resource-subjects {
+    order: 2;
+    margin: 0 0 8px;
+  }
+  .resource-subjects button {
+    min-height: 34px;
+  }
   .resource-toolbar__actions {
+    order: 3;
     width: 100%;
-    justify-content: flex-end;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    padding-top: 2px;
+  }
+  .resource-toolbar__right {
+    margin-left: auto;
+  }
+  .resource-sort-select {
+    width: 112px;
+  }
+  .resource-sort-select :deep(.el-select__wrapper) {
+    min-height: 32px;
+    font-size: 13px;
+  }
+  .resource-upload-btn {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  .resource-toolbar__actions .resource-icon-button {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
   }
 }
 .resource-tabs,
