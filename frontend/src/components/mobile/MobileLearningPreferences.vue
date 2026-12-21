@@ -49,6 +49,50 @@
       <button
         type="button"
         class="preference-row"
+        :aria-expanded="figureZoomExpanded"
+        aria-controls="mobile-reflow-figure-zoom"
+        @click="figureZoomExpanded = !figureZoomExpanded"
+      >
+        <span class="preference-row__label">重排图片默认大小</span>
+        <span class="preference-row__value">{{ reflowFigureDefaultZoom }}%</span>
+        <MobileIcon :name="figureZoomExpanded ? 'down' : 'next'" :size="16" />
+      </button>
+      <div
+        v-if="figureZoomExpanded"
+        id="mobile-reflow-figure-zoom"
+        class="preference-figure-zoom"
+        role="group"
+        aria-label="调整重排图片默认大小"
+      >
+        <div class="preference-figure-zoom__presets">
+          <button
+            v-for="option in reflowFigureZoomOptions"
+            :key="option.value"
+            type="button"
+            :aria-pressed="reflowFigureDefaultZoom === option.value"
+            @click="handleReflowFigureZoomPreset(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+        <label class="preference-figure-zoom__slider">
+          <span class="preference-figure-zoom__bound">{{ MIN_REFLOW_FIGURE_ZOOM }}%</span>
+          <input
+            type="range"
+            :min="MIN_REFLOW_FIGURE_ZOOM"
+            :max="MAX_REFLOW_FIGURE_ZOOM"
+            step="5"
+            :value="reflowFigureDefaultZoom"
+            aria-label="重排图片默认宽度百分比"
+            @input="handleReflowFigureZoomInput"
+          />
+          <span class="preference-figure-zoom__bound">{{ MAX_REFLOW_FIGURE_ZOOM }}%</span>
+        </label>
+        <p class="preference-figure-zoom__hint">控制 PDF 图文重排模式下插图的默认宽度，阅读时单张插图仍可单独缩放。</p>
+      </div>
+      <button
+        type="button"
+        class="preference-row"
         :aria-expanded="assistantModeExpanded"
         aria-controls="mobile-assistant-launcher-mode"
         @click="assistantModeExpanded = !assistantModeExpanded"
@@ -120,9 +164,7 @@
         <MobileIcon :name="installExpanded ? 'down' : 'next'" :size="16" />
       </button>
       <div v-if="installExpanded" id="preference-install-app" class="preference-install-panel">
-        <p class="preference-install-panel__desc">
-          将「{{ APP_NAME }}」添加到桌面，全屏启动获得类原生 App 学习体验。
-        </p>
+        <p class="preference-install-panel__desc">将「{{ APP_NAME }}」添加到桌面，全屏启动获得类原生 App 学习体验。</p>
         <p v-if="isStandalone" class="preference-install-panel__hint">当前已处于桌面独立应用模式。</p>
         <div v-else-if="hasNativeInstallPrompt" class="preference-install-panel__actions">
           <button type="button" class="preference-install-btn" @click="handleInstallApp">
@@ -154,12 +196,15 @@ import MobileIcon from '@/components/MobileIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import { APP_NAME } from '@/config/brand'
 import { useAssistantLauncherPrefs, type FloatingAssistantMode } from '@/composables/useAssistantLauncherPrefs'
+import { MAX_REFLOW_FIGURE_ZOOM, MIN_REFLOW_FIGURE_ZOOM, useReaderPrefs } from '@/composables/useReaderPrefs'
 import { usePwa } from '@/composables/usePwa'
 import { useTheme } from '@/composables/useTheme'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
 const assistantModeExpanded = ref(false)
+const figureZoomExpanded = ref(false)
+const { reflowFigureDefaultZoom, reflowFigureZoomOptions, setReflowFigureDefaultZoom } = useReaderPrefs()
 const {
   floatingAssistantMode,
   floatingAssistantOption,
@@ -168,6 +213,14 @@ const {
   deepThinkingEnabled,
   setDeepThinkingEnabled
 } = useAssistantLauncherPrefs()
+const handleReflowFigureZoomPreset = (value: number) => {
+  const next = setReflowFigureDefaultZoom(value)
+  ElMessage.success(`重排图片默认大小已设为 ${next}%`)
+}
+const handleReflowFigureZoomInput = (event: Event) => {
+  const target = event.target as HTMLInputElement
+  setReflowFigureDefaultZoom(Number(target.value))
+}
 const handleAssistantModeChange = (mode: FloatingAssistantMode) => {
   setFloatingAssistantMode(mode)
   const target = floatingAssistantOptions.find((item) => item.value === mode)
@@ -175,7 +228,9 @@ const handleAssistantModeChange = (mode: FloatingAssistantMode) => {
 }
 const handleDeepThinkingChange = (enabled: boolean) => {
   setDeepThinkingEnabled(enabled)
-  ElMessage.success(enabled ? '已开启 AI 深度思考，可在对话界面调节低/中/高强度' : '已关闭 AI 深度思考，当前为快速直答模式')
+  ElMessage.success(
+    enabled ? '已开启 AI 深度思考，可在对话界面调节低/中/高强度' : '已关闭 AI 深度思考，当前为快速直答模式'
+  )
 }
 const router = useRouter()
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '未设置昵称')
@@ -291,6 +346,68 @@ const logout = () => {
 .preference-theme-options button[aria-pressed='true'] {
   color: var(--nav-active);
   background: var(--nav-active-soft);
+}
+.preference-figure-zoom {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0 14px;
+}
+.preference-figure-zoom__presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.preference-figure-zoom__presets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+.preference-figure-zoom__presets button:hover {
+  color: var(--text);
+}
+.preference-figure-zoom__presets button[aria-pressed='true'] {
+  color: var(--nav-active);
+  background: var(--nav-active-soft);
+  font-weight: 600;
+}
+.preference-figure-zoom__slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 2px 0;
+}
+.preference-figure-zoom__slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.preference-figure-zoom__bound {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.preference-figure-zoom__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .preference-install-panel {
   margin: 0 0 12px;

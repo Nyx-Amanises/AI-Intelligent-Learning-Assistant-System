@@ -269,6 +269,8 @@
                 :block="block"
                 :page-number="p"
                 :get-page="getFigurePage"
+                :default-zoom="reflowFigureDefaultZoom"
+                @set-default-zoom="setReflowFigureDefaultZoom"
               />
               <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
               <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
@@ -304,6 +306,8 @@
               :block="block"
               :page-number="pageNumber"
               :get-page="getFigurePage"
+              :default-zoom="reflowFigureDefaultZoom"
+              @set-default-zoom="setReflowFigureDefaultZoom"
             />
             <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
             <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
@@ -394,6 +398,7 @@ import PdfTextLayer from './PdfTextLayer.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { useReaderPrefs } from '@/composables/useReaderPrefs'
 import { readStorage } from '@/utils/storage'
 
 const props = defineProps<{
@@ -415,6 +420,7 @@ const emit = defineEmits<{
 
 const { createNote } = useNoteWorkspace()
 const { openLoginPrompt } = useLoginPrompt()
+const { reflowFigureDefaultZoom, setReflowFigureDefaultZoom, syncReflowFigureDefaultZoom } = useReaderPrefs()
 const viewport = ref<HTMLElement>()
 const tocWrapperRef = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
@@ -586,6 +592,7 @@ const restoreReadingPreferences = () => {
   if (Number.isFinite(parsedFont) && parsedFont >= MIN_FONT_SIZE && parsedFont <= MAX_FONT_SIZE) {
     fontSize.value = Math.round(parsedFont)
   }
+  syncReflowFigureDefaultZoom()
 }
 
 const recordNote = () => {
@@ -1776,7 +1783,9 @@ onBeforeUnmount(() => {
 .book-reader__continuous-stack {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
+  min-width: 100%;
+  width: max-content;
   gap: 16px;
 }
 .book-reader__continuous-stack.is-scrolling :deep(.pdf-selectable-text) {
@@ -1788,6 +1797,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   flex: none;
+  margin-inline: auto;
   width: var(--slot-w);
   height: var(--slot-h);
   background: #ffffff;
@@ -1804,11 +1814,17 @@ onBeforeUnmount(() => {
 .book-reader__single-wrap {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
+  min-width: 100%;
+  width: max-content;
+}
+.book-reader__single-wrap > .book-reader__inline-loading {
+  width: 100%;
 }
 .book-reader__single-page {
   position: relative;
   flex: none;
+  margin-inline: auto;
 }
 .book-reader__page {
   display: block;
