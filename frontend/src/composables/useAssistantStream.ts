@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, ref, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   type AssistantChatReply,
@@ -49,8 +49,28 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
   const draftMessage = ref('')
   const draftCount = computed(() => draftMessage.value.length)
-  const deepThinking = ref(true)
-  const webSearch = ref(false)
+  const DEEP_THINKING_STORAGE_KEY = 'xingyue-assistant-deep-thinking'
+  const readDeepThinkingPref = (): boolean => {
+    if (typeof localStorage === 'undefined') return true
+    try {
+      const saved = localStorage.getItem(DEEP_THINKING_STORAGE_KEY)
+      if (saved === '0') return false
+    } catch {
+      // ignore storage errors
+    }
+    return true
+  }
+  const deepThinking = ref(readDeepThinkingPref())
+  watch(deepThinking, (value) => {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(DEEP_THINKING_STORAGE_KEY, value ? '1' : '0')
+    } catch {
+      // ignore storage errors
+    }
+  })
+  // 联网搜索永久自动按需检测（后端 AssistantWebSearchService.planQuery 自动判断是否需要检索网页）
+  const webSearch = ref(true)
   const sendingMessage = ref(false)
   const pendingTurn = ref<PendingTurnState | null>(null)
   const toolCallMap = ref<Record<number, AssistantToolCall[]>>({})

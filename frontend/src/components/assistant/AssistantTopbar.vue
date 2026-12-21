@@ -90,8 +90,7 @@
     <div class="assistant-topbar__title-block">
       <h1 v-if="showTitle" :title="draggable ? `${title}（按住此处可拖动窗口）` : title">{{ title }}</h1>
       <span v-else class="assistant-topbar__mobile-brand">
-        <AssistantMark :size="18" />
-        <span>{{ ASSISTANT_NAME }}</span>
+        <span>{{ APP_NAME }} AI</span>
       </span>
     </div>
 
@@ -158,7 +157,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ASSISTANT_NAME } from '@/config/brand'
+import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
 import AppIcon from '@/components/AppIcon.vue'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 
@@ -325,11 +324,11 @@ defineExpose({ menuButtonRef })
 
 @media (max-width: 900px) {
   .assistant-topbar {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    min-height: 50px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    min-height: 48px;
     margin-bottom: 0;
     padding: 4px 0;
-    border-bottom: 1px solid var(--line-subtle, var(--line));
+    border-bottom: 0;
   }
 
   .assistant-collapsed-dock,

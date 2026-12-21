@@ -14,59 +14,72 @@
     />
 
     <div class="assistant-composer__bottom">
-      <div class="assistant-composer__pills">
-        <button
-          type="button"
-          class="composer-pill"
-          :class="{ 'is-active': deepThinking }"
-          :aria-pressed="deepThinking"
-          title="请求模型深度思考；模型返回推理内容时可展开查看"
-          @click="emit('update:deepThinking', !deepThinking)"
-        >
-          <svg
-            class="composer-pill__icon"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.85"
-            aria-hidden="true"
-          >
-            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(45 12 12)" />
-            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(-45 12 12)" />
-            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-          </svg>
-          <span>深度思考</span>
-        </button>
-
-        <button
-          type="button"
-          class="composer-pill"
-          :class="{ 'is-active': webSearch }"
-          :aria-pressed="webSearch"
-          title="允许助手按问题需要联网，查询实时信息并提供来源"
-          @click="emit('update:webSearch', !webSearch)"
-        >
-          <svg
-            class="composer-pill__icon"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="8.8" />
-            <path d="M3.6 9.5h16.8M3.6 14.5h16.8M12 3.2a13.2 13.2 0 0 1 0 17.6M12 3.2a13.2 13.2 0 0 0 0 17.6" />
-          </svg>
-          <span>联网搜索</span>
-        </button>
+      <div class="assistant-composer__left">
+        <span v-if="modelValue.length > 3200" class="assistant-composer__count">{{ modelValue.length }}/4000</span>
       </div>
 
       <div class="assistant-composer__actions">
-        <span v-if="modelValue.length > 3200" class="assistant-composer__count">{{ modelValue.length }}/4000</span>
+        <div ref="modeMenuRef" class="composer-mode">
+          <button
+            type="button"
+            class="composer-mode__trigger"
+            :class="{ 'is-open': modeMenuOpen }"
+            aria-haspopup="menu"
+            :aria-expanded="modeMenuOpen"
+            :title="deepThinking ? '当前：深度思考（点击切换）' : '当前：快速回答（点击切换）'"
+            @click="modeMenuOpen = !modeMenuOpen"
+          >
+            <span>{{ deepThinking ? '深度思考' : '快速' }}</span>
+            <svg
+              class="composer-mode__chevron"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+
+          <Transition name="mode-pop">
+            <div v-if="modeMenuOpen" class="composer-mode__menu" role="menu" aria-label="选择回答模式">
+              <button
+                type="button"
+                role="menuitemradio"
+                class="composer-mode__option"
+                :class="{ 'is-selected': deepThinking }"
+                :aria-checked="deepThinking"
+                @click="selectMode(true)"
+              >
+                <span class="composer-mode__option-main">
+                  <strong>深度思考</strong>
+                  <small>先推理再作答，适合难题推导与深度拆解</small>
+                </span>
+                <span v-if="deepThinking" class="composer-mode__check" aria-hidden="true">✓</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                class="composer-mode__option"
+                :class="{ 'is-selected': !deepThinking }"
+                :aria-checked="!deepThinking"
+                @click="selectMode(false)"
+              >
+                <span class="composer-mode__option-main">
+                  <strong>快速</strong>
+                  <small>秒回快答，适合查概念、找资料与日常问答</small>
+                </span>
+                <span v-if="!deepThinking" class="composer-mode__check" aria-hidden="true">✓</span>
+              </button>
+            </div>
+          </Transition>
+        </div>
+
         <button
           v-if="sending"
           type="button"
@@ -107,8 +120,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { ASSISTANT_NAME } from '@/config/brand'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
 
 const props = withDefaults(
   defineProps<{
@@ -125,7 +138,7 @@ const props = withDefaults(
     sending: false,
     disabled: false,
     deepThinking: true,
-    webSearch: false
+    webSearch: true
   }
 )
 
@@ -138,6 +151,8 @@ const emit = defineEmits<{
 }>()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const modeMenuRef = ref<HTMLElement | null>(null)
+const modeMenuOpen = ref(false)
 
 const text = computed({
   get: () => props.modelValue,
@@ -145,8 +160,25 @@ const text = computed({
 })
 
 const placeholderText = computed(() =>
-  props.variant === 'hero' ? `给 ${ASSISTANT_NAME} 发送消息` : `继续给 ${ASSISTANT_NAME} 发送消息…`
+  props.variant === 'hero' ? `问问 ${APP_NAME} AI` : `继续追问 ${APP_NAME} AI…`
 )
+
+const selectMode = (thinking: boolean) => {
+  emit('update:deepThinking', thinking)
+  modeMenuOpen.value = false
+}
+
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (!modeMenuOpen.value) return
+  if (modeMenuRef.value?.contains(event.target as Node)) return
+  modeMenuOpen.value = false
+}
+
+const handleDocumentKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape' && modeMenuOpen.value) {
+    modeMenuOpen.value = false
+  }
+}
 
 const autoResize = () => {
   const el = textareaRef.value
@@ -173,59 +205,71 @@ const handleKeydown = (event: KeyboardEvent) => {
   }
 }
 
+onMounted(() => {
+  document.addEventListener('pointerdown', handleDocumentPointerDown)
+  document.addEventListener('keydown', handleDocumentKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  document.removeEventListener('keydown', handleDocumentKeydown)
+})
+
 defineExpose({
   focus: () => textareaRef.value?.focus()
 })
 </script>
 
 <style scoped>
+/* Google Gemini 风格 26px 悬浮白胶囊输入容器 */
 .assistant-composer {
   width: min(740px, 100%);
-  padding: 14px 16px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 24px;
+  padding: 14px 16px 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 26px;
   background: var(--panel);
   box-shadow:
-    0 2px 10px rgb(24 34 31 / 4%),
-    0 8px 24px -12px rgb(24 34 31 / 8%);
+    0 2px 10px rgb(15 23 42 / 4%),
+    0 8px 28px -14px rgb(15 23 42 / 10%);
   transition:
     border-color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease;
+    box-shadow var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 .assistant-composer:focus-within {
-  border-color: color-mix(in srgb, #4d6bfe 52%, var(--line-strong));
+  border-color: color-mix(in srgb, #1a73e8 42%, var(--line));
   box-shadow:
-    0 4px 16px rgb(77 107 254 / 8%),
-    0 0 0 3px color-mix(in srgb, #4d6bfe 10%, transparent);
+    0 4px 16px rgb(26 115 232 / 8%),
+    0 12px 30px -16px rgb(15 23 42 / 12%);
 }
 
 .assistant-composer--dock {
   flex: 0 0 auto;
   width: min(780px, 100%);
   margin: 8px auto 0;
-  padding: 12px 14px 10px;
-  border-radius: 22px;
+  padding: 12px 14px 10px 16px;
+  border-radius: 24px;
 }
 
 .assistant-textarea {
   display: block;
   width: 100%;
-  min-height: 54px;
+  min-height: 44px;
   max-height: 180px;
-  padding: 2px 4px;
+  padding: 2px 2px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 15.5px;
-  line-height: 1.65;
+  line-height: 1.6;
   outline: none;
   resize: none;
 }
 
 .assistant-textarea--compact {
-  min-height: 36px;
+  min-height: 32px;
   max-height: 148px;
   font-size: 15px;
   line-height: 1.55;
@@ -240,112 +284,152 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
-.assistant-composer__pills {
+.assistant-composer__left {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
   min-width: 0;
-}
-
-.composer-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
-}
-
-.composer-pill:hover {
-  background: var(--bg-secondary);
-  color: var(--text);
-}
-
-.composer-pill.is-active {
-  border-color: color-mix(in srgb, #4d6bfe 36%, var(--line));
-  background: color-mix(in srgb, #4d6bfe 11%, var(--panel));
-  color: #3b63e8;
-}
-
-.composer-pill--context {
-  max-width: 210px;
-  cursor: default;
-}
-
-.composer-pill__text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 760px) {
-  .assistant-composer {
-    padding: 12px 13px 10px;
-    border-radius: 22px;
-    background: var(--bg-secondary);
-    border-color: var(--line);
-    box-shadow: 0 2px 12px rgb(15 23 42 / 5%);
-  }
-
-  .assistant-composer:focus-within {
-    background: var(--panel);
-  }
-
-  .assistant-textarea {
-    min-height: 34px;
-    max-height: 128px;
-    font-size: 16px;
-    line-height: 1.5;
-  }
-
-  .assistant-composer__bottom {
-    margin-top: 8px;
-  }
-
-  .composer-pill {
-    height: 30px;
-    padding: 0 10px;
-    font-size: 12.5px;
-  }
-}
-
-.composer-pill__icon {
-  flex-shrink: 0;
 }
 
 .assistant-composer__actions {
   display: flex;
-  align-items: center;
-  gap: 10px;
   flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
 }
 
 .assistant-composer__count {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.assistant-circle-btn {
-  display: grid;
-  place-items: center;
-  width: 34px;
+/* Gemini 风格轻量模式选择器（深度思考 / 快速） */
+.composer-mode {
+  position: relative;
+}
+
+.composer-mode__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.composer-mode__trigger:hover,
+.composer-mode__trigger.is-open {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.composer-mode__chevron {
+  color: var(--muted);
+  transition: transform 0.16s ease;
+}
+
+.composer-mode__trigger.is-open .composer-mode__chevron {
+  transform: rotate(180deg);
+}
+
+.composer-mode__menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 30;
+  width: 248px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow:
+    0 12px 32px -8px rgb(15 23 42 / 16%),
+    0 2px 8px rgb(15 23 42 / 6%);
+}
+
+.composer-mode__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.composer-mode__option:hover {
+  background: var(--bg-secondary);
+}
+
+.composer-mode__option.is-selected {
+  background: color-mix(in srgb, #1a73e8 8%, var(--panel));
+}
+
+.composer-mode__option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.composer-mode__option-main strong {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.composer-mode__option-main small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.composer-mode__check {
+  color: #1a73e8;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mode-pop-enter-active,
+.mode-pop-leave-active {
+  transition:
+    opacity 0.14s ease,
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mode-pop-enter-from,
+.mode-pop-leave-to {
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+}
+
+.assistant-circle-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -357,66 +441,83 @@ defineExpose({
 }
 
 .assistant-circle-btn--send {
-  background: #4d6bfe;
+  background: #1a73e8;
   color: #ffffff;
 }
 
 .assistant-circle-btn--send:hover:not(:disabled) {
-  background: #3b58ea;
-  transform: translateY(-1px);
+  background: #1557b0;
+}
+
+.assistant-circle-btn--send:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .assistant-circle-btn--send:disabled {
-  background: color-mix(in srgb, #4d6bfe 38%, var(--panel));
-  color: rgb(255 255 255 / 92%);
-  cursor: not-allowed;
+  background: var(--bg-secondary);
+  color: var(--muted);
+  cursor: default;
 }
 
 .assistant-circle-btn--stop {
-  border: 1px solid color-mix(in srgb, #4d6bfe 36%, var(--line-strong));
-  background: color-mix(in srgb, #4d6bfe 10%, var(--panel));
-  color: #3b63e8;
+  background: color-mix(in srgb, #1a73e8 14%, var(--panel));
+  color: #1a73e8;
 }
 
 .assistant-circle-btn--stop:hover {
-  border-color: var(--red);
-  background: var(--red-soft);
-  color: var(--red);
+  background: color-mix(in srgb, #1a73e8 22%, var(--panel));
 }
 
 .assistant-circle-btn__stop-sq {
   width: 11px;
   height: 11px;
-  border-radius: 2.5px;
+  border-radius: 3px;
   background: currentColor;
 }
 
-:global([data-theme='dark'] .composer-pill.is-active) {
-  border-color: rgb(118 148 255 / 42%);
-  background: rgb(77 107 254 / 20%);
-  color: #9bb4ff;
+:global(html[data-theme='dark'] .assistant-composer) {
+  background: #1e2024;
+  border-color: rgb(255 255 255 / 10%);
+  box-shadow: 0 4px 20px rgb(0 0 0 / 28%);
+}
+
+:global(html[data-theme='dark'] .assistant-composer:focus-within) {
+  border-color: rgb(138 180 248 / 45%);
+}
+
+:global(html[data-theme='dark'] .composer-mode__menu) {
+  background: #22252b;
+  border-color: rgb(255 255 255 / 12%);
+}
+
+:global(html[data-theme='dark'] .composer-mode__option.is-selected) {
+  background: rgb(138 180 248 / 12%);
+}
+
+:global(html[data-theme='dark'] .composer-mode__check) {
+  color: #8ab4f8;
+}
+
+:global(html[data-theme='dark'] .assistant-circle-btn--send:not(:disabled)) {
+  background: #8ab4f8;
+  color: #0b1220;
 }
 
 @media (max-width: 760px) {
   .assistant-composer {
-    padding: 12px 14px 10px;
-    border-radius: 20px;
+    padding: 12px 12px 10px 16px;
+    border-radius: 26px;
   }
 
   .assistant-textarea {
-    min-height: 48px;
+    min-height: 30px;
+    max-height: 120px;
     font-size: 16px;
+    line-height: 1.5;
   }
 
-  .composer-pill {
-    height: 32px;
-    padding: 0 10px;
-    font-size: 12.5px;
-  }
-
-  .assistant-circle-btn {
-    width: 36px;
-    height: 36px;
+  .assistant-composer__bottom {
+    margin-top: 6px;
   }
 }
 </style>
