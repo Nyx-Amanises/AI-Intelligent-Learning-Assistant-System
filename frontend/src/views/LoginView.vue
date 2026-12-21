@@ -142,7 +142,7 @@
           </button>
         </header>
 
-        <div class="google-card">
+        <div class="google-card" :class="{ 'google-card--register': isRegister }">
           <div class="mobile-auth-hero">
             <img :src="xingyueMark" :alt="APP_NAME" class="mobile-auth-hero__logo" />
             <h2 class="mobile-auth-hero__title">
@@ -739,11 +739,17 @@ const cardSubtitle = computed(() => {
   return `使用你的 ${APP_NAME} 账号`
 })
 
+const shouldAutoFocus = () =>
+  typeof window !== 'undefined' && !window.matchMedia('(max-width: 760px), (pointer: coarse)').matches
+const focusOnDesktop = (el?: HTMLInputElement | null) => {
+  if (shouldAutoFocus()) el?.focus()
+}
+
 const enterAuth = async (targetMode: AuthMode = 'login') => {
   mode.value = targetMode
   stage.value = 'auth'
   await nextTick()
-  usernameInput.value?.focus()
+  focusOnDesktop(usernameInput.value)
 }
 
 const startResetCooldown = (seconds: number) => {
@@ -839,8 +845,8 @@ const switchRegisterMethod = async (next: RegisterMethod) => {
   for (const field of Object.keys(errors) as AuthField[]) errors[field] = ''
   for (const field of Object.keys(emailRegErrors) as EmailRegField[]) emailRegErrors[field] = ''
   await nextTick()
-  if (next === 'email') emailRegInput.value?.focus()
-  else usernameInput.value?.focus()
+  if (next === 'email') focusOnDesktop(emailRegInput.value)
+  else focusOnDesktop(usernameInput.value)
 }
 
 const sendEmailRegCode = async () => {
@@ -942,8 +948,8 @@ const switchLoginMethod = async (next: LoginMethod) => {
   for (const field of Object.keys(errors) as AuthField[]) errors[field] = ''
   for (const field of Object.keys(emailLoginErrors) as EmailRegField[]) emailLoginErrors[field] = ''
   await nextTick()
-  if (next === 'email') emailLoginInput.value?.focus()
-  else usernameInput.value?.focus()
+  if (next === 'email') focusOnDesktop(emailLoginInput.value)
+  else focusOnDesktop(usernameInput.value)
 }
 
 const sendEmailLoginCode = async () => {
@@ -1023,8 +1029,8 @@ const switchMode = async (nextMode: AuthMode) => {
     resetForm.account = form.username.trim()
   }
   await nextTick()
-  if (nextMode === 'reset') resetAccountInput.value?.focus()
-  else usernameInput.value?.focus()
+  if (nextMode === 'reset') focusOnDesktop(resetAccountInput.value)
+  else focusOnDesktop(usernameInput.value)
 }
 
 const sendResetCode = async () => {
@@ -2030,13 +2036,13 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     align-items: stretch;
     justify-content: flex-start;
     min-height: 100dvh;
-    padding: env(safe-area-inset-top, 0px) 0 max(18px, env(safe-area-inset-bottom));
+    padding: env(safe-area-inset-top, 0px) 0 max(28px, calc(env(safe-area-inset-bottom) + 18px));
   }
 
   .mobile-auth-topbar {
     display: flex;
     align-items: center;
-    height: 48px;
+    height: 44px;
     padding: 4px 12px 0;
     flex-shrink: 0;
   }
@@ -2061,13 +2067,13 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 
   .google-card {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
     width: 100%;
     max-width: 440px;
-    margin: 0 auto;
-    padding: 8px 26px 28px;
+    margin: auto;
+    padding: 8px 26px 24px;
     gap: 0;
     border: 0;
     border-radius: 0;
@@ -2084,31 +2090,31 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     flex-direction: column;
     align-items: center;
     text-align: center;
-    margin-bottom: 28px;
+    margin-bottom: 20px;
   }
 
   .mobile-auth-hero__logo {
-    width: 68px;
-    height: 68px;
+    width: 62px;
+    height: 62px;
     display: block;
     object-fit: contain;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
 
   .mobile-auth-hero__title {
     margin: 0;
     color: var(--text);
-    font-size: 22px;
+    font-size: 21px;
     font-weight: 700;
     line-height: 1.3;
     letter-spacing: -0.01em;
   }
 
   .mobile-auth-hero__desc {
-    margin: 6px 0 0;
+    margin: 5px 0 0;
     color: var(--muted);
-    font-size: 13.5px;
-    line-height: 1.5;
+    font-size: 13px;
+    line-height: 1.45;
   }
 
   /* 移动端极简居中无底线 Tab（仅保留短指示条，消除双横线压抑感） */
@@ -2117,7 +2123,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     align-items: center;
     justify-content: center;
     gap: 28px;
-    margin-bottom: 22px;
+    margin-bottom: 18px;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -2243,9 +2249,9 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     font-weight: 600;
   }
 
-  /* 第三方登录收拢为底部居中圆形图标，呼吸感充足 */
+  /* 第三方登录收拢为底部居中圆形图标，呼吸感充足且小屏不被裁切 */
   .oauth-divider {
-    margin: 22px 0 8px;
+    margin: 16px 0 6px;
   }
 
   .oauth-buttons {
@@ -2254,6 +2260,7 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
     justify-content: center;
     gap: 24px;
     margin-top: 4px;
+    padding-bottom: 12px;
   }
 
   .oauth-provider-btn {
@@ -2268,6 +2275,68 @@ const startOAuthLogin = async (provider: 'GOOGLE' | 'GITHUB') => {
 
   .oauth-provider-btn span {
     display: none;
+  }
+
+  .google-card--register {
+    padding-top: 2px;
+    padding-bottom: 14px;
+  }
+
+  .google-card--register .mobile-auth-hero {
+    margin-bottom: 12px;
+  }
+
+  .google-card--register .mobile-auth-hero__logo {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 6px;
+  }
+
+  .google-card--register .mobile-auth-hero__title {
+    font-size: 19px;
+  }
+
+  .google-card--register .mobile-auth-hero__desc {
+    display: none;
+  }
+
+  .google-card--register .register-method-tabs {
+    margin-bottom: 12px;
+  }
+
+  .google-card--register .auth-form {
+    gap: 10px;
+  }
+
+  .google-card--register .g-field {
+    gap: 4px;
+  }
+
+  .google-card--register .g-field input,
+  .google-card--register .auth-code-btn {
+    height: 44px;
+  }
+
+  .google-card--register .google-form-footer {
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .google-card--register .google-primary-btn {
+    height: 44px;
+  }
+
+  .google-card--register .oauth-divider {
+    margin: 10px 0 4px;
+  }
+
+  .google-card--register .oauth-buttons {
+    padding-bottom: 6px;
+  }
+
+  .google-card--register .oauth-provider-btn {
+    width: 44px;
+    height: 44px;
   }
 
   .google-stage__footer {
