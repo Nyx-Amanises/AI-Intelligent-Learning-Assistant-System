@@ -75,6 +75,17 @@
           <AppIcon v-if="floatingAssistantMode === option.value" name="check" :size="16" />
         </button>
       </div>
+      <div class="preference-row preference-row--switch">
+        <div class="preference-row__stack">
+          <span class="preference-row__label">AI 深度思考</span>
+          <small class="preference-row__sub">默认开启推理思考，关闭后 AI 将极速直接回答</small>
+        </div>
+        <el-switch
+          :model-value="deepThinkingEnabled"
+          aria-label="开启或关闭 AI 深度思考"
+          @change="(val: string | number | boolean) => handleDeepThinkingChange(Boolean(val))"
+        />
+      </div>
       <RouterLink v-if="userStore.isAdmin" to="/ai-config" class="preference-row">
         <span class="preference-row__label">AI 配置</span>
         <MobileIcon name="next" :size="16" />
@@ -149,12 +160,22 @@ import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
 const assistantModeExpanded = ref(false)
-const { floatingAssistantMode, floatingAssistantOption, floatingAssistantOptions, setFloatingAssistantMode } =
-  useAssistantLauncherPrefs()
+const {
+  floatingAssistantMode,
+  floatingAssistantOption,
+  floatingAssistantOptions,
+  setFloatingAssistantMode,
+  deepThinkingEnabled,
+  setDeepThinkingEnabled
+} = useAssistantLauncherPrefs()
 const handleAssistantModeChange = (mode: FloatingAssistantMode) => {
   setFloatingAssistantMode(mode)
   const target = floatingAssistantOptions.find((item) => item.value === mode)
   if (target) ElMessage.success(`伴读悬浮球已设为「${target.label}」`)
+}
+const handleDeepThinkingChange = (enabled: boolean) => {
+  setDeepThinkingEnabled(enabled)
+  ElMessage.success(enabled ? '已开启 AI 深度思考，可在对话界面调节低/中/高强度' : '已关闭 AI 深度思考，当前为快速直答模式')
 }
 const router = useRouter()
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '未设置昵称')
@@ -218,6 +239,22 @@ const logout = () => {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.preference-row--switch {
+  cursor: default;
+}
+.preference-row__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+}
+.preference-row__sub {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .preference-row > .mobile-icon {
   flex-shrink: 0;

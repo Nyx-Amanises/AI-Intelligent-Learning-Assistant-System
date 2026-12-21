@@ -282,6 +282,7 @@ public class AiChatServiceImpl implements AiChatService {
             StreamChatOptions options
     ) {
         Boolean deepThinking = options == null ? null : options.deepThinking();
+        String thinkingEffort = normalizeThinkingEffort(options == null ? null : options.thinkingEffort());
         boolean useNativeWebSearch = options != null && options.enableNativeWebSearch();
         Consumer<NativeWebSearchTrace> onWebUpdate = options == null ? null : options.onNativeWebSearchUpdate();
 
@@ -291,7 +292,7 @@ public class AiChatServiceImpl implements AiChatService {
 
         try {
             return executeStreamRequest(target, config, systemPrompt, messages, activeModel, temperature,
-                    deepThinking, useNativeWebSearch, onDelta, onReasoningDelta, onWebUpdate);
+                    deepThinking, thinkingEffort, useNativeWebSearch, onDelta, onReasoningDelta, onWebUpdate);
         } catch (NativeWebSearchUnsupportedException firstReject) {
             // 若在 DeepSeek 官方域名下配置了 deepseek-chat / deepseek-reasoner，官方 Web Tools 要求使用 deepseek-flash，自动重试一次。
             if (useNativeWebSearch
@@ -300,10 +301,16 @@ public class AiChatServiceImpl implements AiChatService {
                     && !"deepseek-flash".equalsIgnoreCase(activeModel.trim())) {
                 log.info("DeepSeek 原生搜索在模型 {} 上不被支持，自动切换为 deepseek-flash 重试", activeModel);
                 return executeStreamRequest(target, config, systemPrompt, messages, "deepseek-flash", temperature,
-                        deepThinking, true, onDelta, onReasoningDelta, onWebUpdate);
+                        deepThinking, thinkingEffort, true, onDelta, onReasoningDelta, onWebUpdate);
             }
             throw firstReject;
         }
+    }
+
+    private static String normalizeThinkingEffort(String effort) {
+        if (effort == null || effort.isBlank()) return "high";
+        String lower = effort.trim().toLowerCase(java.util.Locale.ROOT);
+        return ("low".equals(lower) || "medium".equals(lower) || "high".equals(lower)) ? lower : "high";
     }
 
     private NativeWebSearchTrace executeStreamRequest(
@@ -314,6 +321,7 @@ public class AiChatServiceImpl implements AiChatService {
             String modelName,
             Double temperature,
             Boolean deepThinking,
+            String thinkingEffort,
             boolean enableNativeWebSearch,
             Consumer<String> onDelta,
             Consumer<String> onReasoningDelta,
@@ -321,10 +329,10 @@ public class AiChatServiceImpl implements AiChatService {
     ) {
         Map<String, Object> requestBody = buildChatRequestBody(target, systemPrompt, messages, modelName, temperature, true);
         boolean isDeepSeekModel = modelName != null && modelName.toLowerCase(java.util.Locale.ROOT).startsWith("deepseek");
-        // DeepSeek 官方及兼容代理采用显式模式开关；其他模型保留其原生协议，不能靠提示词伪造推理。
+        // DeepSeek 官方及兼容代理采用显式模式开关；Responses API 原生支持 low/medium/high 思考强度。
         if (deepThinking != null && (isDeepSeekModel || enableNativeWebSearch)) {
             if (isResponsesApi(target)) {
-                requestBody.put("reasoning", Map.of("effort", deepThinking ? "high" : "none"));
+                requestBody.put("reasoning", Map.of("effort", deepThinking ? thinkingEffort : "none"));
             } else {
                 requestBody.put("thinking", Map.of("type", deepThinking ? "enabled" : "disabled"));
             }

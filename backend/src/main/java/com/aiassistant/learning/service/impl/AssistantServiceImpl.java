@@ -306,7 +306,7 @@ public class AssistantServiceImpl implements AssistantService {
                             if (times[0] == 0L) times[0] = System.currentTimeMillis();
                             thinking.append(delta);
                         } : null,
-                        new AiChatService.StreamChatOptions(deepThinking, true, null)
+                        new AiChatService.StreamChatOptions(deepThinking, request.getThinkingEffort(), true, null)
                 );
                 prepared = enrichPreparedWithNativeWebSearch(basePrepared, trace);
                 handledByNative = true;
@@ -435,6 +435,7 @@ public class AssistantServiceImpl implements AssistantService {
         StringBuilder assistantReplyBuilder = new StringBuilder();
         StringBuilder reasoningBuilder = new StringBuilder();
         boolean deepThinkingEnabled = !Boolean.FALSE.equals(request.getDeepThinking());
+        String thinkingEffort = request.getThinkingEffort();
         long[] thinkingStartMs = new long[] {0L};
         long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
@@ -471,6 +472,7 @@ public class AssistantServiceImpl implements AssistantService {
                                     : null,
                             new AiChatService.StreamChatOptions(
                                     deepThinkingEnabled,
+                                    thinkingEffort,
                                     true,
                                     liveTrace -> {
                                         var updated = enrichPreparedWithNativeWebSearch(preparedResult, liveTrace);
@@ -494,27 +496,41 @@ public class AssistantServiceImpl implements AssistantService {
                 sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
 
                 if (effectivePrepared.useModel()) {
-                    aiChatService.streamChat(
-                            effectivePrepared.systemPrompt(),
-                            effectivePrepared.messages(),
-                            effectivePrepared.modelName(),
-                            0.3,
-                            delta -> {
-                                if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
-                                    thinkingEndMs[0] = System.currentTimeMillis();
+                    java.util.function.Consumer<String> contentDelta = delta -> {
+                        if (thinkingStartMs[0] > 0L && thinkingEndMs[0] == 0L) {
+                            thinkingEndMs[0] = System.currentTimeMillis();
+                        }
+                        appendAssistantDelta(emitter, assistantReplyBuilder, delta);
+                    };
+                    java.util.function.Consumer<String> reasoningDelta = deepThinkingEnabled
+                            ? delta -> {
+                                if (thinkingStartMs[0] == 0L) {
+                                    thinkingStartMs[0] = System.currentTimeMillis();
                                 }
-                                appendAssistantDelta(emitter, assistantReplyBuilder, delta);
-                            },
-                            deepThinkingEnabled
-                                    ? reasoningDelta -> {
-                                        if (thinkingStartMs[0] == 0L) {
-                                            thinkingStartMs[0] = System.currentTimeMillis();
-                                        }
-                                        appendReasoningDelta(emitter, reasoningBuilder, reasoningDelta);
-                                    }
-                                    : null,
-                            deepThinkingEnabled
-                    );
+                                appendReasoningDelta(emitter, reasoningBuilder, delta);
+                            }
+                            : null;
+                    if (StringUtils.hasText(thinkingEffort)) {
+                        aiChatService.streamChatWithOptions(
+                                effectivePrepared.systemPrompt(),
+                                effectivePrepared.messages(),
+                                effectivePrepared.modelName(),
+                                0.3,
+                                contentDelta,
+                                reasoningDelta,
+                                AiChatService.StreamChatOptions.of(deepThinkingEnabled, thinkingEffort)
+                        );
+                    } else {
+                        aiChatService.streamChat(
+                                effectivePrepared.systemPrompt(),
+                                effectivePrepared.messages(),
+                                effectivePrepared.modelName(),
+                                0.3,
+                                contentDelta,
+                                reasoningDelta,
+                                deepThinkingEnabled
+                        );
+                    }
                 } else {
                     emitFallbackReply(emitter, assistantReplyBuilder, effectivePrepared.fallbackReply());
                 }

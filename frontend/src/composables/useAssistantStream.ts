@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   type AssistantChatReply,
@@ -10,6 +10,7 @@ import {
   type AssistantToolCall,
   streamAssistantMessageApi
 } from '@/api/modules/assistant'
+import { useAssistantLauncherPrefs } from '@/composables/useAssistantLauncherPrefs'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { buildLocalDateTime, isUserMessage, toTimeValue } from '@/utils/assistantFormat'
 import { createTypewriterQueue, type TypewriterQueue } from '@/utils/assistantTypewriter'
@@ -49,26 +50,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
   const draftMessage = ref('')
   const draftCount = computed(() => draftMessage.value.length)
-  const DEEP_THINKING_STORAGE_KEY = 'xingyue-assistant-deep-thinking'
-  const readDeepThinkingPref = (): boolean => {
-    if (typeof localStorage === 'undefined') return true
-    try {
-      const saved = localStorage.getItem(DEEP_THINKING_STORAGE_KEY)
-      if (saved === '0') return false
-    } catch {
-      // ignore storage errors
-    }
-    return true
-  }
-  const deepThinking = ref(readDeepThinkingPref())
-  watch(deepThinking, (value) => {
-    if (typeof localStorage === 'undefined') return
-    try {
-      localStorage.setItem(DEEP_THINKING_STORAGE_KEY, value ? '1' : '0')
-    } catch {
-      // ignore storage errors
-    }
-  })
+  const { deepThinkingEnabled: deepThinking, thinkingEffort } = useAssistantLauncherPrefs()
   // 联网搜索永久自动按需检测（后端 AssistantWebSearchService.planQuery 自动判断是否需要检索网页）
   const webSearch = ref(true)
   const sendingMessage = ref(false)
@@ -495,7 +477,12 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
       await streamAssistantMessageApi({
         sessionId: detail.id,
-        data: { contentText, deepThinking: deepThinking.value, webSearch: webSearch.value },
+        data: {
+          contentText,
+          deepThinking: deepThinking.value,
+          thinkingEffort: deepThinking.value ? thinkingEffort.value : undefined,
+          webSearch: webSearch.value
+        },
         signal: controller.signal,
         onEvent: (event) => {
           switch (event.type) {
@@ -623,6 +610,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     draftMessage,
     draftCount,
     deepThinking,
+    thinkingEffort,
     webSearch,
     sendingMessage,
     pendingTurn,

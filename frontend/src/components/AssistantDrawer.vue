@@ -134,6 +134,9 @@
                 :draggable="!isCompactLayout && !panelMaximized"
                 :maximized="panelMaximized"
                 :workspace-mode="workspaceDocked"
+                :deep-thinking="deepThinking"
+                :thinking-effort="thinkingEffort"
+                @update:thinking-effort="thinkingEffort = $event"
                 @open-menu="openMobileSidebar"
                 @expand-sidebar="desktopSidebarCollapsed = false"
                 @search-sessions="handleExpandAndSearch"
@@ -154,6 +157,7 @@
                 v-if="!sessionDetail || !sessionDetail.messages.length"
                 v-model:draft="draftMessage"
                 v-model:deep-thinking="deepThinking"
+                v-model:thinking-effort="thinkingEffort"
                 v-model:web-search="webSearch"
                 :greeting-name="greetingName"
                 :binding-label="currentBinding.label"
@@ -168,6 +172,7 @@
                 ref="conversationRef"
                 v-model:draft="draftMessage"
                 v-model:deep-thinking="deepThinking"
+                v-model:thinking-effort="thinkingEffort"
                 v-model:web-search="webSearch"
                 :session="sessionDetail"
                 :sending="sendingMessage"
@@ -644,6 +649,7 @@ const {
 const {
   draftMessage,
   deepThinking,
+  thinkingEffort,
   webSearch,
   sendingMessage,
   pendingTurn,
@@ -1138,15 +1144,17 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
     max-height: 100%;
     border: 0;
     border-radius: 0;
+    background: linear-gradient(180deg, #ffffff 0%, #ffffff 46%, #f0f7ff 76%, #dcebff 100%);
     box-shadow: none;
   }
 
   .assistant-main {
-    padding: env(safe-area-inset-top, 0px) 14px max(10px, env(safe-area-inset-bottom));
+    background: transparent;
+    padding: env(safe-area-inset-top, 0px) 16px max(12px, env(safe-area-inset-bottom));
   }
 
   .assistant-overlay--workspace .assistant-main {
-    padding-bottom: 10px;
+    padding-bottom: 16px;
   }
   .assistant-fab {
     right: 16px;
@@ -1175,6 +1183,13 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
     font-size: 13px;
   }
 }
+@media (max-width: 760px) {
+  :global(html[data-theme='dark'] .assistant-panel),
+  :global(html[data-theme='dark'] .assistant-panel--maximized) {
+    background: linear-gradient(180deg, #111317 0%, #111317 48%, #131c2e 80%, #172642 100%) !important;
+  }
+}
+
 @media (max-width: 360px) {
   .assistant-main {
     padding-inline: 12px;

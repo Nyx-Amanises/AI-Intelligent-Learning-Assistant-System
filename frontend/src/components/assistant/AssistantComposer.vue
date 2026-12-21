@@ -1,5 +1,11 @@
 <template>
-  <div class="assistant-composer" :class="`assistant-composer--${variant}`">
+  <div
+    class="assistant-composer"
+    :class="[
+      `assistant-composer--${variant}`,
+      { 'assistant-composer--multiline': isMultiline }
+    ]"
+  >
     <textarea
       ref="textareaRef"
       v-model="text"
@@ -19,19 +25,22 @@
       </div>
 
       <div class="assistant-composer__actions">
-        <div ref="modeMenuRef" class="composer-mode">
+        <!-- 桌面端在输入框放向下箭头思考强度选择器；移动端已移至左上角菜单图标右边 -->
+        <div ref="effortMenuRef" class="composer-effort">
           <button
             type="button"
-            class="composer-mode__trigger"
-            :class="{ 'is-open': modeMenuOpen }"
+            class="composer-effort__trigger"
+            :class="{ 'is-open': effortMenuOpen }"
             aria-haspopup="menu"
-            :aria-expanded="modeMenuOpen"
-            :title="deepThinking ? '当前：深度思考（点击切换）' : '当前：快速回答（点击切换）'"
-            @click="modeMenuOpen = !modeMenuOpen"
+            :aria-expanded="effortMenuOpen"
+            :disabled="!deepThinking"
+            :title="deepThinking ? '选择思考强度' : '已在学习偏好中关闭深度思考'"
+            @click="deepThinking && (effortMenuOpen = !effortMenuOpen)"
           >
-            <span>{{ deepThinking ? '深度思考' : '快速' }}</span>
+            <span>{{ effortTriggerLabel }}</span>
             <svg
-              class="composer-mode__chevron"
+              v-if="deepThinking"
+              class="composer-effort__chevron"
               width="14"
               height="14"
               viewBox="0 0 24 24"
@@ -46,35 +55,24 @@
             </svg>
           </button>
 
-          <Transition name="mode-pop">
-            <div v-if="modeMenuOpen" class="composer-mode__menu" role="menu" aria-label="选择回答模式">
+          <Transition name="effort-pop">
+            <div v-if="effortMenuOpen && deepThinking" class="composer-effort__menu" role="menu" aria-label="选择思考强度">
+              <p class="composer-effort__heading">思考强度</p>
               <button
+                v-for="opt in THINKING_EFFORT_OPTIONS"
+                :key="opt.value"
                 type="button"
                 role="menuitemradio"
-                class="composer-mode__option"
-                :class="{ 'is-selected': deepThinking }"
-                :aria-checked="deepThinking"
-                @click="selectMode(true)"
+                class="composer-effort__option"
+                :class="{ 'is-selected': thinkingEffort === opt.value }"
+                :aria-checked="thinkingEffort === opt.value"
+                @click="selectEffort(opt.value)"
               >
-                <span class="composer-mode__option-main">
-                  <strong>深度思考</strong>
-                  <small>先推理再作答，适合难题推导与深度拆解</small>
+                <span class="composer-effort__option-main">
+                  <strong>{{ opt.label }}</strong>
+                  <small>{{ opt.description }}</small>
                 </span>
-                <span v-if="deepThinking" class="composer-mode__check" aria-hidden="true">✓</span>
-              </button>
-              <button
-                type="button"
-                role="menuitemradio"
-                class="composer-mode__option"
-                :class="{ 'is-selected': !deepThinking }"
-                :aria-checked="!deepThinking"
-                @click="selectMode(false)"
-              >
-                <span class="composer-mode__option-main">
-                  <strong>快速</strong>
-                  <small>秒回快答，适合查概念、找资料与日常问答</small>
-                </span>
-                <span v-if="!deepThinking" class="composer-mode__check" aria-hidden="true">✓</span>
+                <span v-if="thinkingEffort === opt.value" class="composer-effort__check" aria-hidden="true">✓</span>
               </button>
             </div>
           </Transition>
@@ -100,12 +98,12 @@
           @click="emit('send')"
         >
           <svg
-            width="17"
-            height="17"
+            width="18"
+            height="18"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="2.4"
+            stroke-width="2.3"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
@@ -122,6 +120,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
+import { THINKING_EFFORT_OPTIONS, type ThinkingEffort } from '@/composables/useAssistantLauncherPrefs'
 
 const props = withDefaults(
   defineProps<{
@@ -131,6 +130,7 @@ const props = withDefaults(
     sending?: boolean
     disabled?: boolean
     deepThinking?: boolean
+    thinkingEffort?: ThinkingEffort
     webSearch?: boolean
   }>(),
   {
@@ -138,6 +138,7 @@ const props = withDefaults(
     sending: false,
     disabled: false,
     deepThinking: true,
+    thinkingEffort: 'high',
     webSearch: true
   }
 )
@@ -145,14 +146,16 @@ const props = withDefaults(
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string): void
   (event: 'update:deepThinking', value: boolean): void
+  (event: 'update:thinkingEffort', value: ThinkingEffort): void
   (event: 'update:webSearch', value: boolean): void
   (event: 'send'): void
   (event: 'stop'): void
 }>()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
-const modeMenuRef = ref<HTMLElement | null>(null)
-const modeMenuOpen = ref(false)
+const effortMenuRef = ref<HTMLElement | null>(null)
+const effortMenuOpen = ref(false)
+const isMultiline = ref(false)
 
 const text = computed({
   get: () => props.modelValue,
@@ -163,20 +166,26 @@ const placeholderText = computed(() =>
   props.variant === 'hero' ? `问问 ${APP_NAME} AI` : `继续追问 ${APP_NAME} AI…`
 )
 
-const selectMode = (thinking: boolean) => {
-  emit('update:deepThinking', thinking)
-  modeMenuOpen.value = false
+const effortTriggerLabel = computed(() => {
+  if (!props.deepThinking) return '快速'
+  const short = THINKING_EFFORT_OPTIONS.find((item) => item.value === props.thinkingEffort)?.shortLabel || '高'
+  return `思考 · ${short}`
+})
+
+const selectEffort = (effort: ThinkingEffort) => {
+  emit('update:thinkingEffort', effort)
+  effortMenuOpen.value = false
 }
 
 const handleDocumentPointerDown = (event: PointerEvent) => {
-  if (!modeMenuOpen.value) return
-  if (modeMenuRef.value?.contains(event.target as Node)) return
-  modeMenuOpen.value = false
+  if (!effortMenuOpen.value) return
+  if (effortMenuRef.value?.contains(event.target as Node)) return
+  effortMenuOpen.value = false
 }
 
 const handleDocumentKeydown = (event: KeyboardEvent) => {
-  if (event.key === 'Escape' && modeMenuOpen.value) {
-    modeMenuOpen.value = false
+  if (event.key === 'Escape' && effortMenuOpen.value) {
+    effortMenuOpen.value = false
   }
 }
 
@@ -185,7 +194,9 @@ const autoResize = () => {
   if (!el) return
   el.style.height = 'auto'
   const maxHeight = props.variant === 'hero' ? 180 : 148
-  el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
+  const nextHeight = Math.min(el.scrollHeight, maxHeight)
+  el.style.height = `${nextHeight}px`
+  isMultiline.value = nextHeight > 44 || props.modelValue.includes('\n')
 }
 
 watch(
@@ -221,58 +232,59 @@ defineExpose({
 </script>
 
 <style scoped>
-/* Google Gemini 风格 26px 悬浮白胶囊输入容器 */
+/* 对标 Gemini 悬浮纯白大胶囊：无生硬边框，柔和弥散投影浮在淡蓝光晕上 */
 .assistant-composer {
-  width: min(740px, 100%);
-  padding: 14px 16px 12px 18px;
-  border: 1px solid var(--line);
-  border-radius: 26px;
-  background: var(--panel);
+  width: min(720px, 100%);
+  padding: 14px 14px 12px 20px;
+  border: 0;
+  border-radius: 28px;
+  background: #ffffff;
   box-shadow:
-    0 2px 10px rgb(15 23 42 / 4%),
-    0 8px 28px -14px rgb(15 23 42 / 10%);
+    0 6px 28px -8px rgb(37 99 235 / 15%),
+    0 2px 8px -2px rgb(15 23 42 / 6%),
+    0 0 0 1px rgb(15 23 42 / 5%);
   transition:
-    border-color var(--duration-fast) ease,
     box-shadow var(--duration-fast) ease,
-    background-color var(--duration-fast) ease;
+    background-color var(--duration-fast) ease,
+    border-radius 0.16s ease;
 }
 
 .assistant-composer:focus-within {
-  border-color: color-mix(in srgb, #1a73e8 42%, var(--line));
   box-shadow:
-    0 4px 16px rgb(26 115 232 / 8%),
-    0 12px 30px -16px rgb(15 23 42 / 12%);
+    0 8px 32px -8px rgb(37 99 235 / 22%),
+    0 2px 10px -2px rgb(15 23 42 / 7%),
+    0 0 0 1.5px rgb(26 115 232 / 32%);
 }
 
 .assistant-composer--dock {
   flex: 0 0 auto;
-  width: min(780px, 100%);
+  width: min(760px, 100%);
   margin: 8px auto 0;
-  padding: 12px 14px 10px 16px;
-  border-radius: 24px;
+  padding: 12px 12px 10px 18px;
+  border-radius: 26px;
 }
 
 .assistant-textarea {
   display: block;
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   max-height: 180px;
   padding: 2px 2px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 15.5px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 1.55;
   outline: none;
   resize: none;
 }
 
 .assistant-textarea--compact {
-  min-height: 32px;
+  min-height: 30px;
   max-height: 148px;
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 15.5px;
+  line-height: 1.5;
 }
 
 .assistant-textarea::placeholder {
@@ -284,7 +296,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .assistant-composer__left {
@@ -306,12 +318,12 @@ defineExpose({
   font-variant-numeric: tabular-nums;
 }
 
-/* Gemini 风格轻量模式选择器（深度思考 / 快速） */
-.composer-mode {
+/* 桌面端输入框内向下箭头思考强度选择器 */
+.composer-effort {
   position: relative;
 }
 
-.composer-mode__trigger {
+.composer-effort__trigger {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -331,45 +343,58 @@ defineExpose({
     color var(--duration-fast) ease;
 }
 
-.composer-mode__trigger:hover,
-.composer-mode__trigger.is-open {
+.composer-effort__trigger:hover:not(:disabled),
+.composer-effort__trigger.is-open {
   background: var(--bg-secondary);
   color: var(--text);
 }
 
-.composer-mode__chevron {
+.composer-effort__trigger:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.composer-effort__chevron {
   color: var(--muted);
   transition: transform 0.16s ease;
 }
 
-.composer-mode__trigger.is-open .composer-mode__chevron {
+.composer-effort__trigger.is-open .composer-effort__chevron {
   transform: rotate(180deg);
 }
 
-.composer-mode__menu {
+.composer-effort__menu {
   position: absolute;
   right: 0;
   bottom: calc(100% + 10px);
   z-index: 30;
   width: 248px;
-  padding: 6px;
+  padding: 8px 6px 6px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 18px;
   background: var(--panel);
   box-shadow:
-    0 12px 32px -8px rgb(15 23 42 / 16%),
+    0 14px 36px -10px rgb(15 23 42 / 18%),
     0 2px 8px rgb(15 23 42 / 6%);
 }
 
-.composer-mode__option {
+.composer-effort__heading {
+  margin: 0 0 6px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.composer-effort__option {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 10px 11px;
+  padding: 9px 10px;
   border: 0;
-  border-radius: 11px;
+  border-radius: 12px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -378,49 +403,49 @@ defineExpose({
   transition: background-color var(--duration-fast) ease;
 }
 
-.composer-mode__option:hover {
+.composer-effort__option:hover {
   background: var(--bg-secondary);
 }
 
-.composer-mode__option.is-selected {
-  background: color-mix(in srgb, #1a73e8 8%, var(--panel));
+.composer-effort__option.is-selected {
+  background: color-mix(in srgb, #1a73e8 9%, var(--panel));
 }
 
-.composer-mode__option-main {
+.composer-effort__option-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.composer-mode__option-main strong {
+.composer-effort__option-main strong {
   color: var(--text);
   font-size: 13.5px;
   font-weight: 600;
 }
 
-.composer-mode__option-main small {
+.composer-effort__option-main small {
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.4;
 }
 
-.composer-mode__check {
+.composer-effort__check {
   color: #1a73e8;
   font-size: 14px;
   font-weight: 700;
   flex-shrink: 0;
 }
 
-.mode-pop-enter-active,
-.mode-pop-leave-active {
+.effort-pop-enter-active,
+.effort-pop-leave-active {
   transition:
     opacity 0.14s ease,
     transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.mode-pop-enter-from,
-.mode-pop-leave-to {
+.effort-pop-enter-from,
+.effort-pop-leave-to {
   opacity: 0;
   transform: translateY(6px) scale(0.97);
 }
@@ -428,16 +453,16 @@ defineExpose({
 .assistant-circle-btn {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) ease,
-    transform var(--duration-fast) ease,
-    opacity var(--duration-fast) ease;
+    color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
 }
 
 .assistant-circle-btn--send {
@@ -454,18 +479,15 @@ defineExpose({
 }
 
 .assistant-circle-btn--send:disabled {
-  background: var(--bg-secondary);
-  color: var(--muted);
+  background: #e6f0ff;
+  color: #1e3a8a;
+  opacity: 0.72;
   cursor: default;
 }
 
 .assistant-circle-btn--stop {
-  background: color-mix(in srgb, #1a73e8 14%, var(--panel));
+  background: #e6f0ff;
   color: #1a73e8;
-}
-
-.assistant-circle-btn--stop:hover {
-  background: color-mix(in srgb, #1a73e8 22%, var(--panel));
 }
 
 .assistant-circle-btn__stop-sq {
@@ -476,25 +498,28 @@ defineExpose({
 }
 
 :global(html[data-theme='dark'] .assistant-composer) {
-  background: #1e2024;
-  border-color: rgb(255 255 255 / 10%);
-  box-shadow: 0 4px 20px rgb(0 0 0 / 28%);
+  background: #1e222b;
+  box-shadow:
+    0 8px 28px rgb(0 0 0 / 38%),
+    0 0 0 1px rgb(255 255 255 / 9%);
 }
 
 :global(html[data-theme='dark'] .assistant-composer:focus-within) {
-  border-color: rgb(138 180 248 / 45%);
+  box-shadow:
+    0 10px 32px rgb(0 0 0 / 45%),
+    0 0 0 1.5px rgb(138 180 248 / 42%);
 }
 
-:global(html[data-theme='dark'] .composer-mode__menu) {
-  background: #22252b;
+:global(html[data-theme='dark'] .composer-effort__menu) {
+  background: #222630;
   border-color: rgb(255 255 255 / 12%);
 }
 
-:global(html[data-theme='dark'] .composer-mode__option.is-selected) {
-  background: rgb(138 180 248 / 12%);
+:global(html[data-theme='dark'] .composer-effort__option.is-selected) {
+  background: rgb(138 180 248 / 14%);
 }
 
-:global(html[data-theme='dark'] .composer-mode__check) {
+:global(html[data-theme='dark'] .composer-effort__check) {
   color: #8ab4f8;
 }
 
@@ -503,21 +528,56 @@ defineExpose({
   color: #0b1220;
 }
 
+:global(html[data-theme='dark'] .assistant-circle-btn--send:disabled) {
+  background: rgb(138 180 248 / 16%);
+  color: #8ab4f8;
+}
+
+/* 移动端完美还原 Gemini 手机版纯白全圆角悬浮大胶囊：思考强度已移至左上角，底栏极简一行 */
+@media (max-width: 900px) {
+  .composer-effort {
+    display: none;
+  }
+}
+
 @media (max-width: 760px) {
   .assistant-composer {
-    padding: 12px 12px 10px 16px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    min-height: 58px;
+    padding: 8px 10px 8px 20px;
+    border-radius: 999px;
+    box-shadow:
+      0 8px 28px -6px rgb(37 99 235 / 18%),
+      0 2px 8px -2px rgb(15 23 42 / 7%);
+  }
+
+  .assistant-composer--multiline {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 12px 12px 10px 18px;
     border-radius: 26px;
   }
 
   .assistant-textarea {
-    min-height: 30px;
+    flex: 1 1 auto;
+    min-height: 26px;
     max-height: 120px;
+    padding: 4px 0;
     font-size: 16px;
-    line-height: 1.5;
+    line-height: 1.45;
   }
 
   .assistant-composer__bottom {
-    margin-top: 6px;
+    margin-top: 0;
+    flex-shrink: 0;
+  }
+
+  .assistant-composer--multiline .assistant-composer__bottom {
+    justify-content: flex-end;
   }
 }
 </style>

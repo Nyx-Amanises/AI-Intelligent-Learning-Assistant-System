@@ -84,14 +84,27 @@ public interface AiChatService {
             String provider
     ) {}
 
-    /** 流式调用的高级选项：深度思考 + DeepSeek 原生服务端联网搜索回调。 */
+    /** 流式调用的高级选项：深度思考开关与强度 + 原生服务端联网搜索回调。 */
     record StreamChatOptions(
             Boolean deepThinking,
+            String thinkingEffort,
             boolean enableNativeWebSearch,
             Consumer<NativeWebSearchTrace> onNativeWebSearchUpdate
     ) {
+        public StreamChatOptions(
+                Boolean deepThinking,
+                boolean enableNativeWebSearch,
+                Consumer<NativeWebSearchTrace> onNativeWebSearchUpdate
+        ) {
+            this(deepThinking, null, enableNativeWebSearch, onNativeWebSearchUpdate);
+        }
+
         public static StreamChatOptions of(Boolean deepThinking) {
-            return new StreamChatOptions(deepThinking, false, null);
+            return new StreamChatOptions(deepThinking, null, false, null);
+        }
+
+        public static StreamChatOptions of(Boolean deepThinking, String thinkingEffort) {
+            return new StreamChatOptions(deepThinking, thinkingEffort, false, null);
         }
     }
 

@@ -30,9 +30,11 @@
       :sending="sending"
       :disabled="Boolean(actionBusy)"
       :deep-thinking="deepThinking"
+      :thinking-effort="thinkingEffort"
       :web-search="webSearch"
       @update:model-value="emit('update:draft', $event)"
       @update:deep-thinking="emit('update:deepThinking', $event)"
+      @update:thinking-effort="emit('update:thinkingEffort', $event)"
       @update:web-search="emit('update:webSearch', $event)"
       @send="emit('send')"
       @stop="emit('stop')"
@@ -52,10 +54,13 @@ import type {
 import AssistantComposer from '@/components/assistant/AssistantComposer.vue'
 import AssistantThread, { type AssistantThreadAnchor } from '@/components/assistant/AssistantThread.vue'
 
+import type { ThinkingEffort } from '@/composables/useAssistantLauncherPrefs'
+
 defineProps<{
   session: AssistantSessionDetail
   draft: string
   deepThinking: boolean
+  thinkingEffort: ThinkingEffort
   webSearch: boolean
   sending: boolean
   streamingMessageId: number | null
@@ -74,6 +79,7 @@ defineProps<{
 const emit = defineEmits<{
   (event: 'update:draft', value: string): void
   (event: 'update:deepThinking', value: boolean): void
+  (event: 'update:thinkingEffort', value: ThinkingEffort): void
   (event: 'update:webSearch', value: boolean): void
   (event: 'send'): void
   (event: 'stop'): void

@@ -1,6 +1,7 @@
 package com.aiassistant.learning.dto.assistant;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -37,6 +38,10 @@ public class AssistantMessageSendRequest {
 
     /** 是否开启深度思考展示（默认为 true）。 */
     private Boolean deepThinking;
+
+    /** 思考强度：low / medium / high（默认 high，开启深度思考时生效）。 */
+    @Pattern(regexp = "low|medium|high", message = "思考强度仅支持 low、medium 或 high")
+    private String thinkingEffort;
 
     /** 是否开启实时联网搜索（默认为 false）。 */
     private Boolean webSearch;
