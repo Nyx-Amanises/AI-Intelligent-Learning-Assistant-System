@@ -35,10 +35,14 @@
         :deep-thinking="deepThinking"
         :thinking-effort="thinkingEffort"
         :web-search="webSearch"
+        :attachments="attachments"
+        :has-pending-attachments="hasPendingAttachments"
         @update:model-value="emit('update:draft', $event)"
         @update:deep-thinking="emit('update:deepThinking', $event)"
         @update:thinking-effort="emit('update:thinkingEffort', $event)"
         @update:web-search="emit('update:webSearch', $event)"
+        @add-files="emit('add-files', $event)"
+        @remove-attachment="emit('remove-attachment', $event)"
         @send="emit('send')"
       />
 
@@ -64,6 +68,7 @@
 import { computed } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import AssistantComposer from '@/components/assistant/AssistantComposer.vue'
+import type { AssistantAttachment } from '@/composables/useAssistantAttachments'
 import type { ThinkingEffort } from '@/composables/useAssistantLauncherPrefs'
 
 const props = defineProps<{
@@ -75,6 +80,8 @@ const props = defineProps<{
   deepThinking: boolean
   thinkingEffort: ThinkingEffort
   webSearch: boolean
+  attachments?: AssistantAttachment[]
+  hasPendingAttachments?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -82,6 +89,8 @@ const emit = defineEmits<{
   (event: 'update:deepThinking', value: boolean): void
   (event: 'update:thinkingEffort', value: ThinkingEffort): void
   (event: 'update:webSearch', value: boolean): void
+  (event: 'add-files', files: FileList | File[]): void
+  (event: 'remove-attachment', id: string): void
   (event: 'send'): void
   (event: 'pick-prompt', prompt: string): void
 }>()

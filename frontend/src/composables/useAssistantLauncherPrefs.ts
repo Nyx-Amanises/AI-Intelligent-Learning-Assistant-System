@@ -24,9 +24,9 @@ export const THINKING_EFFORT_OPTIONS: Array<{
   label: string
   description: string
 }> = [
-  { value: 'high', shortLabel: '高', label: '高强度思考', description: '深度推演与严密证明，适合难题拆解' },
-  { value: 'medium', shortLabel: '中', label: '中等思考', description: '兼顾推理深度与响应速度，适合日常学习' },
-  { value: 'low', shortLabel: '低', label: '轻量思考', description: '简明推理、更快出答案，适合概念速查' }
+  { value: 'low', shortLabel: '低', label: '低', description: '快速且高效' },
+  { value: 'medium', shortLabel: '中', label: '中', description: '平衡深度' },
+  { value: 'high', shortLabel: '高', label: '高', description: '格外彻底' }
 ]
 
 const readMode = (): FloatingAssistantMode => {

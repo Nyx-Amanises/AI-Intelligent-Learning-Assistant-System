@@ -11,6 +11,7 @@ import {
   streamAssistantMessageApi
 } from '@/api/modules/assistant'
 import { useAssistantLauncherPrefs } from '@/composables/useAssistantLauncherPrefs'
+import { useAssistantAttachments } from '@/composables/useAssistantAttachments'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { buildLocalDateTime, isUserMessage, toTimeValue } from '@/utils/assistantFormat'
 import { createTypewriterQueue, type TypewriterQueue } from '@/utils/assistantTypewriter'
@@ -51,6 +52,14 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   const draftMessage = ref('')
   const draftCount = computed(() => draftMessage.value.length)
   const { deepThinkingEnabled: deepThinking, thinkingEffort } = useAssistantLauncherPrefs()
+  const {
+    attachments,
+    hasPendingAttachments,
+    readyAttachments,
+    addFiles: addAttachmentFiles,
+    removeAttachment,
+    clearAttachments
+  } = useAssistantAttachments()
   // 联网搜索永久自动按需检测（后端 AssistantWebSearchService.planQuery 自动判断是否需要检索网页）
   const webSearch = ref(true)
   const sendingMessage = ref(false)
@@ -411,14 +420,22 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   }
 
   const sendMessage = async () => {
-    const contentText = draftMessage.value.trim()
-    if (!contentText) {
-      ElMessage.warning('先输入你的问题再发送')
+    if (hasPendingAttachments.value) {
+      ElMessage.warning('附件正在上传解析中，请稍候片刻再发送')
+      return
+    }
+    const readyList = readyAttachments.value
+    const rawDraft = draftMessage.value.trim()
+    if (!rawDraft && !readyList.length) {
+      ElMessage.warning('先输入你的问题或上传附件再发送')
       return
     }
     if (sendingMessage.value) {
       return
     }
+    const attachmentNames = readyList.map((item) => `《${item.name}》`).join('、')
+    const contentText = rawDraft || `请帮我解读并梳理上传的附件 ${attachmentNames} 的核心内容。`
+    const primaryMaterialId = readyList[0]?.materialId
 
     const previousDraft = draftMessage.value
     let shouldRestoreDraft = true
@@ -444,17 +461,19 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       }
       shouldRestoreDraft = false
 
+      const optimisticDisplay = readyList.length && rawDraft ? `[附件：${attachmentNames}]\n${rawDraft}` : contentText
       sessionDetail.value = {
         ...detail,
         messages: [
           ...detail.messages,
-          buildOptimisticMessage(optimisticUserId, 'USER', contentText),
+          buildOptimisticMessage(optimisticUserId, 'USER', optimisticDisplay),
           buildOptimisticMessage(assistantMessageId, 'ASSISTANT', '')
         ],
         lastMessageAt: buildLocalDateTime()
       }
 
       draftMessage.value = ''
+      clearAttachments()
       liveAnnouncement.value = ''
       void nextTick(() => options.requestScroll(true))
       streamAbortController?.abort()
@@ -479,6 +498,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         sessionId: detail.id,
         data: {
           contentText,
+          materialId: primaryMaterialId,
+          contextType: primaryMaterialId ? 'MATERIAL' : undefined,
+          contextId: primaryMaterialId,
           deepThinking: deepThinking.value,
           thinkingEffort: deepThinking.value ? thinkingEffort.value : undefined,
           webSearch: webSearch.value
@@ -612,6 +634,11 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     deepThinking,
     thinkingEffort,
     webSearch,
+    attachments,
+    hasPendingAttachments,
+    addAttachmentFiles,
+    removeAttachment,
+    clearAttachments,
     sendingMessage,
     pendingTurn,
     liveAnnouncement,

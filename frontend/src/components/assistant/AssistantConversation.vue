@@ -32,10 +32,14 @@
       :deep-thinking="deepThinking"
       :thinking-effort="thinkingEffort"
       :web-search="webSearch"
+      :attachments="attachments"
+      :has-pending-attachments="hasPendingAttachments"
       @update:model-value="emit('update:draft', $event)"
       @update:deep-thinking="emit('update:deepThinking', $event)"
       @update:thinking-effort="emit('update:thinkingEffort', $event)"
       @update:web-search="emit('update:webSearch', $event)"
+      @add-files="emit('add-files', $event)"
+      @remove-attachment="emit('remove-attachment', $event)"
       @send="emit('send')"
       @stop="emit('stop')"
     />
@@ -54,6 +58,7 @@ import type {
 import AssistantComposer from '@/components/assistant/AssistantComposer.vue'
 import AssistantThread, { type AssistantThreadAnchor } from '@/components/assistant/AssistantThread.vue'
 
+import type { AssistantAttachment } from '@/composables/useAssistantAttachments'
 import type { ThinkingEffort } from '@/composables/useAssistantLauncherPrefs'
 
 defineProps<{
@@ -62,6 +67,8 @@ defineProps<{
   deepThinking: boolean
   thinkingEffort: ThinkingEffort
   webSearch: boolean
+  attachments?: AssistantAttachment[]
+  hasPendingAttachments?: boolean
   sending: boolean
   streamingMessageId: number | null
   relatedToolCalls: Map<number, AssistantToolCall[]>
@@ -81,6 +88,8 @@ const emit = defineEmits<{
   (event: 'update:deepThinking', value: boolean): void
   (event: 'update:thinkingEffort', value: ThinkingEffort): void
   (event: 'update:webSearch', value: boolean): void
+  (event: 'add-files', files: FileList | File[]): void
+  (event: 'remove-attachment', id: string): void
   (event: 'send'): void
   (event: 'stop'): void
   (event: 'delete'): void
