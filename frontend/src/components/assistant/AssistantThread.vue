@@ -38,8 +38,11 @@
           :memories="memoryMap[message.id] || EMPTY_MEMORIES"
           :clarification-answered="hasLaterUserMessage(index)"
           :busy="busy"
+          :can-regenerate="Boolean(resolveReplyPrompt(index))"
           @open-practice="emit('openPractice', message.id)"
           @submit-clarification="emit('submitClarification', $event)"
+          @feedback="emit('feedback', message.id, $event)"
+          @regenerate="handleRegenerate(index)"
         />
       </div>
       <AssistantActionCard
@@ -114,6 +117,8 @@ const emit = defineEmits<{
   (event: 'pick-prompt', prompt: string): void
   (event: 'openPractice', messageId?: number): void
   (event: 'submitClarification', answerText: string): void
+  (event: 'feedback', messageId: number, value: 'UP' | 'DOWN' | null): void
+  (event: 'regenerate', promptText: string): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
   (event: 'anchorRestored'): void
@@ -121,6 +126,29 @@ const emit = defineEmits<{
 
 const hasLaterUserMessage = (index: number) =>
   props.messages.slice(index + 1).some((msg) => String(msg.role || '').toUpperCase() === 'USER')
+
+const resolveReplyPrompt = (index: number): string => {
+  const message = props.messages[index]
+  if (!message || String(message.role || '').toUpperCase() === 'USER') return ''
+  if (message.replyToMessageId) {
+    const parent = props.messages.find((item) => item.id === message.replyToMessageId)
+    if (parent && String(parent.role || '').toUpperCase() === 'USER' && parent.contentText?.trim()) {
+      return parent.contentText.trim()
+    }
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    const candidate = props.messages[i]
+    if (String(candidate.role || '').toUpperCase() === 'USER' && candidate.contentText?.trim()) {
+      return candidate.contentText.trim()
+    }
+  }
+  return ''
+}
+
+const handleRegenerate = (index: number) => {
+  const promptText = resolveReplyPrompt(index)
+  if (promptText) emit('regenerate', promptText)
+}
 
 const EMPTY_TOOL_CALLS: AssistantToolCall[] = []
 const EMPTY_MEMORIES: AssistantRelevantMemory[] = []
@@ -209,7 +237,10 @@ const applyRestoreAnchor = (anchor: AssistantThreadAnchor) => {
     if (anchor.messageId) {
       const targetNode = element.querySelector<HTMLElement>(`[data-message-id="${anchor.messageId}"]`)
       if (targetNode) {
-        const targetOffset = Math.max(0, targetNode.offsetTop - Math.max(16, (element.clientHeight - targetNode.offsetHeight) / 3))
+        const targetOffset = Math.max(
+          0,
+          targetNode.offsetTop - Math.max(16, (element.clientHeight - targetNode.offsetHeight) / 3)
+        )
         element.scrollTop = Number.isFinite(anchor.scrollTop) && anchor.scrollTop > 0 ? anchor.scrollTop : targetOffset
       } else {
         element.scrollTop = Math.max(0, anchor.scrollTop)
@@ -299,7 +330,9 @@ defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
 
 .assistant-thread__turn-wrap {
   border-radius: 16px;
-  transition: box-shadow 0.25s ease, background-color 0.25s ease;
+  transition:
+    box-shadow 0.25s ease,
+    background-color 0.25s ease;
 }
 
 .assistant-thread__turn-wrap.is-restored-anchor {

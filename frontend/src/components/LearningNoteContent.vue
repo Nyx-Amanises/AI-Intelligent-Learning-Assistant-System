@@ -6,15 +6,17 @@
         :ui-type="segment.uiType"
         :data="segment.data"
         :busy="busy"
+        :state-key="segment.stateKey"
         @navigate="emit('navigate')"
         @action-prompt="emit('actionPrompt', $event)"
       />
+      <MermaidBlock v-else-if="segment.kind === 'mermaid'" :code="segment.code" />
       <div
         v-else-if="segment.kind === 'ui-skeleton'"
         class="learning-note__card-skeleton"
         :class="{ 'is-action': segment.uiType === 'action' }"
         role="status"
-        aria-label="正在生成交互卡片"
+        :aria-label="segment.uiType === 'mermaid' ? '正在生成流程图' : '正在生成交互卡片'"
       >
         <span class="learning-note__skeleton-icon" aria-hidden="true" />
         <span class="learning-note__skeleton-lines" aria-hidden="true">
@@ -62,13 +64,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
 import type { AssistantToolCall } from '@/api/modules/assistant'
 import AssistantGenerativeCards from '@/components/assistant/AssistantGenerativeCards.vue'
 import GenerativeUiBlock, { type GenerativeUiType } from '@/components/assistant/GenerativeUiBlock.vue'
+import MermaidBlock from '@/components/assistant/MermaidBlock.vue'
 import type { InlineToolCardKey } from '@/utils/assistantInlineCards'
+import { buildUiStateKey } from '@/utils/assistantUiState'
+import { registerMathPlugin, renderMathInContainer } from '@/utils/markdownMath'
 
 const props = defineProps<{
   text?: string | null
@@ -77,6 +82,8 @@ const props = defineProps<{
   streaming?: boolean
   /** 当前对话是否正在发送/生成回复（用于禁用卡片内继续提问按钮）。 */
   busy?: boolean
+  /** 持久化交互卡片状态的作用域 ID（如助手消息 ID 或笔记 ID）。 */
+  scopeId?: number | string
 }>()
 
 const emit = defineEmits<{
@@ -171,6 +178,7 @@ const createMarkdownRenderer = () => {
   })
 
   md.validateLink = (url: string) => isSafeMediaUrl(url)
+  registerMathPlugin(md)
 
   md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx]
@@ -291,14 +299,15 @@ const mdRenderer = createMarkdownRenderer()
 
 type ContentSegment =
   | { kind: 'markdown'; html: string }
-  | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown> }
-  | { kind: 'ui-skeleton'; uiType: GenerativeUiType | 'card' }
+  | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown>; stateKey: string | null }
+  | { kind: 'mermaid'; code: string }
+  | { kind: 'ui-skeleton'; uiType: GenerativeUiType | 'card' | 'mermaid' }
   | { kind: 'tool-card'; cardKey: InlineToolCardKey }
 
 const EMBEDDED_BLOCK_REGEX =
-  /```ui:(quiz|steps|cards|progress|callout|action)\s*\r?\n([\s\S]*?)```|\[\[\s*card\s*:\s*(resources|materials|checkin|analytics|nav)\s*\]\]/gi
+  /```ui:(quiz|steps|cards|progress|callout|action)\s*\r?\n([\s\S]*?)```|```mermaid\s*\r?\n([\s\S]*?)```|\[\[\s*card\s*:\s*(resources|materials|checkin|analytics|nav)\s*\]\]/gi
 
-const PARTIAL_UI_BLOCK_REGEX = /```ui:(quiz|steps|cards|progress|callout|action)\b[\s\S]*$/i
+const PARTIAL_UI_BLOCK_REGEX = /```(ui:(?:quiz|steps|cards|progress|callout|action)|mermaid)\b[\s\S]*$/i
 const PARTIAL_CARD_MARKER_REGEX = /\[\[\s*card(?:\s*:\s*[a-z_]*)?$/i
 
 const rendered = computed(() => {
@@ -315,12 +324,14 @@ const rendered = computed(() => {
     if (before.trim()) {
       result.push({ kind: 'markdown', html: mdRenderer.render(before, env) })
     }
-    if (match[3]) {
-      const cardKey = match[3].toLowerCase() as InlineToolCardKey
+    if (match[4]) {
+      const cardKey = match[4].toLowerCase() as InlineToolCardKey
       if (!emittedCardKeys.has(cardKey)) {
         emittedCardKeys.add(cardKey)
         result.push({ kind: 'tool-card', cardKey })
       }
+    } else if (match[3] !== undefined) {
+      result.push({ kind: 'mermaid', code: match[3].trim() })
     } else {
       const uiType = match[1].toLowerCase() as GenerativeUiType
       const rawJson = match[2].trim()
@@ -336,7 +347,8 @@ const rendered = computed(() => {
         }
       }
       if (parsed) {
-        result.push({ kind: 'ui', uiType, data: parsed })
+        const stateKey = buildUiStateKey(props.scopeId, uiType, `${match.index}:${rawJson}`)
+        result.push({ kind: 'ui', uiType, data: parsed, stateKey })
       } else if (uiType !== 'action') {
         result.push({ kind: 'markdown', html: mdRenderer.render(match[0], env) })
       }
@@ -345,12 +357,13 @@ const rendered = computed(() => {
   }
 
   let tail = expanded.slice(lastIndex)
-  let pendingSkeleton: GenerativeUiType | 'card' | null = null
+  let pendingSkeleton: GenerativeUiType | 'card' | 'mermaid' | null = null
   if (props.streaming && tail) {
     const partialUi = tail.match(PARTIAL_UI_BLOCK_REGEX)
     const partialCard = partialUi ? null : tail.match(PARTIAL_CARD_MARKER_REGEX)
     if (partialUi && partialUi.index !== undefined) {
-      pendingSkeleton = partialUi[1].toLowerCase() as GenerativeUiType
+      const kind = partialUi[1].toLowerCase()
+      pendingSkeleton = kind === 'mermaid' ? 'mermaid' : (kind.replace(/^ui:/, '') as GenerativeUiType)
       tail = tail.slice(0, partialUi.index)
     } else if (partialCard && partialCard.index !== undefined) {
       pendingSkeleton = 'card'
@@ -367,6 +380,14 @@ const rendered = computed(() => {
 
   return { segments: result, codeBlocks: env.codeBlocks }
 })
+
+watch(
+  [containerRef, rendered, () => props.streaming],
+  ([el]) => {
+    void renderMathInContainer(el)
+  },
+  { flush: 'post' }
+)
 
 const writeClipboard = async (text: string) => {
   if (navigator.clipboard?.writeText) {
@@ -818,5 +839,20 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   .learning-note__skeleton-pill {
     animation: none;
   }
+}
+.learning-note :deep(.learning-note__math--inline) {
+  padding-inline: 1px;
+}
+.learning-note :deep(.learning-note__math--block) {
+  display: block;
+  margin: 12px 0;
+  padding: 10px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+  -webkit-overflow-scrolling: touch;
+}
+.learning-note :deep(.learning-note__math--block .katex-display) {
+  margin: 0;
 }
 </style>

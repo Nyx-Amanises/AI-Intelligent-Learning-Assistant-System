@@ -5,12 +5,14 @@ import com.aiassistant.learning.common.security.RateLimit;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import com.aiassistant.learning.context.UserContext;
+import com.aiassistant.learning.dto.assistant.AssistantMessageFeedbackRequest;
 import com.aiassistant.learning.dto.assistant.AssistantMessageSendRequest;
 import com.aiassistant.learning.dto.assistant.AssistantSessionCreateRequest;
 import com.aiassistant.learning.dto.assistant.AssistantSessionPinRequest;
 import com.aiassistant.learning.dto.assistant.AssistantSessionRenameRequest;
 import com.aiassistant.learning.service.AssistantService;
 import com.aiassistant.learning.vo.assistant.AssistantChatReplyVO;
+import com.aiassistant.learning.vo.assistant.AssistantMessageVO;
 import com.aiassistant.learning.vo.assistant.AssistantSessionDetailVO;
 import com.aiassistant.learning.vo.assistant.AssistantSessionPageVO;
 import com.aiassistant.learning.vo.page.PageVO;
@@ -139,6 +141,24 @@ public class AssistantController {
                 .header("X-Accel-Buffering", "no")
                 .header(HttpHeaders.CACHE_CONTROL, "no-cache, no-transform")
                 .body(emitter);
+    }
+
+    /**
+     * 更新当前用户指定助手消息的点赞/点踩反馈。
+     */
+    @PutMapping("/{sessionId}/messages/{messageId}/feedback")
+    public ApiResponse<AssistantMessageVO> updateMessageFeedback(
+            @PathVariable Long sessionId,
+            @PathVariable Long messageId,
+            @Valid @RequestBody AssistantMessageFeedbackRequest request
+    ) {
+        Long userId = UserContext.getCurrentUserId();
+        AssistantMessageVO updated = assistantService.updateMessageFeedback(
+                userId, sessionId, messageId, request.getFeedback());
+        String msg = "UP".equals(updated.getFeedback())
+                ? "感谢点赞反馈"
+                : "DOWN".equals(updated.getFeedback()) ? "已记录反馈，我们会继续优化" : "已取消反馈";
+        return ApiResponse.success(msg, updated);
     }
 
     /**

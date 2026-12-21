@@ -41,6 +41,12 @@ public class AssistantMessageVO {
     /** 输出 token 数估算或统计值。 */
     private Integer tokenOutput;
 
+    /** 用户反馈：UP（点赞）、DOWN（点踩）。 */
+    private String feedback;
+
+    /** 用户反馈时间。 */
+    private LocalDateTime feedbackAt;
+
     /** 消息创建时间。 */
     private LocalDateTime createdAt;
 }

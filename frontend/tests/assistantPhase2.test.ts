@@ -1,0 +1,166 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import AssistantMessageTurn from '@/components/assistant/AssistantMessageTurn.vue'
+import LearningNoteContent from '@/components/LearningNoteContent.vue'
+import { buildUiStateKey, clearUiState, readUiState, writeUiState } from '@/utils/assistantUiState'
+
+const mocks = vi.hoisted(() => ({
+  submitCheckin: vi.fn(),
+  msgSuccess: vi.fn(),
+  msgError: vi.fn()
+}))
+
+vi.mock('element-plus', () => ({
+  ElMessage: {
+    success: mocks.msgSuccess,
+    error: mocks.msgError,
+    warning: vi.fn(),
+    info: vi.fn()
+  }
+}))
+
+vi.mock('@/api/modules/checkin', () => ({
+  submitDailyCheckinApi: mocks.submitCheckin
+}))
+
+vi.mock('@/api/modules/resource', () => ({
+  importResourceApi: vi.fn()
+}))
+
+vi.mock('mermaid', () => ({
+  default: {
+    initialize: vi.fn(),
+    render: vi.fn().mockResolvedValue({ svg: '<svg class="mock-mermaid"></svg>' })
+  }
+}))
+
+beforeEach(() => {
+  window.localStorage.clear()
+  mocks.submitCheckin.mockResolvedValue({
+    data: { data: { checkedInToday: true, currentStreak: 6, longestStreak: 10, totalDays: 20 } }
+  })
+})
+
+describe('assistantUiState 持久化键与读写', () => {
+  it('忽略临时负 ID 并支持稳定哈希读写与清理', () => {
+    expect(buildUiStateKey(-1, 'quiz', 'abc')).toBeNull()
+    expect(buildUiStateKey(null, 'quiz', 'abc')).toBeNull()
+    const key1 = buildUiStateKey(42, 'quiz', 'abc')
+    const key2 = buildUiStateKey(42, 'quiz', 'abc')
+    expect(key1).toBeTruthy()
+    expect(key1).toBe(key2)
+
+    writeUiState(key1, { pickedQuizIndex: 1 })
+    expect(readUiState<{ pickedQuizIndex: number }>(key1)).toEqual({ pickedQuizIndex: 1 })
+    clearUiState(key1)
+    expect(readUiState(key1)).toBeNull()
+  })
+})
+
+describe('LearningNoteContent 持久化卡片状态、followUpPrompt、公式与 Mermaid', () => {
+  it('跨重新挂载保留 ui:quiz、ui:steps 与 ui:action 状态，并在打卡完成后展示继续引导按钮', async () => {
+    const markdown = [
+      '```ui:quiz',
+      '{"title":"小测","question":"1+1=?","options":["1","2"],"answerIndex":1}',
+      '```',
+      '```ui:steps',
+      '{"title":"复习步骤","steps":[{"title":"读讲义"},{"title":"做习题"}]}',
+      '```',
+      '```ui:action',
+      '{"title":"每日打卡","description":"记录学习","icon":"flame","buttonLabel":"打卡","actionType":"checkin","followUpPrompt":"已打卡，帮我安排今日复习","followUpLabel":"继续安排复习"}',
+      '```'
+    ].join('\n\n')
+
+    const first = mount(LearningNoteContent, { props: { text: markdown, scopeId: 1001 } })
+    await first.findAll('.gen-ui__quiz-opt')[1].trigger('click')
+    await first.findAll('.gen-ui__step-check')[0].trigger('click')
+    await first.find('.gen-ui__action-btn').trigger('click')
+    await flushPromises()
+
+    expect(first.text()).toContain('回答正确')
+    expect(first.find('.gen-ui__meta').text()).toContain('1 / 2')
+    expect(first.find('.gen-ui__followup-btn').text()).toContain('继续安排复习')
+    first.unmount()
+
+    const remounted = mount(LearningNoteContent, { props: { text: markdown, scopeId: 1001 } })
+    expect(remounted.text()).toContain('回答正确')
+    expect(remounted.find('.gen-ui__meta').text()).toContain('1 / 2')
+    expect(remounted.find('.gen-ui__action-btn').text()).toContain('已打卡')
+
+    await remounted.find('.gen-ui__followup-btn').trigger('click')
+    expect(remounted.emitted('actionPrompt')?.[0]).toEqual(['已打卡，帮我安排今日复习'])
+    expect(remounted.find('.gen-ui__followup-btn').exists()).toBe(false)
+    remounted.unmount()
+  })
+
+  it('识别 LaTeX 数学公式并避开价格文本和行内代码', () => {
+    const md = [
+      '能量公式 $E=mc^2$ 和行内代码 `$a+b$`，价格是 $5 和 $10。',
+      '',
+      '$$',
+      '\\int_0^1 x^2\\,dx = \\frac{1}{3}',
+      '$$'
+    ].join('\n')
+    const wrapper = mount(LearningNoteContent, { props: { text: md } })
+    const mathNodes = wrapper.findAll('.learning-note__math')
+    expect(mathNodes).toHaveLength(2)
+    expect(mathNodes[0].attributes('data-display')).toBe('0')
+    expect(mathNodes[0].attributes('data-math')).toBe('E=mc^2')
+    expect(mathNodes[1].attributes('data-display')).toBe('1')
+    expect(wrapper.text()).toContain('$5 和 $10')
+    expect(wrapper.find('code').text()).toBe('$a+b$')
+    wrapper.unmount()
+  })
+
+  it('渲染 mermaid 流程图并在流式未闭合时展示骨架占位', async () => {
+    const wrapper = mount(LearningNoteContent, {
+      props: { text: '看下面流程：\n\n```mermaid\ngraph LR\n  A-->B', streaming: true }
+    })
+    expect(wrapper.find('.learning-note__card-skeleton').exists()).toBe(true)
+
+    await wrapper.setProps({ text: '看下面流程：\n\n```mermaid\ngraph LR\n  A-->B\n```', streaming: false })
+    await flushPromises()
+    expect(wrapper.find('.mermaid-card__canvas svg.mock-mermaid').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('AssistantMessageTurn 点赞/点踩与重新生成按钮', () => {
+  it('支持切换点赞、点踩及触发重新生成', async () => {
+    const wrapper = mount(AssistantMessageTurn, {
+      global: {
+        stubs: {
+          RouterLink: { template: '<a><slot /></a>' }
+        }
+      },
+      props: {
+        message: {
+          id: 55,
+          role: 'ASSISTANT',
+          contentText: '这是一条完整的助手回复内容。',
+          feedback: 'UP',
+          createdAt: '2026-12-21T19:00:00Z'
+        },
+        streaming: false,
+        toolCalls: [],
+        memories: [],
+        canRegenerate: true
+      }
+    })
+
+    const likeBtn = wrapper.get('button[aria-label="取消点赞"]')
+    const dislikeBtn = wrapper.get('button[aria-label="踩这条回复"]')
+    const regenBtn = wrapper.get('button[aria-label="重新生成回复"]')
+
+    await likeBtn.trigger('click')
+    expect(wrapper.emitted('feedback')?.[0]).toEqual([null])
+
+    await dislikeBtn.trigger('click')
+    expect(wrapper.emitted('feedback')?.[1]).toEqual(['DOWN'])
+
+    await regenBtn.trigger('click')
+    expect(wrapper.emitted('regenerate')).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+})

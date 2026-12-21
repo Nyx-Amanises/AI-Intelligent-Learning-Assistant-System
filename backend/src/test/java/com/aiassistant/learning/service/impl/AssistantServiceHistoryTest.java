@@ -315,6 +315,29 @@ class AssistantServiceHistoryTest {
         assertEquals(100L, restored.getMessages().get(1).getReplyToMessageId());
     }
 
+    @Test
+    void updateMessageFeedbackValidatesRoleAndValueAndPersists() {
+        AssistantMessage assistantMsg = saved(201L);
+        when(messages.selectOne(any())).thenReturn(assistantMsg);
+
+        var liked = service(Runnable::run).updateMessageFeedback(7L, 42L, 201L, "up");
+        assertEquals("UP", liked.getFeedback());
+        assertNotNull(liked.getFeedbackAt());
+
+        var cleared = service(Runnable::run).updateMessageFeedback(7L, 42L, 201L, "  ");
+        assertNull(cleared.getFeedback());
+        assertNull(cleared.getFeedbackAt());
+
+        assertThrows(BusinessException.class,
+                () -> service(Runnable::run).updateMessageFeedback(7L, 42L, 201L, "LOVE"));
+
+        AssistantMessage userMsg = saved(202L);
+        userMsg.setRole("USER");
+        when(messages.selectOne(any())).thenReturn(userMsg);
+        assertThrows(BusinessException.class,
+                () -> service(Runnable::run).updateMessageFeedback(7L, 42L, 202L, "DOWN"));
+    }
+
     private AssistantServiceImpl service(Executor executor) {
         return service(executor, null);
     }

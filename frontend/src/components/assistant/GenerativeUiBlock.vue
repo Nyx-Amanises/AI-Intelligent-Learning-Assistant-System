@@ -108,46 +108,55 @@
   </aside>
 
   <!-- 6. 通用横排动作卡片 (ui:action)：左侧图标 + 标题简介 + 右侧主操作胶囊按钮 -->
-  <section v-else-if="uiType === 'action' && actionData" class="gen-ui gen-ui--action" :aria-label="actionData.title">
-    <span class="gen-ui__action-icon" aria-hidden="true">
-      <AppIcon :name="actionData.icon" :size="20" />
-    </span>
-    <div class="gen-ui__action-body">
-      <strong class="gen-ui__action-title" :title="actionData.title">{{ actionData.title }}</strong>
-      <p v-if="actionData.description" class="gen-ui__action-desc">{{ actionData.description }}</p>
+  <div v-else-if="uiType === 'action' && actionData" class="gen-ui-action-wrap">
+    <section class="gen-ui gen-ui--action" :aria-label="actionData.title">
+      <span class="gen-ui__action-icon" aria-hidden="true">
+        <AppIcon :name="actionData.icon" :size="20" />
+      </span>
+      <div class="gen-ui__action-body">
+        <strong class="gen-ui__action-title" :title="actionData.title">{{ actionData.title }}</strong>
+        <p v-if="actionData.description" class="gen-ui__action-desc">{{ actionData.description }}</p>
+      </div>
+
+      <RouterLink
+        v-if="(actionData.actionType === 'navigate' || actionData.actionType === 'open_settings') && actionData.path"
+        :to="actionLink"
+        class="gen-ui__action-btn"
+        @click="emit('navigate')"
+      >
+        {{ actionData.buttonLabel }}
+      </RouterLink>
+
+      <RouterLink
+        v-else-if="actionData.actionType === 'import_resource' && importedMaterialId"
+        :to="importedMaterialLink"
+        class="gen-ui__action-btn gen-ui__action-btn--done"
+        @click="emit('navigate')"
+      >
+        <AppIcon name="check" :size="14" />
+        <span>{{ actionData.doneLabel }}</span>
+      </RouterLink>
+
+      <button
+        v-else
+        type="button"
+        class="gen-ui__action-btn"
+        :class="{ 'gen-ui__action-btn--done': actionDone }"
+        :disabled="actionButtonDisabled"
+        @click="handleActionClick"
+      >
+        <AppIcon v-if="actionDone" name="check" :size="14" />
+        <span>{{ actionButtonText }}</span>
+      </button>
+    </section>
+    <div v-if="actionDone && actionData.followUpPrompt && !followUpSent" class="gen-ui__followup">
+      <button type="button" class="gen-ui__followup-btn" :disabled="Boolean(busy)" @click="handleFollowUpClick">
+        <AppIcon name="spark" :size="13" />
+        <span>{{ actionData.followUpLabel || '继续问助教' }}</span>
+        <AppIcon name="arrow-right" :size="13" />
+      </button>
     </div>
-
-    <RouterLink
-      v-if="(actionData.actionType === 'navigate' || actionData.actionType === 'open_settings') && actionData.path"
-      :to="actionLink"
-      class="gen-ui__action-btn"
-      @click="emit('navigate')"
-    >
-      {{ actionData.buttonLabel }}
-    </RouterLink>
-
-    <RouterLink
-      v-else-if="actionData.actionType === 'import_resource' && importedMaterialId"
-      :to="importedMaterialLink"
-      class="gen-ui__action-btn gen-ui__action-btn--done"
-      @click="emit('navigate')"
-    >
-      <AppIcon name="check" :size="14" />
-      <span>{{ actionData.doneLabel }}</span>
-    </RouterLink>
-
-    <button
-      v-else
-      type="button"
-      class="gen-ui__action-btn"
-      :class="{ 'gen-ui__action-btn--done': actionDone }"
-      :disabled="actionButtonDisabled"
-      @click="handleActionClick"
-    >
-      <AppIcon v-if="actionDone" name="check" :size="14" />
-      <span>{{ actionButtonText }}</span>
-    </button>
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -159,14 +168,25 @@ import { importResourceApi } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { parseActionCardSpec } from '@/utils/assistantActionCard'
+import { clearUiState, readUiState, writeUiState } from '@/utils/assistantUiState'
 import { getErrorMessage } from '@/utils/errorMessage'
 
 export type GenerativeUiType = 'quiz' | 'steps' | 'cards' | 'progress' | 'callout' | 'action'
+
+interface StoredUiState {
+  pickedQuizIndex?: number | null
+  checkedSteps?: number[]
+  actionDone?: boolean
+  importedMaterialId?: number | null
+  followUpSent?: boolean
+}
 
 const props = defineProps<{
   uiType: GenerativeUiType
   data: Record<string, unknown>
   busy?: boolean
+  /** 用于跨刷新恢复答题、勾选步骤与已完成动作状态。 */
+  stateKey?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -180,15 +200,42 @@ const checkedSteps = ref<Set<number>>(new Set())
 const actionSubmitting = ref(false)
 const actionDone = ref(false)
 const importedMaterialId = ref<number | null>(null)
+const followUpSent = ref(false)
+
+const restorePersistedState = () => {
+  const stored = readUiState<StoredUiState>(props.stateKey)
+  pickedQuizIndex.value = typeof stored?.pickedQuizIndex === 'number' ? stored.pickedQuizIndex : null
+  checkedSteps.value = new Set(
+    Array.isArray(stored?.checkedSteps)
+      ? stored.checkedSteps.filter((idx): idx is number => Number.isInteger(idx) && idx >= 0)
+      : []
+  )
+  actionDone.value = Boolean(stored?.actionDone)
+  importedMaterialId.value =
+    typeof stored?.importedMaterialId === 'number' && stored.importedMaterialId > 0 ? stored.importedMaterialId : null
+  followUpSent.value = Boolean(stored?.followUpSent)
+}
+
+const persistState = (patch: Partial<StoredUiState>) => {
+  if (!props.stateKey) return
+  const current = readUiState<StoredUiState>(props.stateKey) || {}
+  writeUiState(props.stateKey, { ...current, ...patch })
+}
 
 watch(
-  () => props.data,
+  [() => props.stateKey, () => props.data],
   () => {
-    actionDone.value = false
     actionSubmitting.value = false
-    importedMaterialId.value = null
-  }
+    restorePersistedState()
+  },
+  { immediate: true }
 )
+
+watch(pickedQuizIndex, (next) => {
+  if (props.uiType !== 'quiz' || !props.stateKey) return
+  if (next === null) clearUiState(props.stateKey)
+  else persistState({ pickedQuizIndex: next })
+})
 
 const quizData = computed(() => {
   if (props.uiType !== 'quiz') return null
@@ -240,6 +287,9 @@ const toggleStep = (idx: number) => {
   if (next.has(idx)) next.delete(idx)
   else next.add(idx)
   checkedSteps.value = next
+  if (props.uiType === 'steps') {
+    persistState({ checkedSteps: Array.from(next).sort((a, b) => a - b) })
+  }
 }
 
 const cardsData = computed(() => {
@@ -326,12 +376,21 @@ const actionButtonText = computed(() => {
   return spec.buttonLabel
 })
 
+const handleFollowUpClick = () => {
+  const spec = actionData.value
+  if (!spec?.followUpPrompt || followUpSent.value || props.busy) return
+  followUpSent.value = true
+  persistState({ followUpSent: true })
+  emit('actionPrompt', spec.followUpPrompt)
+}
+
 const handleActionClick = async () => {
   const spec = actionData.value
   if (!spec || actionButtonDisabled.value) return
 
   if (spec.actionType === 'send_prompt' && spec.prompt) {
     actionDone.value = true
+    persistState({ actionDone: true })
     emit('actionPrompt', spec.prompt)
     return
   }
@@ -350,6 +409,7 @@ const handleActionClick = async () => {
       const res = await submitDailyCheckinApi({ moodTag: '专注' })
       const next = res.data?.data
       actionDone.value = true
+      persistState({ actionDone: true })
       if (next?.currentStreak) {
         ElMessage.success(`打卡成功！已连续学习 ${next.currentStreak} 天`)
       } else {
@@ -370,6 +430,7 @@ const handleActionClick = async () => {
       const matId = Number(res.data?.data?.materialId)
       if (matId > 0) importedMaterialId.value = matId
       actionDone.value = true
+      persistState({ actionDone: true, importedMaterialId: matId > 0 ? matId : null })
       ElMessage.success(`已将《${spec.title}》导入你的个人资料库`)
     } catch (error) {
       ElMessage.error(getErrorMessage(error, '导入资料失败'))
@@ -804,5 +865,47 @@ const handleActionClick = async () => {
     padding: 0 14px;
     font-size: 13px;
   }
+}
+
+.gen-ui-action-wrap {
+  margin: 14px 0 18px;
+}
+
+.gen-ui-action-wrap > .gen-ui--action {
+  margin: 0;
+}
+
+.gen-ui__followup {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.gen-ui__followup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 32%, var(--line));
+  border-radius: 999px;
+  background: var(--brand-light);
+  color: var(--brand);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.gen-ui__followup-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.gen-ui__followup-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 </style>

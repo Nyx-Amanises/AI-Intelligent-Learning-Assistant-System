@@ -135,7 +135,16 @@
               <Transition name="fade-drop">
                 <div v-if="fileDragActive" class="assistant-drop-mask" aria-hidden="true">
                   <div class="assistant-drop-mask__card">
-                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <svg
+                      width="28"
+                      height="28"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
                       <path d="M12 16V4m0 0-4 4m4-4 4 4" />
                       <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
                     </svg>
@@ -220,6 +229,8 @@
                 @pick-prompt="fillPrompt"
                 @open-practice="handleNavigateFromCard"
                 @submit-clarification="handleClarificationSubmit"
+                @feedback="handleMessageFeedback"
+                @regenerate="handleRegenerate"
                 @decide-action="decideAction"
                 @refresh-action="refreshAction"
                 @anchor-restored="savedReturnAnchor = null"
@@ -248,6 +259,8 @@ import { useRoute } from 'vue-router'
 import { ElMessage, useZIndex } from 'element-plus'
 import AssistantFocusTrap from 'element-plus/es/components/focus-trap/index.mjs'
 import { getAiConfigApi } from '@/api/modules/ai'
+import { updateAssistantMessageFeedbackApi } from '@/api/modules/assistant'
+import { getErrorMessage } from '@/utils/errorMessage'
 import { useUserStore } from '@/stores/user'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantSessionSidebar from '@/components/assistant/AssistantSessionSidebar.vue'
@@ -621,9 +634,7 @@ const {
   }
 })
 
-const trapPanelFocus = computed(
-  () => (!readerHost.value && !workspaceDocked.value) || mobileSidebarOpen.value
-)
+const trapPanelFocus = computed(() => (!readerHost.value && !workspaceDocked.value) || mobileSidebarOpen.value)
 watch(visible, (open) => {
   if (open) return
   workspaceDocked.value = false
@@ -765,6 +776,32 @@ const handleClarificationSubmit = (answerText: string) => {
   savedReturnAnchor.value = null
   draftMessage.value = answerText
   void sendMessage()
+}
+
+const handleRegenerate = (promptText: string) => {
+  handleClarificationSubmit(promptText)
+}
+
+const handleMessageFeedback = async (messageId: number, value: 'UP' | 'DOWN' | null) => {
+  const detail = sessionDetail.value
+  if (!detail) return
+  const target = detail.messages.find((item) => item.id === messageId)
+  if (!target) return
+  const previous = target.feedback ?? null
+  target.feedback = value
+  try {
+    const res = await updateAssistantMessageFeedbackApi(detail.id, messageId, value)
+    const updated = res.data?.data
+    if (updated) {
+      target.feedback = updated.feedback ?? null
+      target.feedbackAt = updated.feedbackAt ?? null
+    }
+    if (value === 'UP') ElMessage.success('感谢点赞反馈')
+    else if (value === 'DOWN') ElMessage.success('已记录反馈，我们会继续优化')
+  } catch (error) {
+    target.feedback = previous
+    ElMessage.error(getErrorMessage(error, '反馈提交失败，请稍后重试'))
+  }
 }
 
 const handleSendMessage = () => {

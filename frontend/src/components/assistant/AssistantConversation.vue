@@ -19,6 +19,8 @@
       @pick-prompt="emit('pick-prompt', $event)"
       @open-practice="emit('openPractice', $event)"
       @submit-clarification="emit('submitClarification', $event)"
+      @feedback="(messageId, value) => emit('feedback', messageId, value)"
+      @regenerate="emit('regenerate', $event)"
       @decide-action="emit('decideAction', $event)"
       @refresh-action="emit('refreshAction')"
       @anchor-restored="emit('anchorRestored')"
@@ -96,6 +98,8 @@ const emit = defineEmits<{
   (event: 'pick-prompt', prompt: string): void
   (event: 'openPractice', messageId?: number): void
   (event: 'submitClarification', answerText: string): void
+  (event: 'feedback', messageId: number, value: 'UP' | 'DOWN' | null): void
+  (event: 'regenerate', promptText: string): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
   (event: 'anchorRestored'): void

@@ -11,6 +11,8 @@ export interface ActionCardSpec {
   query?: Record<string, string>
   prompt?: string
   resourceId?: number
+  followUpPrompt?: string
+  followUpLabel?: string
 }
 
 interface RouteTarget {
@@ -230,6 +232,9 @@ export const parseActionCardSpec = (data: Record<string, unknown>): ActionCardSp
     }
   }
 
+  const followUpPrompt = trimText(data.followUpPrompt, 300)
+  const followUpLabel = trimText(data.followUpLabel, 20) || '继续问助教'
+
   if (actionType === 'checkin') {
     return {
       title: title || '每日学习打卡',
@@ -237,7 +242,8 @@ export const parseActionCardSpec = (data: Record<string, unknown>): ActionCardSp
       icon: resolveIcon(data.icon, 'flame'),
       buttonLabel: customButtonLabel || '立即打卡',
       doneLabel: customDoneLabel || '已打卡',
-      actionType
+      actionType,
+      ...(followUpPrompt ? { followUpPrompt, followUpLabel } : {})
     }
   }
 
@@ -251,7 +257,8 @@ export const parseActionCardSpec = (data: Record<string, unknown>): ActionCardSp
       buttonLabel: customButtonLabel || '导入',
       doneLabel: customDoneLabel || '去阅读',
       actionType,
-      resourceId
+      resourceId,
+      ...(followUpPrompt ? { followUpPrompt, followUpLabel } : {})
     }
   }
 

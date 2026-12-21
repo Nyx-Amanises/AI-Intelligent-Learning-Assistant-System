@@ -34,6 +34,8 @@ export interface AssistantMessage {
   modelName?: string
   tokenInput?: number
   tokenOutput?: number
+  feedback?: 'UP' | 'DOWN' | null
+  feedbackAt?: string | null
   createdAt?: string
   /** 仅前端流式阶段使用：实时思考过程文本、耗时与状态。 */
   thinkingText?: string
@@ -242,6 +244,12 @@ export const renameAssistantSessionApi = (sessionId: number, title: string) =>
 
 export const updateAssistantSessionPinnedApi = (sessionId: number, pinned: boolean) =>
   http.put(`/assistant/sessions/${sessionId}/pinned`, { pinned })
+
+export const updateAssistantMessageFeedbackApi = (
+  sessionId: number,
+  messageId: number,
+  feedback: 'UP' | 'DOWN' | null
+) => http.put(`/assistant/sessions/${sessionId}/messages/${messageId}/feedback`, { feedback })
 
 export const sendAssistantMessageApi = (sessionId: number, data: AssistantMessageSendPayload) =>
   http.post(`/assistant/sessions/${sessionId}/messages`, data)

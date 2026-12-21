@@ -239,6 +239,43 @@ public class AssistantServiceImpl implements AssistantService {
     }
 
     /**
+     * 更新指定助手回复消息的点赞/点踩反馈。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AssistantMessageVO updateMessageFeedback(Long userId, Long sessionId, Long messageId, String feedback) {
+        AssistantSession session = getOwnedSession(userId, sessionId);
+        AssistantMessage message = assistantMessageMapper.selectOne(new LambdaQueryWrapper<AssistantMessage>()
+                .eq(AssistantMessage::getId, messageId)
+                .eq(AssistantMessage::getSessionId, session.getId())
+                .eq(AssistantMessage::getUserId, userId));
+        if (message == null) {
+            throw new BusinessException("消息不存在或无权操作");
+        }
+        if (!"ASSISTANT".equalsIgnoreCase(message.getRole())) {
+            throw new BusinessException("仅支持对助手回复进行点赞或点踩");
+        }
+
+        String normalized = null;
+        if (StringUtils.hasText(feedback)) {
+            String candidate = feedback.trim().toUpperCase(java.util.Locale.ROOT);
+            if (!"UP".equals(candidate) && !"DOWN".equals(candidate)) {
+                throw new BusinessException("不支持的反馈类型");
+            }
+            normalized = candidate;
+        }
+        LocalDateTime feedbackAt = normalized == null ? null : LocalDateTime.now();
+        assistantMessageMapper.update(null, new LambdaUpdateWrapper<AssistantMessage>()
+                .eq(AssistantMessage::getId, message.getId())
+                .eq(AssistantMessage::getUserId, userId)
+                .set(AssistantMessage::getFeedback, normalized)
+                .set(AssistantMessage::getFeedbackAt, feedbackAt));
+        message.setFeedback(normalized);
+        message.setFeedbackAt(feedbackAt);
+        return toMessageVO(message);
+    }
+
+    /**
      * 非流式发送消息：先保存用户消息，再让编排器直接生成完整回复。
      */
     @Override
@@ -1083,6 +1120,8 @@ public class AssistantServiceImpl implements AssistantService {
                 .modelName(message.getModelName())
                 .tokenInput(message.getTokenInput())
                 .tokenOutput(message.getTokenOutput())
+                .feedback(message.getFeedback())
+                .feedbackAt(message.getFeedbackAt())
                 .createdAt(message.getCreatedAt())
                 .build();
     }

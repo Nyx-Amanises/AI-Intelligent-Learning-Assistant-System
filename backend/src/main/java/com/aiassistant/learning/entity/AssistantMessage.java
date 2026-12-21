@@ -55,4 +55,10 @@ public class AssistantMessage extends BaseEntity {
 
     /** 输出 token 数。 */
     private Integer tokenOutput;
+
+    /** 用户反馈：UP（点赞）、DOWN（点踩）。 */
+    private String feedback;
+
+    /** 用户反馈时间。 */
+    private java.time.LocalDateTime feedbackAt;
 }

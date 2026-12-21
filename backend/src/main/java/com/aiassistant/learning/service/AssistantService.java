@@ -3,6 +3,7 @@ package com.aiassistant.learning.service;
 import com.aiassistant.learning.dto.assistant.AssistantMessageSendRequest;
 import com.aiassistant.learning.dto.assistant.AssistantSessionCreateRequest;
 import com.aiassistant.learning.vo.assistant.AssistantChatReplyVO;
+import com.aiassistant.learning.vo.assistant.AssistantMessageVO;
 import com.aiassistant.learning.vo.assistant.AssistantSessionDetailVO;
 import com.aiassistant.learning.vo.assistant.AssistantSessionPageVO;
 import com.aiassistant.learning.vo.page.PageVO;
@@ -37,6 +38,11 @@ public interface AssistantService {
      * 修改助手会话置顶状态。
      */
     AssistantSessionDetailVO updateSessionPinned(Long userId, Long sessionId, boolean pinned);
+
+    /**
+     * 更新助手消息的点赞/点踩反馈。
+     */
+    AssistantMessageVO updateMessageFeedback(Long userId, Long sessionId, Long messageId, String feedback);
 
     /**
      * 非流式发送消息并获取完整回复。

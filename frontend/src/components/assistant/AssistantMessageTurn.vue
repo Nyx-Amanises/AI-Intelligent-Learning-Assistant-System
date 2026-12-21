@@ -94,6 +94,7 @@
         :tool-calls="toolCalls"
         :streaming="streaming"
         :busy="busy"
+        :scope-id="message.id"
         @navigate="emit('openPractice')"
         @action-prompt="emit('submitClarification', $event)"
       />
@@ -115,13 +116,78 @@
       >
         <AppIcon :name="copied ? 'check' : 'copy'" :size="16" />
       </button>
+      <template v-if="canFeedback">
+        <button
+          type="button"
+          class="assistant-turn__icon-btn"
+          :class="{ 'is-liked': message.feedback === 'UP' }"
+          :data-tooltip="message.feedback === 'UP' ? '取消点赞' : '点赞'"
+          :aria-label="message.feedback === 'UP' ? '取消点赞' : '赞这条回复'"
+          :aria-pressed="message.feedback === 'UP'"
+          @click="toggleFeedback('UP')"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            :fill="message.feedback === 'UP' ? 'currentColor' : 'none'"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M7 10v12" />
+            <path
+              d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="assistant-turn__icon-btn"
+          :class="{ 'is-disliked': message.feedback === 'DOWN' }"
+          :data-tooltip="message.feedback === 'DOWN' ? '取消点踩' : '点踩'"
+          :aria-label="message.feedback === 'DOWN' ? '取消点踩' : '踩这条回复'"
+          :aria-pressed="message.feedback === 'DOWN'"
+          @click="toggleFeedback('DOWN')"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            :fill="message.feedback === 'DOWN' ? 'currentColor' : 'none'"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M17 14V2" />
+            <path
+              d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"
+            />
+          </svg>
+        </button>
+      </template>
+      <button
+        v-if="canRegenerate"
+        type="button"
+        class="assistant-turn__icon-btn"
+        :disabled="busy"
+        data-tooltip="重新生成"
+        aria-label="重新生成回复"
+        @click="emit('regenerate')"
+      >
+        <AppIcon name="refresh" :size="16" />
+      </button>
       <button
         v-if="hasNoteableContent"
         type="button"
         class="assistant-turn__icon-btn"
         :class="{ 'is-done': savedNoteId !== null }"
         :data-tooltip="savingNote ? '正在写入笔记…' : savedNoteId ? '已写入个人笔记' : '写入个人笔记'"
-        :aria-label="savingNote ? '正在写入笔记' : savedNoteId ? '已写入个人笔记' : '写入个人笔记'"
+        :aria-label="savingNote ? '正在写入笔记…' : savedNoteId ? '已写入个人笔记' : '写入个人笔记'"
         :disabled="savingNote || savedNoteId !== null"
         @click="saveExplanationToNote"
       >
@@ -204,10 +270,22 @@ const props = defineProps<{
   clarificationAnswered?: boolean
   /** 当前会话是否正在发送回复。 */
   busy?: boolean
+  /** 是否允许一键重新生成该条助手回复。 */
+  canRegenerate?: boolean
 }>()
-const emit = defineEmits<{ openPractice: []; submitClarification: [answerText: string] }>()
+const emit = defineEmits<{
+  openPractice: []
+  submitClarification: [answerText: string]
+  feedback: [value: 'UP' | 'DOWN' | null]
+  regenerate: []
+}>()
 
 const isUser = computed(() => isUserMessage(props.message.role))
+const canFeedback = computed(() => !isUser.value && Number.isSafeInteger(props.message.id) && props.message.id > 0)
+const toggleFeedback = (target: 'UP' | 'DOWN') => {
+  const next = props.message.feedback === target ? null : target
+  emit('feedback', next)
+}
 const inlineCardKeys = computed(() => (isUser.value ? [] : extractInlineCardKeys(props.message.contentText)))
 const hasCopyableContent = computed(() => Boolean(stripInlineCardMarkers(props.message.contentText)))
 const hasNoteableContent = computed(() => stripInlineCardMarkers(props.message.contentText).length >= 12)
@@ -608,8 +686,13 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   color: var(--text);
 }
 
-.assistant-turn__icon-btn.is-done {
+.assistant-turn__icon-btn.is-done,
+.assistant-turn__icon-btn.is-liked {
   color: var(--brand);
+}
+
+.assistant-turn__icon-btn.is-disliked {
+  color: var(--red);
 }
 
 .assistant-turn__icon-btn:disabled {

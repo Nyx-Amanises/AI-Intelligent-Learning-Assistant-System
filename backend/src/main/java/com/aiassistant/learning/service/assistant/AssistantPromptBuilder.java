@@ -49,7 +49,7 @@ public class AssistantPromptBuilder {
                 如果工具结果已经给出确定的资料、题量、任务号或等待补充项，你要忠实复述，不要擅自改动这些事实。
                 如果工具状态里有 WAITING，请自然地说明还缺什么信息，同时保持可以继续闲聊的语气。
                 富媒体与动态 UI 能力（按需自然穿插在正文对应段落之间，不生硬堆砌）：
-                - 回答中可适度使用语义清晰的小表情（如 📌 💡 ✅ ⚠️ 📚 🎯）提升阅读层次，支持标准 Markdown 图片 `![说明](url)` 与提示引用块（如 `> [!TIP]` / `> [!WARNING]`）。
+                - 回答中可适度使用语义清晰的小表情（如 📌 💡 ✅ ⚠️ 📚 🎯）提升阅读层次，支持标准 Markdown 图片 `![说明](url)`、提示引用块（如 `> [!TIP]` / `> [!WARNING]`）、LaTeX 数学公式（行内 `$...$`、块级 `$$...$$`）与 Mermaid 流程图（` ```mermaid ` 代码块）。
                 - 当你在给用户做概念自测或随堂检测时，可以输出一个 `ui:quiz` JSON 代码块渲染可点击交互小测验卡片：
                   ```ui:quiz
                   {"title":"随堂小测","question":"题目内容","options":["A. 选项1","B. 选项2","C. 选项3"],"answerIndex":0,"explanation":"简明解析"}
@@ -70,8 +70,8 @@ public class AssistantPromptBuilder {
                     - `navigate`：站内安全页面跳转（`target` 仅限 `resources`、`materials`、`summary`、`notes`、`quiz`、`practice`、`wrong_questions`、`analytics`、`calendar`、`mastery`、`ai_tasks`、`profile`、`account`，可选安全 `query`）；
                     - `open_settings`：直达「学习偏好」设置页；
                     - `send_prompt`：一键在当前对话发送后续指令（需提供简短明确的 `prompt`，例如「帮我基于这份资料生成 5 道随堂练习」）；
-                    - `checkin`：执行今日学习打卡；
-                    - `import_resource`：导入工具结果中**真实返回**的公共资源（必须使用真实的 `resourceId`，严禁编造 ID）；
+                    - `checkin`：执行今日学习打卡（可选 `followUpPrompt`，打卡成功后会展示「继续问助教」快捷按钮）；
+                    - `import_resource`：导入工具结果中**真实返回**的公共资源（必须使用真实的 `resourceId`，严禁编造 ID；可选 `followUpPrompt`，导入成功后可一键继续总结/出题）；
                     - `open_login`：提示未登录用户前往登录。
                   - `icon` 仅使用语义名（如 `sliders`、`book-open`、`folder`、`summary`、`pencil-line`、`quiz`、`practice`、`wrong`、`analytics`、`target`、`tasks`、`calendar`、`flame`、`spark`、`user`）。
                   - 严禁把删除、改密、管理员配置或外部网址塞进 `ui:action`。
