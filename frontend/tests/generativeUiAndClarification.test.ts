@@ -232,6 +232,48 @@ describe('AssistantGenerativeCards 系统融合交互卡片', () => {
       )
     ).toBe(true)
   })
+
+  it('支持 [[card:resource:ID]] 在重点推荐段落下方原位渲染单本卡片，并与 [[card:resources]] 自动去重', () => {
+    const markdown = [
+      '最匹配的是《操作系统》考研复习：',
+      '',
+      '[[card:resource:1571]]',
+      '',
+      '其余补充教材如下：',
+      '',
+      '[[card:resources]]'
+    ].join('\n')
+    expect(stripInlineCardMarkers(markdown)).toBe('最匹配的是《操作系统》考研复习：\n\n其余补充教材如下：')
+
+    const tools = [
+      {
+        id: 21,
+        toolName: 'study_resource.recommend',
+        status: 'SUCCESS',
+        toolResultJson: JSON.stringify({
+          resources: [
+            { id: 1571, title: '《操作系统》考研复习', subject: '操作系统', pageCount: 280 },
+            { id: 1064, title: 'MIT 6.S081 xv6-riscv', subject: '计算机科学', pageCount: 112 }
+          ]
+        })
+      }
+    ]
+
+    const wrapper = mount(LearningNoteContent, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+      props: { text: markdown, toolCalls: tools }
+    })
+
+    const children = wrapper.find('.learning-note').element.children
+    // 段落1 -> 单本重点卡片（仅 #1571，无顶部书架标题）-> 段落2 -> 剩余书架（仅 #1064）
+    expect(children[0].textContent).toContain('最匹配的是《操作系统》考研复习')
+    expect(children[1].textContent).toContain('《操作系统》考研复习')
+    expect(children[1].textContent).not.toContain('MIT 6.S081')
+    expect(children[1].querySelector('.gen-shelf__head')).toBeNull()
+    expect(children[2].textContent).toContain('其余补充教材如下')
+    expect(children[3].textContent).toContain('MIT 6.S081')
+    expect(children[3].textContent).not.toContain('《操作系统》考研复习')
+  })
 })
 
 describe('ui:action 通用横排动作卡片与流式防闪烁骨架', () => {

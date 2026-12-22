@@ -126,7 +126,7 @@ public class AssistantWebSearchService {
         if (normalized.matches(".*(联网|上网|网上|查证|核实|之外|以外|外部|outside|verify|web).*$")) return false;
         return (!requiresFreshEvidence(normalized)
                 && normalized.matches("^(请|帮我|请帮我)?(翻译|润色|改写|续写|总结这|解释这|证明|计算|解方程).*"))
-                || normalized.matches(".*(我的笔记|我的资料|我的错题|我的练习|系统内|系统里|资料库|任务进度|任务状态).*");
+                || normalized.matches(".*(我的笔记|我的资料|我的错题|我的练习|系统内|系统里|站内|资料库|公共资源|找资料|资源库|开放教材|任务进度|任务状态).*");
     }
 
     private static boolean requiresCurrentEvidence(String text) {

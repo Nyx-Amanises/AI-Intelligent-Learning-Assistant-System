@@ -288,28 +288,13 @@
     <AssistantGenerativeCards
       v-if="!isUser && !streaming && toolCalls.length"
       :tools="toolCalls"
-      :exclude="inlineCardKeys"
+      :exclude="fallbackExcludedCardKeys"
+      :exclude-resource-ids="inlineCardTargets.resourceIds"
+      :exclude-material-ids="inlineCardTargets.materialIds"
       @navigate="emit('openPractice')"
     />
 
     <AssistantCitations v-if="!isUser && evidence" :evidence="evidence" />
-
-    <AssistantToolActivity
-      v-if="!isUser && toolCalls.length"
-      :tools="toolCalls"
-      @open-practice="emit('openPractice')"
-    />
-    <details v-if="!isUser && memories.length" class="assistant-turn__trace">
-      <summary>参考的学习记忆</summary>
-      <div class="assistant-trace-block">
-        <div class="assistant-trace-block__label">参考记忆</div>
-        <div class="assistant-trace-chip-row">
-          <span v-for="memory in memories" :key="memory.id" class="assistant-trace-chip assistant-trace-chip--memory">
-            {{ memory.topicName || memory.memoryType || '会话记忆' }}
-          </span>
-        </div>
-      </div>
-    </details>
   </div>
 </template>
 
@@ -323,9 +308,12 @@ import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import AssistantCitations from '@/components/assistant/AssistantCitations.vue'
 import AssistantClarificationCard from '@/components/assistant/AssistantClarificationCard.vue'
 import AssistantGenerativeCards from '@/components/assistant/AssistantGenerativeCards.vue'
-import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.vue'
 import { isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
-import { extractInlineCardKeys, stripInlineCardMarkers } from '@/utils/assistantInlineCards'
+import {
+  extractInlineCardTargets,
+  stripInlineCardMarkers,
+  type InlineToolCardKey
+} from '@/utils/assistantInlineCards'
 import {
   clearActiveTtsStop,
   isTtsSupported,
@@ -365,7 +353,17 @@ const toggleFeedback = (target: 'UP' | 'DOWN') => {
   const next = props.message.feedback === target ? null : target
   emit('feedback', next)
 }
-const inlineCardKeys = computed(() => (isUser.value ? [] : extractInlineCardKeys(props.message.contentText)))
+const inlineCardTargets = computed(() =>
+  isUser.value ? { keys: [], resourceIds: [], materialIds: [] } : extractInlineCardTargets(props.message.contentText)
+)
+const fallbackExcludedCardKeys = computed<InlineToolCardKey[]>(() => {
+  const keys = new Set<InlineToolCardKey>(inlineCardTargets.value.keys)
+  // 若模型已通过 [[card:resource:ID]] / [[card:material:ID]] 在正文重点位置精准展示了单本卡片，
+  // 底部不再重复堆砌整组候选书架，保持回答清爽聚焦。
+  if (inlineCardTargets.value.resourceIds.length > 0) keys.add('resources')
+  if (inlineCardTargets.value.materialIds.length > 0) keys.add('materials')
+  return Array.from(keys)
+})
 const hasCopyableContent = computed(() => Boolean(stripInlineCardMarkers(props.message.contentText)))
 const hasNoteableContent = computed(() => stripInlineCardMarkers(props.message.contentText).length >= 12)
 const savingNote = ref(false)
@@ -957,75 +955,6 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 
 .assistant-thinking__dot:nth-child(3) {
   animation-delay: 0.28s;
-}
-
-.assistant-turn__trace {
-  width: 100%;
-  margin-top: 10px;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
-}
-
-.assistant-turn__trace summary {
-  min-height: 36px;
-  padding-top: 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.assistant-trace-block + .assistant-trace-block {
-  margin-top: 14px;
-}
-
-.assistant-trace-block__label {
-  margin: 12px 0 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.assistant-trace-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.assistant-trace-chip {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.assistant-trace-chip.assistant-inline-chip--success {
-  background: var(--green-soft);
-}
-
-.assistant-trace-chip.assistant-inline-chip--warning {
-  background: var(--accent-soft);
-}
-
-.assistant-trace-chip.assistant-inline-chip--danger {
-  background: var(--red-soft);
-}
-
-.assistant-trace-chip--memory {
-  color: var(--brand);
-}
-
-.assistant-trace-block pre {
-  margin: 0;
-  padding: 12px 0 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow: auto;
 }
 
 @keyframes assistant-bounce {

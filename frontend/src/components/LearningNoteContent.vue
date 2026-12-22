@@ -29,6 +29,10 @@
         v-else-if="segment.kind === 'tool-card' && toolCalls?.length"
         :tools="toolCalls"
         :only="segment.cardKey"
+        :resource-id="segment.cardKey === 'resources' ? segment.itemId : undefined"
+        :material-id="segment.cardKey === 'materials' ? segment.itemId : undefined"
+        :exclude-resource-ids="segment.itemId ? undefined : segment.excludeResourceIds"
+        :exclude-material-ids="segment.itemId ? undefined : segment.excludeMaterialIds"
         inline
         @navigate="emit('navigate')"
       />
@@ -71,7 +75,7 @@ import type { AssistantToolCall } from '@/api/modules/assistant'
 import AssistantGenerativeCards from '@/components/assistant/AssistantGenerativeCards.vue'
 import GenerativeUiBlock, { type GenerativeUiType } from '@/components/assistant/GenerativeUiBlock.vue'
 import MermaidBlock from '@/components/assistant/MermaidBlock.vue'
-import type { InlineToolCardKey } from '@/utils/assistantInlineCards'
+import { extractInlineCardTargets, type InlineToolCardKey } from '@/utils/assistantInlineCards'
 import { buildUiStateKey } from '@/utils/assistantUiState'
 import { registerMathPlugin, renderMathInContainer } from '@/utils/markdownMath'
 
@@ -302,13 +306,19 @@ type ContentSegment =
   | { kind: 'ui'; uiType: GenerativeUiType; data: Record<string, unknown>; stateKey: string | null }
   | { kind: 'mermaid'; code: string }
   | { kind: 'ui-skeleton'; uiType: GenerativeUiType | 'card' | 'mermaid' }
-  | { kind: 'tool-card'; cardKey: InlineToolCardKey }
+  | {
+      kind: 'tool-card'
+      cardKey: InlineToolCardKey
+      itemId?: number
+      excludeResourceIds?: number[]
+      excludeMaterialIds?: number[]
+    }
 
 const EMBEDDED_BLOCK_REGEX =
-  /```ui:(quiz|steps|cards|progress|callout|action)\s*\r?\n([\s\S]*?)```|```mermaid\s*\r?\n([\s\S]*?)```|\[\[\s*card\s*:\s*(resources|materials|checkin|analytics|nav)\s*\]\]/gi
+  /```ui:(quiz|steps|cards|progress|callout|action)\s*\r?\n([\s\S]*?)```|```mermaid\s*\r?\n([\s\S]*?)```|\[\[\s*card\s*:\s*(?:(resources|materials|checkin|analytics|nav)|(resource|material)\s*:\s*(\d+))\s*\]\]/gi
 
 const PARTIAL_UI_BLOCK_REGEX = /```(ui:(?:quiz|steps|cards|progress|callout|action)|mermaid)\b[\s\S]*$/i
-const PARTIAL_CARD_MARKER_REGEX = /\[\[\s*card(?:\s*:\s*[a-z_]*)?$/i
+const PARTIAL_CARD_MARKER_REGEX = /\[\[\s*card(?:\s*:\s*[a-z_0-9:]*)?$/i
 
 const rendered = computed(() => {
   const source = props.text || ''
@@ -317,7 +327,9 @@ const rendered = computed(() => {
   if (!source) return { segments: result, codeBlocks: env.codeBlocks }
 
   const expanded = expandEmojiShortcodes(source)
+  const declaredTargets = extractInlineCardTargets(expanded)
   const emittedCardKeys = new Set<InlineToolCardKey>()
+  const emittedItemKeys = new Set<string>()
   let lastIndex = 0
   for (const match of expanded.matchAll(EMBEDDED_BLOCK_REGEX)) {
     const before = expanded.slice(lastIndex, match.index)
@@ -328,7 +340,24 @@ const rendered = computed(() => {
       const cardKey = match[4].toLowerCase() as InlineToolCardKey
       if (!emittedCardKeys.has(cardKey)) {
         emittedCardKeys.add(cardKey)
-        result.push({ kind: 'tool-card', cardKey })
+        result.push({
+          kind: 'tool-card',
+          cardKey,
+          excludeResourceIds: cardKey === 'resources' ? declaredTargets.resourceIds : undefined,
+          excludeMaterialIds: cardKey === 'materials' ? declaredTargets.materialIds : undefined
+        })
+      }
+    } else if (match[5] && match[6]) {
+      const itemType = match[5].toLowerCase()
+      const itemId = Number(match[6])
+      const dedupeKey = `${itemType}:${itemId}`
+      if (Number.isSafeInteger(itemId) && itemId > 0 && !emittedItemKeys.has(dedupeKey)) {
+        emittedItemKeys.add(dedupeKey)
+        result.push({
+          kind: 'tool-card',
+          cardKey: itemType === 'resource' ? 'resources' : 'materials',
+          itemId
+        })
       }
     } else if (match[3] !== undefined) {
       result.push({ kind: 'mermaid', code: match[3].trim() })

@@ -2,7 +2,7 @@
   <div v-if="hasAnyCard" class="gen-cards" :class="{ 'gen-cards--inline': inline }">
     <!-- 1. 「找资料」公共学习资源卡片（带书封与一键导入） -->
     <section v-if="showResources" class="gen-shelf" aria-label="找资料公共资源推荐">
-      <header class="gen-shelf__head">
+      <header v-if="!resourceId" class="gen-shelf__head">
         <span class="gen-shelf__title">
           <AppIcon name="book-open" :size="15" />
           <span>找资料 · 公共资源</span>
@@ -64,7 +64,7 @@
 
     <!-- 2. 个人资料库匹配卡片（带书封缩略图） -->
     <section v-if="showMaterials" class="gen-shelf" aria-label="个人资料库匹配结果">
-      <header class="gen-shelf__head">
+      <header v-if="!materialId" class="gen-shelf__head">
         <span class="gen-shelf__title">
           <AppIcon name="folder" :size="15" />
           <span>我的资料库</span>
@@ -209,6 +209,14 @@ const props = defineProps<{
   tools: AssistantToolCall[]
   /** 仅渲染指定的某类卡片（用于正文内联插槽）。 */
   only?: InlineToolCardKey
+  /** 仅渲染单本公共资源卡片（用于 [[card:resource:ID]] 原位推荐）。 */
+  resourceId?: number
+  /** 仅渲染单份个人资料卡片（用于 [[card:material:ID]] 原位推荐）。 */
+  materialId?: number
+  /** 排除已在正文内联单独展示过的公共资源 ID。 */
+  excludeResourceIds?: number[]
+  /** 排除已在正文内联单独展示过的个人资料 ID。 */
+  excludeMaterialIds?: number[]
   /** 排除已在正文中渲染过的卡片类型（用于底部兜底防重复）。 */
   exclude?: InlineToolCardKey[]
   /** 是否处于正文内联排版模式。 */
@@ -288,7 +296,15 @@ const publicResources = computed<PublicResourceItem[]>(() => {
       })
     }
   }
-  return [...map.values()]
+  const all = [...map.values()]
+  if (props.resourceId) {
+    return all.filter((item) => item.id === props.resourceId)
+  }
+  if (props.excludeResourceIds?.length) {
+    const excluded = new Set(props.excludeResourceIds)
+    return all.filter((item) => !excluded.has(item.id))
+  }
+  return all
 })
 
 interface PersonalMaterialItem {
@@ -340,7 +356,15 @@ const personalMaterials = computed<PersonalMaterialItem[]>(() => {
       })
     }
   }
-  return [...map.values()]
+  const all = [...map.values()]
+  if (props.materialId) {
+    return all.filter((item) => item.id === props.materialId)
+  }
+  if (props.excludeMaterialIds?.length) {
+    const excluded = new Set(props.excludeMaterialIds)
+    return all.filter((item) => !excluded.has(item.id))
+  }
+  return all
 })
 
 const checkinCard = computed(() => {
