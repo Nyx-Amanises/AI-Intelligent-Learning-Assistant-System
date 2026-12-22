@@ -272,6 +272,170 @@ public class AiChatServiceImpl implements AiChatService {
         }
     }
 
+    @Override
+    public ToolChatResult chatWithToolConversation(
+            List<ToolConversationMessage> conversation,
+            List<ToolDefinition> tools,
+            String modelName,
+            Double temperature
+    ) {
+        if (conversation == null || conversation.isEmpty()) {
+            throw new BusinessException("AI 工具对话消息不能为空");
+        }
+        AiConfigService.ResolvedAiConfig config = validateConfig();
+        URI target = resolveTargetUri(config);
+        String resolvedModel = StringUtils.hasText(modelName) ? modelName.trim() : config.defaultModel();
+        if (!StringUtils.hasText(resolvedModel)) {
+            throw new BusinessException("AI 默认模型未配置");
+        }
+
+        Map<String, Object> requestBody = new LinkedHashMap<>();
+        requestBody.put("model", resolvedModel);
+        requestBody.put("temperature", temperature == null ? 0.1 : temperature);
+
+        if (isResponsesApi(target)) {
+            List<Object> inputItems = new ArrayList<>();
+            StringBuilder instructions = new StringBuilder();
+            for (ToolConversationMessage message : conversation) {
+                if (message == null) continue;
+                switch (message.role()) {
+                    case "system" -> {
+                        if (StringUtils.hasText(message.content())) {
+                            if (instructions.length() > 0) instructions.append("\n\n");
+                            instructions.append(message.content());
+                        }
+                    }
+                    case "user" -> inputItems.add(Map.of("role", "user", "content", message.content() == null ? "" : message.content()));
+                    case "assistant" -> {
+                        if (StringUtils.hasText(message.content())) {
+                            inputItems.add(Map.of("role", "assistant", "content", message.content()));
+                        }
+                        for (ToolCallRequest call : message.toolCalls()) {
+                            Map<String, Object> item = new LinkedHashMap<>();
+                            item.put("type", "function_call");
+                            item.put("call_id", call.id());
+                            item.put("name", call.name());
+                            item.put("arguments", StringUtils.hasText(call.argumentsJson()) ? call.argumentsJson() : "{}");
+                            inputItems.add(item);
+                        }
+                    }
+                    case "tool" -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("type", "function_call_output");
+                        item.put("call_id", message.toolCallId() == null ? "" : message.toolCallId());
+                        item.put("output", message.content() == null ? "{}" : message.content());
+                        inputItems.add(item);
+                    }
+                }
+            }
+            if (instructions.length() > 0) {
+                requestBody.put("instructions", instructions.toString());
+            }
+            requestBody.put("input", inputItems);
+            if (tools != null && !tools.isEmpty()) {
+                List<Map<String, Object>> responsesTools = new ArrayList<>();
+                for (ToolDefinition tool : tools) {
+                    Map<String, Object> spec = new LinkedHashMap<>();
+                    spec.put("type", "function");
+                    spec.put("name", tool.name());
+                    spec.put("description", tool.description());
+                    spec.put("parameters", tool.parametersSchema());
+                    responsesTools.add(spec);
+                }
+                requestBody.put("tools", responsesTools);
+                requestBody.put("tool_choice", "auto");
+            }
+        } else {
+            requestBody.put("stream", false);
+            boolean isDeepSeekModel = resolvedModel.toLowerCase(java.util.Locale.ROOT).startsWith("deepseek");
+            if (isDeepSeekModel) {
+                // 多轮工具决策阶段默认关闭思考以降低首字延迟与成本；最终回复流式阶段再按用户设置开启。
+                requestBody.put("thinking", Map.of("type", "disabled"));
+            }
+            List<Map<String, Object>> wireMessages = new ArrayList<>();
+            for (ToolConversationMessage message : conversation) {
+                if (message == null) continue;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("role", message.role());
+                if ("tool".equals(message.role())) {
+                    row.put("tool_call_id", message.toolCallId() == null ? "" : message.toolCallId());
+                    row.put("content", message.content() == null ? "{}" : message.content());
+                } else if ("assistant".equals(message.role()) && !message.toolCalls().isEmpty()) {
+                    row.put("content", message.content() == null ? "" : message.content());
+                    if (StringUtils.hasText(message.reasoningContent())) {
+                        row.put("reasoning_content", message.reasoningContent());
+                    }
+                    List<Map<String, Object>> serializedCalls = new ArrayList<>();
+                    for (ToolCallRequest call : message.toolCalls()) {
+                        Map<String, Object> fn = new LinkedHashMap<>();
+                        fn.put("name", call.name());
+                        fn.put("arguments", StringUtils.hasText(call.argumentsJson()) ? call.argumentsJson() : "{}");
+                        Map<String, Object> entry = new LinkedHashMap<>();
+                        entry.put("id", call.id());
+                        entry.put("type", "function");
+                        entry.put("function", fn);
+                        serializedCalls.add(entry);
+                    }
+                    row.put("tool_calls", serializedCalls);
+                } else {
+                    row.put("content", message.content() == null ? "" : message.content());
+                }
+                wireMessages.add(row);
+            }
+            requestBody.put("messages", wireMessages);
+            if (tools != null && !tools.isEmpty()) {
+                List<Map<String, Object>> openAiTools = new ArrayList<>();
+                for (ToolDefinition tool : tools) {
+                    Map<String, Object> fn = new LinkedHashMap<>();
+                    fn.put("name", tool.name());
+                    fn.put("description", tool.description());
+                    fn.put("parameters", tool.parametersSchema());
+                    openAiTools.add(Map.of("type", "function", "function", fn));
+                }
+                requestBody.put("tools", openAiTools);
+                requestBody.put("tool_choice", "auto");
+            }
+        }
+
+        HttpRequest request = buildHttpRequest(target, config, requestBody);
+        long startedAt = System.currentTimeMillis();
+        int estChars = 0;
+        for (ToolConversationMessage m : conversation) {
+            if (m != null && m.content() != null) estChars += m.content().length();
+        }
+        int estIn = estChars == 0 ? 0 : Math.max(1, (int) Math.ceil(estChars / 2.2));
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                recordChatFailure(config, resolvedModel, estIn, startedAt, response.statusCode(),
+                        AiProviderErrorMessages.describe(response.statusCode(), response.body(), target));
+            }
+            ensureSuccessStatus(response.statusCode(), response.body(), target);
+            JsonNode root = objectMapper.readTree(response.body());
+            ToolChatResult result = extractToolChatResult(root);
+            int estOut = AiUsageRecorder.estimateTokens(result == null ? "" : result.content());
+            recordChatUsageFromJson(config, resolvedModel, root, estIn, estOut, startedAt, response.statusCode());
+            return result;
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (java.net.http.HttpTimeoutException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求超时");
+            throw new BusinessException(500, "调用 AI 接口失败: 请求超时，请稍后重试");
+        } catch (java.io.IOException exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, exception.getMessage());
+            log.error("调用 AI 多轮 Function Calling 接口失败: {}", exception.getMessage(), exception);
+            throw new BusinessException(500, "调用 AI 接口失败: 无法连接到 AI 服务" + buildCauseSuffix(exception));
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, "请求被中断");
+            throw new BusinessException(500, "调用 AI 接口失败: 请求被中断");
+        } catch (Exception exception) {
+            recordChatFailure(config, resolvedModel, estIn, startedAt, null, extractBestMessage(exception));
+            log.error("调用 AI 多轮 Function Calling 接口失败: {}", exception.getMessage(), exception);
+            throw new BusinessException(500, "调用 AI 接口失败: " + extractBestMessage(exception));
+        }
+    }
+
     private NativeWebSearchTrace streamChatWithMode(
             String systemPrompt,
             List<ChatMessage> messages,
@@ -700,6 +864,9 @@ public class AiChatServiceImpl implements AiChatService {
             finishReason = first.path("finish_reason").asText(null);
             JsonNode messageNode = first.path("message");
             content = extractContentNode(messageNode.path("content"));
+            JsonNode reasoningNode = messageNode.path("reasoning_content");
+            String reasoningContent = reasoningNode.isMissingNode() || reasoningNode.isNull()
+                    ? null : reasoningNode.asText(null);
             JsonNode calls = messageNode.path("tool_calls");
             if (calls.isArray()) {
                 for (JsonNode call : calls) {
@@ -713,7 +880,7 @@ public class AiChatServiceImpl implements AiChatService {
                     }
                 }
             }
-            return new ToolChatResult(content, List.copyOf(toolCalls), finishReason);
+            return new ToolChatResult(content, List.copyOf(toolCalls), finishReason, reasoningContent);
         }
 
         // Responses API 兼容：output 数组里的 function_call 项与文本输出。

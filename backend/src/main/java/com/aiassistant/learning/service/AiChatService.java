@@ -122,12 +122,58 @@ public interface AiChatService {
             String argumentsJson
     ) {}
 
+    /** OpenAI 兼容多轮 Function Calling 消息（支持 system / user / assistant+tool_calls / tool）。 */
+    record ToolConversationMessage(
+            String role,
+            String content,
+            List<ToolCallRequest> toolCalls,
+            String toolCallId,
+            String reasoningContent
+    ) {
+        public ToolConversationMessage {
+            role = role == null ? "" : role.trim().toLowerCase(Locale.ROOT);
+            if (!"system".equals(role) && !"user".equals(role) && !"assistant".equals(role) && !"tool".equals(role)) {
+                throw new IllegalArgumentException("工具对话消息角色仅允许 system/user/assistant/tool");
+            }
+            toolCalls = toolCalls == null ? List.of() : List.copyOf(toolCalls);
+        }
+
+        public static ToolConversationMessage system(String content) {
+            return new ToolConversationMessage("system", content == null ? "" : content, List.of(), null, null);
+        }
+
+        public static ToolConversationMessage user(String content) {
+            return new ToolConversationMessage("user", content == null ? "" : content, List.of(), null, null);
+        }
+
+        public static ToolConversationMessage assistantText(String content) {
+            return new ToolConversationMessage("assistant", content == null ? "" : content, List.of(), null, null);
+        }
+
+        public static ToolConversationMessage assistantToolCalls(
+                String content,
+                List<ToolCallRequest> toolCalls,
+                String reasoningContent
+        ) {
+            return new ToolConversationMessage("assistant", content, toolCalls, null, reasoningContent);
+        }
+
+        public static ToolConversationMessage toolResult(String toolCallId, String content) {
+            return new ToolConversationMessage("tool", content == null ? "{}" : content, List.of(), toolCallId, null);
+        }
+    }
+
     /** 带 Function Calling 能力的对话调用结果。 */
     record ToolChatResult(
             String content,
             List<ToolCallRequest> toolCalls,
-            String finishReason
+            String finishReason,
+            String reasoningContent
     ) {
+        public ToolChatResult(String content, List<ToolCallRequest> toolCalls, String finishReason) {
+            this(content, toolCalls, finishReason, null);
+        }
+
         public boolean hasToolCalls() {
             return toolCalls != null && !toolCalls.isEmpty();
         }
@@ -170,6 +216,18 @@ public interface AiChatService {
     default ToolChatResult chatWithTools(
             String systemPrompt,
             List<ChatMessage> messages,
+            List<ToolDefinition> tools,
+            String modelName,
+            Double temperature
+    ) {
+        return new ToolChatResult(null, List.of(), "unsupported");
+    }
+
+    /**
+     * 支持多轮 OpenAI 兼容 Function Calling（回传 role="tool" 与 assistant.tool_calls / reasoning_content）。
+     */
+    default ToolChatResult chatWithToolConversation(
+            List<ToolConversationMessage> conversation,
             List<ToolDefinition> tools,
             String modelName,
             Double temperature

@@ -45,7 +45,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -83,6 +85,8 @@ public class AssistantServiceImpl implements AssistantService {
     private final Executor assistantStreamExecutor;
     /** 实时联网搜索服务（用户开启联网搜索开关时触发）。 */
     private final AssistantWebSearchService webSearchService;
+    /** 短事务模板：确保多轮 LLM 工具调用不再持有 MySQL FOR UPDATE 行锁。 */
+    private final TransactionTemplate transactionTemplate;
 
     public AssistantServiceImpl(
             AssistantSessionMapper assistantSessionMapper,
@@ -98,7 +102,25 @@ public class AssistantServiceImpl implements AssistantService {
     ) {
         this(assistantSessionMapper, assistantMessageMapper, assistantToolCallMapper, aiChatService,
                 assistantAgentOrchestrator, conversationHistory, contextBinder, actionService,
-                objectMapper, assistantStreamExecutor, null);
+                objectMapper, assistantStreamExecutor, null, null);
+    }
+
+    public AssistantServiceImpl(
+            AssistantSessionMapper assistantSessionMapper,
+            AssistantMessageMapper assistantMessageMapper,
+            AssistantToolCallMapper assistantToolCallMapper,
+            AiChatService aiChatService,
+            AssistantAgentOrchestrator assistantAgentOrchestrator,
+            AssistantConversationHistory conversationHistory,
+            AssistantContextBinder contextBinder,
+            AssistantActionService actionService,
+            ObjectMapper objectMapper,
+            @Qualifier("assistantStreamExecutor") Executor assistantStreamExecutor,
+            AssistantWebSearchService webSearchService
+    ) {
+        this(assistantSessionMapper, assistantMessageMapper, assistantToolCallMapper, aiChatService,
+                assistantAgentOrchestrator, conversationHistory, contextBinder, actionService,
+                objectMapper, assistantStreamExecutor, webSearchService, null);
     }
 
     @Autowired
@@ -113,7 +135,8 @@ public class AssistantServiceImpl implements AssistantService {
             AssistantActionService actionService,
             ObjectMapper objectMapper,
             @Qualifier("assistantStreamExecutor") Executor assistantStreamExecutor,
-            @Autowired(required = false) AssistantWebSearchService webSearchService
+            @Autowired(required = false) AssistantWebSearchService webSearchService,
+            @Autowired(required = false) PlatformTransactionManager transactionManager
     ) {
         this.assistantStreamExecutor = assistantStreamExecutor;
         this.assistantSessionMapper = assistantSessionMapper;
@@ -126,6 +149,7 @@ public class AssistantServiceImpl implements AssistantService {
         this.actionService = actionService;
         this.objectMapper = objectMapper;
         this.webSearchService = webSearchService;
+        this.transactionTemplate = transactionManager == null ? null : new TransactionTemplate(transactionManager);
     }
 
     /**
@@ -391,15 +415,34 @@ public class AssistantServiceImpl implements AssistantService {
     }
 
     /**
-     * 流式发送消息：先准备工具和提示词，再通过 SSE 持续推送回复。
+     * 流式发送消息：短事务保存用户消息并释放行锁 -> 无锁执行多轮工具规划与 ReAct -> 短事务合并会话状态 -> 异步 SSE 推送回复。
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public SseEmitter streamMessage(Long userId, Long sessionId, AssistantMessageSendRequest request) {
         long turnStartMs = System.currentTimeMillis();
-        AssistantSession session = getOwnedSessionForUpdate(userId, sessionId);
-        AssistantMessage userMessage = persistUserMessage(userId, session, request);
-        List<AiChatService.ChatMessage> history = conversationHistory.loadBefore(userId, sessionId, userMessage.getId());
+        StreamTurnBootstrap bootstrap = runInTransaction(() -> {
+            AssistantSession locked = getOwnedSessionForUpdate(userId, sessionId);
+            AssistantMessage persistedUser = persistUserMessage(userId, locked, request);
+            List<AiChatService.ChatMessage> loadedHistory =
+                    conversationHistory.loadBefore(userId, sessionId, persistedUser.getId());
+            return new StreamTurnBootstrap(
+                    locked,
+                    persistedUser,
+                    loadedHistory,
+                    locked.getPendingActionType(),
+                    locked.getPendingActionPayloadJson(),
+                    locked.getCurrentContextType(),
+                    locked.getCurrentContextId(),
+                    locked.getCurrentMaterialId(),
+                    locked.getCurrentQuestionSetId(),
+                    locked.getCurrentPracticeSessionId()
+            );
+        });
+        AssistantSession session = bootstrap.session();
+        AssistantMessage userMessage = bootstrap.userMessage();
+        List<AiChatService.ChatMessage> history = bootstrap.history();
+
+        // 在事务外执行意图规划、RAG 与有界多轮 Function Calling，避免长耗时 HTTP 调用持有 MySQL FOR UPDATE 行锁。
         List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps = new ArrayList<>();
         AssistantAgentOrchestrator.AssistantPreparedResult preparedResult = assistantAgentOrchestrator.prepare(
                 userId,
@@ -410,16 +453,40 @@ public class AssistantServiceImpl implements AssistantService {
                 preparedSteps::add
         );
 
-        // 准备阶段在会话锁内保存状态；流式回包晚到时不再覆盖新请求或确认结果。
-        actionService.reconcilePending(session);
-        assistantSessionMapper.updateById(session);
+        // 准备完成后重新短锁合并会话状态：仅当期间未发生并发待确认状态变更时写回，避免旧请求覆盖新请求。
+        AssistantSession mergedSession = runInTransaction(() -> {
+            AssistantSession fresh = getOwnedSessionForUpdate(userId, sessionId);
+            if (fresh != session) {
+                boolean pendingUnchanged = java.util.Objects.equals(fresh.getPendingActionType(), bootstrap.pendingType())
+                        && java.util.Objects.equals(fresh.getPendingActionPayloadJson(), bootstrap.pendingPayload());
+                if (pendingUnchanged) {
+                    fresh.setPendingActionType(session.getPendingActionType());
+                    fresh.setPendingActionPayloadJson(session.getPendingActionPayloadJson());
+                }
+                boolean contextUnchanged = java.util.Objects.equals(fresh.getCurrentContextType(), bootstrap.contextType())
+                        && java.util.Objects.equals(fresh.getCurrentContextId(), bootstrap.contextId())
+                        && java.util.Objects.equals(fresh.getCurrentMaterialId(), bootstrap.materialId())
+                        && java.util.Objects.equals(fresh.getCurrentQuestionSetId(), bootstrap.questionSetId())
+                        && java.util.Objects.equals(fresh.getCurrentPracticeSessionId(), bootstrap.practiceSessionId());
+                if (contextUnchanged) {
+                    fresh.setCurrentContextType(session.getCurrentContextType());
+                    fresh.setCurrentContextId(session.getCurrentContextId());
+                    fresh.setCurrentMaterialId(session.getCurrentMaterialId());
+                    fresh.setCurrentQuestionSetId(session.getCurrentQuestionSetId());
+                    fresh.setCurrentPracticeSessionId(session.getCurrentPracticeSessionId());
+                }
+            }
+            actionService.reconcilePending(fresh);
+            assistantSessionMapper.updateById(fresh);
+            return fresh;
+        });
 
         SseEmitter emitter = new SseEmitter(300000L);
         try {
             assistantStreamExecutor.execute(() -> streamAssistantReply(
                     emitter,
                     userId,
-                    session,
+                    mergedSession,
                     userMessage,
                     request,
                     preparedResult,
@@ -434,6 +501,26 @@ public class AssistantServiceImpl implements AssistantService {
         }
         return emitter;
     }
+
+    private <T> T runInTransaction(java.util.function.Supplier<T> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        return transactionTemplate.execute(status -> action.get());
+    }
+
+    private record StreamTurnBootstrap(
+            AssistantSession session,
+            AssistantMessage userMessage,
+            List<AiChatService.ChatMessage> history,
+            String pendingType,
+            String pendingPayload,
+            String contextType,
+            Long contextId,
+            Long materialId,
+            Long questionSetId,
+            Long practiceSessionId
+    ) {}
 
     /**
      * 删除会话以及关联消息、工具调用记录。

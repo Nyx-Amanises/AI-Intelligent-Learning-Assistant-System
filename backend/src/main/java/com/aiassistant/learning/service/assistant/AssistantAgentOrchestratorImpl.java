@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -25,6 +26,7 @@ import org.springframework.util.StringUtils;
  *   <li>{@link AssistantPendingActionHandler}：待确认动作状态机；</li>
  *   <li>{@link AssistantTaskWorkflowExecutor} / {@link AssistantStudyQaWorkflowHandler}：任务创建与资料问答工作流；</li>
  *   <li>{@link AssistantToolExecutionSupport}：工具规划与执行；</li>
+ *   <li>{@link AssistantReActLoop}：有界多轮自主 Function Calling 循环；</li>
  *   <li>{@link AssistantPromptBuilder}：提示词与兜底回复。</li>
  * </ul>
  */
@@ -44,6 +46,7 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
     private final AssistantPromptBuilder promptBuilder;
     private final AssistantModelPolicy modelPolicy;
     private final AssistantSessionStateSupport sessionState;
+    private final AssistantReActLoop reactLoop;
 
     public AssistantAgentOrchestratorImpl(
             AssistantMemoryService assistantMemoryService,
@@ -60,6 +63,28 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
             AssistantModelPolicy modelPolicy,
             AssistantSessionStateSupport sessionState
     ) {
+        this(assistantMemoryService, aiChatService, structuredIntentExtractor, toolPlanner, pendingDecisionPlanner,
+                modeResolver, pendingActionHandler, taskWorkflowExecutor, studyQaWorkflowHandler, toolExecution,
+                promptBuilder, modelPolicy, sessionState, null);
+    }
+
+    @Autowired
+    public AssistantAgentOrchestratorImpl(
+            AssistantMemoryService assistantMemoryService,
+            AiChatService aiChatService,
+            AssistantStructuredIntentExtractor structuredIntentExtractor,
+            AssistantToolPlanner toolPlanner,
+            AssistantPendingDecisionPlanner pendingDecisionPlanner,
+            AssistantInteractionModeResolver modeResolver,
+            AssistantPendingActionHandler pendingActionHandler,
+            AssistantTaskWorkflowExecutor taskWorkflowExecutor,
+            AssistantStudyQaWorkflowHandler studyQaWorkflowHandler,
+            AssistantToolExecutionSupport toolExecution,
+            AssistantPromptBuilder promptBuilder,
+            AssistantModelPolicy modelPolicy,
+            AssistantSessionStateSupport sessionState,
+            @Autowired(required = false) AssistantReActLoop reactLoop
+    ) {
         this.assistantMemoryService = assistantMemoryService;
         this.aiChatService = aiChatService;
         this.structuredIntentExtractor = structuredIntentExtractor;
@@ -73,6 +98,7 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         this.promptBuilder = promptBuilder;
         this.modelPolicy = modelPolicy;
         this.sessionState = sessionState;
+        this.reactLoop = reactLoop;
     }
 
     /**
@@ -243,35 +269,66 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         List<AssistantTool.ToolExecutionResult> mergedExecutions = new ArrayList<>(initialExecutions);
         Object executionPlan = resolution.planSnapshot();
         int toolRounds = initialExecutions.isEmpty() ? 0 : 1;
+        boolean usedAutonomousReact = false;
 
         if (resolution.useModel() && !initialExecutions.isEmpty()) {
-            String followUpToolName = chooseFollowUpTool(userMessage, initialExecutions);
-            if (followUpToolName != null) {
-                AssistantTool.ToolExecutionResult followUpResult = toolExecution.executeToolByName(
-                        followUpToolName,
-                        userId,
-                        session,
-                        userMessage,
-                        modelName,
-                        structuredIntent,
-                        stepListener,
-                        2,
-                        "r2-" + followUpToolName + "-1"
-                );
-                if (followUpResult != null) {
-                    mergedExecutions.add(followUpResult);
-                    toolRounds = 2;
-                    executionPlan = appendFollowUpPlanSnapshot(executionPlan, followUpToolName);
+            AssistantReActLoop.ReActResult reactResult = reactLoop == null
+                    ? AssistantReActLoop.ReActResult.notRun(initialExecutions)
+                    : reactLoop.runAutonomousFollowUp(
+                            userId,
+                            session,
+                            userMessage,
+                            modelName,
+                            structuredIntent,
+                            history,
+                            initialExecutions,
+                            stepListener
+                    );
+            if (reactResult.ran()) {
+                usedAutonomousReact = true;
+                mergedExecutions = new ArrayList<>(reactResult.executions());
+                toolRounds = Math.max(toolRounds, reactResult.toolRounds());
+                if (!reactResult.planEntries().isEmpty()) {
+                    executionPlan = appendFollowUpEntries(executionPlan, reactResult.planEntries());
+                }
+            } else {
+                String followUpToolName = chooseFollowUpTool(userMessage, initialExecutions);
+                if (followUpToolName != null) {
+                    AssistantTool.ToolExecutionResult followUpResult = toolExecution.executeToolByName(
+                            followUpToolName,
+                            userId,
+                            session,
+                            userMessage,
+                            modelName,
+                            structuredIntent,
+                            stepListener,
+                            2,
+                            "r2-" + followUpToolName + "-1"
+                    );
+                    if (followUpResult != null) {
+                        mergedExecutions.add(followUpResult);
+                        toolRounds = 2;
+                        executionPlan = appendFollowUpPlanSnapshot(executionPlan, followUpToolName);
+                    }
                 }
             }
         }
 
-        AssistantWorkflowResolution finalResolution = toolRounds == 2
+        AssistantWorkflowResolution finalResolution = (toolRounds >= 2 || mergedExecutions.size() != initialExecutions.size())
                 ? new AssistantWorkflowResolution(resolution.handled(), resolution.useModel(),
                         mergedExecutions, resolution.replyText(), executionPlan)
                 : resolution;
         return buildPreparedResult(session, userMessage, memories, usedMemories, finalResolution, toolPlan,
-                executionPlan, interactionMode, modelName, history, toolRounds);
+                executionPlan, interactionMode, modelName, history, toolRounds, usedAutonomousReact);
+    }
+
+    private Object appendFollowUpEntries(Object executionPlan, List<Map<String, Object>> entries) {
+        if (executionPlan instanceof List<?> list) {
+            List<Object> next = new ArrayList<>(list);
+            next.addAll(entries);
+            return next;
+        }
+        return new ArrayList<>(entries);
     }
 
     private String chooseFollowUpTool(String userMessage, List<AssistantTool.ToolExecutionResult> executions) {
@@ -357,7 +414,8 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
             AssistantInteractionMode interactionMode,
             String modelName,
             List<ChatMessage> history,
-            int toolRounds
+            int toolRounds,
+            boolean usedAutonomousReact
     ) {
         List<AssistantTool.ToolExecutionResult> executions = resolution.executions();
         String interactionModeName = interactionMode.name();
@@ -369,6 +427,9 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         reasoning.put("memoryCount", memories.size());
         reasoning.put("toolCount", executions.size());
         reasoning.put("toolRounds", toolRounds);
+        if (usedAutonomousReact) {
+            reasoning.put("reactMode", "OPENAI_FUNCTION_CALLING");
+        }
         return new AssistantPreparedResult(
                 resolution.useModel(),
                 promptBuilder.buildSystemPrompt(),

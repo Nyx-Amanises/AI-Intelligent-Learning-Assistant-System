@@ -363,6 +363,32 @@ class AssistantServiceHistoryTest {
         assertEquals(2, reasoning.path("toolSteps").get(1).path("round").asInt());
     }
 
+    @Test
+    void concurrentPendingStateIsNotOverwrittenAfterLockFreePrepare() {
+        AssistantSession freshSession = new AssistantSession();
+        freshSession.setId(42L);
+        freshSession.setUserId(7L);
+        freshSession.setTitle("上下文会话");
+        freshSession.setPendingActionType("ACTION_CONFIRMATION");
+        freshSession.setPendingActionPayloadJson("{\"actionId\":\"newer-request\"}");
+
+        when(sessions.selectOne(any()))
+                .thenReturn(session)
+                .thenReturn(freshSession);
+        doAnswer(invocation -> {
+            AssistantSession working = invocation.getArgument(1);
+            working.setPendingActionType("MATERIAL_SELECTION");
+            working.setPendingActionPayloadJson("{\"actionId\":\"stale-prepare\"}");
+            return prepared(false);
+        }).when(orchestrator).prepare(eq(7L), same(session), eq("那n乘2是多少？"), eq("test-model"), same(previous), any());
+
+        service(Runnable::run).streamMessage(7L, 42L, request());
+
+        verify(sessions, times(2)).selectOne(any());
+        assertEquals("ACTION_CONFIRMATION", freshSession.getPendingActionType());
+        assertEquals("{\"actionId\":\"newer-request\"}", freshSession.getPendingActionPayloadJson());
+    }
+
     private AssistantServiceImpl service(Executor executor) {
         return service(executor, null);
     }

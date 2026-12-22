@@ -56,7 +56,9 @@
           <div class="assistant-steps__body">
             <div class="assistant-steps__head">
               <strong class="assistant-steps__title">{{ step.label }}</strong>
-              <span v-if="step.round === 2" class="assistant-steps__round">补调</span>
+              <span v-if="step.round && step.round >= 2" class="assistant-steps__round">
+                {{ step.round === 2 ? '补调' : `第 ${step.round} 轮` }}
+              </span>
             </div>
             <p v-if="step.detail" class="assistant-steps__detail">{{ step.detail }}</p>
           </div>

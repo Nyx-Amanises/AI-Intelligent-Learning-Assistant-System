@@ -282,6 +282,30 @@ public class AssistantToolExecutionSupport {
     }
 
     /**
+     * 按名称执行单个工具（支持传入动态改写后的参数对象，避免污染主意图），供多轮 ReAct 循环调用。
+     */
+    public AssistantTool.ToolExecutionResult executeToolWithArguments(
+            String toolName,
+            Map<String, Object> arguments,
+            Long userId,
+            AssistantSession session,
+            String userMessage,
+            String modelName,
+            AssistantStructuredIntent baseIntent,
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener,
+            int round,
+            String stepId
+    ) {
+        AssistantToolPlan.ToolCall call = AssistantToolPlan.ToolCall.builder()
+                .toolName(toolName)
+                .arguments(arguments == null ? Map.of() : arguments)
+                .build();
+        AssistantStructuredIntent cloned = cloneIntentWithToolCall(baseIntent, call);
+        String toolMessage = resolveToolMessage(userMessage, call);
+        return executeToolByName(toolName, userId, session, toolMessage, modelName, cloned, stepListener, round, stepId);
+    }
+
+    /**
      * 按名称执行单个工具；工具不存在或不支持当前上下文时返回 null。
      */
     public AssistantTool.ToolExecutionResult executeToolByName(
