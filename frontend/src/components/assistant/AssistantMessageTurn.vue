@@ -564,12 +564,12 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   flex-direction: column;
   align-items: flex-start;
   width: min(760px, 100%);
-  margin: 0 auto 28px;
+  margin: 0 auto 32px;
 }
 
 .assistant-turn--user {
   align-items: flex-end;
-  margin-bottom: 22px;
+  margin-bottom: 26px;
 }
 
 /* 对标 Gemini 的极简无边框步骤折叠轨迹 */
@@ -787,9 +787,9 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 .assistant-turn__content {
   width: 100%;
   margin-top: 0;
-  color: var(--text);
-  font-size: 15px;
-  line-height: 1.85;
+  color: #1f1f1f;
+  font-size: 15.5px;
+  line-height: 1.78;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -804,11 +804,11 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 }
 
 .assistant-turn__content--assistant :deep(.learning-note__paragraph) {
-  margin-bottom: 12px;
+  margin-bottom: 15px;
 }
 
 .assistant-turn__content--assistant :deep(.learning-note__heading) {
-  margin-top: 18px;
+  margin-top: 24px;
 }
 
 /* 流式打字机时把闪烁光标贴在最后一个块的末尾 */
@@ -816,20 +816,31 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   content: '▍';
   display: inline-block;
   margin-left: 2px;
-  color: #4d6bfe;
+  color: #1a73e8;
   animation: assistant-cursor 0.85s steps(1) infinite;
 }
 
 .assistant-turn--user .assistant-turn__content {
   width: auto;
-  max-width: min(600px, 78%);
+  max-width: min(600px, 80%);
   margin-top: 0;
-  padding: 11px 16px;
+  padding: 12px 18px;
   border: 0;
-  border-radius: 18px 18px 6px 18px;
-  background: color-mix(in srgb, #4d6bfe 9%, var(--bg-secondary));
-  color: var(--text);
+  border-radius: 22px 6px 22px 22px;
+  background: #f0f4f9;
+  color: #1f1f1f;
+  font-size: 15.5px;
+  line-height: 1.65;
   text-align: left;
+}
+
+:global(html[data-theme='dark'] .assistant-turn__content) {
+  color: #e3e6eb;
+}
+
+:global(html[data-theme='dark'] .assistant-turn--user .assistant-turn__content) {
+  background: #282c36;
+  color: #e8eaed;
 }
 
 .assistant-turn__note {
@@ -995,18 +1006,19 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 
 @media (max-width: 760px) {
   .assistant-turn {
-    margin-bottom: 24px;
+    margin-bottom: 26px;
   }
 
   .assistant-turn__content {
-    font-size: 15.5px;
-    line-height: 1.85;
+    font-size: 15px;
+    line-height: 1.76;
   }
 
   .assistant-turn--user .assistant-turn__content {
-    max-width: 90%;
-    padding: 12px 15px;
-    border-radius: 16px 16px 4px 16px;
+    max-width: 88%;
+    padding: 11px 16px;
+    border-radius: 20px 6px 20px 20px;
+    font-size: 15px;
   }
 }
 

@@ -235,8 +235,13 @@ const createMarkdownRenderer = () => {
 
   md.renderer.rules.hr = () => '<hr class="learning-note__rule" />'
 
-  md.renderer.rules.table_open = () => '<div class="learning-note__table-wrap"><table class="learning-note__table">'
-  md.renderer.rules.table_close = () => '</table></div>'
+  md.renderer.rules.table_open = () =>
+    '<div class="learning-note__table-card"><div class="learning-note__table-wrap"><table class="learning-note__table">'
+  md.renderer.rules.table_close = () =>
+    '</table></div>' +
+    '<div class="learning-note__table-bar">' +
+    '<button type="button" class="learning-note__table-copy" aria-label="复制表格">复制表格</button>' +
+    '</div></div>'
 
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx]
@@ -446,6 +451,32 @@ const handleContainerClick = async (event: MouseEvent) => {
     return
   }
 
+  const tableCopyBtn = target?.closest<HTMLButtonElement>('.learning-note__table-copy')
+  if (tableCopyBtn) {
+    const table = tableCopyBtn.closest('.learning-note__table-card')?.querySelector('table')
+    if (!table) return
+    const rows = Array.from(table.querySelectorAll('tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('th, td'))
+        .map((cell) => (cell.textContent || '').replace(/\s+/g, ' ').trim())
+        .join('\t')
+    )
+    const tsv = rows.filter(Boolean).join('\n')
+    if (!tsv) return
+    try {
+      await writeClipboard(tsv)
+      tableCopyBtn.classList.add('is-copied')
+      tableCopyBtn.textContent = '已复制'
+      window.clearTimeout(copiedTimer)
+      copiedTimer = window.setTimeout(() => {
+        tableCopyBtn.classList.remove('is-copied')
+        tableCopyBtn.textContent = '复制表格'
+      }, 1600)
+    } catch {
+      ElMessage.error('复制失败，请手动选中表格复制')
+    }
+    return
+  }
+
   const button = target?.closest<HTMLButtonElement>('.learning-note__copy')
   if (!button) return
   const index = Number(button.dataset.codeIndex)
@@ -478,9 +509,16 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
 
 <style scoped>
 .learning-note {
-  color: var(--text);
-  font-size: 15px;
-  line-height: 1.88;
+  --note-ink: #1f1f1f;
+  --note-ink-soft: #444746;
+  --note-surface-subtle: #f4f7fb;
+  --note-surface-head: #f8fafd;
+  --note-code-pill-bg: #eef2f7;
+  --note-accent: #1a73e8;
+  color: var(--note-ink);
+  font-size: 15.5px;
+  line-height: 1.78;
+  letter-spacing: 0.004em;
   overflow-wrap: anywhere;
 }
 .learning-note :deep(.learning-note__md > :first-child) {
@@ -490,48 +528,51 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   margin-bottom: 0;
 }
 .learning-note :deep(.learning-note__heading) {
-  margin: 22px 0 10px;
-  color: var(--text);
-  font-weight: 650;
-  line-height: 1.5;
+  margin: 26px 0 11px;
+  color: var(--note-ink);
+  font-weight: 600;
+  line-height: 1.45;
 }
 .learning-note :deep(h2.learning-note__heading) {
-  font-size: 20px;
-  letter-spacing: -0.2px;
+  font-size: 19.5px;
+  letter-spacing: -0.015em;
 }
 .learning-note :deep(h3.learning-note__heading) {
+  margin-top: 22px;
   font-size: 17px;
+  letter-spacing: -0.01em;
 }
 .learning-note :deep(h4.learning-note__heading),
 .learning-note :deep(h5.learning-note__heading),
 .learning-note :deep(h6.learning-note__heading) {
+  margin-top: 18px;
   font-size: 15.5px;
 }
 .learning-note :deep(.learning-note__paragraph) {
-  margin: 0 0 12px;
+  margin: 0 0 15px;
 }
 .learning-note :deep(.learning-note__list) {
-  margin: 8px 0 14px;
-  padding-left: 1.55em;
+  margin: 10px 0 16px;
+  padding-left: 1.5em;
 }
 .learning-note :deep(.learning-note__list .learning-note__list) {
-  margin: 6px 0 6px;
+  margin: 7px 0 7px;
 }
 .learning-note :deep(.learning-note__list li) {
-  padding-left: 3px;
+  padding-left: 4px;
 }
 .learning-note :deep(.learning-note__list li > .learning-note__paragraph) {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 .learning-note :deep(.learning-note__list li > .learning-note__paragraph:last-child) {
   margin-bottom: 0;
 }
 .learning-note :deep(.learning-note__list li + li) {
-  margin-top: 6px;
+  margin-top: 9px;
 }
 .learning-note :deep(.learning-note__list li::marker) {
-  color: var(--text-secondary);
-  font-weight: 600;
+  color: var(--muted);
+  font-weight: 500;
 }
 .learning-note :deep(.learning-note__task-box) {
   display: inline-grid;
@@ -545,15 +586,15 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   vertical-align: -2px;
 }
 .learning-note :deep(.learning-note__task-box.is-checked) {
-  border-color: var(--brand);
-  background: var(--brand);
+  border-color: var(--note-accent);
+  background: var(--note-accent);
   color: #fff;
 }
 .learning-note :deep(strong) {
-  font-weight: 650;
+  font-weight: 600;
 }
 .learning-note :deep(.learning-note__figure) {
-  margin: 14px 0 18px;
+  margin: 16px 0 20px;
   text-align: center;
 }
 .learning-note :deep(.learning-note__image) {
@@ -561,25 +602,25 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   max-width: 100%;
   max-height: 420px;
   margin: 0 auto;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--bg-secondary);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 14px;
+  background: var(--note-surface-subtle);
   cursor: zoom-in;
   object-fit: contain;
 }
 .learning-note :deep(.learning-note__figcaption) {
-  margin-top: 6px;
+  margin-top: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 .learning-note :deep(.learning-note__link) {
   display: inline;
   padding: 1px 6px;
   margin: 0 2px;
   border-radius: 6px;
-  background: color-mix(in srgb, #4d6bfe 9%, var(--panel));
-  color: #365be0;
-  font-size: 0.92em;
+  background: color-mix(in srgb, var(--note-accent) 9%, var(--panel));
+  color: var(--note-accent);
+  font-size: 0.93em;
   font-weight: 500;
   text-decoration: none;
   transition:
@@ -587,7 +628,7 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
     color var(--duration-fast) ease;
 }
 .learning-note :deep(.learning-note__link:hover) {
-  background: color-mix(in srgb, #4d6bfe 16%, var(--panel));
+  background: color-mix(in srgb, var(--note-accent) 16%, var(--panel));
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -600,8 +641,8 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   margin: 0 2px;
   padding: 0 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, #4d6bfe 12%, var(--bg-secondary));
-  color: #365be0;
+  background: color-mix(in srgb, var(--note-accent) 11%, var(--bg-secondary));
+  color: var(--note-accent);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -609,27 +650,23 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   vertical-align: middle;
 }
 .learning-note :deep(.learning-note__citation:hover) {
-  background: #4d6bfe;
+  background: var(--note-accent);
   color: #ffffff;
 }
-:global(html[data-theme='dark'] .learning-note .learning-note__link),
-:global(html[data-theme='dark'] .learning-note .learning-note__citation) {
-  color: #9bb4ff;
-}
 .learning-note :deep(code) {
-  padding: 2px 5px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--bg-secondary);
-  color: var(--brand);
-  font-family: Consolas, 'SFMono-Regular', monospace;
-  font-size: 0.9em;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--note-code-pill-bg);
+  color: var(--note-ink);
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, 'SFMono-Regular', monospace;
+  font-size: 0.875em;
 }
 .learning-note :deep(.learning-note__code-block) {
-  margin: 16px 0 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-secondary);
+  margin: 18px 0 22px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--note-surface-subtle);
   overflow: hidden;
 }
 .learning-note :deep(.learning-note__code-bar) {
@@ -637,16 +674,17 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 10px 6px 16px;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 12px 8px 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   color: var(--muted);
   font-size: 12px;
+  font-weight: 500;
   letter-spacing: 0.02em;
 }
 .learning-note :deep(.learning-note__copy) {
   min-height: 28px;
   padding: 3px 11px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
@@ -655,19 +693,17 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   cursor: pointer;
   transition:
     color 0.15s ease,
-    background-color 0.15s ease,
-    border-color 0.15s ease;
+    background-color 0.15s ease;
 }
 .learning-note :deep(.learning-note__copy:hover) {
-  color: var(--brand);
-  border-color: var(--line);
-  background: var(--panel);
+  color: var(--note-ink);
+  background: rgb(15 23 42 / 6%);
 }
 .learning-note :deep(.learning-note__copy.is-copied) {
   color: var(--green);
 }
 .learning-note :deep(.learning-note__copy:focus-visible) {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--note-accent);
   outline-offset: 2px;
 }
 .learning-note :deep(.learning-note__code) {
@@ -677,71 +713,130 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
   border: 0;
   border-radius: 0;
   background: transparent;
+  font-size: 13.5px;
+  line-height: 1.68;
   white-space: pre;
   overflow-wrap: normal;
   tab-size: 4;
 }
 .learning-note :deep(.learning-note__code code) {
+  display: block;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--text);
-  line-height: 1.7;
+  color: var(--note-ink);
+  font-size: inherit;
+  line-height: inherit;
 }
 .learning-note :deep(.learning-note__rule) {
   height: 0;
-  margin: 20px 0;
+  margin: 26px 0;
   border: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
 }
 .learning-note :deep(.learning-note__quote) {
-  margin: 12px 0 16px;
-  padding: 8px 16px;
-  border-left: 3px solid var(--brand);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--brand-light);
-  color: var(--text-secondary);
+  margin: 16px 0 20px;
+  padding: 11px 16px;
+  border-left: 3px solid color-mix(in srgb, var(--note-accent) 65%, transparent);
+  border-radius: 0 12px 12px 0;
+  background: var(--note-surface-subtle);
+  color: var(--note-ink-soft);
 }
 .learning-note :deep(.learning-note__quote--warning) {
   border-left-color: #d97706;
-  background: color-mix(in srgb, #d97706 9%, var(--panel));
+  background: color-mix(in srgb, #d97706 7%, var(--panel));
 }
 .learning-note :deep(.learning-note__quote--info) {
-  border-left-color: #4d6bfe;
-  background: color-mix(in srgb, #4d6bfe 9%, var(--panel));
+  border-left-color: var(--note-accent);
+  background: color-mix(in srgb, var(--note-accent) 7%, var(--panel));
 }
 .learning-note :deep(.learning-note__quote--important) {
   border-left-color: #b45309;
-  background: color-mix(in srgb, #b45309 8%, var(--panel));
+  background: color-mix(in srgb, #b45309 7%, var(--panel));
 }
 .learning-note :deep(.learning-note__quote p) {
   margin: 0;
 }
+/* 对标 Gemini 网页端：大圆角无竖线现代表格卡片 + 底部轻量复制条 */
+.learning-note :deep(.learning-note__table-card) {
+  margin: 18px 0 22px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 16px;
+  background: var(--panel);
+  overflow: hidden;
+}
 .learning-note :deep(.learning-note__table-wrap) {
-  margin: 12px 0 18px;
   overflow-x: auto;
 }
 .learning-note :deep(.learning-note__table) {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.94em;
-  line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.65;
 }
 .learning-note :deep(.learning-note__table th),
 .learning-note :deep(.learning-note__table td) {
-  padding: 9px 12px;
-  border: 1px solid var(--line);
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   text-align: left;
   vertical-align: top;
 }
 .learning-note :deep(.learning-note__table th) {
-  background: var(--bg-secondary);
-  color: var(--text);
+  background: var(--note-surface-head);
+  color: var(--note-ink-soft);
+  font-size: 13.5px;
   font-weight: 600;
+  white-space: nowrap;
 }
-.learning-note :deep(.learning-note__table tbody tr:nth-child(even) td) {
-  background: color-mix(in srgb, var(--bg-secondary) 50%, transparent);
+.learning-note :deep(.learning-note__table tbody tr:last-child td) {
+  border-bottom: 0;
+}
+.learning-note :deep(.learning-note__table tbody tr:hover td) {
+  background: color-mix(in srgb, var(--note-surface-subtle) 75%, transparent);
+}
+.learning-note :deep(.learning-note__table-bar) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  background: var(--note-surface-head);
+}
+.learning-note :deep(.learning-note__table-copy) {
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.learning-note :deep(.learning-note__table-copy:hover) {
+  background: rgb(15 23 42 / 6%);
+  color: var(--note-ink);
+}
+.learning-note :deep(.learning-note__table-copy.is-copied) {
+  color: var(--green);
+}
+:global(html[data-theme='dark'] .learning-note) {
+  --note-ink: #e3e6eb;
+  --note-ink-soft: #b6bec9;
+  --note-surface-subtle: #1c2028;
+  --note-surface-head: #191d24;
+  --note-code-pill-bg: rgb(255 255 255 / 9%);
+  --note-accent: #8ab4f8;
+}
+:global(html[data-theme='dark'] .learning-note .learning-note__copy:hover),
+:global(html[data-theme='dark'] .learning-note .learning-note__table-copy:hover) {
+  background: rgb(255 255 255 / 8%);
 }
 .learning-note-lightbox {
   position: fixed;
@@ -787,20 +882,22 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
 }
 @media (max-width: 640px) {
   .learning-note {
-    font-size: 14px;
+    font-size: 15px;
+    line-height: 1.76;
   }
   .learning-note :deep(h2.learning-note__heading) {
-    font-size: 19px;
+    font-size: 18.5px;
   }
   .learning-note :deep(h3.learning-note__heading) {
-    font-size: 16px;
+    font-size: 16.5px;
   }
   .learning-note :deep(.learning-note__code) {
-    padding: 13px;
+    padding: 13px 14px;
   }
   .learning-note :deep(.learning-note__table th),
   .learning-note :deep(.learning-note__table td) {
-    padding: 7px 9px;
+    padding: 10px 12px;
+    font-size: 13.5px;
   }
 }
 

@@ -370,9 +370,9 @@ defineExpose({ menuButtonRef })
 
 .assistant-topbar h1 {
   margin: 0;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
