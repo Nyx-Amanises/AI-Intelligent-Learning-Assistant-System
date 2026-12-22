@@ -43,6 +43,7 @@
       @add-files="emit('add-files', $event)"
       @remove-attachment="emit('remove-attachment', $event)"
       @send="emit('send')"
+      @steer="emit('steer')"
       @stop="emit('stop')"
     />
   </section>
@@ -93,6 +94,7 @@ const emit = defineEmits<{
   (event: 'add-files', files: FileList | File[]): void
   (event: 'remove-attachment', id: string): void
   (event: 'send'): void
+  (event: 'steer'): void
   (event: 'stop'): void
   (event: 'delete'): void
   (event: 'pick-prompt', prompt: string): void

@@ -14,6 +14,55 @@
       <span class="assistant-turn__time">{{ formatDateTime(message.createdAt) }}</span>
     </div>
 
+    <!-- 多步规划与工具执行实时轨迹 -->
+    <div
+      v-if="!isUser && toolSteps.length"
+      class="assistant-steps"
+      :class="{ 'is-active': hasRunningToolStep, 'is-failed': hasFailedToolStep }"
+    >
+      <button type="button" class="assistant-steps__toggle" :aria-expanded="stepsExpanded" @click="toggleSteps">
+        <span
+          class="assistant-steps__status-dot"
+          :class="{
+            'is-running': hasRunningToolStep,
+            'is-failed': !hasRunningToolStep && hasFailedToolStep
+          }"
+          aria-hidden="true"
+        />
+        <span class="assistant-steps__summary">{{ toolStepsSummaryLabel }}</span>
+        <AppIcon
+          name="chevron-down"
+          :size="14"
+          class="assistant-steps__chevron"
+          :class="{ 'is-open': stepsExpanded }"
+        />
+      </button>
+      <ol v-show="stepsExpanded" class="assistant-steps__list" aria-label="执行步骤">
+        <li
+          v-for="step in toolSteps"
+          :key="step.stepId"
+          class="assistant-steps__item"
+          :class="`is-${String(step.status || 'SUCCESS').toLowerCase()}`"
+        >
+          <span class="assistant-steps__badge" aria-hidden="true">
+            <span v-if="step.status === 'RUNNING'" class="assistant-steps__spinner" />
+            <template v-else-if="step.status === 'SUCCESS'">✓</template>
+            <template v-else-if="step.status === 'FAILED'">!</template>
+            <template v-else-if="step.status === 'WAITING'">…</template>
+            <template v-else-if="step.status === 'SKIPPED'">–</template>
+            <template v-else>○</template>
+          </span>
+          <div class="assistant-steps__body">
+            <div class="assistant-steps__head">
+              <strong class="assistant-steps__title">{{ step.label }}</strong>
+              <span v-if="step.round === 2" class="assistant-steps__round">补调</span>
+            </div>
+            <p v-if="step.detail" class="assistant-steps__detail">{{ step.detail }}</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+
     <!-- DeepSeek 风格实时联网检索与浏览轨迹条 -->
     <div v-if="!isUser && webSearchSummary" class="assistant-web-trace">
       <div class="assistant-web-trace__row">
@@ -73,7 +122,7 @@
       </div>
     </div>
 
-    <div v-if="streaming && !message.contentText && !thinkingInfo" class="assistant-thinking">
+    <div v-if="streaming && !message.contentText && !thinkingInfo && !toolSteps.length" class="assistant-thinking">
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
@@ -298,6 +347,44 @@ const isActivelyThinking = computed(
   () => props.streaming && Boolean(props.message.isThinking || (thinkingInfo.value && !props.message.contentText))
 )
 
+const toolSteps = computed(() => (isUser.value ? [] : props.message.toolSteps || []))
+const hasRunningToolStep = computed(() => toolSteps.value.some((step) => step.status === 'RUNNING'))
+const hasFailedToolStep = computed(() => toolSteps.value.some((step) => step.status === 'FAILED'))
+const hasFollowUpRound = computed(() => toolSteps.value.some((step) => step.round === 2))
+const stepsManualExpanded = ref<boolean | null>(null)
+
+watch(
+  () => props.message.id,
+  () => {
+    stepsManualExpanded.value = null
+  },
+  { immediate: true }
+)
+
+const stepsExpanded = computed(() => {
+  if (stepsManualExpanded.value !== null) {
+    return stepsManualExpanded.value
+  }
+  return props.streaming && (hasRunningToolStep.value || !props.message.contentText)
+})
+
+const toggleSteps = () => {
+  stepsManualExpanded.value = !stepsExpanded.value
+}
+
+const toolStepsSummaryLabel = computed(() => {
+  const running = toolSteps.value.find((step) => step.status === 'RUNNING')
+  if (running) {
+    return running.detail ? `${running.label} · ${running.detail}` : `${running.label}…`
+  }
+  const total = toolSteps.value.length
+  const suffix = hasFollowUpRound.value ? '（含补调）' : ''
+  if (hasFailedToolStep.value) {
+    return `已执行 ${total} 个步骤${suffix} · 部分失败`
+  }
+  return `已完成 ${total} 个步骤${suffix}`
+})
+
 /** 默认收起推理，让回答保持在阅读区；用户主动展开后保留其选择。 */
 const reasoningExpanded = ref(false)
 
@@ -446,6 +533,185 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* 多步规划与工具执行实时轨迹 */
+.assistant-steps {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.assistant-steps__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.assistant-steps__toggle:hover {
+  border-color: color-mix(in srgb, #1a73e8 36%, var(--line));
+  color: var(--text);
+}
+
+.assistant-steps.is-active .assistant-steps__toggle {
+  border-color: color-mix(in srgb, #1a73e8 32%, var(--line));
+  background: color-mix(in srgb, #1a73e8 8%, var(--panel));
+  color: #1a73e8;
+}
+
+.assistant-steps.is-failed:not(.is-active) .assistant-steps__toggle {
+  border-color: color-mix(in srgb, var(--red, #ef4444) 30%, var(--line));
+}
+
+.assistant-steps__status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  flex-shrink: 0;
+}
+
+.assistant-steps__status-dot.is-running {
+  background: #1a73e8;
+  animation: assistant-think-pulse 1.3s ease-in-out infinite;
+}
+
+.assistant-steps__status-dot.is-failed {
+  background: var(--red, #ef4444);
+}
+
+.assistant-steps__summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-steps__chevron {
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.assistant-steps__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.assistant-steps__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 4px 6px;
+  padding: 6px 0 4px 12px;
+  border-left: 2px solid color-mix(in srgb, #1a73e8 22%, var(--line-strong));
+  list-style: none;
+}
+
+.assistant-steps__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.assistant-steps__badge {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--bg-secondary);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.assistant-steps__item.is-success .assistant-steps__badge {
+  background: color-mix(in srgb, #16a34a 14%, var(--panel));
+  color: #15803d;
+}
+
+.assistant-steps__item.is-running .assistant-steps__badge {
+  background: color-mix(in srgb, #1a73e8 12%, var(--panel));
+  color: #1a73e8;
+}
+
+.assistant-steps__item.is-failed .assistant-steps__badge {
+  background: color-mix(in srgb, var(--red, #ef4444) 14%, var(--panel));
+  color: var(--red, #ef4444);
+}
+
+.assistant-steps__item.is-waiting .assistant-steps__badge {
+  background: color-mix(in srgb, #d97706 14%, var(--panel));
+  color: #b45309;
+}
+
+.assistant-steps__spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid color-mix(in srgb, #1a73e8 28%, transparent);
+  border-top-color: #1a73e8;
+  border-radius: 50%;
+  animation: assistant-step-spin 0.75s linear infinite;
+}
+
+.assistant-steps__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.assistant-steps__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.assistant-steps__title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.assistant-steps__round {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #1a73e8 12%, var(--panel));
+  color: #1a73e8;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.assistant-steps__detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+@keyframes assistant-step-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* DeepSeek 风格联网检索与阅读轨迹 */
@@ -891,6 +1157,8 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 
 @media (prefers-reduced-motion: reduce) {
   .assistant-thinking__dot,
+  .assistant-steps__status-dot.is-running,
+  .assistant-steps__spinner,
   .assistant-reasoning__icon.is-spinning,
   .assistant-reasoning__text.is-streaming::after,
   .assistant-turn__content--streaming :deep(.learning-note > :last-child)::after {

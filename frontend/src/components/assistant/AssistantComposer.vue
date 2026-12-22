@@ -15,13 +15,13 @@
   >
     <!-- 已添加的文件 / 图片附件预览条 -->
     <div v-if="attachments.length" class="composer-attachments" aria-label="已添加附件">
-      <div
-        v-for="item in attachments"
-        :key="item.id"
-        class="composer-attachment"
-        :class="`is-${item.status}`"
-      >
-        <img v-if="item.isImage && item.previewUrl" :src="item.previewUrl" :alt="item.name" class="composer-attachment__thumb" />
+      <div v-for="item in attachments" :key="item.id" class="composer-attachment" :class="`is-${item.status}`">
+        <img
+          v-if="item.isImage && item.previewUrl"
+          :src="item.previewUrl"
+          :alt="item.name"
+          class="composer-attachment__thumb"
+        />
         <span v-else class="composer-attachment__file-icon" aria-hidden="true">
           <AppIcon name="summary" :size="15" />
         </span>
@@ -126,7 +126,12 @@
           </button>
 
           <Transition name="effort-pop">
-            <div v-if="effortMenuOpen && deepThinking" class="composer-effort__menu" role="menu" aria-label="选择思考强度">
+            <div
+              v-if="effortMenuOpen && deepThinking"
+              class="composer-effort__menu"
+              role="menu"
+              aria-label="选择思考强度"
+            >
               <p class="composer-effort__heading">思考强度</p>
               <button
                 v-for="opt in THINKING_EFFORT_OPTIONS"
@@ -149,15 +154,67 @@
         </div>
 
         <button
-          v-if="sending"
+          v-if="speechSupported"
           type="button"
-          class="assistant-circle-btn assistant-circle-btn--stop"
-          aria-label="停止生成"
-          title="停止生成"
-          @click="emit('stop')"
+          class="composer-mic-btn"
+          :class="{ 'is-listening': isListening }"
+          :disabled="disabled"
+          :aria-label="isListening ? '停止语音输入' : '语音输入'"
+          :aria-pressed="isListening"
+          :title="isListening ? '正在聆听，点击结束' : '语音输入'"
+          @click="toggleVoiceInput"
         >
-          <span class="assistant-circle-btn__stop-sq" aria-hidden="true" />
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
         </button>
+
+        <template v-if="sending">
+          <button
+            v-if="canSend"
+            type="button"
+            class="assistant-circle-btn assistant-circle-btn--steer"
+            aria-label="发送新引导"
+            title="立即切换并发送新引导（Enter）"
+            @click="triggerSteer"
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 19V5" />
+              <path d="m6 11 6-6 6 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="assistant-circle-btn assistant-circle-btn--stop"
+            aria-label="停止生成"
+            title="停止生成"
+            @click="emit('stop')"
+          >
+            <span class="assistant-circle-btn__stop-sq" aria-hidden="true" />
+          </button>
+        </template>
         <button
           v-else
           type="button"
@@ -165,7 +222,7 @@
           :disabled="!canSend"
           aria-label="发送消息"
           title="发送（Enter）"
-          @click="emit('send')"
+          @click="triggerSend"
         >
           <svg
             width="18"
@@ -189,13 +246,49 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
 import { APP_NAME, ASSISTANT_NAME } from '@/config/brand'
-import {
-  ASSISTANT_ATTACHMENT_ACCEPT,
-  type AssistantAttachment
-} from '@/composables/useAssistantAttachments'
+import { ASSISTANT_ATTACHMENT_ACCEPT, type AssistantAttachment } from '@/composables/useAssistantAttachments'
 import { THINKING_EFFORT_OPTIONS, type ThinkingEffort } from '@/composables/useAssistantLauncherPrefs'
+
+interface SpeechRecognitionResultLike {
+  readonly length: number
+  readonly [index: number]: { readonly transcript: string } | undefined
+}
+
+interface SpeechRecognitionEventLike {
+  readonly results: {
+    readonly length: number
+    readonly [index: number]: SpeechRecognitionResultLike | undefined
+  }
+}
+
+interface SpeechRecognitionErrorEventLike {
+  readonly error?: string
+}
+
+interface SpeechRecognitionInstance {
+  lang: string
+  interimResults: boolean
+  continuous: boolean
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance
+
+const resolveSpeechRecognitionCtor = (): SpeechRecognitionCtor | null => {
+  if (typeof window === 'undefined') return null
+  const host = window as Window & {
+    SpeechRecognition?: SpeechRecognitionCtor
+    webkitSpeechRecognition?: SpeechRecognitionCtor
+  }
+  return host.SpeechRecognition || host.webkitSpeechRecognition || null
+}
 
 const props = withDefaults(
   defineProps<{
@@ -230,6 +323,7 @@ const emit = defineEmits<{
   (event: 'add-files', files: FileList | File[]): void
   (event: 'remove-attachment', id: string): void
   (event: 'send'): void
+  (event: 'steer'): void
   (event: 'stop'): void
 }>()
 
@@ -239,16 +333,21 @@ const effortMenuRef = ref<HTMLElement | null>(null)
 const effortMenuOpen = ref(false)
 const isMultiline = ref(false)
 const localDragging = ref(false)
+const speechSupported = ref(false)
+const isListening = ref(false)
 let localDragDepth = 0
+let recognition: SpeechRecognitionInstance | null = null
+let voiceBaseText = ''
 
 const text = computed({
   get: () => props.modelValue,
   set: (value: string) => emit('update:modelValue', value)
 })
 
-const placeholderText = computed(() =>
-  props.variant === 'hero' ? `问问 ${APP_NAME} AI` : `继续追问 ${APP_NAME} AI…`
-)
+const placeholderText = computed(() => {
+  if (props.sending && props.variant === 'dock') return '输入新要求以立即切换引导…'
+  return props.variant === 'hero' ? `问问 ${APP_NAME} AI` : `继续追问 ${APP_NAME} AI…`
+})
 
 const effortTriggerLabel = computed(() => {
   if (!props.deepThinking) return '快速'
@@ -258,11 +357,93 @@ const effortTriggerLabel = computed(() => {
 const hasReadyAttachment = computed(() => props.attachments.some((item) => item.status === 'ready'))
 const canSend = computed(
   () =>
-    !props.disabled &&
-    !props.hasPendingAttachments &&
-    (Boolean(props.modelValue.trim()) || hasReadyAttachment.value)
+    !props.disabled && !props.hasPendingAttachments && (Boolean(props.modelValue.trim()) || hasReadyAttachment.value)
 )
 const isExpanded = computed(() => isMultiline.value || props.attachments.length > 0)
+
+const stopVoiceInput = () => {
+  if (!recognition) {
+    isListening.value = false
+    return
+  }
+  const active = recognition
+  recognition = null
+  isListening.value = false
+  try {
+    active.stop()
+  } catch {
+    // 部分浏览器在已停止状态再次 stop 会抛出异常，忽略即可。
+  }
+}
+
+const toggleVoiceInput = () => {
+  if (props.disabled) return
+  if (isListening.value) {
+    stopVoiceInput()
+    return
+  }
+  const SpeechCtor = resolveSpeechRecognitionCtor()
+  if (!SpeechCtor) {
+    ElMessage.warning('当前浏览器暂不支持语音输入，请改用文字输入')
+    return
+  }
+  const current = props.modelValue
+  voiceBaseText = current && !/[\s，。！？、,.!?]$/.test(current) ? `${current} ` : current
+  try {
+    const instance = new SpeechCtor()
+    instance.lang = 'zh-CN'
+    instance.interimResults = true
+    instance.continuous = false
+    instance.onresult = (event) => {
+      let transcript = ''
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i]?.[0]?.transcript || ''
+      }
+      const combined = `${voiceBaseText}${transcript}`.slice(0, 4000)
+      emit('update:modelValue', combined)
+    }
+    instance.onerror = (event) => {
+      const code = event?.error || ''
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        ElMessage.warning('未授予麦克风权限，请在浏览器设置中允许语音输入')
+      } else if (code !== 'no-speech' && code !== 'aborted') {
+        ElMessage.warning('语音识别暂时不可用，请改用文字输入')
+      }
+      recognition = null
+      isListening.value = false
+    }
+    instance.onend = () => {
+      recognition = null
+      isListening.value = false
+    }
+    recognition = instance
+    isListening.value = true
+    instance.start()
+  } catch {
+    recognition = null
+    isListening.value = false
+    ElMessage.warning('语音输入启动失败，请改用文字输入')
+  }
+}
+
+const triggerSend = () => {
+  if (!canSend.value || props.sending) return
+  stopVoiceInput()
+  emit('send')
+}
+
+const triggerSteer = () => {
+  if (!canSend.value || !props.sending) return
+  stopVoiceInput()
+  emit('steer')
+}
+
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled) stopVoiceInput()
+  }
+)
 
 const triggerFilePicker = () => {
   if (props.disabled || props.sending) return
@@ -340,22 +521,28 @@ watch(
   }
 )
 
-/** 回车发送、Shift + 回车换行；输入法组合输入期间的回车不触发发送。 */
+/** 回车发送/流式插话引导、Shift + 回车换行；输入法组合输入期间的回车不触发发送。 */
 const handleKeydown = (event: KeyboardEvent) => {
   if (event.isComposing || event.keyCode === 229) return
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
-    if (!canSend.value || props.sending) return
-    emit('send')
+    if (!canSend.value) return
+    if (props.sending) {
+      triggerSteer()
+    } else {
+      triggerSend()
+    }
   }
 }
 
 onMounted(() => {
+  speechSupported.value = Boolean(resolveSpeechRecognitionCtor())
   document.addEventListener('pointerdown', handleDocumentPointerDown)
   document.addEventListener('keydown', handleDocumentKeydown)
 })
 
 onBeforeUnmount(() => {
+  stopVoiceInput()
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
   document.removeEventListener('keydown', handleDocumentKeydown)
 })
@@ -704,6 +891,50 @@ defineExpose({
   transform: translateY(6px) scale(0.97);
 }
 
+.composer-mic-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.composer-mic-btn:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.composer-mic-btn.is-listening {
+  background: color-mix(in srgb, #ef4444 12%, var(--panel));
+  color: #dc2626;
+  animation: composer-mic-pulse 1.2s ease-in-out infinite;
+}
+
+.composer-mic-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@keyframes composer-mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(239 68 68 / 28%);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(239 68 68 / 0%);
+  }
+}
+
 .assistant-circle-btn {
   display: inline-grid;
   place-items: center;
@@ -719,16 +950,19 @@ defineExpose({
     transform var(--duration-fast) ease;
 }
 
-.assistant-circle-btn--send {
+.assistant-circle-btn--send,
+.assistant-circle-btn--steer {
   background: #1a73e8;
   color: #ffffff;
 }
 
-.assistant-circle-btn--send:hover:not(:disabled) {
+.assistant-circle-btn--send:hover:not(:disabled),
+.assistant-circle-btn--steer:hover:not(:disabled) {
   background: #1557b0;
 }
 
-.assistant-circle-btn--send:active:not(:disabled) {
+.assistant-circle-btn--send:active:not(:disabled),
+.assistant-circle-btn--steer:active:not(:disabled) {
   transform: scale(0.94);
 }
 
@@ -777,7 +1011,8 @@ defineExpose({
   color: #8ab4f8;
 }
 
-:global(html[data-theme='dark'] .assistant-circle-btn--send:not(:disabled)) {
+:global(html[data-theme='dark'] .assistant-circle-btn--send:not(:disabled)),
+:global(html[data-theme='dark'] .assistant-circle-btn--steer) {
   background: #8ab4f8;
   color: #0b1220;
 }
@@ -785,6 +1020,17 @@ defineExpose({
 :global(html[data-theme='dark'] .assistant-circle-btn--send:disabled) {
   background: rgb(138 180 248 / 16%);
   color: #8ab4f8;
+}
+
+:global(html[data-theme='dark'] .composer-mic-btn.is-listening) {
+  background: rgb(239 68 68 / 20%);
+  color: #f87171;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-mic-btn.is-listening {
+    animation: none;
+  }
 }
 
 @media (max-width: 900px) {
@@ -800,6 +1046,16 @@ defineExpose({
     box-shadow:
       0 8px 28px -6px rgb(37 99 235 / 18%),
       0 2px 8px -2px rgb(15 23 42 / 7%);
+  }
+
+  .assistant-composer__actions {
+    gap: 4px;
+  }
+
+  .composer-mic-btn,
+  .assistant-circle-btn {
+    width: 36px;
+    height: 36px;
   }
 
   .assistant-textarea {

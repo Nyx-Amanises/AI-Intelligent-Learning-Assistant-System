@@ -224,6 +224,7 @@
                 @add-files="addAttachmentFiles"
                 @remove-attachment="removeAttachment"
                 @send="handleSendMessage"
+                @steer="handleSteerMessage"
                 @stop="stopStreaming"
                 @delete="removeSession(sessionDetail.id)"
                 @pick-prompt="fillPrompt"
@@ -703,6 +704,7 @@ const {
   ingestToolCalls,
   resetStreamState,
   sendMessage,
+  steerMessage,
   stopStreaming,
   abortStreamingIfNeeded
 } = useAssistantStream({
@@ -807,6 +809,11 @@ const handleMessageFeedback = async (messageId: number, value: 'UP' | 'DOWN' | n
 const handleSendMessage = () => {
   savedReturnAnchor.value = null
   void sendMessage()
+}
+
+const handleSteerMessage = () => {
+  savedReturnAnchor.value = null
+  void steerMessage()
 }
 
 const { rememberAssistantReturn } = useAssistantReturn()

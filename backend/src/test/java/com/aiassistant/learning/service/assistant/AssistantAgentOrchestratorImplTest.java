@@ -994,6 +994,63 @@ class AssistantAgentOrchestratorImplTest {
     }
 
     /**
+     * 验证首轮 rag.retrieve 返回空结果时，会触发有界的第 2 轮 study_resource.recommend 补调并推送步骤事件。
+     */
+    @Test
+    void shouldRunBoundedRoundTwoFollowUpWhenRagReturnsEmpty() {
+        MaterialSearchAssistantTool materialSearchAssistantTool = Mockito.mock(MaterialSearchAssistantTool.class);
+        AssistantTool emptyRagTool = new AssistantTool() {
+            @Override
+            public String name() {
+                return "rag.retrieve";
+            }
+
+            @Override
+            public boolean supports(ToolContext context) {
+                return true;
+            }
+
+            @Override
+            public ToolExecutionResult execute(ToolContext context) {
+                LocalDateTime now = LocalDateTime.now();
+                return new ToolExecutionResult(
+                        "rag.retrieve",
+                        "SUCCESS",
+                        "{}",
+                        "{\"evidenceLevel\":\"NONE\",\"citations\":[]}",
+                        "未检索到相关资料依据。",
+                        null,
+                        now,
+                        now
+                );
+            }
+        };
+        AssistantTool recommendTool = fakeSuccessTool("study_resource.recommend", "已找到 2 份推荐教材");
+        AssistantAgentOrchestratorImpl orchestrator = newOrchestrator(
+                new AssistantToolRegistry(List.of(emptyRagTool, recommendTool)),
+                materialSearchAssistantTool
+        );
+
+        AssistantSession session = materialSession(7L);
+        String userMessage = "帮我讲讲傅里叶变换";
+        when(structuredIntentExtractor.extract(userMessage, "gpt-test")).thenReturn(AssistantStructuredIntent.builder()
+                .interactionMode("STUDY_QA")
+                .build());
+
+        List<AssistantAgentOrchestrator.ToolStepEvent> steps = new ArrayList<>();
+        AssistantAgentOrchestrator.AssistantPreparedResult preparedResult =
+                orchestrator.prepare(1L, session, userMessage, "gpt-test", List.of(), steps::add);
+
+        assertEquals(2, preparedResult.toolExecutions().size());
+        assertEquals("rag.retrieve", preparedResult.toolExecutions().get(0).toolName());
+        assertEquals("study_resource.recommend", preparedResult.toolExecutions().get(1).toolName());
+        assertTrue(preparedResult.reasoningJson().contains("\"toolRounds\":2"));
+        assertTrue(steps.stream().anyMatch(s -> "plan".equals(s.toolName()) && "SUCCESS".equals(s.status())));
+        assertTrue(steps.stream().anyMatch(s -> "rag.retrieve".equals(s.toolName()) && "EMPTY".equals(s.status()) && s.round() == 1));
+        assertTrue(steps.stream().anyMatch(s -> "study_resource.recommend".equals(s.toolName()) && "SUCCESS".equals(s.status()) && s.round() == 2));
+    }
+
+    /**
      * 构造测试用资料列表项。
      */
     private MaterialPageVO material(Long id, String title) {

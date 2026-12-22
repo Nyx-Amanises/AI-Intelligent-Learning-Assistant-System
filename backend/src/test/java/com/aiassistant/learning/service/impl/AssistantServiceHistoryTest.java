@@ -75,6 +75,7 @@ class AssistantServiceHistoryTest {
             return 1;
         }).when(messages).insert(any(AssistantMessage.class));
         when(tools.selectList(any())).thenReturn(List.of());
+        when(orchestrator.prepare(anyLong(), any(), anyString(), any(), anyList(), any())).thenCallRealMethod();
     }
 
     @Test

@@ -8,6 +8,7 @@ import {
   type AssistantStreamEvent,
   type AssistantStreamTracePayload,
   type AssistantToolCall,
+  type AssistantToolStep,
   streamAssistantMessageApi
 } from '@/api/modules/assistant'
 import { useAssistantLauncherPrefs } from '@/composables/useAssistantLauncherPrefs'
@@ -69,6 +70,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   /** 供读屏软件播报的整轮结果（避免逐字播报流式内容）。 */
   const liveAnnouncement = ref('')
   let streamAbortController: AbortController | null = null
+  let streamRunSeq = 0
   let activeThinkingQueue: TypewriterQueue | null = null
   let activeContentQueue: TypewriterQueue | null = null
   let thinkingStartedAt = 0
@@ -298,6 +300,48 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     }
   }
 
+  const applyStreamToolStepEvent = (event: Extract<AssistantStreamEvent, { type: 'tool_step' }>) => {
+    const currentPendingTurn = pendingTurn.value
+    if (!currentPendingTurn || !event.stepId) {
+      return
+    }
+    const nextStep: AssistantToolStep = {
+      stepId: event.stepId,
+      toolName: event.toolName,
+      label: event.label,
+      status: event.status,
+      detail: event.detail,
+      round: event.round
+    }
+    updateMessage(currentPendingTurn.assistantMessageId, (message) => {
+      const currentSteps = message.toolSteps ? [...message.toolSteps] : []
+      const existingIndex = currentSteps.findIndex((item) => item.stepId === nextStep.stepId)
+      if (existingIndex >= 0) {
+        currentSteps[existingIndex] = { ...currentSteps[existingIndex], ...nextStep }
+      } else {
+        currentSteps.push(nextStep)
+      }
+      return {
+        ...message,
+        toolSteps: currentSteps
+      }
+    })
+    void nextTick(() => options.requestScroll())
+  }
+
+  const finalizeToolSteps = (steps: AssistantToolStep[] | undefined, fallbackStatus: 'SUCCESS' | 'SKIPPED') => {
+    if (!steps?.length) return undefined
+    return steps.map((step) =>
+      step.status === 'RUNNING'
+        ? {
+            ...step,
+            status: fallbackStatus,
+            detail: fallbackStatus === 'SKIPPED' ? '已中断' : step.detail
+          }
+        : step
+    )
+  }
+
   const appendAssistantDelta = (delta: string) => {
     const currentPendingTurn = pendingTurn.value
     if (!currentPendingTurn || !delta) {
@@ -367,30 +411,34 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     void nextTick(() => options.requestScroll())
   }
 
-  const applyReply = (reply: AssistantChatReply) => {
+  const applyReply = (reply: AssistantChatReply, collectedToolSteps?: AssistantToolStep[]) => {
+    const finalizedSteps = finalizeToolSteps(collectedToolSteps, 'SUCCESS')
+    const assistantMessage = finalizedSteps?.length
+      ? { ...reply.assistantMessage, toolSteps: finalizedSteps }
+      : reply.assistantMessage
     if (!sessionDetail.value || sessionDetail.value.id !== reply.sessionId) {
       sessionDetail.value = {
         id: reply.sessionId,
         title: reply.sessionTitle || '新对话',
-        messages: [reply.userMessage, reply.assistantMessage],
+        messages: [reply.userMessage, assistantMessage],
         recentToolCalls: reply.toolCalls || []
       } as AssistantSessionDetail
     } else {
       sessionDetail.value = {
         ...sessionDetail.value,
         title: reply.sessionTitle || sessionDetail.value.title,
-        messages: mergeUniqueById(sessionDetail.value.messages, [reply.userMessage, reply.assistantMessage]),
+        messages: mergeUniqueById(sessionDetail.value.messages, [reply.userMessage, assistantMessage]),
         recentToolCalls: mergeUniqueById(sessionDetail.value.recentToolCalls, reply.toolCalls || []),
-        lastMessageAt: reply.assistantMessage.createdAt || sessionDetail.value.lastMessageAt
+        lastMessageAt: assistantMessage.createdAt || sessionDetail.value.lastMessageAt
       }
     }
 
     ingestToolCalls(reply.toolCalls || [])
 
-    if (reply.assistantMessage?.id && reply.usedMemories?.length) {
+    if (assistantMessage?.id && reply.usedMemories?.length) {
       memoryMap.value = {
         ...memoryMap.value,
-        [reply.assistantMessage.id]: reply.usedMemories
+        [assistantMessage.id]: reply.usedMemories
       }
     }
     void nextTick(() => options.requestScroll())
@@ -415,6 +463,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     }
     updateMessage(currentPendingTurn.assistantMessageId, (message) => ({
       ...message,
+      toolSteps: finalizeToolSteps(message.toolSteps, 'SKIPPED'),
       localStatus: status
     }))
   }
@@ -441,6 +490,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     let shouldRestoreDraft = true
     let detail = sessionDetail.value
     let controller: AbortController | null = null
+    const runId = ++streamRunSeq
+    const isCurrentRun = () => runId === streamRunSeq
 
     try {
       if (!detail?.id) {
@@ -449,6 +500,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
       if (!detail?.id) {
         throw new Error('创建会话失败')
+      }
+      if (!isCurrentRun()) {
+        return
       }
 
       sendingMessage.value = true
@@ -487,11 +541,15 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       stopTypewriterQueues()
       activeThinkingQueue = createTypewriterQueue({
         frameIntervalMs: 18,
-        onEmit: (chunk) => appendThinkingDelta(chunk)
+        onEmit: (chunk) => {
+          if (isCurrentRun()) appendThinkingDelta(chunk)
+        }
       })
       activeContentQueue = createTypewriterQueue({
         frameIntervalMs: 20,
-        onEmit: (chunk) => appendAssistantDelta(chunk)
+        onEmit: (chunk) => {
+          if (isCurrentRun()) appendAssistantDelta(chunk)
+        }
       })
 
       await streamAssistantMessageApi({
@@ -507,9 +565,13 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         },
         signal: controller.signal,
         onEvent: (event) => {
+          if (!isCurrentRun()) return
           switch (event.type) {
             case 'session':
               applyStreamSessionEvent(event)
+              break
+            case 'tool_step':
+              applyStreamToolStepEvent(event)
               break
             case 'trace':
               applyStreamTraceEvent(event)
@@ -541,6 +603,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         }
       })
 
+      if (!isCurrentRun()) {
+        return
+      }
       if (streamErrorMessage) {
         pendingTurn.value = null
         await options.loadSessionPage(false)
@@ -554,9 +619,15 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       if (activeThinkingQueue) {
         await activeThinkingQueue.drain()
       }
+      if (!isCurrentRun()) {
+        return
+      }
       finishThinkingClock()
       if (activeContentQueue) {
         await activeContentQueue.drain()
+      }
+      if (!isCurrentRun()) {
+        return
       }
       stopTypewriterQueues()
 
@@ -565,6 +636,10 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       }
 
       const completedPendingTurn = pendingTurn.value
+      const collectedToolSteps = completedPendingTurn
+        ? sessionDetail.value?.messages.find((message) => message.id === completedPendingTurn.assistantMessageId)
+            ?.toolSteps
+        : undefined
       clearPendingPreviewArtifacts(completedPendingTurn)
       removeMessagesById(
         [completedPendingTurn?.optimisticUserId, completedPendingTurn?.assistantMessageId].filter(
@@ -572,15 +647,21 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         )
       )
       pendingTurn.value = null
-      applyReply(finalReply)
+      applyReply(finalReply, collectedToolSteps)
       liveAnnouncement.value = `${ASSISTANT_NAME}已回复完成`
       sessionPage.current = 1
       await options.loadSessionPage(false)
+      if (!isCurrentRun()) {
+        return
+      }
       if (sessionDetail.value?.messages.some((message) => message.id < 0)) {
         // 之前被停止的回复只存在于本地，这里用服务端记录把它们换成正式消息。
         await options.loadSessionDetail(sessionDetail.value.id)
       }
     } catch (error) {
+      if (!isCurrentRun()) {
+        return
+      }
       stopTypewriterQueues()
       const errorName = error instanceof Error ? error.name : ''
       if (errorName === 'AbortError' || errorName === 'TimeoutError') {
@@ -614,15 +695,51 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
       ElMessage.error(getErrorMessage(error, '发送消息失败'))
     } finally {
-      pendingTurn.value = null
-      if (streamAbortController === controller) {
-        streamAbortController = null
+      if (isCurrentRun()) {
+        pendingTurn.value = null
+        if (streamAbortController === controller) {
+          streamAbortController = null
+        }
+        sendingMessage.value = false
       }
-      sendingMessage.value = false
     }
   }
 
+  /**
+   * 流式生成中实时插话（Steer）：立即中止旧流、保留已输出内容，并用新要求发起新一轮回复。
+   */
+  const steerMessage = async (overrideText?: string) => {
+    if (hasPendingAttachments.value) {
+      ElMessage.warning('附件正在上传解析中，请稍候片刻再发送')
+      return
+    }
+    const nextText = (overrideText ?? draftMessage.value).trim()
+    if (!nextText && !readyAttachments.value.length) {
+      return
+    }
+    if (!sendingMessage.value) {
+      if (overrideText !== undefined) {
+        draftMessage.value = nextText
+      }
+      await sendMessage()
+      return
+    }
+
+    // 递增 runSeq，确保旧流异步进入 catch/finally 时不会覆盖新流状态。
+    streamRunSeq++
+    stopTypewriterQueues()
+    const prevController = streamAbortController
+    streamAbortController = null
+    finishInterruptedTurn('stopped')
+    sendingMessage.value = false
+    prevController?.abort()
+
+    draftMessage.value = nextText
+    await sendMessage()
+  }
+
   onBeforeUnmount(() => {
+    streamRunSeq++
     stopTypewriterQueues()
     streamAbortController?.abort()
     pendingTurn.value = null
@@ -651,6 +768,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     ingestToolCalls,
     resetStreamState,
     sendMessage,
+    steerMessage,
     stopStreaming,
     abortStreamingIfNeeded
   }

@@ -23,6 +23,17 @@ export interface AssistantMessageSendPayload {
   webSearch?: boolean
 }
 
+export type AssistantToolStepStatus = 'RUNNING' | 'SUCCESS' | 'EMPTY' | 'FAILED' | 'WAITING' | 'SKIPPED'
+
+export interface AssistantToolStep {
+  stepId: string
+  toolName: string
+  label: string
+  status: AssistantToolStepStatus
+  detail?: string
+  round?: number
+}
+
 export interface AssistantMessage {
   id: number
   role: string
@@ -41,6 +52,8 @@ export interface AssistantMessage {
   thinkingText?: string
   thinkingDurationMs?: number
   isThinking?: boolean
+  /** 仅前端使用：多步规划与工具执行轨迹。 */
+  toolSteps?: AssistantToolStep[]
   /** 仅前端使用：被用户停止或等待超时的本地回复状态。 */
   localStatus?: 'stopped' | 'timeout'
 }
@@ -193,6 +206,9 @@ export type AssistantStreamEvent =
   | ({
       type: 'trace'
     } & AssistantStreamTracePayload)
+  | ({
+      type: 'tool_step'
+    } & AssistantToolStep)
   | {
       type: 'reasoning_delta'
       delta: string

@@ -19,6 +19,7 @@ import com.aiassistant.learning.service.assistant.AssistantConversationHistory;
 import com.aiassistant.learning.service.assistant.AssistantContextBinder;
 import com.aiassistant.learning.service.assistant.AssistantActionService;
 import com.aiassistant.learning.service.assistant.AssistantTool;
+import com.aiassistant.learning.service.assistant.AssistantToolExecutionSupport;
 import com.aiassistant.learning.service.assistant.AssistantWebSearchService;
 import com.aiassistant.learning.vo.assistant.AssistantChatReplyVO;
 import com.aiassistant.learning.vo.assistant.AssistantMessageVO;
@@ -387,12 +388,14 @@ public class AssistantServiceImpl implements AssistantService {
         AssistantSession session = getOwnedSessionForUpdate(userId, sessionId);
         AssistantMessage userMessage = persistUserMessage(userId, session, request);
         List<AiChatService.ChatMessage> history = conversationHistory.loadBefore(userId, sessionId, userMessage.getId());
+        List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps = new ArrayList<>();
         AssistantAgentOrchestrator.AssistantPreparedResult preparedResult = assistantAgentOrchestrator.prepare(
                 userId,
                 session,
                 request.getContentText().trim(),
                 request.getModelName(),
-                history
+                history,
+                preparedSteps::add
         );
 
         // 准备阶段在会话锁内保存状态；流式回包晚到时不再覆盖新请求或确认结果。
@@ -407,7 +410,8 @@ public class AssistantServiceImpl implements AssistantService {
                     session,
                     userMessage,
                     request,
-                    preparedResult
+                    preparedResult,
+                    preparedSteps
             ));
         } catch (TaskRejectedException exception) {
             // 线程池已满：立即告知前端，而不是让请求无限排队。
@@ -466,7 +470,8 @@ public class AssistantServiceImpl implements AssistantService {
             AssistantSession session,
             AssistantMessage userMessage,
             AssistantMessageSendRequest request,
-            AssistantAgentOrchestrator.AssistantPreparedResult preparedResult
+            AssistantAgentOrchestrator.AssistantPreparedResult preparedResult,
+            List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps
     ) {
         UserContext.setCurrentUserId(userId);
         StringBuilder assistantReplyBuilder = new StringBuilder();
@@ -477,8 +482,11 @@ public class AssistantServiceImpl implements AssistantService {
         long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
         AssistantAgentOrchestrator.AssistantPreparedResult effectivePrepared = preparedResult;
+        java.util.function.Consumer<AssistantAgentOrchestrator.ToolStepEvent> liveStepEmitter =
+                step -> sendStreamEvent(emitter, buildToolStepEventPayload(step));
         try {
             sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
+            emitPreparedToolSteps(emitter, preparedSteps);
 
             boolean tryNativeWebSearch = Boolean.TRUE.equals(request.getWebSearch())
                     && preparedResult.useModel()
@@ -487,6 +495,9 @@ public class AssistantServiceImpl implements AssistantService {
 
             if (tryNativeWebSearch) {
                 sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
+                liveStepEmitter.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                        "web-search", "web.search", AssistantAgentOrchestrator.toolDisplayLabel("web.search"),
+                        "RUNNING", "正在联网检索相关来源…", 2));
                 try {
                     AiChatService.NativeWebSearchTrace nativeTrace = aiChatService.streamChatWithOptions(
                             effectivePrepared.systemPrompt(),
@@ -514,12 +525,35 @@ public class AssistantServiceImpl implements AssistantService {
                                     liveTrace -> {
                                         var updated = enrichPreparedWithNativeWebSearch(preparedResult, liveTrace);
                                         sendStreamEvent(emitter, buildTraceEventPayload(updated));
+                                        liveStepEmitter.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                                                "web-search", "web.search",
+                                                AssistantAgentOrchestrator.toolDisplayLabel("web.search"),
+                                                liveTrace.items().isEmpty() ? "RUNNING" : "SUCCESS",
+                                                liveTrace.items().isEmpty()
+                                                        ? "正在核对搜索结果…"
+                                                        : "已命中 " + liveTrace.items().size() + " 条网页来源",
+                                                2));
                                     }
                             )
                     );
                     if (nativeTrace != null) {
                         effectivePrepared = enrichPreparedWithNativeWebSearch(preparedResult, nativeTrace);
                         sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
+                        liveStepEmitter.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                                "web-search", "web.search",
+                                AssistantAgentOrchestrator.toolDisplayLabel("web.search"),
+                                nativeTrace.items().isEmpty() ? "EMPTY" : "SUCCESS",
+                                nativeTrace.items().isEmpty()
+                                        ? "未找到直接相关网页"
+                                        : "已命中 " + nativeTrace.items().size() + " 条网页来源"
+                                                + (nativeTrace.pagesRead() > 0
+                                                        ? "，已阅读 " + nativeTrace.pagesRead() + " 个页面" : ""),
+                                2));
+                    } else {
+                        liveStepEmitter.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                                "web-search", "web.search",
+                                AssistantAgentOrchestrator.toolDisplayLabel("web.search"),
+                                "EMPTY", "本轮无需外部网页检索", 2));
                     }
                     handledByNativeWebSearch = true;
                 } catch (AiChatService.NativeWebSearchUnsupportedException unsupported) {
@@ -528,7 +562,7 @@ public class AssistantServiceImpl implements AssistantService {
             }
 
             if (!handledByNativeWebSearch) {
-                effectivePrepared = prepareWebSearch(preparedResult, request);
+                effectivePrepared = prepareWebSearch(preparedResult, request, liveStepEmitter);
 
                 sendStreamEvent(emitter, buildTraceEventPayload(effectivePrepared));
 
@@ -828,15 +862,39 @@ public class AssistantServiceImpl implements AssistantService {
 
     private AssistantAgentOrchestrator.AssistantPreparedResult prepareWebSearch(
             AssistantAgentOrchestrator.AssistantPreparedResult prepared, AssistantMessageSendRequest request) {
+        return prepareWebSearch(prepared, request, null);
+    }
+
+    private AssistantAgentOrchestrator.AssistantPreparedResult prepareWebSearch(
+            AssistantAgentOrchestrator.AssistantPreparedResult prepared,
+            AssistantMessageSendRequest request,
+            java.util.function.Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener) {
         if (!Boolean.TRUE.equals(request.getWebSearch()) || webSearchService == null) return prepared;
         // 当前增强提示不参与检索词改写；只使用历史和用户原始问题。
         var history = prepared.messages().subList(0, Math.max(0, prepared.messages().size() - 1));
         String question = request.getContentText().trim();
         String query = webSearchService.planQuery(question, history, prepared.modelName());
-        // 保留原始问题用于核对结果主题，不能只按模型改写后的日期或泛化关键词判断搜索成功。
-        return StringUtils.hasText(query)
-                ? enrichPreparedWithWebSearch(prepared, webSearchService.search(query, question, prepared.modelName()))
-                : prepared;
+        if (!StringUtils.hasText(query)) return prepared;
+        String previewQuery = query.length() <= 36 ? query : query.substring(0, 36) + "…";
+        AssistantToolExecutionSupport.emitStep(stepListener, "web-search", "web.search", "RUNNING",
+                "正在检索：" + previewQuery, 2);
+        try {
+            // 保留原始问题用于核对结果主题，不能只按模型改写后的日期或泛化关键词判断搜索成功。
+            AssistantWebSearchService.WebSearchOutcome outcome = webSearchService.search(query, question, prepared.modelName());
+            if (outcome != null && outcome.toolExecution() != null) {
+                AssistantToolExecutionSupport.emitStep(stepListener, "web-search", "web.search",
+                        AssistantToolExecutionSupport.resolveStepStatus(outcome.toolExecution()),
+                        AssistantToolExecutionSupport.summarizeStepDetail(outcome.toolExecution()), 2);
+            } else {
+                AssistantToolExecutionSupport.emitStep(stepListener, "web-search", "web.search",
+                        "EMPTY", "未找到直接相关网页", 2);
+            }
+            return enrichPreparedWithWebSearch(prepared, outcome);
+        } catch (RuntimeException exception) {
+            AssistantToolExecutionSupport.emitStep(stepListener, "web-search", "web.search",
+                    "FAILED", "联网检索暂时不可用", 2);
+            throw exception;
+        }
     }
 
     private String mergeThinkingIntoReasoningJson(String baseReasoningJson, String thinkingText, Long durationMs) {
@@ -960,6 +1018,38 @@ public class AssistantServiceImpl implements AssistantService {
         payload.put("toolPlanJson", preparedResult.toolPlanJson());
         payload.put("toolCalls", preparedResult.toolExecutions().stream().map(this::toPreviewToolCallVO).toList());
         payload.put("usedMemories", toRelevantMemoryVOList(preparedResult.usedMemories()));
+        return payload;
+    }
+
+    /** 将准备阶段采集到的步骤按 stepId 合并为最终状态并保序推送，避免瞬时闪烁。 */
+    private void emitPreparedToolSteps(
+            SseEmitter emitter,
+            List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps
+    ) {
+        if (preparedSteps == null || preparedSteps.isEmpty()) {
+            return;
+        }
+        Map<String, AssistantAgentOrchestrator.ToolStepEvent> collapsed = new LinkedHashMap<>();
+        for (AssistantAgentOrchestrator.ToolStepEvent step : preparedSteps) {
+            if (step == null || !StringUtils.hasText(step.stepId())) {
+                continue;
+            }
+            collapsed.put(step.stepId(), step);
+        }
+        for (AssistantAgentOrchestrator.ToolStepEvent step : collapsed.values()) {
+            sendStreamEvent(emitter, buildToolStepEventPayload(step));
+        }
+    }
+
+    private Map<String, Object> buildToolStepEventPayload(AssistantAgentOrchestrator.ToolStepEvent step) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", "tool_step");
+        payload.put("stepId", step.stepId());
+        payload.put("toolName", step.toolName());
+        payload.put("label", step.label());
+        payload.put("status", step.status());
+        payload.put("detail", step.detail() == null ? "" : step.detail());
+        payload.put("round", step.round());
         return payload;
     }
 

@@ -1,6 +1,8 @@
 package com.aiassistant.learning.service.assistant;
 
 import com.aiassistant.learning.entity.AssistantSession;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +28,7 @@ public class AssistantToolExecutionSupport {
     private static final List<String> TASK_STATUS_KEYWORDS = List.of("任务", "进度", "执行到哪", "状态");
     /** 用户询问题集详情时的关键词。 */
     private static final List<String> QUESTION_SET_KEYWORDS = List.of("题集", "这套题", "题目分布", "题型");
+    private static final ObjectMapper STEP_MAPPER = new ObjectMapper();
 
     private final AssistantToolRegistry toolRegistry;
     private final AssistantModelPolicy modelPolicy;
@@ -144,6 +147,22 @@ public class AssistantToolExecutionSupport {
             AssistantStructuredIntent structuredIntent,
             List<PlannedTool> plan
     ) {
+        return executeTools(userId, session, userMessage, modelName, structuredIntent, plan, null, 1);
+    }
+
+    /**
+     * 执行规则生成的工具计划，并向外实时推送步骤事件。
+     */
+    public List<AssistantTool.ToolExecutionResult> executeTools(
+            Long userId,
+            AssistantSession session,
+            String userMessage,
+            String modelName,
+            AssistantStructuredIntent structuredIntent,
+            List<PlannedTool> plan,
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener,
+            int round
+    ) {
         List<AssistantTool.ToolExecutionResult> executions = new ArrayList<>();
         AssistantTool.ToolContext toolContext = new AssistantTool.ToolContext(
                 userId,
@@ -152,12 +171,15 @@ public class AssistantToolExecutionSupport {
                 modelName,
                 structuredIntent
         );
+        int index = 0;
         for (PlannedTool plannedTool : plan) {
             AssistantTool tool = toolRegistry.findTool(plannedTool.toolName());
             if (tool == null || !tool.supports(toolContext)) {
                 continue;
             }
-            executions.add(tool.execute(toolContext));
+            index++;
+            String stepId = "r" + round + "-" + plannedTool.toolName() + "-" + index;
+            executions.add(executeResolvedTool(tool, plannedTool.toolName(), toolContext, stepListener, round, stepId));
         }
         return executions;
     }
@@ -174,11 +196,30 @@ public class AssistantToolExecutionSupport {
             AssistantToolPlan toolPlan,
             AssistantInteractionMode interactionMode
     ) {
+        return executePlannerToolPlan(userId, session, userMessage, modelName, structuredIntent, toolPlan,
+                interactionMode, null, 1);
+    }
+
+    /**
+     * 执行大模型规划器返回的工具计划，并向外实时推送步骤事件。
+     */
+    public AssistantWorkflowResolution executePlannerToolPlan(
+            Long userId,
+            AssistantSession session,
+            String userMessage,
+            String modelName,
+            AssistantStructuredIntent structuredIntent,
+            AssistantToolPlan toolPlan,
+            AssistantInteractionMode interactionMode,
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener,
+            int round
+    ) {
         if (toolPlan == null || toolPlan.getToolCalls() == null || toolPlan.getToolCalls().isEmpty()) {
             return AssistantWorkflowResolution.notHandled();
         }
         List<AssistantTool.ToolExecutionResult> executions = new ArrayList<>();
         List<Map<String, Object>> planSnapshot = new ArrayList<>();
+        int index = 0;
         for (AssistantToolPlan.ToolCall toolCall : toolPlan.getToolCalls()) {
             if (toolCall == null || !StringUtils.hasText(toolCall.getToolName())) {
                 continue;
@@ -188,13 +229,18 @@ public class AssistantToolExecutionSupport {
             }
             AssistantStructuredIntent toolIntent = cloneIntentWithToolCall(structuredIntent, toolCall);
             String toolMessage = resolveToolMessage(userMessage, toolCall);
+            index++;
+            String stepId = "r" + round + "-" + toolCall.getToolName() + "-" + index;
             AssistantTool.ToolExecutionResult execution = executeToolByName(
                     toolCall.getToolName(),
                     userId,
                     session,
                     toolMessage,
                     modelName,
-                    toolIntent
+                    toolIntent,
+                    stepListener,
+                    round,
+                    stepId
             );
             if (execution == null) {
                 continue;
@@ -220,8 +266,15 @@ public class AssistantToolExecutionSupport {
     /** 练习工具由专用路由确定，避免被资料工作流或模型直接回复提前截断。 */
     public AssistantWorkflowResolution executePracticeQuery(Long userId, AssistantSession session, String userMessage,
             String modelName, AssistantStructuredIntent intent, AssistantInteractionMode mode) {
+        return executePracticeQuery(userId, session, userMessage, modelName, intent, mode, null);
+    }
+
+    public AssistantWorkflowResolution executePracticeQuery(Long userId, AssistantSession session, String userMessage,
+            String modelName, AssistantStructuredIntent intent, AssistantInteractionMode mode,
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener) {
         String toolName = mode == AssistantInteractionMode.PRACTICE_BROWSE ? "practice.list" : "practice.detail";
-        AssistantTool.ToolExecutionResult result = executeToolByName(toolName, userId, session, userMessage, modelName, intent);
+        AssistantTool.ToolExecutionResult result = executeToolByName(toolName, userId, session, userMessage, modelName,
+                intent, stepListener, 1, "r1-" + toolName + "-1");
         if (result == null) return new AssistantWorkflowResolution(true, false, List.of(), "练习查询工具暂时不可用，请稍后重试。", List.of());
         boolean success = "SUCCESS".equalsIgnoreCase(result.status());
         return new AssistantWorkflowResolution(true, success && modelPolicy.shouldUseAiModel(), List.of(result),
@@ -239,6 +292,23 @@ public class AssistantToolExecutionSupport {
             String modelName,
             AssistantStructuredIntent structuredIntent
     ) {
+        return executeToolByName(toolName, userId, session, userMessage, modelName, structuredIntent, null, 1, null);
+    }
+
+    /**
+     * 按名称执行单个工具并向外发送开始/完成步骤事件。
+     */
+    public AssistantTool.ToolExecutionResult executeToolByName(
+            String toolName,
+            Long userId,
+            AssistantSession session,
+            String userMessage,
+            String modelName,
+            AssistantStructuredIntent structuredIntent,
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener,
+            int round,
+            String stepId
+    ) {
         AssistantTool tool = toolRegistry.findTool(toolName);
         if (tool == null) {
             return null;
@@ -253,7 +323,149 @@ public class AssistantToolExecutionSupport {
         if (!tool.supports(toolContext)) {
             return null;
         }
-        return tool.execute(toolContext);
+        String effectiveStepId = StringUtils.hasText(stepId) ? stepId : ("r" + round + "-" + toolName);
+        return executeResolvedTool(tool, toolName, toolContext, stepListener, round, effectiveStepId);
+    }
+
+    private AssistantTool.ToolExecutionResult executeResolvedTool(
+            AssistantTool tool,
+            String toolName,
+            AssistantTool.ToolContext toolContext,
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener,
+            int round,
+            String stepId
+    ) {
+        emitStep(stepListener, stepId, toolName, "RUNNING", "正在执行…", round);
+        AssistantTool.ToolExecutionResult result = tool.execute(toolContext);
+        emitStep(stepListener, stepId, toolName, resolveStepStatus(result), summarizeStepDetail(result), round);
+        return result;
+    }
+
+    /** 将已经执行完毕的工作流工具结果补发为步骤事件。 */
+    public static void emitCompletedSteps(
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener,
+            List<AssistantTool.ToolExecutionResult> executions,
+            int round
+    ) {
+        if (stepListener == null || executions == null || executions.isEmpty()) {
+            return;
+        }
+        int index = 0;
+        for (AssistantTool.ToolExecutionResult execution : executions) {
+            if (execution == null || !StringUtils.hasText(execution.toolName())) {
+                continue;
+            }
+            index++;
+            String stepId = "r" + round + "-" + execution.toolName() + "-" + index;
+            emitStep(stepListener, stepId, execution.toolName(), resolveStepStatus(execution),
+                    summarizeStepDetail(execution), round);
+        }
+    }
+
+    public static void emitStep(
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener,
+            String stepId,
+            String toolName,
+            String status,
+            String detail,
+            int round
+    ) {
+        if (stepListener == null) {
+            return;
+        }
+        stepListener.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                stepId,
+                toolName,
+                AssistantAgentOrchestrator.toolDisplayLabel(toolName),
+                status,
+                detail == null ? "" : detail,
+                round
+        ));
+    }
+
+    public static String resolveStepStatus(AssistantTool.ToolExecutionResult result) {
+        if (result == null) {
+            return "FAILED";
+        }
+        String raw = result.status() == null ? "SUCCESS" : result.status().trim().toUpperCase();
+        if ("FAILED".equals(raw) || "ERROR".equals(raw)) {
+            return "FAILED";
+        }
+        if ("SKIPPED".equals(raw)) {
+            return "SKIPPED";
+        }
+        if ("WAITING".equals(raw)) {
+            return isEmptyToolResult(result) ? "EMPTY" : "WAITING";
+        }
+        return isEmptyToolResult(result) ? "EMPTY" : "SUCCESS";
+    }
+
+    /** 判断检索/列表类工具结果是否为空，用于驱动第二轮缺口补调和前端状态标识。 */
+    public static boolean isEmptyToolResult(AssistantTool.ToolExecutionResult result) {
+        if (result == null) {
+            return true;
+        }
+        String toolName = result.toolName() == null ? "" : result.toolName();
+        String json = result.toolResultJson();
+        if (StringUtils.hasText(json)) {
+            try {
+                JsonNode node = STEP_MAPPER.readTree(json);
+                if (node != null && node.isObject()) {
+                    if ("rag.retrieve".equals(toolName)) {
+                        if ("NONE".equalsIgnoreCase(node.path("evidenceLevel").asText(""))) {
+                            return true;
+                        }
+                        if (node.has("citations") && node.path("citations").isArray()) {
+                            return node.path("citations").isEmpty();
+                        }
+                    }
+                    if ("study_resource.recommend".equals(toolName)
+                            && node.has("resources") && node.path("resources").isArray()) {
+                        return node.path("resources").isEmpty();
+                    }
+                    if (("material.list".equals(toolName) || "task.list".equals(toolName)
+                            || "question_set.list".equals(toolName))) {
+                        if (node.has("total") && node.path("total").canConvertToLong()) {
+                            return node.path("total").asLong() == 0L;
+                        }
+                        if (node.has("records") && node.path("records").isArray()) {
+                            return node.path("records").isEmpty();
+                        }
+                    }
+                    if ("material.search".equals(toolName)
+                            && node.has("candidates") && node.path("candidates").isArray()) {
+                        return node.path("candidates").isEmpty();
+                    }
+                    if (node.has("count") && node.path("count").canConvertToLong()
+                            && node.path("count").asLong() == 0L) {
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {
+                // 非法 JSON 时继续回退到摘要文本判断
+            }
+        }
+        String summary = result.summaryText() == null ? "" : result.summaryText();
+        return summary.contains("暂时没找到")
+                || summary.contains("未找到")
+                || summary.contains("没有找到")
+                || summary.contains("0 条")
+                || summary.contains("0 份")
+                || summary.contains("未检索到");
+    }
+
+    public static String summarizeStepDetail(AssistantTool.ToolExecutionResult result) {
+        if (result == null) {
+            return "执行失败";
+        }
+        String raw = "FAILED".equalsIgnoreCase(result.status()) || "ERROR".equalsIgnoreCase(result.status())
+                ? (StringUtils.hasText(result.errorMessage()) ? result.errorMessage() : result.summaryText())
+                : result.summaryText();
+        if (!StringUtils.hasText(raw)) {
+            return "EMPTY".equals(resolveStepStatus(result)) ? "未命中相关内容" : "已完成";
+        }
+        String collapsed = raw.replaceAll("\\s+", " ").trim();
+        return collapsed.length() <= 96 ? collapsed : collapsed.substring(0, 96) + "…";
     }
 
     /**

@@ -5,9 +5,13 @@ import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiChatService.ChatMessage;
 import com.aiassistant.learning.service.AssistantMemoryService;
 import com.aiassistant.learning.service.AssistantMemoryService.MemorySnippet;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -78,13 +82,20 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
      */
     @Override
     public AssistantPreparedResult prepare(Long userId, AssistantSession session, String userMessage, String modelName) {
-        return prepare(userId, session, userMessage, modelName, List.of());
+        return prepare(userId, session, userMessage, modelName, List.of(), null);
     }
 
     @Override
     public AssistantPreparedResult prepare(Long userId, AssistantSession session, String userMessage, String modelName,
                                            List<ChatMessage> history) {
+        return prepare(userId, session, userMessage, modelName, history, null);
+    }
+
+    @Override
+    public AssistantPreparedResult prepare(Long userId, AssistantSession session, String userMessage, String modelName,
+                                           List<ChatMessage> history, Consumer<ToolStepEvent> stepListener) {
         List<ChatMessage> historySnapshot = List.copyOf(history == null ? List.of() : history);
+        AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "RUNNING", "正在分析问题与规划步骤…", 0);
         List<MemorySnippet> memories = assistantMemoryService.findRelevantMemories(
                 userId, session == null ? null : session.getId(), userMessage, 3);
         AssistantToolPlan toolPlan = historySnapshot.isEmpty()
@@ -104,6 +115,8 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
                     ? pendingDecisionPlanner.decide(session, pendingPayload, userMessage, structuredIntent, toolPlan, modelName)
                     : pendingDecisionPlanner.decide(session, pendingPayload, userMessage, structuredIntent, toolPlan, modelName, historySnapshot);
         AssistantInteractionMode interactionMode = modeResolver.resolve(session, userMessage, structuredIntent, toolPlan, pendingDecision);
+        AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "SUCCESS",
+                "已识别为：" + interactionModeLabel(interactionMode), 0);
         List<MemoryUsage> usedMemories = memories.stream()
                 .map(memory -> new MemoryUsage(
                         memory.id(),
@@ -119,10 +132,13 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
                 || interactionMode == AssistantInteractionMode.PRACTICE_BROWSE;
         if (practiceRequest) sessionState.clearPendingAction(session);
         AssistantWorkflowResolution workflowResolution = practiceRequest
-                ? toolExecution.executePracticeQuery(userId, session, userMessage, modelName, structuredIntent, interactionMode)
+                ? toolExecution.executePracticeQuery(userId, session, userMessage, modelName, structuredIntent,
+                        interactionMode, stepListener)
                 : pendingActionHandler.resolve(userId, session, userMessage, structuredIntent, interactionMode, pendingDecision);
+        boolean workflowStepsEmitted = practiceRequest;
         // 2. 按交互模式进入对应工作流。
         if (!workflowResolution.handled()) {
+            workflowStepsEmitted = false;
             workflowResolution = switch (interactionMode) {
                 case TASK_CREATE -> taskWorkflowExecutor.handleTaskCreation(userId, session, userMessage, modelName, structuredIntent);
                 case STUDY_QA -> studyQaWorkflowHandler.handleStudyQa(userId, session, userMessage, modelName, structuredIntent);
@@ -136,26 +152,29 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
             workflowResolution = resolvePlannerDirectAction(toolPlan);
         }
         if (workflowResolution.handled()) {
-            return buildPreparedResult(session, userMessage, memories, usedMemories, workflowResolution, toolPlan,
-                    workflowResolution.planSnapshot(), interactionMode, modelName, historySnapshot);
+            if (!workflowStepsEmitted) {
+                AssistantToolExecutionSupport.emitCompletedSteps(stepListener, workflowResolution.executions(), 1);
+            }
+            return finalizeWithFollowUp(userId, session, userMessage, modelName, structuredIntent, memories, usedMemories,
+                    workflowResolution, toolPlan, interactionMode, historySnapshot, stepListener);
         }
 
         // 4. 规划器给出的工具调用列表。
         AssistantWorkflowResolution plannerToolResolution = toolExecution.executePlannerToolPlan(
-                userId, session, userMessage, modelName, structuredIntent, toolPlan, interactionMode);
+                userId, session, userMessage, modelName, structuredIntent, toolPlan, interactionMode, stepListener, 1);
         if (plannerToolResolution.handled()) {
-            return buildPreparedResult(session, userMessage, memories, usedMemories, plannerToolResolution, toolPlan,
-                    plannerToolResolution.planSnapshot(), interactionMode, modelName, historySnapshot);
+            return finalizeWithFollowUp(userId, session, userMessage, modelName, structuredIntent, memories, usedMemories,
+                    plannerToolResolution, toolPlan, interactionMode, historySnapshot, stepListener);
         }
 
         // 5. 规则兜底：按交互模式挑选工具执行。
         List<AssistantToolExecutionSupport.PlannedTool> plan = toolExecution.planTools(session, userMessage, interactionMode);
         List<AssistantTool.ToolExecutionResult> executions = toolExecution.executeTools(
-                userId, session, userMessage, modelName, structuredIntent, plan);
+                userId, session, userMessage, modelName, structuredIntent, plan, stepListener, 1);
         AssistantWorkflowResolution ruleResolution = new AssistantWorkflowResolution(
                 true, modelPolicy.shouldUseAiModelForMode(interactionMode), executions, null, plan);
-        return buildPreparedResult(session, userMessage, memories, usedMemories, ruleResolution, toolPlan,
-                plan, interactionMode, modelName, historySnapshot);
+        return finalizeWithFollowUp(userId, session, userMessage, modelName, structuredIntent, memories, usedMemories,
+                ruleResolution, toolPlan, interactionMode, historySnapshot, stepListener);
     }
 
     /**
@@ -203,6 +222,128 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
     }
 
     /**
+     * 首轮工具完成后进行有界的第 2 轮缺口补调（最多 1 次补充检索），避免无限循环。
+     */
+    private AssistantPreparedResult finalizeWithFollowUp(
+            Long userId,
+            AssistantSession session,
+            String userMessage,
+            String modelName,
+            AssistantStructuredIntent structuredIntent,
+            List<MemorySnippet> memories,
+            List<MemoryUsage> usedMemories,
+            AssistantWorkflowResolution resolution,
+            AssistantToolPlan toolPlan,
+            AssistantInteractionMode interactionMode,
+            List<ChatMessage> history,
+            Consumer<ToolStepEvent> stepListener
+    ) {
+        List<AssistantTool.ToolExecutionResult> initialExecutions = resolution.executions() == null
+                ? List.of() : resolution.executions();
+        List<AssistantTool.ToolExecutionResult> mergedExecutions = new ArrayList<>(initialExecutions);
+        Object executionPlan = resolution.planSnapshot();
+        int toolRounds = initialExecutions.isEmpty() ? 0 : 1;
+
+        if (resolution.useModel() && !initialExecutions.isEmpty()) {
+            String followUpToolName = chooseFollowUpTool(userMessage, initialExecutions);
+            if (followUpToolName != null) {
+                AssistantTool.ToolExecutionResult followUpResult = toolExecution.executeToolByName(
+                        followUpToolName,
+                        userId,
+                        session,
+                        userMessage,
+                        modelName,
+                        structuredIntent,
+                        stepListener,
+                        2,
+                        "r2-" + followUpToolName + "-1"
+                );
+                if (followUpResult != null) {
+                    mergedExecutions.add(followUpResult);
+                    toolRounds = 2;
+                    executionPlan = appendFollowUpPlanSnapshot(executionPlan, followUpToolName);
+                }
+            }
+        }
+
+        AssistantWorkflowResolution finalResolution = toolRounds == 2
+                ? new AssistantWorkflowResolution(resolution.handled(), resolution.useModel(),
+                        mergedExecutions, resolution.replyText(), executionPlan)
+                : resolution;
+        return buildPreparedResult(session, userMessage, memories, usedMemories, finalResolution, toolPlan,
+                executionPlan, interactionMode, modelName, history, toolRounds);
+    }
+
+    private String chooseFollowUpTool(String userMessage, List<AssistantTool.ToolExecutionResult> executions) {
+        Set<String> ranTools = new LinkedHashSet<>();
+        boolean ragGap = false;
+        boolean materialGap = false;
+        boolean resourceGap = false;
+        for (AssistantTool.ToolExecutionResult result : executions) {
+            if (result == null || !StringUtils.hasText(result.toolName())) {
+                continue;
+            }
+            String toolName = result.toolName();
+            ranTools.add(toolName);
+            String status = AssistantToolExecutionSupport.resolveStepStatus(result);
+            boolean gap = "EMPTY".equals(status) || "FAILED".equals(status);
+            if ("rag.retrieve".equals(toolName) && gap) {
+                ragGap = true;
+            } else if (("material.list".equals(toolName) || "material.search".equals(toolName)) && gap) {
+                materialGap = true;
+            } else if ("study_resource.recommend".equals(toolName) && gap) {
+                resourceGap = true;
+            }
+        }
+        boolean personalOnly = userMessage != null
+                && (userMessage.contains("我的资料库") || userMessage.contains("个人资料库"));
+        if ((ragGap || materialGap) && !ranTools.contains("study_resource.recommend") && !personalOnly) {
+            return "study_resource.recommend";
+        }
+        if (resourceGap && !ranTools.contains("material.list") && !ranTools.contains("material.search")) {
+            return "material.list";
+        }
+        return null;
+    }
+
+    private Object appendFollowUpPlanSnapshot(Object executionPlan, String toolName) {
+        Map<String, Object> followUpEntry = Map.of(
+                "toolName", toolName,
+                "reason", "首轮未命中足够内容，自动补充检索",
+                "round", 2
+        );
+        if (executionPlan instanceof List<?> list) {
+            List<Object> next = new ArrayList<>(list);
+            next.add(followUpEntry);
+            return next;
+        }
+        return List.of(followUpEntry);
+    }
+
+    private String interactionModeLabel(AssistantInteractionMode mode) {
+        if (mode == null) return "综合对话";
+        return switch (mode) {
+            case STUDY_QA -> "资料问答";
+            case MATERIAL_BROWSE -> "资料检索";
+            case CHAPTER_BROWSE -> "章节目录查询";
+            case TASK_CREATE -> "学习任务创建";
+            case TASK_BROWSE -> "任务进度查询";
+            case QUESTION_SET_BROWSE -> "题集查询";
+            case PRACTICE_QA, PRACTICE_BROWSE -> "练习分析";
+            case NOTE_ACTION -> "个人笔记";
+            case WRONG_QUESTION_ANALYSIS -> "错题分析";
+            case RESOURCE_RECOMMEND -> "资源推荐";
+            case RESOURCE_ACTION -> "资源操作";
+            case CHECKIN_ACTION -> "学习打卡";
+            case ANALYTICS_OVERVIEW -> "学习统计";
+            case APP_NAVIGATE -> "快捷导航";
+            case CONTEXT_CHALLENGE -> "上下文核对";
+            case UNSUPPORTED -> "暂不支持的请求";
+            default -> "综合对话";
+        };
+    }
+
+    /**
      * 组装 Agent 预处理结果。
      */
     private AssistantPreparedResult buildPreparedResult(
@@ -215,12 +356,19 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
             Object executionPlan,
             AssistantInteractionMode interactionMode,
             String modelName,
-            List<ChatMessage> history
+            List<ChatMessage> history,
+            int toolRounds
     ) {
         List<AssistantTool.ToolExecutionResult> executions = resolution.executions();
         String interactionModeName = interactionMode.name();
         Object planSnapshot = buildPlanSnapshot(executionPlan, toolPlan);
         String userPrompt = promptBuilder.buildUserPrompt(session, userMessage, memories, executions, interactionModeName);
+        Map<String, Object> reasoning = new LinkedHashMap<>();
+        reasoning.put("strategy", executions.isEmpty() ? "DIRECT_REPLY" : "TOOL_AUGMENTED");
+        reasoning.put("interactionMode", interactionModeName);
+        reasoning.put("memoryCount", memories.size());
+        reasoning.put("toolCount", executions.size());
+        reasoning.put("toolRounds", toolRounds);
         return new AssistantPreparedResult(
                 resolution.useModel(),
                 promptBuilder.buildSystemPrompt(),
@@ -228,12 +376,7 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
                 StringUtils.hasText(resolution.replyText())
                         ? resolution.replyText()
                         : promptBuilder.buildFallbackReply(session, memories, executions),
-                sessionState.toJson(Map.of(
-                        "strategy", executions.isEmpty() ? "DIRECT_REPLY" : "TOOL_AUGMENTED",
-                        "interactionMode", interactionModeName,
-                        "memoryCount", memories.size(),
-                        "toolCount", executions.size()
-                )),
+                sessionState.toJson(reasoning),
                 sessionState.toJson(planSnapshot == null ? List.of() : planSnapshot),
                 modelPolicy.resolveModelName(modelName),
                 executions,
