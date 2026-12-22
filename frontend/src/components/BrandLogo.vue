@@ -1,12 +1,12 @@
 <template>
   <span class="brand-logo" :class="{ 'brand-logo--mark': variant === 'mark' }" :aria-label="APP_NAME">
-    <img :src="xingyueMark" class="brand-logo__img" :alt="APP_NAME" />
+    <BrandMark :size="variant === 'mark' ? 32 : 34" class="brand-logo__img" />
     <span v-if="variant !== 'mark'" class="brand-logo__text">{{ APP_NAME }}</span>
   </span>
 </template>
 
 <script setup lang="ts">
-import xingyueMark from '@/assets/brand/xingyue-mark.png'
+import BrandMark from '@/components/BrandMark.vue'
 import { APP_NAME } from '@/config/brand'
 
 withDefaults(defineProps<{ variant?: 'horizontal' | 'mark' }>(), {

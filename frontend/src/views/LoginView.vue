@@ -6,7 +6,7 @@
         <header class="landing-header">
           <RouterLink to="/resources" class="landing-brand" :aria-label="APP_NAME + '，前往找资料'">
             <span class="landing-brand__mark" aria-hidden="true">
-              <img :src="xingyueMark" alt="" class="landing-brand__img" />
+              <BrandMark :size="40" class="landing-brand__img" />
             </span>
             <span class="landing-brand__info">
               <strong>{{ APP_NAME }}</strong>
@@ -144,7 +144,7 @@
 
         <div class="google-card" :class="{ 'google-card--register': isRegister }">
           <div class="mobile-auth-hero">
-            <img :src="xingyueMark" :alt="APP_NAME" class="mobile-auth-hero__logo" />
+            <BrandMark :size="60" class="mobile-auth-hero__logo" />
             <h2 class="mobile-auth-hero__title">
               {{ mode === 'reset' ? '重置密码' : isRegister ? `加入 ${APP_NAME}` : `欢迎回到 ${APP_NAME}` }}
             </h2>
@@ -158,7 +158,7 @@
             </button>
 
             <div class="google-mark" aria-hidden="true">
-              <img :src="xingyueMark" alt="" class="google-mark__img" />
+              <BrandMark :size="52" class="google-mark__img" />
             </div>
 
             <h1 id="login-form-title" class="google-title">{{ cardHeading }}</h1>
@@ -640,7 +640,7 @@ import {
 import { useUserStore } from '@/stores/user'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { APP_NAME } from '@/config/brand'
-import xingyueMark from '@/assets/brand/xingyue-mark.png'
+import BrandMark from '@/components/BrandMark.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import RichIcon from '@/components/RichIcon.vue'
 import { getErrorMessage } from '@/utils/errorMessage'

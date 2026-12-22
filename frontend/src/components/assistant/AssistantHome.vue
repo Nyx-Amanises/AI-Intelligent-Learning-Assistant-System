@@ -2,28 +2,7 @@
   <section class="assistant-home">
     <div class="assistant-home__center">
       <header class="assistant-home__hero">
-        <svg
-          class="assistant-home__spark"
-          width="38"
-          height="38"
-          viewBox="0 0 36 36"
-          fill="none"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="gemini-star-a" x1="3" y1="3" x2="33" y2="33" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#f97316" />
-              <stop offset="28%" stop-color="#ef4444" />
-              <stop offset="56%" stop-color="#3b82f6" />
-              <stop offset="82%" stop-color="#22c55e" />
-              <stop offset="100%" stop-color="#0ea5e9" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M18 3C19.2 11.4 24.6 16.8 33 18C24.6 19.2 19.2 24.6 18 33C16.8 24.6 11.4 19.2 3 18C11.4 16.8 16.8 11.4 18 3Z"
-            fill="url(#gemini-star-a)"
-          />
-        </svg>
+        <BrandMark :size="48" class="assistant-home__spark" />
         <h2 class="assistant-home__headline">今天想学点什么？</h2>
       </header>
 
@@ -67,6 +46,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import BrandMark from '@/components/BrandMark.vue'
 import AssistantComposer from '@/components/assistant/AssistantComposer.vue'
 import type { AssistantAttachment } from '@/composables/useAssistantAttachments'
 import type { ThinkingEffort } from '@/composables/useAssistantLauncherPrefs'

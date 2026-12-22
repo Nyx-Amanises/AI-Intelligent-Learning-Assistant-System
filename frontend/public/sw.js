@@ -1,15 +1,15 @@
-const CACHE_VERSION = 'xingyue-pwa-v2'
+const CACHE_VERSION = 'xingyue-pwa-v3'
 const SHELL_CACHE = `${CACHE_VERSION}-shell`
 const ASSET_CACHE = `${CACHE_VERSION}-assets`
 const SHELL_URLS = [
   '/',
   '/index.html',
   '/offline.html',
-  '/manifest.webmanifest?v=xingyue',
-  '/favicon.png?v=xingyue',
-  '/icons/icon-192.png?v=xingyue',
-  '/icons/icon-512.png?v=xingyue',
-  '/icons/apple-touch-icon.png?v=xingyue'
+  '/manifest.webmanifest?v=xingyue2',
+  '/favicon.png?v=xingyue2',
+  '/icons/icon-192.png?v=xingyue2',
+  '/icons/icon-512.png?v=xingyue2',
+  '/icons/apple-touch-icon.png?v=xingyue2'
 ]
 
 self.addEventListener('install', (event) => {

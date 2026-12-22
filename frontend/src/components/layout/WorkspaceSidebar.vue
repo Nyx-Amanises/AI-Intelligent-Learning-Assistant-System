@@ -6,7 +6,7 @@
   >
     <div class="rail">
       <RouterLink to="/resources" class="rail__brand" :aria-label="`${APP_NAME} · 找资料`" :title="APP_NAME">
-        <img :src="xingyueMark" :alt="APP_NAME" class="rail__brand-img" />
+        <BrandMark :size="40" class="rail__brand-img" />
       </RouterLink>
       <nav class="rail__nav" aria-label="主导航菜单">
         <template v-for="entry in railEntries" :key="entry.key">
@@ -103,7 +103,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import xingyueMark from '@/assets/brand/xingyue-mark.png'
+import BrandMark from '@/components/BrandMark.vue'
 import { APP_NAME } from '@/config/brand'
 import {
   buildSidebarEntries,
@@ -252,10 +252,9 @@ onBeforeUnmount(() => {
 }
 
 .rail__brand-img {
-  width: 100%;
-  height: 100%;
+  width: 40px;
+  height: 40px;
   display: block;
-  object-fit: contain;
 }
 
 .rail__nav {
