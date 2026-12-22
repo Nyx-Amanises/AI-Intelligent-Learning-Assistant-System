@@ -316,8 +316,11 @@ public class AssistantServiceImpl implements AssistantService {
     /** 同步接口与 SSE 使用相同的按需搜索及真实推理选项。 */
     private AssistantAgentOrchestrator.AssistantAgentResult respondWithOptions(Long userId, AssistantSession session,
             AssistantMessageSendRequest request, List<AiChatService.ChatMessage> history) {
+        long turnStartMs = System.currentTimeMillis();
+        List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps = new ArrayList<>();
         var basePrepared = assistantAgentOrchestrator.prepare(userId, session,
-                request.getContentText().trim(), request.getModelName(), history);
+                request.getContentText().trim(), request.getModelName(), history, preparedSteps::add);
+        Map<String, AssistantAgentOrchestrator.ToolStepEvent> stepTracker = collapseToolStepsMap(preparedSteps);
         var prepared = basePrepared;
         StringBuilder answer = new StringBuilder();
         StringBuilder thinking = new StringBuilder();
@@ -347,6 +350,12 @@ public class AssistantServiceImpl implements AssistantService {
                         new AiChatService.StreamChatOptions(deepThinking, request.getThinkingEffort(), true, null)
                 );
                 prepared = enrichPreparedWithNativeWebSearch(basePrepared, trace);
+                if (trace != null) {
+                    upsertStep(stepTracker, new AssistantAgentOrchestrator.ToolStepEvent(
+                            "web-search", "web.search", AssistantAgentOrchestrator.toolDisplayLabel("web.search"),
+                            trace.items().isEmpty() ? "EMPTY" : "SUCCESS",
+                            trace.items().isEmpty() ? "未找到直接相关网页" : "已命中 " + trace.items().size() + " 条网页来源", 2));
+                }
                 handledByNative = true;
             } catch (AiChatService.NativeWebSearchUnsupportedException unsupported) {
                 log.info("同步对话回退到本地联网搜索: {}", unsupported.getMessage());
@@ -354,7 +363,7 @@ public class AssistantServiceImpl implements AssistantService {
         }
 
         if (!handledByNative) {
-            prepared = prepareWebSearch(basePrepared, request);
+            prepared = prepareWebSearch(basePrepared, request, step -> upsertStep(stepTracker, step));
             if (prepared.useModel()) {
                 aiChatService.streamChat(prepared.systemPrompt(), prepared.messages(), prepared.modelName(), 0.3,
                         delta -> {
@@ -373,9 +382,11 @@ public class AssistantServiceImpl implements AssistantService {
         if (!StringUtils.hasText(answer)) throw new BusinessException("AI 返回内容为空");
         String reply = answer.toString().trim();
         assistantAgentOrchestrator.captureConversationMemory(userId, session, request.getContentText().trim(), reply);
+        long totalDurationMs = Math.max(0L, System.currentTimeMillis() - turnStartMs);
         return new AssistantAgentOrchestrator.AssistantAgentResult(reply,
-                mergeThinkingIntoReasoningJson(prepared.reasoningJson(), thinking.toString().trim(),
-                        times[0] > 0L ? Math.max(0L, times[1] - times[0]) : null),
+                enrichReasoningJson(prepared.reasoningJson(), thinking.toString().trim(),
+                        times[0] > 0L ? Math.max(0L, times[1] - times[0]) : null,
+                        new ArrayList<>(stepTracker.values()), totalDurationMs),
                 prepared.toolPlanJson(), prepared.modelName(), prepared.toolExecutions(), prepared.usedMemories());
     }
 
@@ -385,6 +396,7 @@ public class AssistantServiceImpl implements AssistantService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SseEmitter streamMessage(Long userId, Long sessionId, AssistantMessageSendRequest request) {
+        long turnStartMs = System.currentTimeMillis();
         AssistantSession session = getOwnedSessionForUpdate(userId, sessionId);
         AssistantMessage userMessage = persistUserMessage(userId, session, request);
         List<AiChatService.ChatMessage> history = conversationHistory.loadBefore(userId, sessionId, userMessage.getId());
@@ -411,7 +423,8 @@ public class AssistantServiceImpl implements AssistantService {
                     userMessage,
                     request,
                     preparedResult,
-                    preparedSteps
+                    preparedSteps,
+                    turnStartMs
             ));
         } catch (TaskRejectedException exception) {
             // 线程池已满：立即告知前端，而不是让请求无限排队。
@@ -471,7 +484,8 @@ public class AssistantServiceImpl implements AssistantService {
             AssistantMessage userMessage,
             AssistantMessageSendRequest request,
             AssistantAgentOrchestrator.AssistantPreparedResult preparedResult,
-            List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps
+            List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps,
+            long turnStartMs
     ) {
         UserContext.setCurrentUserId(userId);
         StringBuilder assistantReplyBuilder = new StringBuilder();
@@ -482,11 +496,16 @@ public class AssistantServiceImpl implements AssistantService {
         long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
         AssistantAgentOrchestrator.AssistantPreparedResult effectivePrepared = preparedResult;
-        java.util.function.Consumer<AssistantAgentOrchestrator.ToolStepEvent> liveStepEmitter =
-                step -> sendStreamEvent(emitter, buildToolStepEventPayload(step));
+        Map<String, AssistantAgentOrchestrator.ToolStepEvent> stepTracker = collapseToolStepsMap(preparedSteps);
+        java.util.function.Consumer<AssistantAgentOrchestrator.ToolStepEvent> liveStepEmitter = step -> {
+            upsertStep(stepTracker, step);
+            sendStreamEvent(emitter, buildToolStepEventPayload(step));
+        };
         try {
             sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
-            emitPreparedToolSteps(emitter, preparedSteps);
+            for (AssistantAgentOrchestrator.ToolStepEvent step : stepTracker.values()) {
+                sendStreamEvent(emitter, buildToolStepEventPayload(step));
+            }
 
             boolean tryNativeWebSearch = Boolean.TRUE.equals(request.getWebSearch())
                     && preparedResult.useModel()
@@ -618,10 +637,13 @@ public class AssistantServiceImpl implements AssistantService {
                 throw new BusinessException("AI 返回内容为空");
             }
 
-            String mergedReasoningJson = mergeThinkingIntoReasoningJson(
+            long totalDurationMs = Math.max(0L, System.currentTimeMillis() - turnStartMs);
+            String mergedReasoningJson = enrichReasoningJson(
                     effectivePrepared.reasoningJson(),
                     reasoningBuilder.toString().trim(),
-                    thinkingStartMs[0] > 0L ? Math.max(0L, thinkingEndMs[0] - thinkingStartMs[0]) : null
+                    thinkingStartMs[0] > 0L ? Math.max(0L, thinkingEndMs[0] - thinkingStartMs[0]) : null,
+                    finalizePersistedSteps(stepTracker.values(), "SUCCESS"),
+                    totalDurationMs
             );
 
             AssistantChatReplyVO replyVO = persistStreamReply(
@@ -640,7 +662,18 @@ public class AssistantServiceImpl implements AssistantService {
         } catch (AiStreamAbortedException exception) {
             // 前端主动停止或连接断开：不再推送事件，只把已经生成的部分保存下来。
             if (!replyPersisted) {
-                persistInterruptedReply(userId, session, userMessage, request, effectivePrepared, assistantReplyBuilder.toString());
+                long totalDurationMs = Math.max(0L, System.currentTimeMillis() - turnStartMs);
+                String interruptedReasoningJson = enrichReasoningJson(
+                        effectivePrepared.reasoningJson(),
+                        reasoningBuilder.toString().trim(),
+                        thinkingStartMs[0] > 0L
+                                ? Math.max(0L, (thinkingEndMs[0] > 0L ? thinkingEndMs[0] : System.currentTimeMillis()) - thinkingStartMs[0])
+                                : null,
+                        finalizePersistedSteps(stepTracker.values(), "SKIPPED"),
+                        totalDurationMs
+                );
+                persistInterruptedReply(userId, session, userMessage, request, effectivePrepared,
+                        assistantReplyBuilder.toString(), interruptedReasoningJson);
             }
             completeQuietly(emitter);
         } catch (Exception exception) {
@@ -704,13 +737,14 @@ public class AssistantServiceImpl implements AssistantService {
             AssistantMessage userMessage,
             AssistantMessageSendRequest request,
             AssistantAgentOrchestrator.AssistantPreparedResult preparedResult,
-            String partialReply
+            String partialReply,
+            String reasoningJson
     ) {
         String trimmed = partialReply == null ? "" : partialReply.trim();
         if (!StringUtils.hasText(trimmed)) return;
         try {
             persistStreamReply(userId, session, userMessage, request, preparedResult,
-                    trimmed + INTERRUPTED_REPLY_SUFFIX, "INTERRUPTED");
+                    trimmed + INTERRUPTED_REPLY_SUFFIX, "INTERRUPTED", reasoningJson);
         } catch (Exception ignored) {
             // 连接已经断开，保存失败也无法再告知前端，这里静默处理。
         }
@@ -897,8 +931,17 @@ public class AssistantServiceImpl implements AssistantService {
         }
     }
 
-    private String mergeThinkingIntoReasoningJson(String baseReasoningJson, String thinkingText, Long durationMs) {
-        if (!StringUtils.hasText(thinkingText)) {
+    private String enrichReasoningJson(
+            String baseReasoningJson,
+            String thinkingText,
+            Long thinkingDurationMs,
+            List<AssistantAgentOrchestrator.ToolStepEvent> toolSteps,
+            Long totalDurationMs
+    ) {
+        boolean hasThinking = StringUtils.hasText(thinkingText);
+        boolean hasSteps = toolSteps != null && !toolSteps.isEmpty();
+        boolean hasTotalDuration = totalDurationMs != null && totalDurationMs >= 0L;
+        if (!hasThinking && !hasSteps && !hasTotalDuration) {
             return baseReasoningJson;
         }
         Map<String, Object> merged = new LinkedHashMap<>();
@@ -912,10 +955,34 @@ public class AssistantServiceImpl implements AssistantService {
                 merged.put("raw", baseReasoningJson);
             }
         }
-        merged.put("thinkingText", thinkingText);
-        merged.put("thinkingSource", "PROVIDER");
-        if (durationMs != null && durationMs >= 0L) {
-            merged.put("thinkingDurationMs", durationMs);
+        if (hasThinking) {
+            merged.put("thinkingText", thinkingText);
+            merged.put("thinkingSource", "PROVIDER");
+            if (thinkingDurationMs != null && thinkingDurationMs >= 0L) {
+                merged.put("thinkingDurationMs", thinkingDurationMs);
+            }
+        }
+        if (hasTotalDuration) {
+            merged.put("totalDurationMs", totalDurationMs);
+        }
+        if (hasSteps) {
+            List<Map<String, Object>> serializedSteps = new ArrayList<>();
+            for (AssistantAgentOrchestrator.ToolStepEvent step : toolSteps) {
+                if (step == null || !StringUtils.hasText(step.stepId())) {
+                    continue;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("stepId", step.stepId());
+                row.put("toolName", step.toolName());
+                row.put("label", step.label());
+                row.put("status", step.status());
+                row.put("detail", step.detail() == null ? "" : step.detail());
+                row.put("round", step.round());
+                serializedSteps.add(row);
+            }
+            if (!serializedSteps.isEmpty()) {
+                merged.put("toolSteps", serializedSteps);
+            }
         }
         try {
             return objectMapper.writeValueAsString(merged);
@@ -1021,24 +1088,54 @@ public class AssistantServiceImpl implements AssistantService {
         return payload;
     }
 
-    /** 将准备阶段采集到的步骤按 stepId 合并为最终状态并保序推送，避免瞬时闪烁。 */
-    private void emitPreparedToolSteps(
-            SseEmitter emitter,
+    /** 将准备阶段采集到的步骤按 stepId 合并为最终状态并保序，避免瞬时闪烁。 */
+    private Map<String, AssistantAgentOrchestrator.ToolStepEvent> collapseToolStepsMap(
             List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps
     ) {
+        Map<String, AssistantAgentOrchestrator.ToolStepEvent> collapsed = new LinkedHashMap<>();
         if (preparedSteps == null || preparedSteps.isEmpty()) {
+            return collapsed;
+        }
+        for (AssistantAgentOrchestrator.ToolStepEvent step : preparedSteps) {
+            upsertStep(collapsed, step);
+        }
+        return collapsed;
+    }
+
+    private void upsertStep(
+            Map<String, AssistantAgentOrchestrator.ToolStepEvent> tracker,
+            AssistantAgentOrchestrator.ToolStepEvent step
+    ) {
+        if (tracker == null || step == null || !StringUtils.hasText(step.stepId())) {
             return;
         }
-        Map<String, AssistantAgentOrchestrator.ToolStepEvent> collapsed = new LinkedHashMap<>();
-        for (AssistantAgentOrchestrator.ToolStepEvent step : preparedSteps) {
-            if (step == null || !StringUtils.hasText(step.stepId())) {
-                continue;
+        tracker.put(step.stepId(), step);
+    }
+
+    private List<AssistantAgentOrchestrator.ToolStepEvent> finalizePersistedSteps(
+            java.util.Collection<AssistantAgentOrchestrator.ToolStepEvent> steps,
+            String runningFallbackStatus
+    ) {
+        if (steps == null || steps.isEmpty()) {
+            return List.of();
+        }
+        List<AssistantAgentOrchestrator.ToolStepEvent> finalized = new ArrayList<>(steps.size());
+        for (AssistantAgentOrchestrator.ToolStepEvent step : steps) {
+            if (step == null) continue;
+            if ("RUNNING".equalsIgnoreCase(step.status())) {
+                finalized.add(new AssistantAgentOrchestrator.ToolStepEvent(
+                        step.stepId(),
+                        step.toolName(),
+                        step.label(),
+                        runningFallbackStatus,
+                        "SKIPPED".equals(runningFallbackStatus) ? "已中断" : step.detail(),
+                        step.round()
+                ));
+            } else {
+                finalized.add(step);
             }
-            collapsed.put(step.stepId(), step);
         }
-        for (AssistantAgentOrchestrator.ToolStepEvent step : collapsed.values()) {
-            sendStreamEvent(emitter, buildToolStepEventPayload(step));
-        }
+        return finalized;
     }
 
     private Map<String, Object> buildToolStepEventPayload(AssistantAgentOrchestrator.ToolStepEvent step) {

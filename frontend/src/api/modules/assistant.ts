@@ -54,6 +54,8 @@ export interface AssistantMessage {
   isThinking?: boolean
   /** 仅前端使用：多步规划与工具执行轨迹。 */
   toolSteps?: AssistantToolStep[]
+  /** 本轮回复总耗时（毫秒），流式完成时由前端或服务端写入。 */
+  totalDurationMs?: number
   /** 仅前端使用：被用户停止或等待超时的本地回复状态。 */
   localStatus?: 'stopped' | 'timeout'
 }

@@ -11,6 +11,7 @@
         <AssistantMark :size="20" />
       </span>
       <span class="assistant-turn__name">{{ ASSISTANT_NAME }}</span>
+      <span v-if="!streaming && totalDurationLabel" class="assistant-turn__duration">{{ totalDurationLabel }}</span>
       <span class="assistant-turn__time">{{ formatDateTime(message.createdAt) }}</span>
     </div>
 
@@ -242,6 +243,36 @@
       >
         <AppIcon :name="savedNoteId ? 'check' : 'pencil-line'" :size="16" />
       </button>
+      <button
+        v-if="ttsSupported"
+        type="button"
+        class="assistant-turn__icon-btn"
+        :class="{ 'is-speaking': isSpeaking }"
+        :data-tooltip="isSpeaking ? '停止朗读' : '朗读回复'"
+        :aria-label="isSpeaking ? '停止朗读' : '朗读回复'"
+        :aria-pressed="isSpeaking"
+        @click="toggleSpeakReply"
+      >
+        <svg v-if="isSpeaking" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <rect x="6" y="6" width="12" height="12" rx="2.5" />
+        </svg>
+        <svg
+          v-else
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+      </button>
       <RouterLink
         v-if="savedNoteId"
         class="assistant-turn__action-link"
@@ -289,7 +320,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { AssistantMessage, AssistantRelevantMemory, AssistantToolCall } from '@/api/modules/assistant'
 import { createNoteApi } from '@/api/modules/note'
@@ -303,8 +334,20 @@ import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.
 import { ASSISTANT_NAME } from '@/config/brand'
 import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
 import { extractInlineCardKeys, stripInlineCardMarkers } from '@/utils/assistantInlineCards'
+import {
+  clearActiveTtsStop,
+  isTtsSupported,
+  pickPreferredChineseVoice,
+  registerActiveTtsStop,
+  toSpeakableText
+} from '@/utils/assistantSpeech'
 import { extractClarificationSpec, summarizeWebSearch } from '@/utils/assistantToolPresentation'
-import { extractMessageThinking } from '@/utils/assistantTypewriter'
+import {
+  extractMessageThinking,
+  extractMessageToolSteps,
+  extractMessageTotalDurationMs,
+  formatDurationText
+} from '@/utils/assistantTypewriter'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { safeRandomUuid } from '@/utils/uuid'
 
@@ -347,16 +390,97 @@ const isActivelyThinking = computed(
   () => props.streaming && Boolean(props.message.isThinking || (thinkingInfo.value && !props.message.contentText))
 )
 
-const toolSteps = computed(() => (isUser.value ? [] : props.message.toolSteps || []))
+const toolSteps = computed(() => (isUser.value ? [] : extractMessageToolSteps(props.message)))
+const totalDurationLabel = computed(() => {
+  if (isUser.value) return ''
+  const ms = extractMessageTotalDurationMs(props.message)
+  const text = formatDurationText(ms)
+  return text ? `用时 ${text}` : ''
+})
 const hasRunningToolStep = computed(() => toolSteps.value.some((step) => step.status === 'RUNNING'))
 const hasFailedToolStep = computed(() => toolSteps.value.some((step) => step.status === 'FAILED'))
 const hasFollowUpRound = computed(() => toolSteps.value.some((step) => step.round === 2))
 const stepsManualExpanded = ref<boolean | null>(null)
 
+const ttsSupported = ref(false)
+const isSpeaking = ref(false)
+let activeUtterance: SpeechSynthesisUtterance | null = null
+
+const stopSpeaking = () => {
+  if (!isSpeaking.value && !activeUtterance) return
+  activeUtterance = null
+  isSpeaking.value = false
+  clearActiveTtsStop(stopSpeaking)
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel()
+    } catch {
+      // 部分移动端浏览器在无活跃朗读时 cancel 可能抛错，忽略即可。
+    }
+  }
+}
+
+const toggleSpeakReply = () => {
+  if (isSpeaking.value) {
+    stopSpeaking()
+    return
+  }
+  if (!isTtsSupported()) {
+    ElMessage.warning('当前浏览器暂不支持语音朗读')
+    return
+  }
+  const text = toSpeakableText(props.message.contentText)
+  if (!text) {
+    ElMessage.warning('没有可朗读的正文内容')
+    return
+  }
+  registerActiveTtsStop(stopSpeaking)
+  try {
+    window.speechSynthesis.cancel()
+    const utterance = new window.SpeechSynthesisUtterance(text)
+    utterance.lang = 'zh-CN'
+    utterance.rate = 1.0
+    const voices = window.speechSynthesis.getVoices?.() || []
+    const preferred = pickPreferredChineseVoice(voices)
+    if (preferred) {
+      utterance.voice = preferred
+    }
+    utterance.onend = () => {
+      if (activeUtterance !== utterance) return
+      activeUtterance = null
+      isSpeaking.value = false
+      clearActiveTtsStop(stopSpeaking)
+    }
+    utterance.onerror = () => {
+      if (activeUtterance !== utterance) return
+      activeUtterance = null
+      isSpeaking.value = false
+      clearActiveTtsStop(stopSpeaking)
+    }
+    activeUtterance = utterance
+    isSpeaking.value = true
+    window.speechSynthesis.speak(utterance)
+  } catch {
+    activeUtterance = null
+    isSpeaking.value = false
+    clearActiveTtsStop(stopSpeaking)
+    ElMessage.warning('语音朗读启动失败，请稍后重试')
+  }
+}
+
+onMounted(() => {
+  ttsSupported.value = isTtsSupported()
+})
+
+onBeforeUnmount(() => {
+  stopSpeaking()
+})
+
 watch(
   () => props.message.id,
   () => {
     stepsManualExpanded.value = null
+    stopSpeaking()
   },
   { immediate: true }
 )
@@ -400,15 +524,8 @@ const toggleReasoning = () => {
   reasoningExpanded.value = !reasoningExpanded.value
 }
 
-const formatThinkingSeconds = (ms?: number) => {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return ''
-  if (ms < 1000) return '不足 1 秒'
-  const seconds = ms / 1000
-  return seconds < 10 ? `${seconds.toFixed(1)} 秒` : `${Math.round(seconds)} 秒`
-}
-
 const reasoningLabel = computed(() => {
-  const durationText = formatThinkingSeconds(thinkingInfo.value?.durationMs)
+  const durationText = formatDurationText(thinkingInfo.value?.durationMs)
   if (isActivelyThinking.value) {
     return durationText ? `正在深度思考…（${durationText}）` : '正在深度思考…'
   }
@@ -533,6 +650,16 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
+}
+
+.assistant-turn__duration {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 多步规划与工具执行实时轨迹 */
@@ -957,6 +1084,12 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   color: var(--brand);
 }
 
+.assistant-turn__icon-btn.is-speaking {
+  background: color-mix(in srgb, #1a73e8 12%, var(--panel));
+  color: #1a73e8;
+  animation: assistant-think-pulse 1.3s ease-in-out infinite;
+}
+
 .assistant-turn__icon-btn.is-disliked {
   color: var(--red);
 }
@@ -1159,6 +1292,7 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   .assistant-thinking__dot,
   .assistant-steps__status-dot.is-running,
   .assistant-steps__spinner,
+  .assistant-turn__icon-btn.is-speaking,
   .assistant-reasoning__icon.is-spinning,
   .assistant-reasoning__text.is-streaming::after,
   .assistant-turn__content--streaming :deep(.learning-note > :last-child)::after {

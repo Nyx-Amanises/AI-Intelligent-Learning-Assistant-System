@@ -1,4 +1,4 @@
-import type { AssistantMessage } from '@/api/modules/assistant'
+import type { AssistantMessage, AssistantToolStep, AssistantToolStepStatus } from '@/api/modules/assistant'
 
 export interface TypewriterQueueOptions {
   /** 每帧吐出一段平滑字符时回调。 */
@@ -169,4 +169,91 @@ export const extractMessageThinking = (message: AssistantMessage): ParsedThinkin
     // 非 JSON 或无思考字段时忽略
   }
   return null
+}
+
+const VALID_STEP_STATUSES = new Set<AssistantToolStepStatus>([
+  'RUNNING',
+  'SUCCESS',
+  'EMPTY',
+  'FAILED',
+  'WAITING',
+  'SKIPPED'
+])
+
+/**
+ * 统一读取助手消息的执行步骤（优先实时流内存状态，刷新或切会话后回退解析 reasoningJson）。
+ */
+export const extractMessageToolSteps = (message: AssistantMessage): AssistantToolStep[] => {
+  if (message.toolSteps?.length) {
+    return message.toolSteps
+  }
+  if (!message.reasoningJson) {
+    return []
+  }
+  try {
+    const parsed = JSON.parse(message.reasoningJson) as { toolSteps?: unknown }
+    if (!Array.isArray(parsed?.toolSteps)) {
+      return []
+    }
+    const result: AssistantToolStep[] = []
+    for (const raw of parsed.toolSteps) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+      const row = raw as Record<string, unknown>
+      const stepId = typeof row.stepId === 'string' ? row.stepId.trim() : ''
+      const toolName = typeof row.toolName === 'string' ? row.toolName.trim() : ''
+      const label = typeof row.label === 'string' ? row.label.trim() : ''
+      if (!stepId || !toolName || !label) continue
+      const rawStatus = typeof row.status === 'string' ? row.status.trim().toUpperCase() : 'SUCCESS'
+      const status: AssistantToolStepStatus = VALID_STEP_STATUSES.has(rawStatus as AssistantToolStepStatus)
+        ? (rawStatus as AssistantToolStepStatus)
+        : 'SUCCESS'
+      result.push({
+        stepId,
+        toolName,
+        label,
+        status,
+        detail: typeof row.detail === 'string' ? row.detail : undefined,
+        round: typeof row.round === 'number' && Number.isFinite(row.round) ? row.round : undefined
+      })
+    }
+    return result
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 统一读取助手消息的总耗时（毫秒）。
+ */
+export const extractMessageTotalDurationMs = (message: AssistantMessage): number | undefined => {
+  if (
+    typeof message.totalDurationMs === 'number' &&
+    Number.isFinite(message.totalDurationMs) &&
+    message.totalDurationMs >= 0
+  ) {
+    return message.totalDurationMs
+  }
+  if (!message.reasoningJson) {
+    return undefined
+  }
+  try {
+    const parsed = JSON.parse(message.reasoningJson) as { totalDurationMs?: unknown }
+    if (
+      typeof parsed?.totalDurationMs === 'number' &&
+      Number.isFinite(parsed.totalDurationMs) &&
+      parsed.totalDurationMs >= 0
+    ) {
+      return parsed.totalDurationMs
+    }
+  } catch {
+    // 非 JSON 或无耗时字段时忽略
+  }
+  return undefined
+}
+
+export const formatDurationText = (ms?: number): string => {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return ''
+  if (ms < 1000) return '不足 1 秒'
+  const seconds = ms / 1000
+  return seconds < 10 ? `${seconds.toFixed(1)} 秒` : `${Math.round(seconds)} 秒`
 }

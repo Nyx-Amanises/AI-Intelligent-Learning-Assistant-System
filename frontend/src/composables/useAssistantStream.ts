@@ -15,7 +15,7 @@ import { useAssistantLauncherPrefs } from '@/composables/useAssistantLauncherPre
 import { useAssistantAttachments } from '@/composables/useAssistantAttachments'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { buildLocalDateTime, isUserMessage, toTimeValue } from '@/utils/assistantFormat'
-import { createTypewriterQueue, type TypewriterQueue } from '@/utils/assistantTypewriter'
+import { createTypewriterQueue, extractMessageTotalDurationMs, type TypewriterQueue } from '@/utils/assistantTypewriter'
 import { mergeUniqueById } from '@/composables/useAssistantSessions'
 import { ASSISTANT_NAME } from '@/config/brand'
 
@@ -411,11 +411,17 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     void nextTick(() => options.requestScroll())
   }
 
-  const applyReply = (reply: AssistantChatReply, collectedToolSteps?: AssistantToolStep[]) => {
+  const applyReply = (
+    reply: AssistantChatReply,
+    collectedToolSteps?: AssistantToolStep[],
+    fallbackDurationMs?: number
+  ) => {
     const finalizedSteps = finalizeToolSteps(collectedToolSteps, 'SUCCESS')
-    const assistantMessage = finalizedSteps?.length
-      ? { ...reply.assistantMessage, toolSteps: finalizedSteps }
-      : reply.assistantMessage
+    const assistantMessage: AssistantMessage = {
+      ...reply.assistantMessage,
+      ...(finalizedSteps?.length ? { toolSteps: finalizedSteps } : {}),
+      ...(fallbackDurationMs !== undefined ? { totalDurationMs: fallbackDurationMs } : {})
+    }
     if (!sessionDetail.value || sessionDetail.value.id !== reply.sessionId) {
       sessionDetail.value = {
         id: reply.sessionId,
@@ -491,6 +497,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     let detail = sessionDetail.value
     let controller: AbortController | null = null
     const runId = ++streamRunSeq
+    const turnStartedAt = Date.now()
     const isCurrentRun = () => runId === streamRunSeq
 
     try {
@@ -647,7 +654,12 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         )
       )
       pendingTurn.value = null
-      applyReply(finalReply, collectedToolSteps)
+      const resolvedReply: AssistantChatReply = finalReply
+      const fallbackDurationMs =
+        extractMessageTotalDurationMs(resolvedReply.assistantMessage) === undefined
+          ? Math.max(0, Date.now() - turnStartedAt)
+          : undefined
+      applyReply(resolvedReply, collectedToolSteps, fallbackDurationMs)
       liveAnnouncement.value = `${ASSISTANT_NAME}已回复完成`
       sessionPage.current = 1
       await options.loadSessionPage(false)

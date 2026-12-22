@@ -339,6 +339,30 @@ class AssistantServiceHistoryTest {
                 () -> service(Runnable::run).updateMessageFeedback(7L, 42L, 202L, "DOWN"));
     }
 
+    @Test
+    void streamPersistsToolStepsAndTotalDurationEvenWithoutThinkingText() throws Exception {
+        doAnswer(invocation -> {
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> listener = invocation.getArgument(5);
+            listener.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                    "r0-plan", "plan", "分析问题与规划步骤", "RUNNING", "正在分析…", 0));
+            listener.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                    "r0-plan", "plan", "分析问题与规划步骤", "SUCCESS", "已识别为：资料问答", 0));
+            listener.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                    "r2-study_resource.recommend-1", "study_resource.recommend", "搜索公共资源库", "SUCCESS", "已找到 2 份教材", 2));
+            return prepared(false);
+        }).when(orchestrator).prepare(eq(7L), same(session), eq("那n乘2是多少？"), eq("test-model"), same(previous), any());
+
+        service(Runnable::run).streamMessage(7L, 42L, request());
+
+        var reasoning = new ObjectMapper().readTree(inserted.get(1).getReasoningJson());
+        assertFalse(reasoning.has("thinkingText"));
+        assertTrue(reasoning.has("totalDurationMs"));
+        assertTrue(reasoning.path("totalDurationMs").asLong() >= 0L);
+        assertEquals(2, reasoning.path("toolSteps").size());
+        assertEquals("SUCCESS", reasoning.path("toolSteps").get(0).path("status").asText());
+        assertEquals(2, reasoning.path("toolSteps").get(1).path("round").asInt());
+    }
+
     private AssistantServiceImpl service(Executor executor) {
         return service(executor, null);
     }
