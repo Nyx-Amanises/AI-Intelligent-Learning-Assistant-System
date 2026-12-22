@@ -64,7 +64,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { getProfileApi } from '@/api/modules/auth'
 import AssistantDrawer from '@/components/AssistantDrawer.vue'
 import FloatingAssistant from '@/components/FloatingAssistant.vue'
@@ -91,6 +91,7 @@ const userStore = useUserStore()
 const { openLoginPrompt } = useLoginPrompt()
 const pageProgress = usePageProgress()
 const route = useRoute()
+const router = useRouter()
 const isStudyContext = computed(() => isStudyContextPath(route.path))
 const assistantVisible = ref(false)
 const assistantWorkspaceOpen = ref(false)
@@ -124,7 +125,17 @@ function openAssistant(request?: { practiceSessionId?: number; prompt?: string; 
   assistantDrawerRef.value?.openWithMode(fullscreen)
 }
 
-const { restoreRequest, clearRestoreRequest } = useAssistantReturn()
+const { lastAssistantState, restoreRequest, requestReturnToAssistant, clearRestoreRequest } = useAssistantReturn()
+let removeAfterEachHook: (() => void) | null = null
+let pendingBackReturnFromAssistant = false
+
+const handleBrowserPopstate = () => {
+  // 浏览器原生后退时：先在 popstate 标记，或如果 Vue Router 已先完成切换则由 afterEach 补接。
+  if (pendingBackReturnFromAssistant && userStore.token && lastAssistantState.value.sessionId && !assistantVisible.value) {
+    pendingBackReturnFromAssistant = false
+    requestReturnToAssistant(true)
+  }
+}
 
 watch(restoreRequest, (req) => {
   if (!req) return
@@ -132,7 +143,7 @@ watch(restoreRequest, (req) => {
   if (!userStore.token) return
   searchVisible.value = false
   assistantWorkspaceOpen.value = req.fullscreen
-  void assistantDrawerRef.value?.restoreConversation(req.sessionId, req.fullscreen)
+  void assistantDrawerRef.value?.restoreConversation(req.sessionId, req.fullscreen, req.anchor)
 })
 
 watch(assistantVisible, (open) => {
@@ -154,6 +165,23 @@ watch(() => route.fullPath, syncTitle)
 
 onMounted(() => {
   window.addEventListener('keydown', handleShortcut)
+  window.addEventListener('popstate', handleBrowserPopstate, true)
+  removeAfterEachHook = router.afterEach((to, from) => {
+    const leavingAssistantTarget = from.query.from === 'assistant' && to.query.from !== 'assistant'
+    if (leavingAssistantTarget && userStore.token && lastAssistantState.value.sessionId && !assistantVisible.value) {
+      // 浏览器原生后退（window.history.state.forward 非空且方向为回退）时，即使 afterEach 与 popstate 时序交错也能稳健恢复。
+      const navType = (window.history.state as { forward?: string | null } | null)?.forward
+      if (navType) {
+        pendingBackReturnFromAssistant = false
+        requestReturnToAssistant(true)
+        return
+      }
+      pendingBackReturnFromAssistant = true
+      window.setTimeout(() => {
+        pendingBackReturnFromAssistant = false
+      }, 400)
+    }
+  })
   syncTitle()
   if (typeof IntersectionObserver !== 'undefined' && scrollSentinel.value) {
     sentinelObserver = new IntersectionObserver(([entry]) => {
@@ -178,6 +206,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleShortcut)
+  window.removeEventListener('popstate', handleBrowserPopstate, true)
+  removeAfterEachHook?.()
   sentinelObserver?.disconnect()
 })
 </script>

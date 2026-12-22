@@ -129,6 +129,8 @@ const ICON_MAP: Record<string, string> = {
   prompt: 'send',
   message: 'send',
   download: 'download',
+  import: 'import',
+  import_resource: 'import',
   upload: 'upload',
   check: 'check-circle',
   'check-circle': 'check-circle'
@@ -250,10 +252,11 @@ export const parseActionCardSpec = (data: Record<string, unknown>): ActionCardSp
   if (actionType === 'import_resource') {
     const resourceId = Number(data.resourceId)
     if (!Number.isSafeInteger(resourceId) || resourceId <= 0) return null
+    const resolvedIcon = resolveIcon(data.icon, 'import')
     return {
       title: title || `推荐资料 #${resourceId}`,
       description,
-      icon: resolveIcon(data.icon, 'book-open'),
+      icon: resolvedIcon === 'book-open' ? 'import' : resolvedIcon,
       buttonLabel: customButtonLabel || '导入',
       doneLabel: customDoneLabel || '去阅读',
       actionType,

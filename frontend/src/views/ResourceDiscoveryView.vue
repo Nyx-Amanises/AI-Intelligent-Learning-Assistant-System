@@ -2,7 +2,7 @@
   <section class="learning-page resource-view" aria-labelledby="resource-view-title">
     <header class="page-header">
       <div class="page-title-row">
-        <PageBackButton v-if="route.query.from === 'mastery'" />
+        <PageBackButton v-if="route.query.from === 'mastery' || route.query.from === 'assistant'" />
         <h1 id="resource-view-title" class="page-title">找资料</h1>
       </div>
     </header>
@@ -803,7 +803,7 @@ const openInfo = (item: ResourceVO) => {
 
 const { requestReturnToAssistant } = useAssistantReturn()
 
-const closeSource = () => {
+const closeSource = async () => {
   if (sourceVisible.value) return
   detailRequest.invalidate()
   detail.value = null
@@ -818,7 +818,7 @@ const closeSource = () => {
     delete query.page
     delete query.info
     delete query.from
-    void router.replace({ path: '/resources', query })
+    await router.replace({ path: '/resources', query })
   }
   if (cameFromAssistant) {
     requestReturnToAssistant(true)

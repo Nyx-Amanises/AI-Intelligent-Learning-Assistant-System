@@ -126,7 +126,17 @@ public class AssistantWebSearchService {
         if (normalized.matches(".*(联网|上网|网上|查证|核实|之外|以外|外部|outside|verify|web).*$")) return false;
         return (!requiresFreshEvidence(normalized)
                 && normalized.matches("^(请|帮我|请帮我)?(翻译|润色|改写|续写|总结这|解释这|证明|计算|解方程).*"))
-                || normalized.matches(".*(我的笔记|我的资料|我的错题|我的练习|系统内|系统里|站内|资料库|公共资源|找资料|资源库|开放教材|任务进度|任务状态).*");
+                || normalized.matches(".*(我的笔记|我的资料|我的错题|我的练习|系统内|系统里|站内|资料库|公共资源|找资料|资源库|开放教材|任务进度|任务状态).*")
+                || (!requiresFreshEvidence(normalized)
+                && normalized.matches(".*(找|推荐|有没有).{0,24}(资料|教材|讲义|书籍|课件|题集|复习资料).*"));
+    }
+
+    /** 判断用户是否明确要求实时外部联网查证（用于站内工具已命中时决定是否跳过外部搜索）。 */
+    public static boolean isExplicitWebSearchRequest(String text) {
+        if (!StringUtils.hasText(text)) return false;
+        String lower = text.toLowerCase(Locale.ROOT);
+        return requiresFreshEvidence(lower)
+                || lower.matches("(?s).*(联网|上网|网上|查证|核实|之外|以外|外部|outside|verify|web|search the web).*");
     }
 
     private static boolean requiresCurrentEvidence(String text) {

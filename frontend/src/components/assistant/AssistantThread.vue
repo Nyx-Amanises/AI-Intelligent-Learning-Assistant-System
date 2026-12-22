@@ -106,6 +106,7 @@ export interface AssistantThreadAnchor {
   sessionId: number
   scrollTop: number
   messageId?: number
+  token?: number
 }
 
 const props = defineProps<{
@@ -177,6 +178,14 @@ const hasUnreadBelow = ref(false)
 const highlightedMessageId = ref<number | null>(null)
 let scrollFrame: number | undefined
 let highlightTimer: number | undefined
+let restoreTimers: number[] = []
+
+const cancelPendingRestoreTimers = () => {
+  for (const id of restoreTimers) {
+    window.clearTimeout(id)
+  }
+  restoreTimers = []
+}
 
 const isNearBottom = (element: HTMLElement) =>
   element.scrollHeight - element.scrollTop - element.clientHeight <= THREAD_BOTTOM_THRESHOLD
@@ -245,24 +254,38 @@ watch(
 const getScrollTop = () => threadRef.value?.scrollTop ?? 0
 
 const applyRestoreAnchor = (anchor: AssistantThreadAnchor) => {
+  cancelPendingRestoreTimers()
+  let cancelledByUser = false
+  const element = threadRef.value
+  const markUserInteracted = () => {
+    cancelledByUser = true
+    cancelPendingRestoreTimers()
+  }
+  if (element) {
+    element.addEventListener('wheel', markUserInteracted, { once: true, passive: true })
+    element.addEventListener('touchstart', markUserInteracted, { once: true, passive: true })
+    element.addEventListener('pointerdown', markUserInteracted, { once: true, passive: true })
+  }
   const applyScroll = () => {
-    const element = threadRef.value
-    if (!element) return
+    if (cancelledByUser) return
+    const target = threadRef.value
+    if (!target) return
+    const maxScroll = Math.max(0, target.scrollHeight - target.clientHeight)
+    let nextTop = Number.isFinite(anchor.scrollTop) && anchor.scrollTop > 0 ? anchor.scrollTop : -1
     if (anchor.messageId) {
-      const targetNode = element.querySelector<HTMLElement>(`[data-message-id="${anchor.messageId}"]`)
+      const targetNode = target.querySelector<HTMLElement>(`[data-message-id="${anchor.messageId}"]`)
       if (targetNode) {
-        const targetOffset = Math.max(
+        const nodeOffset = Math.max(
           0,
-          targetNode.offsetTop - Math.max(16, (element.clientHeight - targetNode.offsetHeight) / 3)
+          targetNode.offsetTop - Math.max(16, (target.clientHeight - targetNode.offsetHeight) / 3)
         )
-        element.scrollTop = Number.isFinite(anchor.scrollTop) && anchor.scrollTop > 0 ? anchor.scrollTop : targetOffset
-      } else {
-        element.scrollTop = Math.max(0, anchor.scrollTop)
+        // 如果之前用户恰好停在顶部（scrollTop=0）但卡片位于消息中下部，优先对齐消息位置；
+        // 否则精准恢复用户离开前的滚动像素位置。
+        if (nextTop < 0) nextTop = nodeOffset
       }
-    } else {
-      element.scrollTop = Math.max(0, anchor.scrollTop)
     }
-    stickToBottom.value = isNearBottom(element)
+    target.scrollTop = Math.min(maxScroll, Math.max(0, nextTop >= 0 ? nextTop : 0))
+    stickToBottom.value = isNearBottom(target)
     hasUnreadBelow.value = false
   }
   applyScroll()
@@ -273,24 +296,42 @@ const applyRestoreAnchor = (anchor: AssistantThreadAnchor) => {
       highlightedMessageId.value = null
     }, 1800)
   }
+  // 在首帧、过渡动画中段与卡片图片布局稳定后各校准一次，确保精确停在原位置。
   window.requestAnimationFrame(() => {
     applyScroll()
-    emit('anchorRestored')
+    window.requestAnimationFrame(() => applyScroll())
   })
+  restoreTimers.push(
+    window.setTimeout(() => applyScroll(), 120),
+    window.setTimeout(() => {
+      applyScroll()
+      if (element) {
+        element.removeEventListener('wheel', markUserInteracted)
+        element.removeEventListener('touchstart', markUserInteracted)
+        element.removeEventListener('pointerdown', markUserInteracted)
+      }
+      emit('anchorRestored')
+    }, 260)
+  )
   return true
 }
 
 watch(
-  () => props.sessionId,
-  async () => {
-    hasUnreadBelow.value = false
+  () => [props.sessionId, props.restoreAnchor?.token ?? props.restoreAnchor?.scrollTop ?? null] as const,
+  async ([sessionId], prev) => {
+    const sessionChanged = !prev || prev[0] !== sessionId
+    if (sessionChanged) {
+      hasUnreadBelow.value = false
+    }
     await nextTick()
-    if (props.restoreAnchor && props.restoreAnchor.sessionId === props.sessionId) {
+    if (props.restoreAnchor && props.restoreAnchor.sessionId === sessionId) {
       applyRestoreAnchor(props.restoreAnchor)
       return
     }
-    stickToBottom.value = true
-    scrollToBottom(true)
+    if (sessionChanged) {
+      stickToBottom.value = true
+      scrollToBottom(true)
+    }
   },
   { immediate: true }
 )
@@ -299,6 +340,7 @@ onBeforeUnmount(() => {
   if (scrollFrame !== undefined) {
     window.cancelAnimationFrame(scrollFrame)
   }
+  cancelPendingRestoreTimers()
   window.clearTimeout(highlightTimer)
 })
 

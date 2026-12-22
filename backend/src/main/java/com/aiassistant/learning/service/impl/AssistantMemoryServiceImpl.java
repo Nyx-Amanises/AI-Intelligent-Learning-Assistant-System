@@ -120,10 +120,18 @@ public class AssistantMemoryServiceImpl implements AssistantMemoryService {
     }
 
     /**
-     * 捕获学习目标、考试、面试等长期目标。
+     * 捕获学习目标、考试、面试等长期目标；排除临时找书/查资料问句，避免把单次搜索误记成永久学习目标。
      */
     private void captureGoalMemory(Long userId, String userMessage) {
-        if (containsAny(userMessage, List.of("我准备", "我要", "目标", "复习", "考试", "简历", "面试"))) {
+        if (!StringUtils.hasText(userMessage)) {
+            return;
+        }
+        String compact = userMessage.replaceAll("\\s+", "");
+        if (compact.matches(".*(找一份|找一本|找一下|帮我找|推荐|有没有|查一下).*(资料|教材|讲义|书籍|课件).*")
+                && !containsAny(compact, List.of("我准备", "我在备考", "我的目标", "我打算考", "我要考"))) {
+            return;
+        }
+        if (containsAny(compact, List.of("我准备", "我要", "目标", "我在备考", "我打算考", "简历", "面试"))) {
             upsertMemory(
                     userId,
                     "GOAL",

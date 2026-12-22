@@ -39,10 +39,10 @@ const { requestReturnToAssistant } = useAssistantReturn()
 
 const isFromAssistant = computed(() => !props.to && route.query.from === 'assistant')
 
-const handleReturnToAssistant = () => {
+const handleReturnToAssistant = async () => {
   const nextQuery = { ...route.query }
   delete nextQuery.from
-  void router.replace({ path: route.path, query: nextQuery })
+  await router.replace({ path: route.path, query: nextQuery })
   requestReturnToAssistant(true)
 }
 

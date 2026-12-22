@@ -170,6 +170,7 @@ const pathMap: Record<string, string[]> = {
   moon: ['M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z'],
   upload: ['M12 16V3', 'M7 8l5-5 5 5', 'M4 15v6h16v-6'],
   download: ['M12 3v13', 'M7 11l5 5 5-5', 'M4 16v5h16v-5'],
+  import: ['M12 3.5v10.5', 'M8.2 10.2 12 14l3.8-3.8', 'M4.5 14.5v4a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4'],
   grid: ['M4 4h6v6H4V4Z', 'M14 4h6v6h-6V4Z', 'M4 14h6v6H4v-6Z', 'M14 14h6v6h-6v-6Z'],
   list: ['M9 6h11M9 12h11M9 18h11', 'M4 6h.01M4 12h.01M4 18h.01'],
   brand: [

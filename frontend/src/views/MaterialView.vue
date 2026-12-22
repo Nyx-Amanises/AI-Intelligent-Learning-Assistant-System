@@ -323,6 +323,7 @@ import {
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import { useAutoListQuery } from '@/composables/useAutoListQuery'
+import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { usePolling } from '@/composables/usePolling'
 import { confirmDanger } from '@/utils/confirm'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -338,10 +339,12 @@ import {
 
 const router = useRouter()
 const route = useRoute()
+const { requestReturnToAssistant } = useAssistantReturn()
 const readQueryText = (value: unknown) => (typeof value === 'string' ? value : '')
 
 const returnToHome = computed(() => route.query.from === 'home')
 const returnToResources = computed(() => route.query.from === 'resources')
+const returnToAssistant = computed(() => route.query.from === 'assistant')
 const mobileViewport = window.matchMedia('(max-width: 760px)')
 const isMobileViewport = ref(mobileViewport.matches)
 const updateMobileViewport = (event: MediaQueryListEvent) => {
@@ -619,14 +622,30 @@ const handleMaterialCommand = (command: string, row: MaterialPageItem) => {
   }
 }
 
-const returnToOriginAfterClose = () => {
+const returnToOriginAfterClose = async () => {
   if (route.path !== '/materials') return
+  if (returnToAssistant.value) {
+    const query = { ...route.query }
+    delete query.materialId
+    delete query.from
+    await router.replace({ path: '/materials', query })
+    requestReturnToAssistant(true)
+    return
+  }
   if (returnToHome.value) void router.replace('/dashboard')
   else if (returnToResources.value) void router.replace(resourceReturnPath(route.query))
 }
 
 const clearMaterialDeepLink = () => {
-  if (route.path !== '/materials' || returnToHome.value || returnToResources.value || !route.query.materialId) return
+  if (
+    route.path !== '/materials' ||
+    returnToHome.value ||
+    returnToResources.value ||
+    returnToAssistant.value ||
+    !route.query.materialId
+  ) {
+    return
+  }
   const query = { ...route.query }
   query.view = 'library'
   delete query.materialId

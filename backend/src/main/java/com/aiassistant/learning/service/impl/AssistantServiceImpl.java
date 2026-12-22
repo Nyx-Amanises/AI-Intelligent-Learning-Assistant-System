@@ -350,7 +350,9 @@ public class AssistantServiceImpl implements AssistantService {
         StringBuilder thinking = new StringBuilder();
         long[] times = {0L, 0L};
         boolean deepThinking = !Boolean.FALSE.equals(request.getDeepThinking());
+        boolean skipWebSearch = shouldSkipWebSearchForStationTools(basePrepared, request.getContentText());
         boolean tryNativeWeb = Boolean.TRUE.equals(request.getWebSearch())
+                && !skipWebSearch
                 && basePrepared.useModel()
                 && aiChatService.supportsNativeWebSearch(basePrepared.modelName());
         boolean handledByNative = false;
@@ -594,7 +596,9 @@ public class AssistantServiceImpl implements AssistantService {
                 sendStreamEvent(emitter, buildToolStepEventPayload(step));
             }
 
+            boolean skipWebSearch = shouldSkipWebSearchForStationTools(preparedResult, request.getContentText());
             boolean tryNativeWebSearch = Boolean.TRUE.equals(request.getWebSearch())
+                    && !skipWebSearch
                     && preparedResult.useModel()
                     && aiChatService.supportsNativeWebSearch(preparedResult.modelName());
             boolean handledByNativeWebSearch = false;
@@ -981,6 +985,25 @@ public class AssistantServiceImpl implements AssistantService {
         }
     }
 
+    /**
+     * 当站内业务工具（公共资源库、个人资料库、笔记、错题本、学情统计、打卡、任务、RAG 等）已成功命中有效结果，
+     * 且用户未明确要求联网/实时外部核验时，跳过外部网页检索，避免对站内找资料等操作产生多余的 Bing/联网补调。
+     */
+    private boolean shouldSkipWebSearchForStationTools(
+            AssistantAgentOrchestrator.AssistantPreparedResult prepared,
+            String userMessage
+    ) {
+        if (prepared == null || prepared.toolExecutions() == null || prepared.toolExecutions().isEmpty()) {
+            return false;
+        }
+        if (AssistantWebSearchService.isExplicitWebSearchRequest(userMessage)) {
+            return false;
+        }
+        return prepared.toolExecutions().stream()
+                .filter(exec -> exec != null && StringUtils.hasText(exec.toolName()) && !"web.search".equals(exec.toolName()))
+                .anyMatch(exec -> "SUCCESS".equals(AssistantToolExecutionSupport.resolveStepStatus(exec)));
+    }
+
     private AssistantAgentOrchestrator.AssistantPreparedResult prepareWebSearch(
             AssistantAgentOrchestrator.AssistantPreparedResult prepared, AssistantMessageSendRequest request) {
         return prepareWebSearch(prepared, request, null);
@@ -991,6 +1014,7 @@ public class AssistantServiceImpl implements AssistantService {
             AssistantMessageSendRequest request,
             java.util.function.Consumer<AssistantAgentOrchestrator.ToolStepEvent> stepListener) {
         if (!Boolean.TRUE.equals(request.getWebSearch()) || webSearchService == null) return prepared;
+        if (shouldSkipWebSearchForStationTools(prepared, request.getContentText())) return prepared;
         // 当前增强提示不参与检索词改写；只使用历史和用户原始问题。
         var history = prepared.messages().subList(0, Math.max(0, prepared.messages().size() - 1));
         String question = request.getContentText().trim();

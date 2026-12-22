@@ -636,6 +636,7 @@ const {
 })
 
 const trapPanelFocus = computed(() => (!readerHost.value && !workspaceDocked.value) || mobileSidebarOpen.value)
+let restoringGuardUntil = 0
 watch(visible, (open) => {
   if (open) return
   workspaceDocked.value = false
@@ -647,9 +648,10 @@ watch(visible, (open) => {
 watch(
   () => route?.fullPath,
   (nextPath, prevPath) => {
-    if (prevPath && nextPath !== prevPath && visible.value && workspaceDocked.value) {
-      closePanel()
-    }
+    if (!prevPath || nextPath === prevPath || !visible.value || !workspaceDocked.value) return
+    // 从卡片目标页点返回恢复会话时，清理 ?from=assistant / ?resourceId=... 查询参数不应误关刚恢复的 AI 抽屉。
+    if (Date.now() < restoringGuardUntil) return
+    closePanel()
   }
 )
 
@@ -820,14 +822,18 @@ const { rememberAssistantReturn } = useAssistantReturn()
 
 const handleNavigateFromCard = (messageId?: number) => {
   const currentSessionId = sessionDetail.value?.id ?? null
-  if (currentSessionId) {
-    savedReturnAnchor.value = {
-      sessionId: currentSessionId,
-      scrollTop: conversationRef.value?.getScrollTop() ?? 0,
-      messageId
-    }
+  const anchor = currentSessionId
+    ? {
+        sessionId: currentSessionId,
+        scrollTop: conversationRef.value?.getScrollTop() ?? 0,
+        messageId,
+        token: Date.now()
+      }
+    : null
+  if (anchor) {
+    savedReturnAnchor.value = anchor
   }
-  rememberAssistantReturn(currentSessionId, workspaceDocked.value || panelMaximized.value)
+  rememberAssistantReturn(currentSessionId, workspaceDocked.value || panelMaximized.value, anchor)
   closePanel()
 }
 
@@ -917,7 +923,16 @@ const openWithPrompt = async (prompt?: string) => {
   fillPrompt(combined)
 }
 
-const restoreConversation = async (sessionId: number | null, fullscreen: boolean) => {
+const restoreConversation = async (
+  sessionId: number | null,
+  fullscreen: boolean,
+  anchor?: AssistantThreadAnchor | null
+) => {
+  restoringGuardUntil = Date.now() + 450
+  const nextAnchor = anchor || savedReturnAnchor.value
+  if (nextAnchor) {
+    savedReturnAnchor.value = { ...nextAnchor, token: Date.now() }
+  }
   openWithMode(fullscreen)
   await nextTick()
   if (sessionId && sessionDetail.value?.id !== sessionId) {

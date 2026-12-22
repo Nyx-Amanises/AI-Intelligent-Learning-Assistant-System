@@ -110,8 +110,12 @@
   <!-- 6. 通用横排动作卡片 (ui:action)：左侧图标 + 标题简介 + 右侧主操作胶囊按钮 -->
   <div v-else-if="uiType === 'action' && actionData" class="gen-ui-action-wrap">
     <section class="gen-ui gen-ui--action" :aria-label="actionData.title">
-      <span class="gen-ui__action-icon" aria-hidden="true">
-        <AppIcon :name="actionData.icon" :size="20" />
+      <span
+        class="gen-ui__action-icon"
+        :class="{ 'is-done': actionDone || Boolean(importedMaterialId) }"
+        aria-hidden="true"
+      >
+        <AppIcon :name="actionDone || importedMaterialId ? 'check' : actionData.icon" :size="19" />
       </span>
       <div class="gen-ui__action-body">
         <strong class="gen-ui__action-title" :title="actionData.title">{{ actionData.title }}</strong>
@@ -778,8 +782,16 @@ const handleActionClick = async () => {
   height: 38px;
   border-radius: 11px;
   border: 0;
-  background: color-mix(in srgb, #1a73e8 9%, var(--bg-secondary));
-  color: #1a73e8;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.gen-ui__action-icon.is-done {
+  background: color-mix(in srgb, #16a34a 11%, var(--panel));
+  color: #15803d;
 }
 
 .gen-ui__action-body {
@@ -857,8 +869,13 @@ const handleActionClick = async () => {
 }
 
 :global(html[data-theme='dark'] .gen-ui__action-icon) {
-  background: rgb(138 180 248 / 12%);
-  color: #8ab4f8;
+  background: rgb(255 255 255 / 7%);
+  color: #c4c9d4;
+}
+
+:global(html[data-theme='dark'] .gen-ui__action-icon.is-done) {
+  background: rgb(74 222 128 / 15%);
+  color: #86efac;
 }
 
 :global(html[data-theme='dark'] .gen-ui__action-btn) {
