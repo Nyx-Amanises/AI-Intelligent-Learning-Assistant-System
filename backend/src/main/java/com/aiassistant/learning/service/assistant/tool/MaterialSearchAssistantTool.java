@@ -114,6 +114,8 @@ public class MaterialSearchAssistantTool extends AbstractAssistantTool {
         return AssistantMaterialCandidate.builder()
                 .id(item.getId())
                 .title(item.getTitle())
+                .coverUrl(item.getCoverUrl())
+                .description(item.getDescription())
                 .materialType(item.getMaterialType())
                 .parseStatus(item.getParseStatus())
                 .difficultyLevel(item.getDifficultyLevel())

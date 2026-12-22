@@ -26,26 +26,29 @@
       @anchor-restored="emit('anchorRestored')"
     />
 
-    <AssistantComposer
-      :model-value="draft"
-      variant="dock"
-      :sending="sending"
-      :disabled="Boolean(actionBusy)"
-      :deep-thinking="deepThinking"
-      :thinking-effort="thinkingEffort"
-      :web-search="webSearch"
-      :attachments="attachments"
-      :has-pending-attachments="hasPendingAttachments"
-      @update:model-value="emit('update:draft', $event)"
-      @update:deep-thinking="emit('update:deepThinking', $event)"
-      @update:thinking-effort="emit('update:thinkingEffort', $event)"
-      @update:web-search="emit('update:webSearch', $event)"
-      @add-files="emit('add-files', $event)"
-      @remove-attachment="emit('remove-attachment', $event)"
-      @send="emit('send')"
-      @steer="emit('steer')"
-      @stop="emit('stop')"
-    />
+    <div class="assistant-conversation__dock">
+      <AssistantComposer
+        :model-value="draft"
+        variant="dock"
+        :sending="sending"
+        :disabled="Boolean(actionBusy)"
+        :deep-thinking="deepThinking"
+        :thinking-effort="thinkingEffort"
+        :web-search="webSearch"
+        :attachments="attachments"
+        :has-pending-attachments="hasPendingAttachments"
+        @update:model-value="emit('update:draft', $event)"
+        @update:deep-thinking="emit('update:deepThinking', $event)"
+        @update:thinking-effort="emit('update:thinkingEffort', $event)"
+        @update:web-search="emit('update:webSearch', $event)"
+        @add-files="emit('add-files', $event)"
+        @remove-attachment="emit('remove-attachment', $event)"
+        @send="emit('send')"
+        @steer="emit('steer')"
+        @stop="emit('stop')"
+      />
+      <p class="assistant-conversation__disclaimer">星阅 AI 可能会出错，请核查重要信息。</p>
+    </div>
   </section>
 </template>
 
@@ -122,5 +125,49 @@ defineExpose({
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+.assistant-conversation__dock {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0 2px;
+  z-index: 2;
+}
+
+.assistant-conversation__dock::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 36px;
+  background: linear-gradient(to top, var(--panel) 18%, transparent);
+  pointer-events: none;
+}
+
+.assistant-conversation__disclaimer {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+  user-select: none;
+}
+
+@media (max-width: 760px) {
+  .assistant-conversation__dock {
+    padding: 4px 0 0;
+  }
+
+  .assistant-conversation__dock::before {
+    display: none;
+  }
+
+  .assistant-conversation__disclaimer {
+    display: none;
+  }
 }
 </style>

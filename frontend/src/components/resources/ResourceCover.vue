@@ -91,6 +91,17 @@
           <path d="m46 52 7-14 3 1.5-7 14-4 3Z" fill="currentColor" stroke="none" />
         </g>
 
+        <g v-else-if="artwork.key === 'cs'">
+          <rect x="16" y="34" width="44" height="32" rx="4" fill="currentColor" opacity=".08" stroke="none" />
+          <rect x="16" y="34" width="44" height="32" rx="4" stroke-width="1.3" />
+          <path d="M16 42h44" stroke-width=".9" opacity=".45" />
+          <circle cx="21" cy="38" r="1.2" fill="currentColor" stroke="none" />
+          <circle cx="25.5" cy="38" r="1.2" fill="currentColor" stroke="none" />
+          <circle cx="30" cy="38" r="1.2" fill="currentColor" stroke="none" />
+          <path d="m24 50 5 4-5 4m10 0h12" stroke-width="1.6" />
+          <path d="M34 50h8" stroke-width="1.2" opacity=".5" />
+        </g>
+
         <g v-else>
           <path d="M19 32h30l9 9v31H19Z" fill="currentColor" opacity=".08" stroke="none" />
           <path d="M19 32h30l9 9v31H19Zm30 0v9h9M26 49h24M26 56h24M26 63h16" stroke-width="1.4" />
@@ -155,7 +166,12 @@ const subjectArtworks = [
   { key: 'algebra', label: '线性代数', match: /线性代数|线代|linear\s*algebra/i },
   { key: 'probability', label: '概率统计', match: /概率|统计|probability|statistics/i },
   { key: 'physics', label: '大学物理', match: /物理|physics/i },
-  { key: 'english', label: '大学英语', match: /英语|英文|english|academic\s*(writing|reading)/i }
+  { key: 'english', label: '大学英语', match: /英语|英文|english|academic\s*(writing|reading)/i },
+  {
+    key: 'cs',
+    label: '计算机',
+    match: /计算机|操作系统|数据结构|算法|网络|数据库|组成原理|编译|软件工程|人工智能|机器学习|Python|Java|Linux|C\+\+|408|operating\s*system|computer|algorithm/i
+  }
 ]
 
 const artwork = computed(
@@ -231,6 +247,12 @@ const kindLabel = computed(() => kindLabels[props.resourceKind ?? ''] ?? '学习
   --cover-accent: #a06353;
   --cover-paper: #f4e8e2;
   --cover-ink: #764639;
+}
+
+.resource-cover--cs {
+  --cover-accent: #3b5998;
+  --cover-paper: #e6eef9;
+  --cover-ink: #274072;
 }
 
 .resource-cover__paper {

@@ -161,8 +161,10 @@ describe('AssistantMessageTurn 持久化步骤条、总耗时与 TTS 朗读', ()
     })
 
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('.assistant-turn__duration').text()).toBe('用时 3.2 秒')
-    expect(wrapper.find('.assistant-steps__summary').text()).toBe('已完成 2 个步骤（含补调）')
+    // 对标 Gemini：已移除 AI 助教头像头栏与「已深度思考」胶囊，仅保留默认收起的极简步骤摘要
+    expect(wrapper.find('.assistant-turn__meta').exists()).toBe(false)
+    expect(wrapper.find('.assistant-reasoning').exists()).toBe(false)
+    expect(wrapper.find('.assistant-steps__summary').text()).toBe('已完成分析问题与规划步骤与搜索公共资源库')
     expect(wrapper.get('.assistant-steps__toggle').attributes('aria-expanded')).toBe('false')
 
     const speakBtn = wrapper.get('button[aria-label="朗读回复"]')

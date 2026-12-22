@@ -408,10 +408,10 @@ public class AssistantReActLoop {
                             "chapterKeyword", prop("string", "章节关键词")
                     ), List.of()));
             case "study_resource.recommend" -> new ToolDefinition(toFunctionName(toolName),
-                    "搜索「找资料」公共资源库中的教材、讲义与课程（只读）。",
+                    "搜索「找资料」公共资源库中的教材、讲义与课程（只读）。keyword 请传精简的核心学科或课程名（如「操作系统」「数据结构」「线性代数」），不要拼接「考研」「复习资料」「推荐」等修饰词；若未命中请改用更短的核心词或清空 subject 重试。",
                     objectSchema(Map.of(
-                            "keyword", prop("string", "知识点或教材主题词"),
-                            "subject", prop("string", "学科名称，如数学、计算机、物理")
+                            "keyword", prop("string", "精简的核心课程名或知识点词（如「操作系统」「微积分」），避免带「考研复习资料」等后缀"),
+                            "subject", prop("string", "可选学科名称，不确定时留空以免过滤掉匹配教材")
                     ), List.of()));
             case "learning_analytics.overview" -> new ToolDefinition(toFunctionName(toolName),
                     "汇总近 7 天学习时长、练习正确率与薄弱知识点掌握度（只读）。",

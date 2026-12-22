@@ -6,34 +6,14 @@
       'assistant-turn--assistant': !isUser
     }"
   >
-    <div v-if="!isUser" class="assistant-turn__meta">
-      <span class="assistant-turn__avatar assistant-turn__avatar--assistant">
-        <AssistantMark :size="20" />
-      </span>
-      <span class="assistant-turn__name">{{ ASSISTANT_NAME }}</span>
-      <span v-if="!streaming && totalDurationLabel" class="assistant-turn__duration">{{ totalDurationLabel }}</span>
-      <span class="assistant-turn__time">{{ formatDateTime(message.createdAt) }}</span>
-    </div>
-
-    <!-- 多步规划与工具执行实时轨迹 -->
-    <div
-      v-if="!isUser && toolSteps.length"
-      class="assistant-steps"
-      :class="{ 'is-active': hasRunningToolStep, 'is-failed': hasFailedToolStep }"
-    >
+    <!-- 对标 Gemini 的极简步骤折叠轨迹：无边框灰字单行摘要 + 默认收起，展开后为细竖线时间轴 -->
+    <div v-if="!isUser && toolSteps.length" class="assistant-steps" :class="{ 'is-active': hasRunningToolStep }">
       <button type="button" class="assistant-steps__toggle" :aria-expanded="stepsExpanded" @click="toggleSteps">
-        <span
-          class="assistant-steps__status-dot"
-          :class="{
-            'is-running': hasRunningToolStep,
-            'is-failed': !hasRunningToolStep && hasFailedToolStep
-          }"
-          aria-hidden="true"
-        />
+        <span v-if="hasRunningToolStep" class="assistant-steps__spinner" aria-hidden="true" />
         <span class="assistant-steps__summary">{{ toolStepsSummaryLabel }}</span>
         <AppIcon
           name="chevron-down"
-          :size="14"
+          :size="15"
           class="assistant-steps__chevron"
           :class="{ 'is-open': stepsExpanded }"
         />
@@ -45,17 +25,41 @@
           class="assistant-steps__item"
           :class="`is-${String(step.status || 'SUCCESS').toLowerCase()}`"
         >
-          <span class="assistant-steps__badge" aria-hidden="true">
+          <span class="assistant-steps__icon" aria-hidden="true">
             <span v-if="step.status === 'RUNNING'" class="assistant-steps__spinner" />
-            <template v-else-if="step.status === 'SUCCESS'">✓</template>
-            <template v-else-if="step.status === 'FAILED'">!</template>
-            <template v-else-if="step.status === 'WAITING'">…</template>
-            <template v-else-if="step.status === 'SKIPPED'">–</template>
-            <template v-else>○</template>
+            <svg
+              v-else-if="isSearchTool(step.toolName)"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <svg
+              v-else
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"
+              />
+            </svg>
           </span>
           <div class="assistant-steps__body">
             <div class="assistant-steps__head">
-              <strong class="assistant-steps__title">{{ step.label }}</strong>
+              <span class="assistant-steps__title">{{ step.label }}</span>
               <span v-if="step.round && step.round >= 2" class="assistant-steps__round">
                 {{ step.round === 2 ? '补调' : `第 ${step.round} 轮` }}
               </span>
@@ -63,14 +67,32 @@
             <p v-if="step.detail" class="assistant-steps__detail">{{ step.detail }}</p>
           </div>
         </li>
+        <li v-if="!hasRunningToolStep" class="assistant-steps__item assistant-steps__item--done">
+          <span class="assistant-steps__icon" aria-hidden="true">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          </span>
+          <span class="assistant-steps__title">已完成</span>
+        </li>
       </ol>
     </div>
 
-    <!-- DeepSeek 风格实时联网检索与浏览轨迹条 -->
+    <!-- 实时联网检索与浏览轨迹条 -->
     <div v-if="!isUser && webSearchSummary" class="assistant-web-trace">
       <div class="assistant-web-trace__row">
         <AppIcon name="search" :size="14" class="assistant-web-trace__icon" />
-        <span v-if="webSearchSummary.nativeProvider" class="assistant-web-trace__provider">DeepSeek 服务端搜索</span>
+        <span v-if="webSearchSummary.nativeProvider" class="assistant-web-trace__provider">联网搜索</span>
         <span>
           已搜索到 <strong>{{ webSearchSummary.searchedCount }}</strong> 个网页
           <template v-if="!webSearchSummary.nativeProvider"
@@ -95,41 +117,11 @@
       </div>
     </div>
 
-    <!-- DeepSeek 风格可折叠深度思考过程 -->
-    <div v-if="!isUser && thinkingInfo" class="assistant-reasoning" :class="{ 'is-thinking': isActivelyThinking }">
-      <button
-        type="button"
-        class="assistant-reasoning__toggle"
-        :aria-expanded="reasoningExpanded"
-        @click="toggleReasoning"
-      >
-        <span class="assistant-reasoning__icon" :class="{ 'is-spinning': isActivelyThinking }" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
-            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(45 12 12)" />
-            <ellipse cx="12" cy="12" rx="9" ry="5" transform="rotate(-45 12 12)" />
-            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-          </svg>
-        </span>
-        <span class="assistant-reasoning__label">{{ reasoningLabel }}</span>
-        <AppIcon
-          name="chevron-down"
-          :size="14"
-          class="assistant-reasoning__chevron"
-          :class="{ 'is-open': reasoningExpanded }"
-        />
-      </button>
-      <div v-show="reasoningExpanded" class="assistant-reasoning__body">
-        <p class="assistant-reasoning__text" :class="{ 'is-streaming': isActivelyThinking }">
-          {{ thinkingInfo.text }}
-        </p>
-      </div>
-    </div>
-
-    <div v-if="streaming && !message.contentText && !thinkingInfo && !toolSteps.length" class="assistant-thinking">
+    <div v-if="streaming && !message.contentText && !toolSteps.length" class="assistant-thinking">
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
       <span class="assistant-thinking__dot" />
-      <span>正在准备回复…</span>
+      <span>正在思考…</span>
     </div>
 
     <div
@@ -331,10 +323,8 @@ import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import AssistantCitations from '@/components/assistant/AssistantCitations.vue'
 import AssistantClarificationCard from '@/components/assistant/AssistantClarificationCard.vue'
 import AssistantGenerativeCards from '@/components/assistant/AssistantGenerativeCards.vue'
-import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantToolActivity from '@/components/assistant/AssistantToolActivity.vue'
-import { ASSISTANT_NAME } from '@/config/brand'
-import { formatDateTime, isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
+import { isUserMessage, parseRagEvidence } from '@/utils/assistantFormat'
 import { extractInlineCardKeys, stripInlineCardMarkers } from '@/utils/assistantInlineCards'
 import {
   clearActiveTtsStop,
@@ -344,12 +334,7 @@ import {
   toSpeakableText
 } from '@/utils/assistantSpeech'
 import { extractClarificationSpec, summarizeWebSearch } from '@/utils/assistantToolPresentation'
-import {
-  extractMessageThinking,
-  extractMessageToolSteps,
-  extractMessageTotalDurationMs,
-  formatDurationText
-} from '@/utils/assistantTypewriter'
+import { extractMessageToolSteps } from '@/utils/assistantTypewriter'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { safeRandomUuid } from '@/utils/uuid'
 
@@ -387,22 +372,15 @@ const savingNote = ref(false)
 const savedNoteId = ref<number | null>(null)
 const copied = ref(false)
 
-const thinkingInfo = computed(() => (isUser.value ? null : extractMessageThinking(props.message)))
-const isActivelyThinking = computed(
-  () => props.streaming && Boolean(props.message.isThinking || (thinkingInfo.value && !props.message.contentText))
-)
-
 const toolSteps = computed(() => (isUser.value ? [] : extractMessageToolSteps(props.message)))
-const totalDurationLabel = computed(() => {
-  if (isUser.value) return ''
-  const ms = extractMessageTotalDurationMs(props.message)
-  const text = formatDurationText(ms)
-  return text ? `用时 ${text}` : ''
-})
 const hasRunningToolStep = computed(() => toolSteps.value.some((step) => step.status === 'RUNNING'))
-const hasFailedToolStep = computed(() => toolSteps.value.some((step) => step.status === 'FAILED'))
-const hasFollowUpRound = computed(() => toolSteps.value.some((step) => step.round === 2))
-const stepsManualExpanded = ref<boolean | null>(null)
+const stepsExpanded = ref(false)
+
+const isSearchTool = (toolName?: string) =>
+  Boolean(
+    toolName &&
+      ['study_resource.recommend', 'material.list', 'material.search', 'rag.retrieve', 'web.search'].includes(toolName)
+  )
 
 const ttsSupported = ref(false)
 const isSpeaking = ref(false)
@@ -481,21 +459,14 @@ onBeforeUnmount(() => {
 watch(
   () => props.message.id,
   () => {
-    stepsManualExpanded.value = null
+    stepsExpanded.value = false
     stopSpeaking()
   },
   { immediate: true }
 )
 
-const stepsExpanded = computed(() => {
-  if (stepsManualExpanded.value !== null) {
-    return stepsManualExpanded.value
-  }
-  return props.streaming && (hasRunningToolStep.value || !props.message.contentText)
-})
-
 const toggleSteps = () => {
-  stepsManualExpanded.value = !stepsExpanded.value
+  stepsExpanded.value = !stepsExpanded.value
 }
 
 const toolStepsSummaryLabel = computed(() => {
@@ -503,35 +474,14 @@ const toolStepsSummaryLabel = computed(() => {
   if (running) {
     return running.detail ? `${running.label} · ${running.detail}` : `${running.label}…`
   }
-  const total = toolSteps.value.length
-  const suffix = hasFollowUpRound.value ? '（含补调）' : ''
-  if (hasFailedToolStep.value) {
-    return `已执行 ${total} 个步骤${suffix} · 部分失败`
+  const labels = [...new Set(toolSteps.value.map((step) => step.label).filter(Boolean))]
+  if (labels.length === 1) {
+    return `已完成${labels[0]}`
   }
-  return `已完成 ${total} 个步骤${suffix}`
-})
-
-/** 默认收起推理，让回答保持在阅读区；用户主动展开后保留其选择。 */
-const reasoningExpanded = ref(false)
-
-watch(
-  () => props.message.id,
-  () => {
-    reasoningExpanded.value = false
-  },
-  { immediate: true }
-)
-
-const toggleReasoning = () => {
-  reasoningExpanded.value = !reasoningExpanded.value
-}
-
-const reasoningLabel = computed(() => {
-  const durationText = formatDurationText(thinkingInfo.value?.durationMs)
-  if (isActivelyThinking.value) {
-    return durationText ? `正在深度思考…（${durationText}）` : '正在深度思考…'
+  if (labels.length === 2) {
+    return `已完成${labels[0]}与${labels[1]}`
   }
-  return durationText ? `已深度思考（用时 ${durationText}）` : '已深度思考'
+  return `已完成 ${toolSteps.value.length} 个查询步骤`
 })
 
 const webSearchSummary = computed(() => (isUser.value ? null : summarizeWebSearch(props.toolCalls)))
@@ -615,7 +565,7 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  width: min(780px, 100%);
+  width: min(760px, 100%);
   margin: 0 auto 28px;
 }
 
@@ -624,103 +574,37 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   margin-bottom: 22px;
 }
 
-.assistant-turn__meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.assistant-turn__avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-}
-
-.assistant-turn__avatar--assistant {
-  border-radius: 9px;
-  background: color-mix(in srgb, #1296db 10%, var(--panel));
-}
-
-.assistant-turn__name {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.assistant-turn__duration {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 多步规划与工具执行实时轨迹 */
+/* 对标 Gemini 的极简无边框步骤折叠轨迹 */
 .assistant-steps {
   width: 100%;
-  margin-top: 10px;
+  margin: 0 0 12px;
 }
 
 .assistant-steps__toggle {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   max-width: 100%;
-  min-height: 30px;
-  padding: 4px 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg-secondary);
+  min-height: 28px;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.5;
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
+  transition: color var(--duration-fast) ease;
 }
 
 .assistant-steps__toggle:hover {
-  border-color: color-mix(in srgb, #1a73e8 36%, var(--line));
   color: var(--text);
 }
 
 .assistant-steps.is-active .assistant-steps__toggle {
-  border-color: color-mix(in srgb, #1a73e8 32%, var(--line));
-  background: color-mix(in srgb, #1a73e8 8%, var(--panel));
-  color: #1a73e8;
-}
-
-.assistant-steps.is-failed:not(.is-active) .assistant-steps__toggle {
-  border-color: color-mix(in srgb, var(--red, #ef4444) 30%, var(--line));
-}
-
-.assistant-steps__status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #16a34a;
-  flex-shrink: 0;
-}
-
-.assistant-steps__status-dot.is-running {
-  background: #1a73e8;
-  animation: assistant-think-pulse 1.3s ease-in-out infinite;
-}
-
-.assistant-steps__status-dot.is-failed {
-  background: var(--red, #ef4444);
+  color: var(--text);
 }
 
 .assistant-steps__summary {
@@ -742,69 +626,56 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 .assistant-steps__list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 8px 0 4px 6px;
-  padding: 6px 0 4px 12px;
-  border-left: 2px solid color-mix(in srgb, #1a73e8 22%, var(--line-strong));
+  gap: 10px;
+  margin: 8px 0 6px;
+  padding: 2px 0 4px 2px;
   list-style: none;
 }
 
 .assistant-steps__item {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  font-size: 12.5px;
-  line-height: 1.45;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
 }
 
-.assistant-steps__badge {
+.assistant-steps__item--done {
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+.assistant-steps__icon {
   display: inline-grid;
   place-items: center;
   width: 18px;
   height: 18px;
-  margin-top: 1px;
-  border-radius: 50%;
-  background: var(--bg-secondary);
+  margin-top: 2px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
   flex-shrink: 0;
 }
 
-.assistant-steps__item.is-success .assistant-steps__badge {
-  background: color-mix(in srgb, #16a34a 14%, var(--panel));
-  color: #15803d;
-}
-
-.assistant-steps__item.is-running .assistant-steps__badge {
-  background: color-mix(in srgb, #1a73e8 12%, var(--panel));
-  color: #1a73e8;
-}
-
-.assistant-steps__item.is-failed .assistant-steps__badge {
-  background: color-mix(in srgb, var(--red, #ef4444) 14%, var(--panel));
-  color: var(--red, #ef4444);
-}
-
-.assistant-steps__item.is-waiting .assistant-steps__badge {
-  background: color-mix(in srgb, #d97706 14%, var(--panel));
-  color: #b45309;
+.assistant-steps__item--done .assistant-steps__icon {
+  margin-top: 0;
+  color: var(--text-secondary);
 }
 
 .assistant-steps__spinner {
-  width: 10px;
-  height: 10px;
-  border: 2px solid color-mix(in srgb, #1a73e8 28%, transparent);
-  border-top-color: #1a73e8;
+  width: 12px;
+  height: 12px;
+  border: 1.6px solid color-mix(in srgb, var(--muted) 32%, transparent);
+  border-top-color: var(--text-secondary);
   border-radius: 50%;
-  animation: assistant-step-spin 0.75s linear infinite;
+  flex-shrink: 0;
+  animation: assistant-step-spin 0.8s linear infinite;
 }
 
 .assistant-steps__body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
 }
@@ -817,23 +688,26 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 }
 
 .assistant-steps__title {
-  color: var(--text);
-  font-weight: 600;
+  color: var(--text-secondary);
+  font-weight: 450;
 }
 
 .assistant-steps__round {
   padding: 0 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, #1a73e8 12%, var(--panel));
-  color: #1a73e8;
-  font-size: 10.5px;
-  font-weight: 600;
+  background: var(--bg-secondary);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .assistant-steps__detail {
   margin: 0;
+  padding: 1px 0 1px 12px;
+  border-left: 1.5px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
   word-break: break-word;
 }
 
@@ -843,13 +717,13 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   }
 }
 
-/* DeepSeek 风格联网检索与阅读轨迹 */
+/* 联网检索与阅读轨迹 */
 .assistant-web-trace {
   display: flex;
   flex-direction: column;
   gap: 6px;
   width: 100%;
-  margin-top: 10px;
+  margin: 0 0 10px;
   padding: 8px 12px;
   border-radius: 12px;
   background: var(--bg-secondary);
@@ -878,8 +752,8 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 .assistant-web-trace__provider {
   padding: 1px 7px;
   border-radius: 999px;
-  background: color-mix(in srgb, #4d6bfe 12%, var(--panel));
-  color: #365be0;
+  background: color-mix(in srgb, #1a73e8 10%, var(--panel));
+  color: #1a73e8;
   font-size: 11px;
   font-weight: 600;
 }
@@ -908,94 +782,13 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 }
 
 .assistant-web-trace__chip:hover {
-  border-color: color-mix(in srgb, #4d6bfe 40%, var(--line));
-  color: #365be0;
-}
-
-/* DeepSeek 风格可折叠深度思考面板 */
-.assistant-reasoning {
-  width: 100%;
-  margin-top: 10px;
-}
-
-.assistant-reasoning__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 4px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease,
-    color var(--duration-fast) ease;
-}
-
-.assistant-reasoning__toggle:hover {
-  border-color: color-mix(in srgb, #4d6bfe 36%, var(--line));
-  background: color-mix(in srgb, #4d6bfe 7%, var(--panel));
-  color: var(--text);
-}
-
-.assistant-reasoning.is-thinking .assistant-reasoning__toggle {
-  border-color: color-mix(in srgb, #4d6bfe 32%, var(--line));
-  background: color-mix(in srgb, #4d6bfe 8%, var(--panel));
-  color: #3b63e8;
-}
-
-.assistant-reasoning__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #4d6bfe;
-}
-
-.assistant-reasoning__icon.is-spinning {
-  animation: assistant-think-pulse 1.6s ease-in-out infinite;
-}
-
-.assistant-reasoning__chevron {
-  color: var(--muted);
-  transition: transform 0.2s ease;
-}
-
-.assistant-reasoning__chevron.is-open {
-  transform: rotate(180deg);
-}
-
-.assistant-reasoning__body {
-  margin: 10px 0 6px 6px;
-  padding: 2px 0 2px 14px;
-  border-left: 2px solid color-mix(in srgb, #4d6bfe 28%, var(--line-strong));
-}
-
-.assistant-reasoning__text {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13.5px;
-  line-height: 1.75;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.assistant-reasoning__text.is-streaming::after {
-  content: '▍';
-  display: inline-block;
-  margin-left: 2px;
-  color: #4d6bfe;
-  animation: assistant-cursor 0.85s steps(1) infinite;
+  border-color: color-mix(in srgb, #1a73e8 40%, var(--line));
+  color: #1a73e8;
 }
 
 .assistant-turn__content {
   width: 100%;
-  margin-top: 10px;
+  margin-top: 0;
   color: var(--text);
   font-size: 15px;
   line-height: 1.85;
@@ -1142,14 +935,12 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 .assistant-thinking {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   max-width: 100%;
-  margin-top: 10px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 13px;
+  margin-top: 2px;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 13.5px;
 }
 
 .assistant-thinking__dot {
@@ -1292,11 +1083,8 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 
 @media (prefers-reduced-motion: reduce) {
   .assistant-thinking__dot,
-  .assistant-steps__status-dot.is-running,
   .assistant-steps__spinner,
   .assistant-turn__icon-btn.is-speaking,
-  .assistant-reasoning__icon.is-spinning,
-  .assistant-reasoning__text.is-streaming::after,
   .assistant-turn__content--streaming :deep(.learning-note > :last-child)::after {
     animation: none;
   }

@@ -110,11 +110,16 @@ describe('AssistantMessageTurn 工具步骤实时轨迹与折叠', () => {
       }
     })
 
+    // 对标 Gemini：默认收起，顶部单行摘要实时展示当前运行步骤
+    expect(wrapper.get('.assistant-steps__toggle').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.assistant-steps__summary').text()).toContain('搜索公共资源库')
+    expect(wrapper.find('.assistant-steps__spinner').exists()).toBe(true)
+
+    // 点击展开可查看完整步骤与补调标签
+    await wrapper.get('.assistant-steps__toggle').trigger('click')
     expect(wrapper.get('.assistant-steps__toggle').attributes('aria-expanded')).toBe('true')
     expect(wrapper.find('.assistant-steps__list').attributes('style') || '').not.toContain('display: none')
-    expect(wrapper.find('.assistant-steps__summary').text()).toContain('搜索公共资源库')
     expect(wrapper.find('.assistant-steps__round').text()).toBe('补调')
-    expect(wrapper.find('.assistant-steps__spinner').exists()).toBe(true)
 
     await wrapper.setProps({
       streaming: false,
@@ -151,7 +156,8 @@ describe('AssistantMessageTurn 工具步骤实时轨迹与折叠', () => {
       }
     })
 
-    expect(wrapper.find('.assistant-steps__summary').text()).toBe('已完成 3 个步骤（含补调）')
+    expect(wrapper.find('.assistant-steps__summary').text()).toBe('已完成 3 个查询步骤')
+    // 切换为持久化消息 ID 后自动恢复默认收起，再次点击可展开查看
     expect(wrapper.get('.assistant-steps__toggle').attributes('aria-expanded')).toBe('false')
     expect(wrapper.find('.assistant-steps__list').attributes('style')).toContain('display: none')
 

@@ -1036,18 +1036,39 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         return "TEXT";
     }
 
+    private static final Pattern SEARCH_FILLER_SUFFIX = Pattern.compile(
+            "(?:相关|有关|方面|考研复习资料|考研复习|考研资料|复习资料|备考资料|学习资料|参考资料|参考书|电子书|课程资源|学习资源|课程包|教材|章节|资料|书籍|书目|真题|习题集|题库|讲义|笔记|课件|教程|精讲|指南|大纲|总结|整理|推荐|考研|复习|备考|期末|期中|的|\\s)+$"
+    );
+    private static final Pattern SEARCH_FILLER_PREFIX = Pattern.compile(
+            "^(?:一份|一本|一些|几本|关于|有关|考研|期末|期中|的|\\s)+"
+    );
+    private static final Pattern SEARCH_TOKEN_SPLIT = Pattern.compile("[\\s/、,，;；+＋·与和及的]+");
+
     private PageVO<ResourceVO> queryPage(Long userId, ResourcePageQuery query, String status,
             String subject, boolean bookmarkedOnly, boolean admin) {
         long size = query.getSize();
-        long total = resourceMapper.countPage(userId, status, query.getKeyword(), subject, bookmarkedOnly,
+        String effectiveKeyword = query.getKeyword();
+        long total = resourceMapper.countPage(userId, status, effectiveKeyword, subject, bookmarkedOnly,
                 query.getResourceKind(), query.getAccessMode());
+        // 当用户搜索含「考研复习资料」等修饰词的长短语未命中时，自动尝试剥离修饰词后的核心主题词
+        if (!admin && total == 0 && effectiveKeyword != null) {
+            for (String candidate : extractFallbackSearchKeywords(effectiveKeyword)) {
+                long candidateTotal = resourceMapper.countPage(userId, status, candidate, subject, bookmarkedOnly,
+                        query.getResourceKind(), query.getAccessMode());
+                if (candidateTotal > 0) {
+                    effectiveKeyword = candidate;
+                    total = candidateTotal;
+                    break;
+                }
+            }
+        }
         String sortBy = query.getSortBy();
         boolean useCustomSort = !admin && sortBy != null && !sortBy.isBlank() && !"DEFAULT".equalsIgnoreCase(sortBy);
         List<StudyResource> resources = useCustomSort
-                ? resourceMapper.findPageSorted(userId, status, query.getKeyword(), subject,
+                ? resourceMapper.findPageSorted(userId, status, effectiveKeyword, subject,
                         bookmarkedOnly, (query.getCurrent() - 1) * size, size, false, query.getResourceKind(),
                         query.getAccessMode(), sortBy.toUpperCase(java.util.Locale.ROOT))
-                : resourceMapper.findPage(userId, status, query.getKeyword(), subject,
+                : resourceMapper.findPage(userId, status, effectiveKeyword, subject,
                         bookmarkedOnly, (query.getCurrent() - 1) * size, size, admin, query.getResourceKind(), query.getAccessMode());
         Map<Long, StudyResourceUser> links = visibleLinks(userId, resources);
         Map<Long, Long> counts = bookmarkCounts(resources);
@@ -1056,6 +1077,36 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 .records(resources.stream().map(resource -> toVO(resource, links.get(resource.getId()),
                         counts.getOrDefault(resource.getId(), 0L), false, null)).toList())
                 .build();
+    }
+
+    private static List<String> extractFallbackSearchKeywords(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        String stripped = stripSearchFillers(keyword);
+        if (!stripped.isEmpty() && stripped.length() >= 2 && !stripped.equals(keyword)) {
+            candidates.add(stripped);
+        }
+        for (String part : SEARCH_TOKEN_SPLIT.split(keyword)) {
+            String cleaned = stripSearchFillers(part);
+            if (!cleaned.isEmpty() && cleaned.length() >= 2 && !cleaned.equals(keyword)) {
+                candidates.add(cleaned);
+            }
+        }
+        return List.copyOf(candidates);
+    }
+
+    private static String stripSearchFillers(String raw) {
+        if (raw == null) return "";
+        String current = raw.strip();
+        for (int i = 0; i < 4; i++) {
+            String next = SEARCH_FILLER_PREFIX.matcher(current).replaceAll("").strip();
+            next = SEARCH_FILLER_SUFFIX.matcher(next).replaceAll("").strip();
+            if (next.equals(current)) break;
+            current = next;
+        }
+        return current;
     }
 
     private Map<Long, StudyResourceUser> visibleLinks(Long userId, List<StudyResource> resources) {

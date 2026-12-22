@@ -1,26 +1,35 @@
 <template>
   <div v-if="hasAnyCard" class="gen-cards" :class="{ 'gen-cards--inline': inline }">
-    <!-- 1. 「找资料」公共学习资源卡片（支持封面展示与一键导入资料库） -->
-    <section v-if="showResources" class="gen-card" aria-label="找资料公共资源推荐">
-      <header class="gen-card__head">
-        <span class="gen-card__title">
+    <!-- 1. 「找资料」公共学习资源卡片（带书封与一键导入） -->
+    <section v-if="showResources" class="gen-shelf" aria-label="找资料公共资源推荐">
+      <header class="gen-shelf__head">
+        <span class="gen-shelf__title">
           <AppIcon name="book-open" :size="15" />
-          <span>「找资料」公共资源（{{ publicResources.length }} 项）</span>
+          <span>找资料 · 公共资源</span>
+          <span class="gen-shelf__count">{{ publicResources.length }}</span>
         </span>
-        <RouterLink :to="assistantLink('/resources')" class="gen-card__more" @click="emit('navigate')">前往找资料 →</RouterLink>
+        <RouterLink :to="assistantLink('/resources')" class="gen-shelf__more" @click="emit('navigate')">
+          前往找资料 →
+        </RouterLink>
       </header>
-      <div class="gen-resource-grid">
-        <article v-for="item in publicResources" :key="item.id" class="gen-resource-item">
-          <ResourceCover class="gen-resource-item__cover" :title="item.title" :subject="item.subject || ''" :cover-url="item.coverUrl" />
-          <div class="gen-resource-item__body">
+      <div class="gen-book-grid" :class="{ 'is-single': publicResources.length === 1 }">
+        <article v-for="item in publicResources" :key="item.id" class="gen-book-card">
+          <ResourceCover
+            class="gen-book-card__cover"
+            :title="item.title"
+            :subject="item.subject || item.title"
+            :resource-kind="item.resourceKind"
+            :cover-url="item.coverUrl"
+          />
+          <div class="gen-book-card__body">
             <h5 :title="item.title">{{ item.title }}</h5>
-            <p class="gen-resource-item__meta">
-              <span v-if="item.subject">{{ item.subject }}</span>
+            <p class="gen-book-card__meta">
+              <span v-if="item.subject" class="gen-book-card__tag">{{ item.subject }}</span>
               <span v-if="item.author">{{ item.author }}</span>
               <span v-if="item.pageCount">{{ item.pageCount }} 页</span>
             </p>
-            <p v-if="item.summary" class="gen-resource-item__desc">{{ item.summary }}</p>
-            <div class="gen-resource-item__actions">
+            <p v-if="item.summary" class="gen-book-card__desc">{{ item.summary }}</p>
+            <div class="gen-book-card__actions">
               <button
                 v-if="!importedMap[item.id] && !item.materialId"
                 type="button"
@@ -29,7 +38,7 @@
                 @click="handleImportResource(item)"
               >
                 <AppIcon name="plus" :size="13" />
-                <span>{{ importingId === item.id ? '导入中…' : '一键导入资料库' }}</span>
+                <span>{{ importingId === item.id ? '导入中…' : '导入资料库' }}</span>
               </button>
               <RouterLink
                 v-else
@@ -53,39 +62,54 @@
       </div>
     </section>
 
-    <!-- 2. 个人资料库匹配卡片 -->
-    <section v-if="showMaterials" class="gen-card" aria-label="个人资料库匹配结果">
-      <header class="gen-card__head">
-        <span class="gen-card__title">
+    <!-- 2. 个人资料库匹配卡片（带书封缩略图） -->
+    <section v-if="showMaterials" class="gen-shelf" aria-label="个人资料库匹配结果">
+      <header class="gen-shelf__head">
+        <span class="gen-shelf__title">
           <AppIcon name="folder" :size="15" />
-          <span>我的资料库（{{ personalMaterials.length }} 份）</span>
+          <span>我的资料库</span>
+          <span class="gen-shelf__count">{{ personalMaterials.length }}</span>
         </span>
-        <RouterLink :to="assistantLink('/materials', { view: 'library' })" class="gen-card__more" @click="emit('navigate')">
+        <RouterLink :to="assistantLink('/materials', { view: 'library' })" class="gen-shelf__more" @click="emit('navigate')">
           全部资料 →
         </RouterLink>
       </header>
-      <ul class="gen-compact-list">
-        <li v-for="mat in personalMaterials" :key="mat.id" class="gen-compact-row">
-          <div class="gen-compact-row__info">
-            <strong>{{ mat.title }}</strong>
-            <small>{{ mat.materialType || '资料' }}{{ mat.totalPages ? ` · ${mat.totalPages} 页` : '' }}</small>
+      <div class="gen-book-grid" :class="{ 'is-single': personalMaterials.length === 1 }">
+        <article v-for="mat in personalMaterials" :key="mat.id" class="gen-book-card">
+          <MaterialCover
+            class="gen-book-card__cover"
+            :material-id="mat.id"
+            :title="mat.title"
+            :subject="mat.tags || mat.title"
+            :cover-url="mat.coverUrl"
+          />
+          <div class="gen-book-card__body">
+            <h5 :title="mat.title">{{ mat.title }}</h5>
+            <p class="gen-book-card__meta">
+              <span class="gen-book-card__tag">{{ formatMaterialType(mat.materialType) }}</span>
+              <span v-if="mat.totalPages">{{ mat.totalPages }} 页</span>
+              <span v-else-if="mat.tags">{{ mat.tags.replace(/[,，、]+/g, ' · ') }}</span>
+            </p>
+            <p v-if="mat.description" class="gen-book-card__desc">{{ mat.description }}</p>
+            <div class="gen-book-card__actions">
+              <RouterLink
+                :to="assistantLink('/materials', { view: 'library', materialId: String(mat.id) })"
+                class="gen-btn gen-btn--primary"
+                @click="emit('navigate')"
+              >
+                去阅读
+              </RouterLink>
+              <RouterLink
+                :to="assistantLink('/summary', { materialId: String(mat.id) })"
+                class="gen-btn"
+                @click="emit('navigate')"
+              >
+                看总结
+              </RouterLink>
+            </div>
           </div>
-          <div class="gen-compact-row__actions">
-            <RouterLink
-              :to="assistantLink('/materials', { view: 'library', materialId: String(mat.id) })"
-              class="gen-btn gen-btn--primary"
-              @click="emit('navigate')"
-              >阅读</RouterLink
-            >
-            <RouterLink
-              :to="assistantLink('/summary', { materialId: String(mat.id) })"
-              class="gen-btn"
-              @click="emit('navigate')"
-              >看总结</RouterLink
-            >
-          </div>
-        </li>
-      </ul>
+        </article>
+      </div>
     </section>
 
     <!-- 3. 每日学习打卡卡片 -->
@@ -176,6 +200,7 @@ import type { AssistantToolCall } from '@/api/modules/assistant'
 import { submitDailyCheckinApi } from '@/api/modules/checkin'
 import { importResourceApi } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
+import MaterialCover from '@/components/resources/MaterialCover.vue'
 import ResourceCover from '@/components/resources/ResourceCover.vue'
 import type { InlineToolCardKey } from '@/utils/assistantInlineCards'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -221,6 +246,7 @@ interface PublicResourceItem {
   subject?: string
   author?: string
   summary?: string
+  resourceKind?: string
   coverUrl?: string | null
   pageCount?: number | null
   materialId?: number | null
@@ -244,6 +270,7 @@ const publicResources = computed<PublicResourceItem[]>(() => {
           subject: r.subject ? String(r.subject) : undefined,
           author: r.author ? String(r.author) : undefined,
           summary: r.summary ? String(r.summary) : undefined,
+          resourceKind: r.resourceKind ? String(r.resourceKind) : undefined,
           coverUrl: r.coverUrl ? String(r.coverUrl) : null,
           pageCount: Number.isFinite(Number(r.pageCount)) ? Number(r.pageCount) : null,
           materialId: Number.isSafeInteger(Number(r.materialId)) && Number(r.materialId) > 0 ? Number(r.materialId) : null
@@ -255,6 +282,7 @@ const publicResources = computed<PublicResourceItem[]>(() => {
         id,
         title: String(data.title || `资源 #${id}`),
         subject: data.subject ? String(data.subject) : undefined,
+        resourceKind: data.resourceKind ? String(data.resourceKind) : undefined,
         coverUrl: data.coverUrl ? String(data.coverUrl) : null,
         materialId: Number.isSafeInteger(Number(data.materialId)) && Number(data.materialId) > 0 ? Number(data.materialId) : null
       })
@@ -267,7 +295,26 @@ interface PersonalMaterialItem {
   id: number
   title: string
   materialType?: string
+  coverUrl?: string | null
+  tags?: string
+  description?: string
   totalPages?: number
+}
+
+const MATERIAL_TYPE_LABELS: Record<string, string> = {
+  PDF: 'PDF 教材',
+  DOCX: 'Word 文档',
+  PPTX: 'PPT 课件',
+  MARKDOWN: 'Markdown 笔记',
+  MD: 'Markdown 笔记',
+  TEXT: '文本资料',
+  TXT: '文本资料',
+  IMAGE: '图片资料'
+}
+
+const formatMaterialType = (type?: string) => {
+  const key = String(type || '').trim().toUpperCase()
+  return MATERIAL_TYPE_LABELS[key] || '学习资料'
 }
 
 const personalMaterials = computed<PersonalMaterialItem[]>(() => {
@@ -286,6 +333,9 @@ const personalMaterials = computed<PersonalMaterialItem[]>(() => {
         id,
         title: String(r.title || `资料 #${id}`),
         materialType: r.materialType ? String(r.materialType) : undefined,
+        coverUrl: r.coverUrl ? String(r.coverUrl) : null,
+        tags: r.tags ? String(r.tags) : undefined,
+        description: r.description ? String(r.description) : undefined,
         totalPages: Number.isFinite(Number(r.totalPages)) && Number(r.totalPages) > 0 ? Number(r.totalPages) : undefined
       })
     }
@@ -433,19 +483,171 @@ const handleInlineCheckin = async () => {
 .gen-cards {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .gen-cards--inline {
-  margin: 12px 0;
+  margin: 14px 0 16px;
+}
+
+/* 书籍 / 资料轻盈书架分区（去掉双层套框，突出书封本身） */
+.gen-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gen-shelf__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.gen-shelf__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gen-shelf__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gen-shelf__more {
+  color: #1a73e8;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.gen-shelf__more:hover {
+  text-decoration: underline;
+}
+
+.gen-book-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.gen-book-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.gen-book-card {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.gen-book-card:hover {
+  border-color: color-mix(in srgb, #1a73e8 28%, var(--line));
+  box-shadow: 0 6px 20px -12px rgb(15 23 42 / 14%);
+}
+
+.gen-book-card__cover {
+  --resource-cover-width: 60px;
+  flex: none;
+  align-self: flex-start;
+  border-radius: 8px;
+  box-shadow:
+    0 4px 12px -4px rgb(15 23 42 / 18%),
+    0 0 0 1px rgb(15 23 42 / 6%);
+}
+
+.gen-book-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gen-book-card__body h5 {
+  margin: 0;
+  color: var(--text);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gen-book-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.gen-book-card__tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.gen-book-card__desc {
+  margin: 1px 0 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gen-book-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 
 .gen-card {
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 16px;
   background: var(--panel);
 }
 
@@ -467,8 +669,8 @@ const handleInlineCheckin = async () => {
 }
 
 .gen-card__more {
-  color: #365be0;
-  font-size: 12px;
+  color: #1a73e8;
+  font-size: 12.5px;
   font-weight: 500;
   text-decoration: none;
 }
@@ -477,167 +679,78 @@ const handleInlineCheckin = async () => {
   text-decoration: underline;
 }
 
-.gen-card__empty {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.gen-resource-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 10px;
-}
-
-.gen-resource-item {
-  display: flex;
-  gap: 11px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--bg);
-}
-
-.gen-resource-item__cover {
-  --resource-cover-width: 56px;
-  flex: none;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--bg-secondary);
-}
-
-.gen-resource-item__body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.gen-resource-item__body h5 {
-  margin: 0;
-  color: var(--text);
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.gen-resource-item__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-
-.gen-resource-item__desc {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.gen-resource-item__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 4px;
-}
-
 .gen-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--panel);
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
-  transition: border-color var(--duration-fast) ease, color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  transition:
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 .gen-btn:hover:not(:disabled) {
-  border-color: var(--brand);
-  color: var(--brand);
+  border-color: color-mix(in srgb, #1a73e8 35%, var(--line));
+  background: var(--bg-secondary);
+  color: var(--text);
 }
 
 .gen-btn--primary {
-  border-color: color-mix(in srgb, #4d6bfe 45%, var(--line));
-  background: color-mix(in srgb, #4d6bfe 9%, var(--panel));
-  color: #365be0;
-  font-weight: 600;
+  border-color: transparent;
+  background: color-mix(in srgb, #1a73e8 10%, var(--panel));
+  color: #1a73e8;
+  font-weight: 550;
 }
 
 .gen-btn--primary:hover:not(:disabled) {
-  border-color: #4d6bfe;
-  background: color-mix(in srgb, #4d6bfe 16%, var(--panel));
-  color: #274ad0;
+  border-color: transparent;
+  background: #1a73e8;
+  color: #ffffff;
 }
 
 .gen-btn--done {
-  border-color: color-mix(in srgb, var(--brand) 38%, var(--line));
-  background: var(--brand-light);
-  color: var(--brand);
+  border-color: transparent;
+  background: color-mix(in srgb, #16a34a 11%, var(--panel));
+  color: #15803d;
+  font-weight: 550;
 }
 
-.gen-compact-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.gen-btn--done:hover {
+  background: color-mix(in srgb, #16a34a 18%, var(--panel));
+  color: #15803d;
 }
 
-.gen-compact-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: var(--bg);
+:global(html[data-theme='dark'] .gen-shelf__more),
+:global(html[data-theme='dark'] .gen-card__more) {
+  color: #8ab4f8;
 }
 
-.gen-compact-row__info {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+:global(html[data-theme='dark'] .gen-btn--primary) {
+  background: rgb(138 180 248 / 15%);
+  color: #8ab4f8;
 }
 
-.gen-compact-row__info strong {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+:global(html[data-theme='dark'] .gen-btn--primary:hover:not(:disabled)) {
+  background: #8ab4f8;
+  color: #0b1220;
 }
 
-.gen-compact-row__info small {
-  color: var(--muted);
-  font-size: 11.5px;
-}
-
-.gen-compact-row__actions {
-  display: flex;
-  flex: none;
-  gap: 6px;
+:global(html[data-theme='dark'] .gen-btn--done) {
+  background: rgb(74 222 128 / 15%);
+  color: #86efac;
 }
 
 .gen-checkin,

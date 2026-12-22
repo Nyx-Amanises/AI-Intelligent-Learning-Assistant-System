@@ -157,13 +157,13 @@ describe('AssistantGenerativeCards 系统融合交互卡片', () => {
     })
 
     expect(wrapper.text()).toContain('Think Python')
-    expect(wrapper.find('.gen-resource-item__cover img').attributes('src')).toBe('/open-books/think-python/cover.webp')
-    expect(wrapper.text()).toContain('一键导入资料库')
+    expect(wrapper.find('.gen-book-card__cover img').attributes('src')).toBe('/open-books/think-python/cover.webp')
+    expect(wrapper.text()).toContain('导入资料库')
     expect(wrapper.text()).toContain('今日尚未打卡')
     expect(wrapper.text()).toContain('错题本')
 
     // 点击行内一键导入
-    await wrapper.find('.gen-resource-item button.gen-btn--primary').trigger('click')
+    await wrapper.find('.gen-book-card button.gen-btn--primary').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('已在资料库 · 去阅读')
   })

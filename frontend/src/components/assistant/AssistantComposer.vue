@@ -593,7 +593,7 @@ defineExpose({
 .assistant-composer--dock {
   flex: 0 0 auto;
   width: min(760px, 100%);
-  margin: 8px auto 0;
+  margin: 0 auto;
 }
 
 /* 附件预览胶囊条 */

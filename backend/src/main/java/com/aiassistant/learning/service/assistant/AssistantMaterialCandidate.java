@@ -20,6 +20,12 @@ public class AssistantMaterialCandidate {
     /** 资料标题。 */
     private String title;
 
+    /** 资料封面地址（可能为公开资源封面或私有鉴权封面路径）。 */
+    private String coverUrl;
+
+    /** 资料说明。 */
+    private String description;
+
     /** 资料类型。 */
     private String materialType;
 

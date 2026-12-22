@@ -1168,7 +1168,7 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
   min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: 12px 22px 16px;
+  padding: 12px 24px 18px;
   background: var(--panel);
   overflow: hidden;
 }

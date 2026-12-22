@@ -17,6 +17,7 @@
     <WorkspaceSidebar
       :assistant-active="assistantVisible && assistantWorkspaceOpen"
       @open-assistant="openAssistant({ fullscreen: true })"
+      @close-assistant="assistantVisible = false"
     />
 
     <div class="learning-shell__main">

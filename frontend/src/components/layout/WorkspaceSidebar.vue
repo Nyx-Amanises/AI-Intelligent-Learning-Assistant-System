@@ -5,7 +5,13 @@
     @mouseleave="scheduleClosePopover"
   >
     <div class="rail">
-      <RouterLink to="/resources" class="rail__brand" :aria-label="`${APP_NAME} · 找资料`" :title="APP_NAME">
+      <RouterLink
+        to="/resources"
+        class="rail__brand"
+        :aria-label="`${APP_NAME} · 找资料`"
+        :title="APP_NAME"
+        @click="handleNavLinkClick"
+      >
         <BrandMark :size="40" class="rail__brand-img" />
       </RouterLink>
       <nav class="rail__nav" aria-label="主导航菜单">
@@ -31,7 +37,7 @@
             :class="{ 'is-active': activeRailKey === entry.key }"
             :aria-current="activeRailKey === entry.key ? 'page' : undefined"
             @mouseenter="cancelAndClosePopover"
-            @click="closePopoverNow"
+            @click="handleNavLinkClick"
           >
             <AppIcon :name="entry.icon" :size="22" />
             <span>{{ entry.label }}</span>
@@ -85,7 +91,7 @@
                   class="rail-flyout__link"
                   :class="{ 'is-active': isSubItemActive(item) }"
                   :aria-current="isSubItemActive(item) ? 'page' : undefined"
-                  @click="closePopoverNow"
+                  @click="handleNavLinkClick"
                 >
                   <AppIcon :name="item.icon" :size="18" />
                   <span>{{ item.label }}</span>
@@ -120,6 +126,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'open-assistant': []
+  'close-assistant': []
 }>()
 
 const route = useRoute()
@@ -195,9 +202,19 @@ function closePopoverNow() {
   openKey.value = null
 }
 
-function handleRailClick(entry: SidebarRailEntry) {
-  void router.push(entry.to)
+function handleNavLinkClick() {
   closePopoverNow()
+  if (props.assistantActive) {
+    emit('close-assistant')
+  }
+}
+
+function handleRailClick(entry: SidebarRailEntry) {
+  closePopoverNow()
+  if (props.assistantActive) {
+    emit('close-assistant')
+  }
+  void router.push(entry.to)
 }
 
 watch(

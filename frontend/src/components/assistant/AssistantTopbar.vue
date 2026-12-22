@@ -6,16 +6,6 @@
   >
     <div class="assistant-topbar__left">
       <button
-        v-if="workspaceMode"
-        type="button"
-        class="assistant-top-button assistant-top-button--back"
-        aria-label="返回"
-        title="返回"
-        @click="emit('close')"
-      >
-        <AppIcon name="arrow-left" :size="22" />
-      </button>
-      <button
         ref="menuButtonRef"
         type="button"
         class="assistant-topbar__menu-button"
@@ -417,11 +407,6 @@ defineExpose({ menuButtonRef })
   color: var(--text);
 }
 
-.assistant-top-button--back {
-  border-radius: 50%;
-  color: var(--text-secondary);
-}
-
 .assistant-topbar__menu-button,
 .assistant-mobile-effort,
 .assistant-top-button--mobile-new {
@@ -442,8 +427,7 @@ defineExpose({ menuButtonRef })
   }
 
   .assistant-collapsed-dock,
-  .assistant-top-button--desktop-only,
-  .assistant-top-button--back {
+  .assistant-top-button--desktop-only {
     display: none;
   }
 

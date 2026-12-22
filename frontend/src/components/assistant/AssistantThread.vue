@@ -67,10 +67,25 @@
       type="button"
       class="assistant-thread__jump"
       :class="{ 'assistant-thread__jump--unread': hasUnreadBelow }"
+      :aria-label="hasUnreadBelow ? '跳到最新回复（有新内容）' : '回到最新消息'"
+      :title="hasUnreadBelow ? '有新内容，点击查看' : '回到最新'"
       @click="jumpToLatest"
     >
-      <AppIcon name="chevron-down" :size="16" />
-      <span>{{ hasUnreadBelow ? '有新内容' : '回到最新' }}</span>
+      <svg
+        width="17"
+        height="17"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 5v14" />
+        <path d="m19 12-7 7-7-7" />
+      </svg>
+      <span v-if="hasUnreadBelow" class="assistant-thread__jump-dot" aria-hidden="true" />
     </button>
   </div>
 </template>
@@ -84,7 +99,6 @@ import type {
   AssistantRelevantMemory,
   AssistantToolCall
 } from '@/api/modules/assistant'
-import AppIcon from '@/components/AppIcon.vue'
 import AssistantMessageTurn from '@/components/assistant/AssistantMessageTurn.vue'
 import AssistantActionCard from '@/components/assistant/AssistantActionCard.vue'
 
@@ -303,8 +317,8 @@ defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
 .assistant-thread {
   flex: 1;
   min-height: 0;
-  margin-top: 14px;
-  padding: 0 0 16px;
+  margin-top: 10px;
+  padding: 4px 0 40px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -411,45 +425,65 @@ defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
 
 .assistant-thread__jump {
   position: absolute;
-  bottom: 22px;
+  bottom: 14px;
   left: 50%;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 14px 6px 10px;
+  z-index: 5;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 50%;
   background: var(--panel);
   color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  box-shadow: var(--shadow-md);
+  box-shadow:
+    0 4px 14px -4px rgb(15 23 42 / 16%),
+    0 1px 3px rgb(15 23 42 / 6%);
   transform: translateX(-50%);
   cursor: pointer;
   transition:
     color 0.15s ease,
     border-color 0.15s ease,
-    background-color 0.15s ease;
+    background-color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .assistant-thread__jump:hover {
-  border-color: var(--brand);
-  color: var(--brand);
+  border-color: color-mix(in srgb, #1a73e8 35%, var(--line));
+  background: var(--bg);
+  color: var(--text);
+  transform: translateX(-50%) translateY(-1px);
 }
 
 .assistant-thread__jump--unread {
-  border-color: var(--brand);
-  background: var(--brand-light);
-  color: var(--brand);
+  border-color: color-mix(in srgb, #1a73e8 40%, var(--line));
+  color: #1a73e8;
+}
+
+.assistant-thread__jump-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--panel);
+  border-radius: 50%;
+  background: #1a73e8;
 }
 
 @media (max-width: 760px) {
   .assistant-thread {
-    margin-top: 20px;
-    padding: 0 0 10px;
+    margin-top: 10px;
+    padding: 4px 0 28px;
     scrollbar-gutter: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 22px), transparent 100%);
+  }
+
+  .assistant-thread::-webkit-scrollbar {
+    display: none;
   }
 
   .assistant-thread__empty {
@@ -478,8 +512,9 @@ defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
     font-size: 14px;
   }
   .assistant-thread__jump {
-    min-height: 44px;
-    font-size: 13px;
+    bottom: 10px;
+    width: 36px;
+    height: 36px;
   }
 }
 

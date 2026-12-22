@@ -713,29 +713,37 @@ const handleActionClick = async () => {
 }
 
 .gen-ui--callout {
-  border-left: 3.5px solid var(--brand);
-  background: var(--brand-light);
+  padding: 12px 15px;
+  border: 1px solid color-mix(in srgb, var(--brand) 16%, transparent);
+  border-left: 3px solid var(--brand);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--brand) 6%, var(--panel));
 }
 
 .gen-ui--tone-warning {
+  border-color: color-mix(in srgb, #d97706 18%, transparent);
   border-left-color: #d97706;
-  background: color-mix(in srgb, #d97706 8%, var(--panel));
+  background: color-mix(in srgb, #d97706 7%, var(--panel));
 }
 
 .gen-ui--tone-success {
-  border-left-color: var(--green);
-  background: var(--green-soft);
+  border-color: color-mix(in srgb, #16a34a 18%, transparent);
+  border-left-color: #16a34a;
+  background: color-mix(in srgb, #16a34a 7%, var(--panel));
 }
 
 .gen-ui--tone-info {
-  border-left-color: #4d6bfe;
-  background: color-mix(in srgb, #4d6bfe 8%, var(--panel));
+  border-color: color-mix(in srgb, #1a73e8 18%, transparent);
+  border-left-color: #1a73e8;
+  background: color-mix(in srgb, #1a73e8 6%, var(--panel));
 }
 
 .gen-ui--callout strong {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
+  color: var(--text);
   font-size: 13.5px;
+  font-weight: 600;
 }
 
 .gen-ui--callout p {
@@ -749,23 +757,29 @@ const handleActionClick = async () => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px 12px 12px;
-  border-radius: 16px;
+  padding: 11px 14px;
+  border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--panel);
-  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+
+.gen-ui--action:hover {
+  border-color: color-mix(in srgb, #1a73e8 28%, var(--line));
 }
 
 .gen-ui__action-icon {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--text);
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  border: 0;
+  background: color-mix(in srgb, #1a73e8 9%, var(--bg-secondary));
+  color: #1a73e8;
 }
 
 .gen-ui__action-body {
@@ -777,7 +791,7 @@ const handleActionClick = async () => {
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -788,11 +802,11 @@ const handleActionClick = async () => {
   display: -webkit-box;
   margin: 2px 0 0;
   overflow: hidden;
-  color: var(--text-secondary);
+  color: var(--muted);
   font-size: 12.5px;
   line-height: 1.45;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
 }
 
 .gen-ui__action-btn {
@@ -801,27 +815,29 @@ const handleActionClick = async () => {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 36px;
-  padding: 0 18px;
+  min-height: 32px;
+  padding: 0 15px;
   border: 0;
   border-radius: 999px;
-  background: var(--brand);
-  color: var(--on-brand);
+  background: color-mix(in srgb, #1a73e8 10%, var(--panel));
+  color: #1a73e8;
   font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 550;
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
     transform var(--duration-fast) ease,
     opacity var(--duration-fast) ease;
 }
 
 .gen-ui__action-btn:hover:not(:disabled) {
-  background: var(--brand-hover);
+  background: #1a73e8;
+  color: #ffffff;
 }
 
 .gen-ui__action-btn:active:not(:disabled) {
@@ -835,25 +851,46 @@ const handleActionClick = async () => {
 
 .gen-ui__action-btn--done,
 .gen-ui__action-btn--done:disabled {
-  background: var(--green-soft);
-  color: var(--green);
+  background: color-mix(in srgb, #16a34a 11%, var(--panel));
+  color: #15803d;
   opacity: 1;
+}
+
+:global(html[data-theme='dark'] .gen-ui__action-icon) {
+  background: rgb(138 180 248 / 12%);
+  color: #8ab4f8;
+}
+
+:global(html[data-theme='dark'] .gen-ui__action-btn) {
+  background: rgb(138 180 248 / 14%);
+  color: #8ab4f8;
+}
+
+:global(html[data-theme='dark'] .gen-ui__action-btn:hover:not(:disabled)) {
+  background: #8ab4f8;
+  color: #0b1220;
+}
+
+:global(html[data-theme='dark'] .gen-ui__action-btn--done),
+:global(html[data-theme='dark'] .gen-ui__action-btn--done:disabled) {
+  background: rgb(74 222 128 / 15%);
+  color: #86efac;
 }
 
 @media (max-width: 480px) {
   .gen-ui--action {
     gap: 10px;
-    padding: 11px 12px;
+    padding: 10px 12px;
   }
 
   .gen-ui__action-icon {
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
     border-radius: 10px;
   }
 
   .gen-ui__action-title {
-    font-size: 14px;
+    font-size: 13.5px;
   }
 
   .gen-ui__action-desc {
@@ -861,14 +898,14 @@ const handleActionClick = async () => {
   }
 
   .gen-ui__action-btn {
-    min-height: 34px;
-    padding: 0 14px;
-    font-size: 13px;
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 12.5px;
   }
 }
 
 .gen-ui-action-wrap {
-  margin: 14px 0 18px;
+  margin: 10px 0 12px;
 }
 
 .gen-ui-action-wrap > .gen-ui--action {

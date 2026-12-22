@@ -204,6 +204,50 @@ class LearningEcosystemAssistantToolsTest {
     }
 
     @Test
+    void studyResourceToolShouldNormalizeModifierPhrasesAndFallbackToCoreSubject() {
+        StudyResourceService resourceService = Mockito.mock(StudyResourceService.class);
+        KnowledgeMasteryService masteryService = Mockito.mock(KnowledgeMasteryService.class);
+        StudyResourceTool tool = new StudyResourceTool(resourceService, masteryService, objectMapper);
+
+        ResourceVO osBook = ResourceVO.builder()
+                .id(108L)
+                .title("现代操作系统")
+                .subject("计算机科学")
+                .coverUrl("/open-books/os/cover.webp")
+                .resourceKind("TEXTBOOK")
+                .build();
+        when(resourceService.page(eq(7L), any())).thenAnswer(invocation -> {
+            com.aiassistant.learning.dto.resource.ResourcePageQuery q = invocation.getArgument(1);
+            if ("操作系统".equals(q.getKeyword()) && q.getSubject() == null) {
+                return PageVO.<ResourceVO>builder()
+                        .current(1L).size(6L).total(1L).pages(1L)
+                        .records(List.of(osBook))
+                        .build();
+            }
+            return PageVO.<ResourceVO>builder().current(1L).size(6L).total(0L).pages(0L).records(List.of()).build();
+        });
+
+        // 1) 自然语言带「考研复习资料」后缀应直接抽取核心主题「操作系统」
+        AssistantTool.ToolExecutionResult naturalResult = tool.execute(new AssistantTool.ToolContext(
+                7L, new AssistantSession(), "我想找一份关于操作系统的考研复习资料", "gpt-test", AssistantStructuredIntent.empty()
+        ));
+        assertEquals("SUCCESS", naturalResult.status());
+        assertTrue(naturalResult.summaryText().contains("现代操作系统"));
+        assertTrue(naturalResult.toolResultJson().contains("/open-books/os/cover.webp"));
+
+        // 2) 结构化意图带有多词关键词「操作系统 考研复习」且学科不匹配时应降级到核心词「操作系统」
+        AssistantStructuredIntent multiTermIntent = AssistantStructuredIntent.builder()
+                .resourceKeyword("操作系统 考研复习")
+                .resourceSubject("计算机")
+                .build();
+        AssistantTool.ToolExecutionResult fallbackResult = tool.execute(new AssistantTool.ToolContext(
+                7L, new AssistantSession(), "我想找一份关于操作系统的考研复习资料", "gpt-test", multiTermIntent
+        ));
+        assertEquals("SUCCESS", fallbackResult.status());
+        assertTrue(fallbackResult.summaryText().contains("现代操作系统"));
+    }
+
+    @Test
     void modeResolverShouldRouteNoteWrongQuestionAndResourceQueries() {
         AssistantSessionStateSupport sessionState = new AssistantSessionStateSupport(
                 objectMapper, Mockito.mock(QuestionSetService.class)
