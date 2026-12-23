@@ -98,17 +98,24 @@
 
 /* ---------- 下拉菜单与选择框弹层 ---------- */
 :root .el-popper.is-light {
+  background: var(--el-bg-color-overlay, var(--panel));
   border-color: var(--line);
   border-radius: var(--radius);
+}
+:root .el-popper.is-light > .el-popper__arrow::before {
+  background: var(--el-bg-color-overlay, var(--panel));
+  border-color: var(--line);
 }
 :root .el-dropdown__popper {
   --el-dropdown-menuItem-hover-fill: var(--bg-secondary);
   --el-dropdown-menuItem-hover-color: var(--text);
   --el-dropdown-menu-box-shadow: var(--shadow-lg);
+  background: var(--el-bg-color-overlay, var(--panel));
 }
 :root .el-dropdown-menu {
   padding: 6px;
   border-radius: var(--radius);
+  background: var(--el-bg-color-overlay, var(--panel));
 }
 :root .el-dropdown-menu__item {
   position: relative;

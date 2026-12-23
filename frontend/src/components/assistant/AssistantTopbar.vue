@@ -294,10 +294,10 @@ defineExpose({ menuButtonRef })
 <style scoped>
 .assistant-topbar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   flex: 0 0 auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-height: 46px;
   margin-bottom: 6px;
 }

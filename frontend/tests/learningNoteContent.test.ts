@@ -76,4 +76,15 @@ describe('LearningNoteContent Markdown 渲染与安全校验', () => {
     await stepBtns[0].trigger('click')
     expect(wrapper.text()).toContain('1 / 2 已完成')
   })
+
+  it('正确解析 \\(...\\) 与 $...$ 行内 LaTeX 公式而不被 escape 规则剥离成纯文本', () => {
+    const md = '当输入规模 \\(n>1\\) 时，递归规模 \\(n\\) 的时间复杂度为 $O(n \\log n)$。'
+    const wrapper = mount(LearningNoteContent, { props: { text: md } })
+
+    const mathNodes = wrapper.findAll('.learning-note__math')
+    expect(mathNodes).toHaveLength(3)
+    expect(mathNodes[0].attributes('data-math')).toBe('n>1')
+    expect(mathNodes[1].attributes('data-math')).toBe('n')
+    expect(mathNodes[2].attributes('data-math')).toBe('O(n \\log n)')
+  })
 })

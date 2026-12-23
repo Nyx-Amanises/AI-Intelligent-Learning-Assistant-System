@@ -17,7 +17,8 @@ const isValidInlineDollarSpan = (src: string, start: number, end: number): boole
 }
 
 export const registerMathPlugin = (md: MarkdownIt) => {
-  md.inline.ruler.after('escape', 'math_inline', (state, silent) => {
+  // 必须注册在 escape 之前，否则 markdown-it 的 escape 规则会先剥掉 `\(` / `\)` / `\[` / `\]` 中的反斜杠。
+  md.inline.ruler.before('escape', 'math_inline', (state, silent) => {
     const src = state.src
     const pos = state.pos
     if (pos >= state.posMax) return false
@@ -30,6 +31,20 @@ export const registerMathPlugin = (md: MarkdownIt) => {
       if (!content) return false
       if (!silent) {
         const token = state.push('math_inline', 'span', 0)
+        token.content = content
+      }
+      state.pos = end + 2
+      return true
+    }
+
+    // \[ ... \] inline
+    if (src.startsWith('\\[', pos)) {
+      const end = src.indexOf('\\]', pos + 2)
+      if (end < 0) return false
+      const content = src.slice(pos + 2, end).trim()
+      if (!content) return false
+      if (!silent) {
+        const token = state.push('math_display', 'div', 0)
         token.content = content
       }
       state.pos = end + 2

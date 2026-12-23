@@ -29,8 +29,9 @@
       <path d="M8 1v94" class="resource-cover__binding" />
       <circle cx="65" cy="39" r="26" class="resource-cover__wash" />
       <text x="13" y="20" class="resource-cover__subject">{{ artwork.label }}</text>
+      <text x="13" y="29" class="resource-cover__kind">{{ kindLabel }}</text>
 
-      <g class="resource-cover__art" stroke-linecap="round" stroke-linejoin="round">
+      <g class="resource-cover__art" stroke-linecap="round" stroke-linejoin="round" transform="translate(0, 4)">
         <g v-if="artwork.key === 'calculus'">
           <path d="M16 69c9 0 8-24 19-22s14 17 24-13v38H16Z" fill="currentColor" opacity=".12" />
           <path d="M15 33v39h47M15 43h47M15 58h47M30 33v39M45 33v39" opacity=".22" stroke-width=".7" />
@@ -107,9 +108,6 @@
           <path d="M19 32h30l9 9v31H19Zm30 0v9h9M26 49h24M26 56h24M26 63h16" stroke-width="1.4" />
         </g>
       </g>
-
-      <path d="M13 81h47" class="resource-cover__rule" />
-      <text x="13" y="90" class="resource-cover__kind">{{ kindLabel }}</text>
     </svg>
   </span>
 </template>
@@ -217,8 +215,9 @@ const kindLabel = computed(() => kindLabels[props.resourceKind ?? ''] ?? '学习
 
 .resource-cover__image {
   object-fit: cover;
-  background: #fff;
+  background: transparent;
   opacity: 0;
+  transition: opacity 0.2s ease;
 }
 
 .resource-cover__image.is-loaded {
@@ -302,15 +301,18 @@ const kindLabel = computed(() => kindLabels[props.resourceKind ?? ''] ?? '学习
 
 .resource-cover__kind {
   fill: var(--cover-ink);
-  font-size: 7px;
+  font-size: 6.5px;
   font-weight: 500;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
+  opacity: 0.72;
 }
 
-:global([data-theme='dark'] .resource-cover),
-:global(.dark .resource-cover) {
-  --cover-paper: color-mix(in srgb, var(--cover-accent) 24%, #1a211f);
-  --cover-ink: #eef2ed;
-  --cover-art: color-mix(in srgb, var(--cover-accent) 45%, #ffffff);
+:global(html[data-theme='dark']) .resource-cover,
+:global(html[data-theme='dark']) .resource-cover[class*='resource-cover--'],
+:global(.dark) .resource-cover,
+:global(.dark) .resource-cover[class*='resource-cover--'] {
+  --cover-paper: color-mix(in srgb, var(--cover-accent) 26%, #181c22);
+  --cover-ink: #eef3f8;
+  --cover-art: color-mix(in srgb, var(--cover-accent) 55%, #ffffff);
 }
 </style>

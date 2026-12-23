@@ -150,9 +150,11 @@
             <h2 class="record-row__title wrong-row__title">
               <button type="button" @click="openDetail(item)">{{ item.stemText }}</button>
             </h2>
-            <p class="record-row__desc" :title="item.materialTitle">
+            <p class="record-row__desc" :title="item.knowledgePoint ? `${item.materialTitle || '未关联资料'} · ${item.knowledgePoint}` : item.materialTitle">
               {{ item.materialTitle || '未关联资料' }}
-              <span v-if="item.knowledgePoint" class="wrong-row__knowledge"> · {{ item.knowledgePoint }}</span>
+              <span v-if="item.knowledgePoint" class="wrong-row__knowledge" :title="item.knowledgePoint">
+                · {{ item.knowledgePoint }}</span
+              >
               <GenerationModeBadge class="wrong-row__mobile-mode" :mode="item.generationMode" />
             </p>
             <p class="record-row__meta">
@@ -668,6 +670,9 @@ onUnmounted(() => {
   font-size: 12px;
   line-height: 1.8;
   overflow-wrap: anywhere;
+}
+.wrong-row .record-row__chip {
+  max-width: 22em;
 }
 .wrong-row__icon {
   display: grid;

@@ -180,8 +180,13 @@ const handleAvatarChange = async (event: Event) => {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 16%, transparent);
   transition: box-shadow var(--duration-fast) ease;
 }
+:global(.account-menu-popper.el-popper) {
+  background: var(--el-bg-color-overlay, var(--panel)) !important;
+  opacity: 1 !important;
+}
 :global(.account-menu-popper .el-dropdown-menu) {
   min-width: 220px;
+  background: var(--el-bg-color-overlay, var(--panel));
 }
 :global(.account-menu-popper .el-dropdown-menu__item) {
   gap: 10px;

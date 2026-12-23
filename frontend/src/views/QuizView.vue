@@ -711,15 +711,20 @@ onUnmounted(() => {
   flex-wrap: wrap;
 }
 .quiz-row__count {
-  display: grid;
-  flex: 0 0 40px;
-  place-content: center;
-  height: 40px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  min-width: 54px;
+  height: 38px;
+  padding: 0 10px;
   border-radius: 11px;
   background: var(--brand-light);
   color: var(--brand);
-  font-size: 10px;
-  line-height: 1.1;
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
   text-align: center;
 }
 .quiz-row__count b {

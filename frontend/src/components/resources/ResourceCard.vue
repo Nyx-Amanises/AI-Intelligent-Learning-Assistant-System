@@ -233,12 +233,14 @@ const emit = defineEmits<{
 
 .resource-card__top-bar {
   position: absolute;
-  top: 8px;
-  inset-inline: 8px;
+  top: 0;
+  inset-inline: 0;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 8px 8px 18px;
+  background: linear-gradient(180deg, rgb(15 23 42 / 34%) 0%, rgb(15 23 42 / 10%) 58%, transparent 100%);
   pointer-events: none;
 }
 
@@ -248,8 +250,9 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 0;
+  border: 1px solid rgb(255 255 255 / 26%);
   border-radius: 999px;
+  backdrop-filter: blur(6px);
   cursor: pointer;
   transition:
     transform 0.16s ease,
@@ -267,10 +270,11 @@ const emit = defineEmits<{
 }
 
 .resource-card__info {
-  width: 28px;
-  height: 28px;
-  background: rgb(15 23 42 / 58%);
-  color: rgb(255 255 255 / 94%);
+  width: 30px;
+  height: 30px;
+  background: rgb(15 23 42 / 56%);
+  color: rgb(255 255 255 / 95%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
 }
 .resource-card__info:hover {
   background: rgb(15 23 42 / 78%);
@@ -279,9 +283,10 @@ const emit = defineEmits<{
 }
 
 .resource-bookmark {
-  width: 32px;
-  height: 32px;
-  background: rgb(255 255 255 / 94%);
+  width: 30px;
+  height: 30px;
+  border-color: rgb(15 23 42 / 10%);
+  background: rgb(255 255 255 / 92%);
   color: #262626;
   box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
 }

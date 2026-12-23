@@ -32,7 +32,7 @@
         </div>
       </div>
       <div class="toolbar toolbar--flush">
-        <el-button v-if="assistantPracticeContext" type="primary" @click="analyzePractice"
+        <el-button v-if="assistantPracticeContext && isSubmitted" type="primary" @click="analyzePractice"
           ><AppIcon name="assistant" :size="16" />分析这次练习</el-button
         >
         <el-button v-else type="primary" @click="router.push('/quiz')"
@@ -102,7 +102,9 @@
 
       <div v-else class="workspace-body">
         <div v-if="detailLoading" class="practice-loading" aria-live="polite">
-          <el-skeleton :rows="6" animated /><span>正在准备练习…</span>
+          <el-skeleton :rows="6" animated /><span>{{
+            submitting ? '正在提交并批改试卷…' : isSubmitted ? '正在加载练习结果…' : '正在准备练习…'
+          }}</span>
         </div>
         <div v-else-if="practiceDetail" class="practice-paper-layout">
           <PracticePaper

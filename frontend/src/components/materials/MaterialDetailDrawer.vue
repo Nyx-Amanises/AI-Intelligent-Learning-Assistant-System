@@ -142,16 +142,15 @@
               </div>
             </div>
             <div class="material-library-detail__actions material-library-detail__study-actions">
-              <button
-                type="button"
-                class="material-note-button"
+              <el-button
                 aria-label="记笔记"
-                title="记笔记"
+                title="记笔记（可先选中正文摘录）"
                 @mousedown.prevent
                 @click="recordMaterialNote()"
+                ><MobileIcon name="pencil" :size="18" /><span class="material-library-detail__action-label"
+                  >记笔记</span
+                ></el-button
               >
-                <MobileIcon name="pencil" :size="20" />
-              </button>
               <el-button
                 v-if="detail.parseStatus !== 'SUCCESS'"
                 type="primary"
