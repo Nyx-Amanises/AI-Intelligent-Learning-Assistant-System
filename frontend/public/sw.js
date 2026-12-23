@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'xingyue-pwa-v3'
+const CACHE_VERSION = 'xingyue-pwa-v4'
 const SHELL_CACHE = `${CACHE_VERSION}-shell`
 const ASSET_CACHE = `${CACHE_VERSION}-assets`
 const SHELL_URLS = [
@@ -14,16 +14,13 @@ const SHELL_URLS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) =>
-        Promise.allSettled(
-          SHELL_URLS.map((url) =>
-            cache.add(new Request(url, { cache: 'reload' })).catch(() => undefined)
-          )
+    caches.open(SHELL_CACHE).then((cache) =>
+      Promise.allSettled(
+        SHELL_URLS.map((url) =>
+          cache.add(new Request(url, { cache: 'reload' })).catch(() => undefined)
         )
       )
-      .then(() => self.skipWaiting())
+    )
   )
 })
 

@@ -111,6 +111,7 @@ const isStandalone = ref(isStandaloneDisplayMode())
 const isIosSafari = ref(isIosSafariBrowser())
 const installDismissed = ref(isInstallPromptDismissed())
 const updateReady = ref(false)
+const updateDismissed = ref(false)
 const pendingDraftCount = ref(countLocalNoteDrafts())
 const syncingDrafts = ref(false)
 const lastSyncMessage = ref('')
@@ -219,19 +220,34 @@ export const initPwa = () => {
 
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     window.addEventListener('load', () => {
+      const hadControllerOnLoad = Boolean(navigator.serviceWorker.controller)
+      const loadStartedAt = Date.now()
       void navigator.serviceWorker
         .register('/sw.js', { scope: '/' })
         .then((registration) => {
           swRegistration = registration
           if (registration.waiting) {
-            updateReady.value = true
+            // 页面刚打开时通过 network-first 已加载最新 index.html，静默激活残留 waiting SW 避免误弹横幅。
+            registration.waiting.postMessage({ type: 'SKIP_WAITING' })
           }
           registration.addEventListener('updatefound', () => {
             const installing = registration.installing
             if (!installing) return
             installing.addEventListener('statechange', () => {
-              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                updateReady.value = true
+              if (
+                installing.state === 'installed' &&
+                hadControllerOnLoad &&
+                navigator.serviceWorker.controller &&
+                registration.waiting
+              ) {
+                // 刚加载首屏 10 秒内触发的 SW 升级（用户已拿到最新 HTML）静默接管，不打扰新进入的用户；
+                // 仅在会话使用中发现后续新版本部署时温和提示刷新。
+                if (Date.now() - loadStartedAt < 10000) {
+                  registration.waiting.postMessage({ type: 'SKIP_WAITING' })
+                } else {
+                  updateDismissed.value = false
+                  updateReady.value = true
+                }
               }
             })
           })
@@ -276,10 +292,25 @@ export const usePwa = () => {
   }
 
   const applyAppUpdate = () => {
+    updateReady.value = false
     if (swRegistration?.waiting) {
+      let reloaded = false
+      const reloadOnce = () => {
+        if (reloaded) return
+        reloaded = true
+        window.location.reload()
+      }
+      navigator.serviceWorker?.addEventListener('controllerchange', reloadOnce, { once: true })
       swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' })
+      window.setTimeout(reloadOnce, 800)
+      return
     }
     window.location.reload()
+  }
+
+  const dismissUpdateNotice = () => {
+    updateDismissed.value = true
+    updateReady.value = false
   }
 
   const clearSyncMessage = () => {
@@ -293,12 +324,13 @@ export const usePwa = () => {
     hasNativeInstallPrompt,
     canInstallNative,
     showIosInstallHint,
-    updateReady,
+    updateReady: computed(() => updateReady.value && !updateDismissed.value),
     pendingDraftCount,
     syncingDrafts,
     lastSyncMessage,
     promptInstall,
     dismissInstallPrompt,
+    dismissUpdateNotice,
     applyAppUpdate,
     refreshPendingDraftCount,
     syncPendingNoteDrafts,

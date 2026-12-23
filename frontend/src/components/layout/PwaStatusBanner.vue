@@ -15,14 +15,14 @@
       >
         {{ syncingDrafts ? '同步中…' : '立即同步草稿' }}
       </button>
-      <button
-        v-else-if="bannerKind === 'update'"
-        type="button"
-        class="pwa-banner__btn pwa-banner__btn--primary"
-        @click="applyAppUpdate"
-      >
-        刷新启用
-      </button>
+      <template v-else-if="bannerKind === 'update'">
+        <button type="button" class="pwa-banner__btn pwa-banner__btn--primary" @click="applyAppUpdate">
+          刷新启用
+        </button>
+        <button type="button" class="pwa-banner__btn" aria-label="暂时关闭更新提示" @click="dismissUpdateNotice">
+          稍后再说
+        </button>
+      </template>
       <button v-else-if="bannerKind === 'synced'" type="button" class="pwa-banner__btn" @click="clearSyncMessage">
         知道了
       </button>
@@ -45,6 +45,7 @@ const {
   syncingDrafts,
   lastSyncMessage,
   applyAppUpdate,
+  dismissUpdateNotice,
   syncPendingNoteDrafts,
   clearSyncMessage
 } = usePwa()

@@ -1537,9 +1537,9 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 5;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(140px, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 8px 12px;
   flex: none;
   min-height: 48px;
   padding: 4px 12px;
@@ -1560,6 +1560,7 @@ onBeforeUnmount(() => {
 }
 .book-reader__toolbar-right {
   justify-content: flex-end;
+  flex-shrink: 0;
 }
 .book-reader__title {
   min-width: 0;
@@ -1981,23 +1982,33 @@ onBeforeUnmount(() => {
   opacity: 0;
   transform: translateY(-4px);
 }
-@media (max-width: 960px) {
+@media (max-width: 1220px) {
   .book-reader__toolbar {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    padding: 6px 8px;
-    gap: 6px;
+    padding: 6px 10px;
+    gap: 6px 10px;
   }
   .book-reader__toolbar-left {
-    flex: 1 1 auto;
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .book-reader__toolbar-right {
+    flex: 0 0 auto;
+    margin-left: auto;
   }
   .book-reader__toolbar-center {
     order: 3;
+    flex: 1 0 100%;
     width: 100%;
+    flex-wrap: wrap;
     justify-content: center;
-    padding-top: 2px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   }
+}
+@media (max-width: 960px) {
   .book-reader__desktop-only {
     display: none !important;
   }
