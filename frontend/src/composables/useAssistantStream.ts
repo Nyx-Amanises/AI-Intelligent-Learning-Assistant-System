@@ -3,6 +3,7 @@ import { ElMessage } from 'element-plus'
 import {
   type AssistantChatReply,
   type AssistantMessage,
+  type AssistantMessageSendPayload,
   type AssistantRelevantMemory,
   type AssistantSessionDetail,
   type AssistantStreamEvent,
@@ -11,6 +12,7 @@ import {
   type AssistantToolStep,
   streamAssistantMessageApi
 } from '@/api/modules/assistant'
+import { activeReaderContext, patchActiveReaderMaterialId } from '@/composables/useReaderAssistantContext'
 import { useAssistantLauncherPrefs } from '@/composables/useAssistantLauncherPrefs'
 import { useAssistantAttachments } from '@/composables/useAssistantAttachments'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -39,6 +41,8 @@ export interface AssistantStreamOptions {
   ) => Promise<AssistantSessionDetail | null>
   /** 首条消息自动建会话时是否绑定当前页面。 */
   shouldBindCurrentPage: () => boolean
+  /** 发送消息前按需补充阅读器/页面上下文（例如阅读器内发消息但会话尚未绑定本书）。 */
+  resolveMessageContext?: () => Partial<AssistantMessageSendPayload> | null
   /** 请求消息列表滚动到底部；`force` 表示忽略"用户正在上翻"的判定。 */
   requestScroll: (force?: boolean) => void
 }
@@ -508,6 +512,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       if (!detail?.id) {
         throw new Error('创建会话失败')
       }
+      if (detail.currentMaterialId && activeReaderContext.value?.resourceId) {
+        patchActiveReaderMaterialId(activeReaderContext.value.resourceId, detail.currentMaterialId)
+      }
       if (!isCurrentRun()) {
         return
       }
@@ -559,13 +566,16 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         }
       })
 
+      const fallbackContext = primaryMaterialId ? null : options.resolveMessageContext?.() || null
+
       await streamAssistantMessageApi({
         sessionId: detail.id,
         data: {
           contentText,
-          materialId: primaryMaterialId,
-          contextType: primaryMaterialId ? 'MATERIAL' : undefined,
-          contextId: primaryMaterialId,
+          materialId: primaryMaterialId ?? fallbackContext?.materialId,
+          resourceId: primaryMaterialId ? undefined : fallbackContext?.resourceId,
+          contextType: primaryMaterialId ? 'MATERIAL' : fallbackContext?.contextType,
+          contextId: primaryMaterialId ?? fallbackContext?.contextId,
           deepThinking: deepThinking.value,
           thinkingEffort: deepThinking.value ? thinkingEffort.value : undefined,
           webSearch: webSearch.value

@@ -222,7 +222,7 @@
           </el-radio-group>
         </el-form-item>
         <p class="summary-form-note">
-          一般需要几十秒。留在这个页面，生成好会自动打开；离开页面也会继续生成，进度可以在任务中心查看。
+          {{ generateStrategyHint }}
         </p>
       </el-form>
       <template #footer>
@@ -555,6 +555,24 @@ const preferredAssistantMaterialId = computed(() => {
   return (
     pagedSummaryHistory.value[0]?.materialId || filteredSummaryHistory.value[0]?.materialId || materials.value[0]?.id
   )
+})
+
+const selectedMaterialForGenerate = computed(() =>
+  materials.value.find((item) => item.id === materialId.value)
+)
+
+const generateStrategyHint = computed(() => {
+  const chars = Number(selectedMaterialForGenerate.value?.totalCharacters || 0)
+  if (chars > 60000) {
+    return `该资料篇幅较长（${formatCharacters(chars)}），系统将自动采用全书分部提炼 + 综合汇总模式覆盖各主要章节，预计需要 30～90 秒；离开页面也会在后台继续生成，进度可在任务中心查看。`
+  }
+  if (chars > 18000) {
+    return `该资料篇幅中等（${formatCharacters(chars)}），系统将结合章节目录与全篇均匀采样生成总结，一般需要 20～45 秒；离开页面也会继续生成。`
+  }
+  if (chars > 0) {
+    return `该资料篇幅适中（${formatCharacters(chars)}），系统将基于完整原文生成总结，一般需要 15～30 秒；留在这个页面生成好会自动打开。`
+  }
+  return '一般需要几十秒。留在这个页面，生成好会自动打开；离开页面也会继续生成，进度可以在任务中心查看。'
 })
 
 const taskStatusText = computed(() => {

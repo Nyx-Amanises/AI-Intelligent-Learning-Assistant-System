@@ -120,6 +120,27 @@
               :closable="false"
               show-icon
             />
+            <div
+              v-else-if="
+                detail.parseStatus === 'SUCCESS' &&
+                (detail.embeddingStatus === 'FAILED' || detail.embeddingStatus === 'PARTIAL_FAILED')
+              "
+              class="material-detail-embedding-alert"
+              role="alert"
+            >
+              <span>语义索引未能生成（AI 问答将暂用原文关键词检索），可以立即重试生成或查看任务详情。</span>
+              <div class="material-detail-embedding-alert__actions">
+                <el-button
+                  size="small"
+                  type="primary"
+                  plain
+                  :loading="actionLoadingId === detail.id"
+                  @click="emit('embedding', detail)"
+                  >重试生成向量</el-button
+                >
+                <RouterLink class="material-library-detail__task-link" to="/ai-tasks">查看任务详情</RouterLink>
+              </div>
+            </div>
             <div class="material-library-detail__actions material-library-detail__study-actions">
               <button
                 type="button"
@@ -259,7 +280,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
@@ -270,6 +291,7 @@ import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
 import MaterialCover from '@/components/resources/MaterialCover.vue'
 import PdfBookReader from '@/components/resources/PdfBookReader.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { useReaderAssistantContext } from '@/composables/useReaderAssistantContext'
 import { useUserStore } from '@/stores/user'
 import { formatCharacters, formatDateTime } from '@/utils/format'
 import { formatDifficulty, formatMaterialType, formatParseStatus } from '@/utils/labels'
@@ -310,10 +332,34 @@ const emit = defineEmits<{
 }>()
 
 const { createNote, visible: noteVisible } = useNoteWorkspace()
+const { setContext: setReaderContext, clearContext: clearReaderContext } = useReaderAssistantContext()
 const userStore = useUserStore()
 const materialReader = ref<HTMLElement>()
 const readerStartPage = ref<number>()
 const readingProgress = ref(0)
+
+watch(
+  () => [props.modelValue, props.detail?.id, props.detail?.title, props.detail?.resourceId, props.detail?.description, readerStartPage.value] as const,
+  ([open]) => {
+    if (!open || !props.detail) {
+      clearReaderContext()
+      return
+    }
+    setReaderContext({
+      source: 'material',
+      materialId: props.detail.id,
+      resourceId: props.detail.resourceId ?? undefined,
+      title: props.detail.title,
+      summary: props.detail.description || undefined,
+      currentPage: readerStartPage.value && readerStartPage.value > 0 ? readerStartPage.value : undefined
+    })
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  clearReaderContext()
+})
 
 watch(
   () => props.detailId,
@@ -430,6 +476,26 @@ const closeDetail = (done?: () => void) => {
 .material-reader-action:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.material-detail-embedding-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--red) 6%, var(--panel));
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.material-detail-embedding-alert__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 .resource-reader-assistant-slot {
   display: inline-flex;

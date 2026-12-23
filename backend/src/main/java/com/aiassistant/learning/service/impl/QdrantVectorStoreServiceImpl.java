@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -21,6 +23,11 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Service
 public class QdrantVectorStoreServiceImpl implements VectorStoreService {
+
+    private static final Logger log = LoggerFactory.getLogger(QdrantVectorStoreServiceImpl.class);
+
+    /** 保护集合维度检测与重建的互斥锁，防止并发向量化任务竞态删建同一集合。 */
+    private final Object collectionSyncLock = new Object();
 
     /** Qdrant 连接配置。 */
     private final QdrantProperties qdrantProperties;
@@ -43,7 +50,7 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
                 .map(MaterialSegmentVector::vector)
                 .map(List::size)
                 .orElseThrow(() -> new BusinessException("向量数据不能为空"));
-        ensureCollection(vectorSize);
+        ensureCollectionCompatible(vectorSize);
 
         // Qdrant 的 point 由 id、vector 和 payload 三部分组成。
         List<Map<String, Object>> points = new ArrayList<>(segmentVectors.size());
@@ -122,6 +129,9 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 404) {
+                return;
+            }
             throw buildQdrantHttpException("清理资料向量失败", exception);
         } catch (ResourceAccessException exception) {
             throw buildQdrantAccessException("清理资料向量失败", exception);
@@ -250,20 +260,66 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
     }
 
     /**
-     * 确保集合存在，并且向量维度与当前模型一致。
+     * 确保集合存在，并且向量维度与当前 Embedding 模型一致。
+     *
+     * <p>切换不同维度的 Embedding 模型（例如从 1536 维切换到 2048 维）后，旧集合中的向量
+     * 无法再被新模型检索；这里在锁内自动删除并按新维度重建集合，彻底避免全站向量化持续失败。</p>
      */
-    private void ensureCollection(int vectorSize) {
-        Integer existingSize = getExistingCollectionVectorSize();
-        if (existingSize == null) {
-            createCollection(vectorSize);
-            return;
+    @Override
+    public boolean ensureCollectionCompatible(int vectorSize) {
+        if (vectorSize <= 0) {
+            throw new BusinessException("向量维度必须大于 0");
         }
-        if (existingSize != vectorSize) {
-            throw new BusinessException(
-                    "Qdrant 集合 " + resolveCollectionName() + " 的向量维度为 " + existingSize
-                            + "，当前 Embedding 维度为 " + vectorSize
-                            + "。请更换 collection-name 或清理后重建集合"
-            );
+        validateQdrantEnabled();
+        synchronized (collectionSyncLock) {
+            Integer existingSize = getExistingCollectionVectorSize();
+            if (existingSize == null) {
+                createCollection(vectorSize);
+                return false;
+            }
+            if (existingSize == vectorSize) {
+                return false;
+            }
+            String collectionName = resolveCollectionName();
+            log.warn("检测到 Qdrant 集合 {} 向量维度不匹配（现有 {} 维，当前 Embedding 为 {} 维），将自动重建集合以适配新模型",
+                    collectionName, existingSize, vectorSize);
+            deleteCollection();
+            createCollection(vectorSize);
+            log.info("已按 {} 维重建 Qdrant 集合 {}", vectorSize, collectionName);
+            return true;
+        }
+    }
+
+    @Override
+    public boolean isCollectionPresent() {
+        if (!Boolean.TRUE.equals(qdrantProperties.getEnabled()) || !StringUtils.hasText(qdrantProperties.getBaseUrl())) {
+            return false;
+        }
+        try {
+            return getExistingCollectionVectorSize() != null;
+        } catch (RuntimeException exception) {
+            log.warn("检查 Qdrant 集合状态失败: {}", exception.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 删除已有 Qdrant 集合（集合不存在时静默忽略）。
+     */
+    private void deleteCollection() {
+        try {
+            buildRestClient().delete()
+                    .uri("/collections/{collectionName}", resolveCollectionName())
+                    .headers(headers -> applyApiKey(headers))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 404) {
+                return;
+            }
+            throw buildQdrantHttpException("删除旧维度 Qdrant 集合失败", exception);
+        } catch (ResourceAccessException exception) {
+            throw buildQdrantAccessException("删除旧维度 Qdrant 集合失败", exception);
         }
     }
 

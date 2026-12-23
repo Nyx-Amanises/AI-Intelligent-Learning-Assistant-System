@@ -347,12 +347,25 @@ public class AssistantInteractionModeResolver {
         return !taskIntentParser.resolveRequestedTaskTypes(userMessage, structuredIntent).isEmpty();
     }
 
+    /** 判断用户是否在问“这本书/这份资料主要讲什么”等全书概览类问题。 */
+    private static final List<String> BOOK_OVERVIEW_KEYWORDS = List.of(
+            "主要讲什么", "讲了什么", "讲什么", "内容简介", "全书", "整体结构", "主要章节", "目录结构",
+            "介绍一下这本", "介绍一下这份", "概括一下这本", "概括一下这份", "梳理这份资料的核心", "这本书的核心", "这份资料的核心"
+    );
+
     /**
      * 判断用户是否更像在问资料的基本信息（页数、标题等），而不是知识问题。
      */
     public boolean isMaterialDetailQuestion(String userMessage) {
         return AssistantToolSupport.containsAnyIgnoreCase(userMessage, MATERIAL_DETAIL_KEYWORDS)
                 && !looksLikeKnowledgeAnswerRequest(userMessage);
+    }
+
+    /**
+     * 判断用户是否在询问当前书籍/资料的整体概览、主旨或章节结构。
+     */
+    public boolean isBookOverviewQuestion(String userMessage) {
+        return AssistantToolSupport.containsAnyIgnoreCase(userMessage, BOOK_OVERVIEW_KEYWORDS);
     }
 
     /**

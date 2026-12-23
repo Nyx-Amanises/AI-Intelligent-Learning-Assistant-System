@@ -30,6 +30,9 @@ public class AssistantMessageSendRequest {
     /** 关联的学习资料 ID。 */
     private Long materialId;
 
+    /** 关联的公共学习资源 ID（从阅读器发起伴读时自动幂等导入并绑定）。 */
+    private Long resourceId;
+
     /** 关联的题集 ID。 */
     private Long questionSetId;
 

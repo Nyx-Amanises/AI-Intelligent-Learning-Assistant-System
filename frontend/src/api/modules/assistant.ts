@@ -6,6 +6,7 @@ export interface AssistantSessionCreatePayload {
   contextType?: string
   contextId?: number
   materialId?: number
+  resourceId?: number
   questionSetId?: number
   practiceSessionId?: number
 }
@@ -16,6 +17,7 @@ export interface AssistantMessageSendPayload {
   contextType?: string
   contextId?: number
   materialId?: number
+  resourceId?: number
   questionSetId?: number
   practiceSessionId?: number
   deepThinking?: boolean

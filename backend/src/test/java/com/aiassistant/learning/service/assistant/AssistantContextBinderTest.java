@@ -12,6 +12,7 @@ import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.mapper.PracticeSessionMapper;
 import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.mapper.StudyMaterialMapper;
+import com.aiassistant.learning.service.StudyResourceService;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -105,6 +106,27 @@ class AssistantContextBinderTest {
         binder.bind(session, null, null, null, null, null);
         assertEquals(91L, session.getCurrentQuestionSetId());
         assertEquals("QUESTION_CONFIG", session.getPendingActionType());
+    }
+
+    @Test
+    void resourceContextAutoImportsAndBindsOwnedMaterial() {
+        StudyResourceService resourceService = mock(StudyResourceService.class);
+        AssistantContextBinder resourceBinder = new AssistantContextBinder(practices, sets, materials, resourceService);
+        var session = oldSession();
+        var material = new StudyMaterial();
+        material.setId(88L);
+        material.setUserId(7L);
+        when(resourceService.importMaterial(7L, 501L)).thenReturn(88L);
+        when(materials.selectOne(any())).thenReturn(material);
+
+        resourceBinder.bind(session, "RESOURCE", 501L, null, null, null, 501L);
+
+        verify(resourceService).importMaterial(7L, 501L);
+        assertEquals("MATERIAL", session.getCurrentContextType());
+        assertEquals(88L, session.getCurrentContextId());
+        assertEquals(88L, session.getCurrentMaterialId());
+        assertNull(session.getCurrentPracticeSessionId());
+        assertNull(session.getCurrentQuestionSetId());
     }
 
     private AssistantSession oldSession() {

@@ -4,10 +4,16 @@ import com.aiassistant.learning.service.StudyMaterialService;
 import com.aiassistant.learning.service.assistant.AbstractAssistantTool;
 import com.aiassistant.learning.service.assistant.AssistantToolSupport;
 import com.aiassistant.learning.vo.material.MaterialDetailVO;
+import com.aiassistant.learning.vo.material.MaterialSegmentVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 /**
  * 资料详情助手工具。
@@ -49,7 +55,7 @@ public class MaterialDetailAssistantTool extends AbstractAssistantTool {
         Map<String, Object> args = Map.of("materialId", materialId);
         try {
             MaterialDetailVO detail = studyMaterialService.getMaterialDetail(context.userId(), materialId);
-            String summary = """
+            StringBuilder summary = new StringBuilder("""
                     当前资料：%s
                     类型：%s，解析状态：%s，总页数：%s，总字符数：%s。
                     Embedding：%s。
@@ -60,11 +66,70 @@ public class MaterialDetailAssistantTool extends AbstractAssistantTool {
                     detail.getTotalPages() == null ? "--" : detail.getTotalPages(),
                     detail.getTotalCharacters() == null ? "--" : detail.getTotalCharacters(),
                     formatEmbeddingSummary(detail)
-            ).trim();
-            return success(name(), args, detail, summary, startedAt);
+            ).trim());
+            if (StringUtils.hasText(detail.getTags())) {
+                summary.append(System.lineSeparator()).append("主题标签：").append(detail.getTags().trim());
+            }
+            if (StringUtils.hasText(detail.getDescription())) {
+                summary.append(System.lineSeparator()).append("资料简介：")
+                        .append(AssistantToolSupport.abbreviate(detail.getDescription().trim(), 240));
+            }
+            List<String> outline = extractSectionOutline(detail.getSegments());
+            if (!outline.isEmpty()) {
+                summary.append(System.lineSeparator()).append("全书主要章节/目录结构：")
+                        .append(String.join("；", outline));
+            }
+            String openingExcerpt = extractOpeningExcerpt(detail.getSegments());
+            if (StringUtils.hasText(openingExcerpt)) {
+                summary.append(System.lineSeparator()).append("开篇内容导览：").append(openingExcerpt);
+            }
+            return success(name(), args, detail, summary.toString(), startedAt);
         } catch (Exception exception) {
             return failure(name(), args, exception.getMessage(), startedAt);
         }
+    }
+
+    private List<String> extractSectionOutline(List<MaterialSegmentVO> segments) {
+        if (segments == null || segments.isEmpty()) {
+            return List.of();
+        }
+        Set<String> titles = new LinkedHashSet<>();
+        for (MaterialSegmentVO segment : segments) {
+            if (segment == null || !StringUtils.hasText(segment.getSectionTitle())) {
+                continue;
+            }
+            String title = segment.getSectionTitle().trim();
+            if (title.matches("^第\\s*\\d+\\s*[页段](?:\\s*·\\s*第\\s*\\d+\\s*[页段])?$")) {
+                continue;
+            }
+            titles.add(title);
+            if (titles.size() >= 30) {
+                break;
+            }
+        }
+        return new ArrayList<>(titles);
+    }
+
+    private String extractOpeningExcerpt(List<MaterialSegmentVO> segments) {
+        if (segments == null || segments.isEmpty()) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        int count = 0;
+        for (MaterialSegmentVO segment : segments) {
+            if (segment == null || !StringUtils.hasText(segment.getContentText())) {
+                continue;
+            }
+            if (count > 0) {
+                builder.append(" | ");
+            }
+            builder.append(AssistantToolSupport.abbreviate(segment.getContentText().replaceAll("\\s+", " ").trim(), 180));
+            count++;
+            if (count >= 2) {
+                break;
+            }
+        }
+        return builder.toString();
     }
 
     /**

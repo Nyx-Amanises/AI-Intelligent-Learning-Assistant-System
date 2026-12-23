@@ -23,6 +23,9 @@ public class AssistantSessionCreateRequest {
     /** 初始关联的学习资料 ID。 */
     private Long materialId;
 
+    /** 初始关联的公共学习资源 ID（尚未导入个人资料库时自动幂等导入并绑定）。 */
+    private Long resourceId;
+
     /** 初始关联的题集 ID。 */
     private Long questionSetId;
 

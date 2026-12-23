@@ -112,7 +112,7 @@
               :collapsed="!isCompactLayout && desktopSidebarCollapsed"
               :mobile-open="mobileSidebarOpen"
               :sidebar-inert="isCompactLayout ? !mobileSidebarOpen : desktopSidebarCollapsed"
-              @create="createSession(false)"
+              @create="createSession(Boolean(readerHost && currentBinding.bindable))"
               @refresh="loadSessionPage(true)"
               @select="selectSession"
               @command="handleSessionCommand"
@@ -169,7 +169,7 @@
                 @open-menu="openMobileSidebar"
                 @expand-sidebar="desktopSidebarCollapsed = false"
                 @search-sessions="handleExpandAndSearch"
-                @create-session="createSession(false)"
+                @create-session="createSession(Boolean(readerHost && currentBinding.bindable))"
                 @refresh="loadSessionPage(true)"
                 @close="closePanel"
                 @toggle-maximize="togglePanelMaximize"
@@ -272,6 +272,7 @@ import type { AssistantThreadAnchor } from '@/components/assistant/AssistantThre
 import AssistantDeleteDialog from '@/components/assistant/AssistantDeleteDialog.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { useAssistantPageBinding } from '@/composables/useAssistantPageBinding'
+import { activeReaderContext } from '@/composables/useReaderAssistantContext'
 import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { useAssistantSessions } from '@/composables/useAssistantSessions'
 import { useAssistantStream } from '@/composables/useAssistantStream'
@@ -608,6 +609,14 @@ const {
     }
     if (reader) {
       readerSidebarCollapsed.value = true
+      const ctx = activeReaderContext.value
+      if (ctx && !sendingMessage.value) {
+        const matchesCurrentBook =
+          Boolean(ctx.materialId) && sessionDetail.value?.currentMaterialId === ctx.materialId
+        if (!matchesCurrentBook) {
+          resetSessionState()
+        }
+      }
       // Element Plus hides dialogs after their leave transition and can keep their content mounted.
       readerObserver = new MutationObserver(() => {
         if (!reader.isConnected || !isSurfaceVisible(reader)) closePanel()
@@ -673,6 +682,7 @@ const {
   activeSessionId,
   sessionDetail,
   sessionActionBusy,
+  resetSessionState,
   loadSessionPage,
   loadSessionDetail,
   selectSession,
@@ -717,6 +727,13 @@ const {
   loadSessionDetail,
   createSession,
   shouldBindCurrentPage: () => currentBinding.value.bindable,
+  resolveMessageContext: () => {
+    if (!readerHost.value || !currentBinding.value.bindable) return null
+    const payload = currentBinding.value.payload
+    const boundMaterialId = sessionDetail.value?.currentMaterialId
+    if (payload.materialId && boundMaterialId === payload.materialId) return null
+    return payload
+  },
   requestScroll: (force) => conversationRef.value?.scrollToBottom(force)
 })
 
@@ -733,10 +750,12 @@ const {
 const busySessionIds = computed(() => sessionPage.records.map((item) => item.id).filter((id) => sessionActionBusy(id)))
 
 const quickPrompts = computed(() => {
-  const contextType = String(sessionDetail.value?.currentContextType || '').toUpperCase()
+  const sessionContextType = String(sessionDetail.value?.currentContextType || '').toUpperCase()
+  const bindingContextType = String(currentBinding.value.payload.contextType || '').toUpperCase()
+  const contextType = sessionDetail.value?.messages?.length ? sessionContextType : bindingContextType || sessionContextType
 
-  if (contextType === 'MATERIAL') {
-    return ['帮我梳理这份资料的核心知识点', '根据这份资料生成一份复习提纲', '这份资料里最值得优先掌握的内容是什么']
+  if (contextType === 'MATERIAL' || contextType === 'RESOURCE') {
+    return ['这本书主要讲什么？', '帮我梳理核心知识点与章节脉络', '给我一份循序渐进的阅读与复习建议']
   }
 
   if (contextType === 'PRACTICE_SESSION') {

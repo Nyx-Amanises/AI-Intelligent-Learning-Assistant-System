@@ -19,10 +19,10 @@
       检索到的片段与问题相关度较低，回答可能缺少资料依据，建议对照原文核实。
     </p>
     <p
-      v-if="evidence.degraded && evidence.degradeReason"
+      v-if="evidence.degraded && friendlyDegradeNotice"
       class="assistant-citations__notice assistant-citations__notice--muted"
     >
-      {{ evidence.degradeReason }}。
+      {{ friendlyDegradeNotice }}
     </p>
 
     <ol v-if="evidence.citations.length" class="assistant-citations__list">
@@ -57,6 +57,21 @@ const materialLink = computed(() => ({
   path: '/materials',
   query: { materialId: String(props.evidence.materialId) }
 }))
+
+const friendlyDegradeNotice = computed(() => {
+  const raw = props.evidence.degradeReason?.trim()
+  if (!raw) return ''
+  if (raw.includes('尚未建立向量索引') || raw.includes('未完整建立') || raw.includes('所有分块的向量化')) {
+    return '该资料的语义索引尚未就绪，当前已通过原文关键词检索；前往「我的资料」生成向量索引后可获得更精准的语义检索。'
+  }
+  if (raw.includes('旧分块') || raw.includes('模型不一致') || raw.includes('模式不一致') || raw.includes('历史索引')) {
+    return '该资料的语义索引需要更新，当前已通过原文关键词检索；可在「我的资料」中重新生成向量索引。'
+  }
+  if (raw.includes('向量模型调用失败') || raw.includes('向量数据库查询失败') || raw.includes('向量检索服务未启用')) {
+    return '语义检索服务暂不可用，当前已自动切换为原文关键词检索。'
+  }
+  return raw.endsWith('。') ? raw : `${raw}。`
+})
 </script>
 
 <style scoped>

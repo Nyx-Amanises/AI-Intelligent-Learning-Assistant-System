@@ -160,7 +160,10 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         if (useSharedNamespace) {
             attempt.sharedResourceId = sharedResourceId;
             StudyResourceVectorIndex existingShared = sharedVectorIndexMapper.selectById(sharedResourceId);
-            if (!force && SharedVectorIndexSupport.matches(existingShared, material, segments.size(), resolvedModel, targetMode)) {
+            boolean collectionReady = !Boolean.TRUE.equals(qdrantProperties.getEnabled())
+                    || vectorStoreService.isCollectionPresent();
+            if (!force && collectionReady
+                    && SharedVectorIndexSupport.matches(existingShared, material, segments.size(), resolvedModel, targetMode)) {
                 LocalDateTime reusedAt = existingShared.getVectorUpdatedAt() != null
                         ? existingShared.getVectorUpdatedAt()
                         : LocalDateTime.now();
@@ -225,6 +228,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                 persistIndexState(segment);
             }
             int batchSize = resolveBatchSize();
+            boolean collectionChecked = false;
             for (int start = 0; start < pendingSegments.size(); start += batchSize) {
                 // 分批向量化，避免一次请求内容过多导致模型接口超限。
                 int end = Math.min(start + batchSize, pendingSegments.size());
@@ -237,6 +241,13 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                 List<List<Double>> vectors = embeddingBatch.vectors();
                 if (vectors.size() != batch.size()) {
                     throw new BusinessException("Embedding 向量数量与资料分段数量不一致");
+                }
+                if (!collectionChecked && !vectors.isEmpty() && vectors.get(0) != null && !vectors.get(0).isEmpty()) {
+                    collectionChecked = true;
+                    boolean recreated = vectorStoreService.ensureCollectionCompatible(vectors.get(0).size());
+                    if (recreated) {
+                        invalidateStaleIndexesAfterCollectionRebuild(materialId);
+                    }
                 }
                 finalEmbeddingModel = embeddingBatch.modelName();
                 finalEmbeddingMode = embeddingBatch.mock() ? "MOCK" : "LIVE";
@@ -390,6 +401,23 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                         MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId, MaterialSegment::getEmbeddedAt,
                         MaterialSegment::getEmbeddingTaskId, MaterialSegment::getEmbeddingAttemptId)
                 .eq(MaterialSegment::getMaterialId, materialId).orderByAsc(MaterialSegment::getSegmentNo);
+    }
+
+    private void invalidateStaleIndexesAfterCollectionRebuild(Long currentMaterialId) {
+        log.warn("Qdrant 集合已按新向量维度重建，正在将历史旧维度向量索引状态重置为待重建（保留当前资料 materialId={}）",
+                currentMaterialId);
+        materialSegmentMapper.update(null, new LambdaUpdateWrapper<MaterialSegment>()
+                .ne(MaterialSegment::getMaterialId, currentMaterialId)
+                .eq(MaterialSegment::getEmbeddingStatus, EMBEDDING_STATUS_SUCCESS)
+                .set(MaterialSegment::getEmbeddingStatus, "PENDING")
+                .set(MaterialSegment::getVectorId, null)
+                .set(MaterialSegment::getEmbeddedAt, null));
+        if (sharedVectorIndexMapper != null) {
+            sharedVectorIndexMapper.update(null, new LambdaUpdateWrapper<StudyResourceVectorIndex>()
+                    .eq(StudyResourceVectorIndex::getEmbeddingStatus, EMBEDDING_STATUS_SUCCESS)
+                    .set(StudyResourceVectorIndex::getEmbeddingStatus, "STALE")
+                    .set(StudyResourceVectorIndex::getUpdatedAt, LocalDateTime.now()));
+        }
     }
 
     private void upsertSharedVectorIndexMetadata(

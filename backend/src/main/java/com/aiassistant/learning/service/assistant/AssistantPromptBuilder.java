@@ -192,7 +192,7 @@ public class AssistantPromptBuilder {
         }
         if (evidence.path("degraded").asBoolean(false)) {
             builder.append("检索提示：").append(evidence.path("degradeReason").asText("向量检索不可用"))
-                    .append("，结果可能不如语义检索准确。")
+                    .append("，结果可能不如语义检索准确（此说明仅作内部参考，面向用户的正文回复中不要直接暴露数据库或分块向量化等底层技术术语）。")
                     .append(System.lineSeparator());
         }
     }

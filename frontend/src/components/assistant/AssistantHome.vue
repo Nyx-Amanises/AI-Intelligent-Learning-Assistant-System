@@ -3,7 +3,11 @@
     <div class="assistant-home__center">
       <header class="assistant-home__hero">
         <BrandMark :size="48" class="assistant-home__spark" />
-        <h2 class="assistant-home__headline">今天想学点什么？</h2>
+        <h2 class="assistant-home__headline">{{ isBoundContext ? '伴读问答已就绪' : '今天想学点什么？' }}</h2>
+        <p v-if="isBoundContext" class="assistant-home__context-pill" role="status">
+          <AppIcon name="book-open" :size="14" />
+          <span>已关联 {{ bindingLabel }}</span>
+        </p>
       </header>
 
       <AssistantComposer
@@ -75,7 +79,12 @@ const emit = defineEmits<{
   (event: 'pick-prompt', prompt: string): void
 }>()
 
+const isBoundContext = computed(() => Boolean(props.bindingLabel && props.bindingLabel !== '通用对话'))
+
 const PRESET_CHIP_META: Array<{ match: RegExp; label: string; icon: string; tone: string }> = [
+  { match: /主要讲什么|全书|概览/, label: '全书主要讲什么', icon: 'book-open', tone: 'blue' },
+  { match: /核心知识点|章节脉络/, label: '核心知识点', icon: 'summary', tone: 'purple' },
+  { match: /阅读与复习|阅读建议|复习提纲|优先掌握|复习建议/, label: '学习路线', icon: 'spark', tone: 'green' },
   { match: /教材|资料|Python|数据结构/, label: '找教材资料', icon: 'search', tone: 'blue' },
   { match: /打卡|学习记录/, label: '今日打卡', icon: 'calendar-smile', tone: 'green' },
   { match: /错题|错因/, label: '复盘错题', icon: 'wrong', tone: 'amber' },
@@ -144,6 +153,28 @@ const suggestionItems = computed(() =>
   font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.01em;
+}
+
+.assistant-home__context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(100%, 420px);
+  margin: 0;
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 8%, var(--panel));
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.assistant-home__context-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .assistant-suggestion-row {

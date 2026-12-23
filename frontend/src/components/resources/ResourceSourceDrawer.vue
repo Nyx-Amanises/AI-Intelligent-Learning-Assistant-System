@@ -623,6 +623,7 @@ import { foundationBookReading } from '@/config/foundationBookReading'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { recordRecentReading } from '@/composables/useRecentReading'
+import { useReaderAssistantContext } from '@/composables/useReaderAssistantContext'
 import { readStorage } from '@/utils/storage'
 import {
   allowHttpsUrl,
@@ -724,6 +725,7 @@ const currentChapterIndex = ref(0)
 const tocOpen = ref(false)
 let fullTextAbort: AbortController | null = null
 const { createNote, visible: noteVisible } = useNoteWorkspace()
+const { setContext: setReaderContext, clearContext: clearReaderContext } = useReaderAssistantContext()
 
 const allowNoteFocus = (event: Event) => {
   if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
@@ -894,11 +896,52 @@ watch(
   { immediate: true }
 )
 
+watch(
+  () =>
+    [
+      props.modelValue,
+      isReadingView.value,
+      props.isAdminTab,
+      props.detail?.id,
+      props.detail?.materialId,
+      props.detail?.title,
+      props.detail?.subject,
+      props.detail?.author,
+      props.detail?.summary,
+      props.detail?.resourceType,
+      props.detail?.status,
+      readerPage.value,
+      readerTotalPages.value,
+      activeChapter.value?.title
+    ] as const,
+  ([open, reading, adminTab]) => {
+    if (!open || !reading || adminTab || !props.detail) {
+      clearReaderContext()
+      return
+    }
+    setReaderContext({
+      source: 'resource',
+      resourceId: props.detail.id,
+      materialId: props.detail.materialId ?? undefined,
+      title: props.detail.title,
+      subject: props.detail.subject,
+      author: props.detail.author,
+      summary: props.detail.summary,
+      currentPage: readerPage.value && readerPage.value > 0 ? readerPage.value : undefined,
+      totalPages: readerTotalPages.value > 0 ? readerTotalPages.value : undefined,
+      chapterTitle: hasInlineText.value && chapters.value.length > 1 ? activeChapter.value?.title : undefined,
+      importable: props.detail.resourceType === 'INTERNAL' && props.detail.status === 'PUBLISHED'
+    })
+  },
+  { immediate: true }
+)
+
 watch([visible, isReadingView], ([isOpen, reading]) => {
   document.documentElement.classList.toggle(ROOT_SCROLL_LOCK_CLASS, Boolean(isOpen && reading))
 })
 
 onUnmounted(() => {
+  clearReaderContext()
   fullTextAbort?.abort()
   document.documentElement.classList.remove(ROOT_SCROLL_LOCK_CLASS)
 })

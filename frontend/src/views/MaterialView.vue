@@ -167,12 +167,35 @@
               <StatusPill v-if="isProcessingMaterial(row)" tone="processing" :label="getProcessingText(row)" />
               <StatusPill v-else-if="row.parseStatus === 'FAILED'" tone="failed" label="解析失败" />
               <StatusPill v-else-if="row.parseStatus === 'PENDING'" tone="muted" label="待解析" />
+              <StatusPill
+                v-else-if="row.embeddingStatus === 'FAILED' || row.embeddingStatus === 'PARTIAL_FAILED'"
+                tone="failed"
+                label="语义索引失败"
+              />
             </h2>
             <p v-if="row.parseStatus === 'FAILED'" class="material-row__error">
               {{ row.parseErrorMessage || '没有记录失败原因，重新解析一次可以看到详情。' }}
             </p>
             <p v-else-if="row.parseStatus === 'PROCESSING' && row.parseErrorMessage" class="material-row__hint">
               {{ row.parseErrorMessage }}
+            </p>
+            <p
+              v-else-if="
+                row.parseStatus === 'SUCCESS' &&
+                (row.embeddingStatus === 'FAILED' || row.embeddingStatus === 'PARTIAL_FAILED')
+              "
+              class="material-row__error material-row__embedding-alert"
+            >
+              <span>语义索引未能生成（问答将暂用关键词检索）。</span>
+              <button
+                type="button"
+                class="material-row__inline-action"
+                :disabled="actionLoadingId === row.id"
+                @click="generateEmbedding(row)"
+              >
+                重试生成
+              </button>
+              <RouterLink class="material-row__inline-action" to="/ai-tasks">查看任务详情</RouterLink>
             </p>
             <p class="record-row__meta">
               <span class="material-row__type">
@@ -291,7 +314,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
 import MobileFilterToggle from '@/components/MobileFilterToggle.vue'
@@ -823,6 +846,28 @@ void loadMaterials()
   color: var(--red);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.material-row__embedding-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.material-row__inline-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.material-row__inline-action:disabled {
+  opacity: 0.5;
+  cursor: wait;
 }
 .material-row__hint {
   margin: 4px 0 0;

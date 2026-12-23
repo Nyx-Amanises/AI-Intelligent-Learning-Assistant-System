@@ -22,7 +22,9 @@ import org.junit.jupiter.api.Test;
 class QdrantVectorStoreServiceImplTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
+    private final List<String> httpOperations = new CopyOnWriteArrayList<>();
     private final AtomicInteger deletionStatus = new AtomicInteger(200);
+    private final AtomicInteger collectionVectorSize = new AtomicInteger(1);
     private HttpServer server;
     private QdrantVectorStoreServiceImpl service;
 
@@ -30,14 +32,35 @@ class QdrantVectorStoreServiceImplTest {
     void startServer() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/collections/test-index", exchange -> {
+            String method = exchange.getRequestMethod();
+            String path = exchange.getRequestURI().getPath();
+            httpOperations.add(method + " " + path);
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             if (!body.isEmpty()) requests.add(mapper.readTree(body));
-            boolean delete = exchange.getRequestURI().getPath().endsWith("/delete");
-            byte[] response = ("GET".equals(exchange.getRequestMethod())
-                    ? "{\"result\":{\"config\":{\"params\":{\"vectors\":{\"size\":1}}}}}"
-                    : "{\"status\":\"ok\"}").getBytes(StandardCharsets.UTF_8);
+            boolean deletePoints = path.endsWith("/delete");
+            if ("DELETE".equals(method) && "/collections/test-index".equals(path)) {
+                collectionVectorSize.set(0);
+            } else if ("PUT".equals(method) && "/collections/test-index".equals(path) && !body.isEmpty()) {
+                int newSize = mapper.readTree(body).path("vectors").path("size").asInt(1);
+                collectionVectorSize.set(newSize);
+            }
+            byte[] response;
+            int status = 200;
+            if ("GET".equals(method) && "/collections/test-index".equals(path)) {
+                int size = collectionVectorSize.get();
+                if (size <= 0) {
+                    status = 404;
+                    response = "{\"status\":{\"error\":\"Not found\"}}".getBytes(StandardCharsets.UTF_8);
+                } else {
+                    response = ("{\"result\":{\"config\":{\"params\":{\"vectors\":{\"size\":" + size + "}}}}}")
+                            .getBytes(StandardCharsets.UTF_8);
+                }
+            } else {
+                status = deletePoints ? deletionStatus.get() : 200;
+                response = "{\"status\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+            }
             exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(delete ? deletionStatus.get() : 200, response.length);
+            exchange.sendResponseHeaders(status, response.length);
             exchange.getResponseBody().write(response);
             exchange.close();
         });
@@ -105,6 +128,22 @@ class QdrantVectorStoreServiceImplTest {
         service.deleteSegmentVectors(7L, 42L, List.of(), null);
 
         assertTrue(requests.isEmpty());
+    }
+
+    @Test
+    void dimensionMismatchAutomaticallyRecreatesCollectionAndSucceeds() {
+        collectionVectorSize.set(1536);
+
+        boolean recreated = service.ensureCollectionCompatible(3);
+        assertTrue(recreated);
+        assertEquals(3, collectionVectorSize.get());
+        assertTrue(httpOperations.contains("DELETE /collections/test-index"));
+        assertTrue(httpOperations.contains("PUT /collections/test-index"));
+
+        service.upsertMaterialSegments(List.of(new MaterialSegmentVector(
+                11L, 7L, 42L, 1, 1, "标题", "正文", null, "doubao-emb", "attempt-two", List.of(0.1D, 0.2D, 0.3D))));
+        JsonNode upsertBody = requests.get(requests.size() - 1);
+        assertEquals(3, upsertBody.path("points").get(0).path("vector").size());
     }
 
     private void assertPointIds(JsonNode actual, List<Long> expected) {

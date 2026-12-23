@@ -104,7 +104,23 @@ public class AssistantStudyQaWorkflowHandler {
                 ? structuredIntent.getStudyQuery().trim()
                 : modeResolver.resolveStudyQaQuery(userMessage, materialQuery);
         String toolMessage = StringUtils.hasText(effectiveQuery) ? effectiveQuery : userMessage;
-        String toolName = modeResolver.isMaterialDetailQuestion(userMessage) ? "material.detail" : "rag.retrieve";
+        boolean detailOnly = modeResolver.isMaterialDetailQuestion(userMessage);
+        boolean bookOverview = !detailOnly && modeResolver.isBookOverviewQuestion(userMessage);
+        if (bookOverview) {
+            planSnapshot.add(Map.of("toolName", "material.detail", "reason", "读取当前资料的基本信息与章节结构"));
+            AssistantTool.ToolExecutionResult detailExecution = toolExecution.executeToolByName(
+                    "material.detail",
+                    userId,
+                    session,
+                    toolMessage,
+                    modelName,
+                    structuredIntent
+            );
+            if (detailExecution != null) {
+                executions.add(detailExecution);
+            }
+        }
+        String toolName = detailOnly ? "material.detail" : "rag.retrieve";
         planSnapshot.add(Map.of("toolName", toolName, "reason", "围绕当前资料回答学习问题"));
         AssistantTool.ToolExecutionResult execution = toolExecution.executeToolByName(
                 toolName,

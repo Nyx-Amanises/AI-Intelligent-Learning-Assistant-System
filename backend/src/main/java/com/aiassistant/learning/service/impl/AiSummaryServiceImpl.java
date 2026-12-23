@@ -25,11 +25,20 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -38,15 +47,44 @@ import org.springframework.util.StringUtils;
 /**
  * AI 总结服务实现类。
  *
- * <p>主要流程：校验资料归属 -> 选择资料片段 -> 调用 AI 生成总结 -> 记录生成历史 -> 可选保存为笔记。</p>
+ * <p>主要流程：校验资料归属 -> 按篇幅制定全书覆盖策略（短文全文直出 / 中篇均匀分层采样 / 长篇教材两阶段 Map-Reduce 汇总）
+ * -> 调用 AI 生成总结 -> 记录生成历史 -> 可选保存为笔记。</p>
  */
 @Service
 public class AiSummaryServiceImpl implements AiSummaryService {
 
+    private static final Logger log = LoggerFactory.getLogger(AiSummaryServiceImpl.class);
+
     /** 生成失败时写入数据库的错误信息最大长度。 */
     private static final int MAX_ERROR_MESSAGE_LENGTH = 500;
-    /** 做总结前从向量库召回的片段数量。 */
-    private static final int SUMMARY_RETRIEVAL_LIMIT = 8;
+    /** 短文档全文直出上限（字符数）：不超过该长度直接输入全部分段。 */
+    static final int DIRECT_FULL_CHAR_THRESHOLD = 18_000;
+    /** 超长教材启用两阶段 Map-Reduce 全书摘要的阈值（字符数）。 */
+    static final int MAP_REDUCE_CHAR_THRESHOLD = 60_000;
+    /** 中长文档单轮全书均匀采样最大片段数。 */
+    private static final int STRATIFIED_SINGLE_MAX_SEGMENTS = 24;
+    /** 中长文档单轮全书均匀采样总字符预算。 */
+    private static final int STRATIFIED_SINGLE_MAX_CHARS = 22_000;
+    /** 长文档 Map-Reduce 最小/最大分区数及每区目标原文体量。 */
+    private static final int MAP_REDUCE_MIN_PARTS = 4;
+    private static final int MAP_REDUCE_MAX_PARTS = 6;
+    private static final int MAP_REDUCE_TARGET_PART_CHARS = 45_000;
+    /** Map 阶段每个区块抽取的代表片段上限及字符预算。 */
+    private static final int MAP_REDUCE_SEGMENTS_PER_PART = 10;
+    private static final int MAP_REDUCE_CHARS_PER_PART = 9_500;
+    /** 保存到笔记与展示给用户的代表性来源片段上限。 */
+    private static final int MAX_SAVED_SOURCE_SEGMENTS = 24;
+    /** study_note.source_segment_ids 字段长度上限（varchar(500)）。 */
+    private static final int MAX_SOURCE_SEGMENT_IDS_LENGTH = 500;
+    /** 单条片段送入模型时的最大字数保护。 */
+    private static final int MAX_SEGMENT_CHARS = 1_400;
+
+    /** Map 阶段受控并发线程池（最多 3 路并行，避免瞬时打满上游模型限流）。 */
+    private static final ExecutorService MAP_SUMMARY_EXECUTOR = Executors.newFixedThreadPool(3, runnable -> {
+        Thread thread = new Thread(runnable, "ai-summary-map-worker");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     /** 学习资料服务，用于校验资料是否属于当前用户。 */
     private final StudyMaterialService studyMaterialService;
@@ -174,18 +212,26 @@ public class AiSummaryServiceImpl implements AiSummaryService {
             throw new BusinessException("请先解析资料，再生成 AI 总结");
         }
 
-        // 优先用语义检索得到更相关的片段，失败时回退到全部片段。
+        // 按资料篇幅自动选择全文直出 / 全书均匀采样 / 超长文档两阶段 Map-Reduce 全书摘要策略。
         String summaryType = resolveSummaryType(request);
         String modelName = resolveModelName(userId, request);
-        List<MaterialSegment> contextSegments = resolveSummaryContextSegments(userId, material, segments, summaryType);
-        String inputText = buildInputText(material, contextSegments);
-        String promptText = buildPrompt(summaryType);
+        SummaryPlan summaryPlan = buildSummaryPlan(material, segments);
+        List<MaterialSegment> contextSegments = summaryPlan.contextSegments();
+        String promptText = buildPrompt(summaryType, summaryPlan.strategy());
+        String inputText = buildSinglePassInputText(material, summaryPlan, segments);
 
         // 阶段二：调用模型。此时没有任何事务打开。
         LocalDateTime start = LocalDateTime.now();
         GeneratedSummary generated;
         try {
-            generated = callAiOrMock(promptText, inputText, modelName, request.getTemperature());
+            if (SummaryStrategy.MAP_REDUCE == summaryPlan.strategy()) {
+                MapReduceOutcome outcome = executeMapReduceOrMock(
+                        material, summaryPlan, summaryType, promptText, inputText, modelName, request.getTemperature());
+                generated = outcome.generated();
+                inputText = outcome.recordedInputText();
+            } else {
+                generated = callAiOrMock(promptText, inputText, modelName, request.getTemperature());
+            }
         } catch (Exception exception) {
             throw new BusinessException(500, "AI 总结生成失败: " + truncateErrorMessage(exception.getMessage()));
         }
@@ -197,9 +243,10 @@ public class AiSummaryServiceImpl implements AiSummaryService {
 
         // 阶段三：短事务落库。
         AiGenerationRecord recordToSave = existingRecord;
+        String finalInputText = inputText;
         return transactionTemplate.execute(status -> persistSummaryResult(
                 userId, material, request, recordId, recordToSave,
-                summaryType, modelName, promptText, inputText, summaryText, generated.mode(), contextSegments, responseTimeMs));
+                summaryType, modelName, promptText, finalInputText, summaryText, generated.mode(), contextSegments, responseTimeMs));
     }
 
     /**
@@ -477,107 +524,446 @@ public class AiSummaryServiceImpl implements AiSummaryService {
     private record GeneratedSummary(String text, String mode) {
     }
 
-    /**
-     * 不同总结类型对应不同提示词。
-     */
-    private String buildPrompt(String summaryType) {
-        return switch (summaryType.toUpperCase()) {
-            case "EXAM" -> """
-                    你是一名学习辅导助手。
-                    请严格根据用户提供的资料摘录，总结考试高频知识点、重点概念、易错点和简短复习建议。
-                    不要编造资料中没有出现的事实；如果信息不足，请明确说明“资料未体现”。
-                    使用中文输出，结构清晰。
-                    """;
-            case "OUTLINE" -> """
-                    你是一名学习辅导助手。
-                    请严格根据用户提供的资料摘录整理分层大纲，突出主题、关键概念和章节关系。
-                    不要补充资料中没有出现的结论；如果层级信息不足，请保留为简明条目。
-                    使用中文输出。
-                    """;
-            default -> """
-                    你是一名学习辅导助手。
-                    请严格根据用户提供的资料摘录完成总结，输出核心知识点、重点概念和建议复习方向。
-                    不要编造资料外内容；如果资料不足以支撑某个结论，请明确说明。
-                    使用中文，表达简洁清晰。
-                    """;
-        };
+    private record MapReduceOutcome(GeneratedSummary generated, String recordedInputText) {
+    }
+
+    private enum SummaryStrategy {
+        /** 短文档：完整输入全部片段。 */
+        FULL,
+        /** 中长文档：全书目录骨架 + 按阅读顺序均匀分层采样。 */
+        STRATIFIED,
+        /** 超长教材/整本书：按章节进度分区 Map 提炼 + Reduce 全书综合汇总。 */
+        MAP_REDUCE
+    }
+
+    private record SummaryPart(
+            int partIndex,
+            int totalParts,
+            String rangeLabel,
+            List<String> sectionTitles,
+            List<MaterialSegment> sampledSegments
+    ) {
+    }
+
+    private record SummaryPlan(
+            SummaryStrategy strategy,
+            int totalSegments,
+            int totalChars,
+            List<String> outline,
+            List<MaterialSegment> contextSegments,
+            List<SummaryPart> parts
+    ) {
     }
 
     /**
-     * 把资料标题、类型和片段内容拼成发给模型的用户输入。
+     * 执行超长文档的两阶段 Map-Reduce 全书摘要（Mock 模式下直接走快速本地摘要）。
      */
-    private String buildInputText(StudyMaterial material, List<MaterialSegment> segments) {
+    private MapReduceOutcome executeMapReduceOrMock(
+            StudyMaterial material,
+            SummaryPlan plan,
+            String summaryType,
+            String reducePrompt,
+            String fallbackInput,
+            String modelName,
+            Double temperature
+    ) {
+        AiConfigService.ResolvedAiConfig config = aiConfigService.getResolvedConfig();
+        if (!Boolean.TRUE.equals(config.enabled())) {
+            throw new BusinessException("AI 功能未启用");
+        }
+        if (Boolean.TRUE.equals(config.mockMode())) {
+            return new MapReduceOutcome(new GeneratedSummary(buildMockSummary(fallbackInput), GenerationModes.MOCK), fallbackInput);
+        }
+
+        List<SummaryPart> parts = plan.parts();
+        if (parts.isEmpty()) {
+            return new MapReduceOutcome(
+                    new GeneratedSummary(aiChatService.chat(reducePrompt, fallbackInput, modelName, temperature), GenerationModes.LIVE),
+                    fallbackInput
+            );
+        }
+
+        String mapPrompt = buildMapPartPrompt(summaryType);
+        Double mapTemp = temperature == null ? 0.35D : Math.min(temperature, 0.4D);
+        List<CompletableFuture<String>> futures = new ArrayList<>(parts.size());
+        for (SummaryPart part : parts) {
+            String partInput = buildMapPartInput(material, part);
+            futures.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    String partial = aiChatService.chat(mapPrompt, partInput, modelName, mapTemp);
+                    return StringUtils.hasText(partial) ? partial.trim() : null;
+                } catch (Exception exception) {
+                    log.warn("长文档分部摘要失败 materialId={} part={}/{}: {}",
+                            material.getId(), part.partIndex(), part.totalParts(), exception.getMessage());
+                    return null;
+                }
+            }, MAP_SUMMARY_EXECUTOR));
+        }
+
+        List<String> partialSummaries = new ArrayList<>(parts.size());
+        int succeededParts = 0;
+        for (int index = 0; index < futures.size(); index++) {
+            String text = futures.get(index).join();
+            if (StringUtils.hasText(text)) {
+                succeededParts++;
+                SummaryPart part = parts.get(index);
+                partialSummaries.add("### 第 " + part.partIndex() + "/" + part.totalParts()
+                        + " 部分（" + part.rangeLabel() + "）\n" + text);
+            }
+        }
+
+        if (succeededParts == 0) {
+            throw new BusinessException(500, "长文档分部摘要全部失败，请稍后重试");
+        }
+
+        String reduceInput = buildReduceInputText(material, plan, partialSummaries, succeededParts);
+        String finalSummary = aiChatService.chat(reducePrompt, reduceInput, modelName, temperature);
+        return new MapReduceOutcome(new GeneratedSummary(finalSummary, GenerationModes.LIVE), reduceInput);
+    }
+
+    /**
+     * 不同总结类型与覆盖策略对应不同提示词。
+     */
+    private String buildPrompt(String summaryType, SummaryStrategy strategy) {
+        String coverageInstruction = switch (strategy) {
+            case MAP_REDUCE -> "用户提供的是整本书/长篇教材的全书目录骨架与各部分分部摘要，请统筹全书从开篇到结尾的所有主要章节，形成覆盖全书的完整学习总结，切勿只聚焦某一个局部章节。";
+            case STRATIFIED -> "用户提供的是资料的完整章节目录与按全书阅读顺序均匀采样的代表性摘录，请结合目录脉络覆盖全书各主要模块，不要只总结其中一两个局部片段。";
+            case FULL -> "请严格依据用户提供的完整资料内容完成全面总结，覆盖核心主线与关键细节。";
+        };
+        String formattingInstruction = "使用中文与规范 Markdown 分级标题输出；涉及数学公式、变量或算法复杂度时请使用规范 LaTeX 语法（行内 `$...$`、独立公式 `$$...$$`，如 `$O(n \\log n)$`）。不要编造资料中未出现的内容。";
+        return switch (summaryType.toUpperCase(Locale.ROOT)) {
+            case "EXAM" -> """
+                    你是一名专业的学习辅导助手。
+                    %s
+                    请整理考试高频知识点、核心概念与原理、易错辨析点以及按优先级排序的复习建议。
+                    %s
+                    """.formatted(coverageInstruction, formattingInstruction);
+            case "OUTLINE" -> """
+                    你是一名专业的学习辅导助手。
+                    %s
+                    请整理结构清晰的层次化知识大纲（按章节/模块递进），突出主题脉络、核心概念和章节间的逻辑关系。
+                    %s
+                    """.formatted(coverageInstruction, formattingInstruction);
+            default -> """
+                    你是一名专业的学习辅导助手。
+                    %s
+                    请输出：1）全书/资料整体定位与核心主线；2）分章节/分模块核心知识点精要；3）重点概念与关键方法；4）建议学习与复习路径。
+                    %s
+                    """.formatted(coverageInstruction, formattingInstruction);
+        };
+    }
+
+    private String buildMapPartPrompt(String summaryType) {
+        String focus = switch (String.valueOf(summaryType).toUpperCase(Locale.ROOT)) {
+            case "EXAM" -> "重点提炼本部分的高频考点、关键公式/定理、易错辨析和核心结论";
+            case "OUTLINE" -> "重点提炼本部分的章节层级、核心主题和概念逻辑关系";
+            default -> "重点提炼本部分的核心主题、关键概念、核心方法/算法与重要结论";
+        };
+        return """
+                你是一名专业的长篇教材精读与提炼助手。
+                现在你将阅读一部长篇资料中的某一部分摘录，请%s。
+                要求：
+                1. 输出紧凑、信息密度高（约 400~700 字），忠实于所给原文，不编造原文未出现的内容；
+                2. 用条目或小标题列出本部分涉及的主要章节/主题与核心知识点；
+                3. 数学公式与复杂度请使用规范 LaTeX（如 `$O(n \\log n)$`）；
+                4. 直接输出本部分提炼结果，无需寒暄。
+                """.formatted(focus);
+    }
+
+    /**
+     * 为任意长度资料制定全书覆盖总结方案。
+     */
+    SummaryPlan buildSummaryPlan(StudyMaterial material, List<MaterialSegment> allSegments) {
+        List<MaterialSegment> ordered = allSegments.stream()
+                .sorted(Comparator.comparing(seg -> seg.getSegmentNo() == null ? Integer.MAX_VALUE : seg.getSegmentNo()))
+                .toList();
+        int totalChars = ordered.stream()
+                .mapToInt(seg -> seg.getContentText() == null ? 0 : seg.getContentText().length())
+                .sum();
+        List<String> outline = extractBookOutline(ordered, 80);
+
+        if (totalChars <= DIRECT_FULL_CHAR_THRESHOLD) {
+            List<MaterialSegment> savedSources = ordered.size() <= MAX_SAVED_SOURCE_SEGMENTS
+                    ? ordered
+                    : selectStratifiedSegments(ordered, MAX_SAVED_SOURCE_SEGMENTS, Integer.MAX_VALUE);
+            return new SummaryPlan(SummaryStrategy.FULL, ordered.size(), totalChars, outline, savedSources, List.of());
+        }
+
+        if (totalChars <= MAP_REDUCE_CHAR_THRESHOLD || ordered.size() < MAP_REDUCE_MIN_PARTS * 2) {
+            List<MaterialSegment> sampled = selectStratifiedSegments(
+                    ordered, STRATIFIED_SINGLE_MAX_SEGMENTS, STRATIFIED_SINGLE_MAX_CHARS);
+            return new SummaryPlan(SummaryStrategy.STRATIFIED, ordered.size(), totalChars, outline, sampled, List.of());
+        }
+
+        int partCount = Math.min(MAP_REDUCE_MAX_PARTS,
+                Math.max(MAP_REDUCE_MIN_PARTS, (int) Math.ceil((double) totalChars / MAP_REDUCE_TARGET_PART_CHARS)));
+        List<List<MaterialSegment>> buckets = partitionSegmentsByCharVolume(ordered, partCount);
+        List<SummaryPart> parts = new ArrayList<>(buckets.size());
+        List<MaterialSegment> allSampled = new ArrayList<>();
+        for (int i = 0; i < buckets.size(); i++) {
+            List<MaterialSegment> bucket = buckets.get(i);
+            List<MaterialSegment> sampledInPart = selectStratifiedSegments(
+                    bucket, MAP_REDUCE_SEGMENTS_PER_PART, MAP_REDUCE_CHARS_PER_PART);
+            List<String> partSections = extractBookOutline(bucket, 20);
+            parts.add(new SummaryPart(
+                    i + 1,
+                    buckets.size(),
+                    buildRangeLabel(bucket),
+                    partSections,
+                    sampledInPart
+            ));
+            allSampled.addAll(sampledInPart);
+        }
+        List<MaterialSegment> savedSources = selectStratifiedSegments(
+                allSampled, MAX_SAVED_SOURCE_SEGMENTS, Integer.MAX_VALUE);
+        return new SummaryPlan(SummaryStrategy.MAP_REDUCE, ordered.size(), totalChars, outline, savedSources, parts);
+    }
+
+    /**
+     * 按字符体量将全书顺序均匀切分为多个连续区块，保证每块阅读进度均衡。
+     */
+    private List<List<MaterialSegment>> partitionSegmentsByCharVolume(List<MaterialSegment> ordered, int partCount) {
+        if (ordered.isEmpty() || partCount <= 1) {
+            return List.of(ordered);
+        }
+        int effectiveParts = Math.min(partCount, ordered.size());
+        long totalChars = ordered.stream()
+                .mapToLong(seg -> Math.max(1, seg.getContentText() == null ? 1 : seg.getContentText().length()))
+                .sum();
+        double targetPerPart = (double) totalChars / effectiveParts;
+
+        List<List<MaterialSegment>> result = new ArrayList<>(effectiveParts);
+        List<MaterialSegment> current = new ArrayList<>();
+        long currentChars = 0;
+        for (int index = 0; index < ordered.size(); index++) {
+            MaterialSegment segment = ordered.get(index);
+            current.add(segment);
+            currentChars += Math.max(1, segment.getContentText() == null ? 1 : segment.getContentText().length());
+            int remainingSegments = ordered.size() - index - 1;
+            int remainingParts = effectiveParts - result.size() - 1;
+            if (remainingParts > 0 && currentChars >= targetPerPart && remainingSegments >= remainingParts) {
+                result.add(current);
+                current = new ArrayList<>();
+                currentChars = 0;
+            }
+        }
+        if (!current.isEmpty()) {
+            result.add(current);
+        }
+        return result;
+    }
+
+    /**
+     * 在给定有序分段范围内，按阅读进度均匀分层抽样代表性片段（确保覆盖首尾及中间各章节）。
+     */
+    private List<MaterialSegment> selectStratifiedSegments(
+            List<MaterialSegment> segments,
+            int maxSegments,
+            int maxTotalChars
+    ) {
+        if (segments == null || segments.isEmpty()) {
+            return List.of();
+        }
+        int targetCount = Math.min(maxSegments, segments.size());
+        List<MaterialSegment> picked = new ArrayList<>(targetCount);
+        Set<Integer> pickedIndexes = new LinkedHashSet<>();
+
+        if (targetCount >= segments.size()) {
+            for (int i = 0; i < segments.size(); i++) {
+                pickedIndexes.add(i);
+            }
+        } else {
+            double bucketSize = (double) segments.size() / targetCount;
+            for (int bucket = 0; bucket < targetCount; bucket++) {
+                int start = (int) Math.floor(bucket * bucketSize);
+                int end = bucket == targetCount - 1
+                        ? segments.size()
+                        : Math.max(start + 1, (int) Math.floor((bucket + 1) * bucketSize));
+                int bestIndex = chooseRepresentativeIndex(segments, start, end, bucket == 0, bucket == targetCount - 1);
+                pickedIndexes.add(bestIndex);
+            }
+        }
+
+        int usedChars = 0;
+        for (Integer idx : pickedIndexes.stream().sorted().toList()) {
+            MaterialSegment seg = segments.get(idx);
+            int segLen = Math.min(MAX_SEGMENT_CHARS, seg.getContentText() == null ? 0 : seg.getContentText().length());
+            if (!picked.isEmpty() && usedChars + segLen > maxTotalChars) {
+                continue;
+            }
+            picked.add(seg);
+            usedChars += segLen;
+        }
+        return picked;
+    }
+
+    private int chooseRepresentativeIndex(
+            List<MaterialSegment> segments,
+            int start,
+            int end,
+            boolean isFirstBucket,
+            boolean isLastBucket
+    ) {
+        if (isFirstBucket) {
+            return start;
+        }
+        if (isLastBucket && end - start == 1) {
+            return start;
+        }
+        int bestIndex = start;
+        int bestScore = Integer.MIN_VALUE;
+        for (int i = start; i < end; i++) {
+            MaterialSegment seg = segments.get(i);
+            int score = 0;
+            String title = seg.getSectionTitle();
+            if (isMeaningfulSectionTitle(title)) {
+                score += 30;
+            }
+            String text = seg.getContentText();
+            int len = text == null ? 0 : text.trim().length();
+            if (len >= 200) {
+                score += 20;
+            } else if (len >= 80) {
+                score += 10;
+            }
+            if (isLastBucket && i == end - 1) {
+                score += 5;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    private List<String> extractBookOutline(List<MaterialSegment> segments, int maxItems) {
+        if (segments == null || segments.isEmpty()) {
+            return List.of();
+        }
+        Set<String> titles = new LinkedHashSet<>();
+        for (MaterialSegment segment : segments) {
+            if (segment == null || !isMeaningfulSectionTitle(segment.getSectionTitle())) {
+                continue;
+            }
+            titles.add(segment.getSectionTitle().trim());
+            if (titles.size() >= maxItems) {
+                break;
+            }
+        }
+        return new ArrayList<>(titles);
+    }
+
+    private boolean isMeaningfulSectionTitle(String sectionTitle) {
+        if (!StringUtils.hasText(sectionTitle)) {
+            return false;
+        }
+        String trimmed = sectionTitle.trim();
+        return !trimmed.matches("^第\\s*\\d+\\s*[页段](?:\\s*·\\s*第\\s*\\d+\\s*[页段])?$");
+    }
+
+    private String buildRangeLabel(List<MaterialSegment> bucket) {
+        if (bucket == null || bucket.isEmpty()) {
+            return "片段区间";
+        }
+        MaterialSegment first = bucket.get(0);
+        MaterialSegment last = bucket.get(bucket.size() - 1);
+        List<String> parts = new ArrayList<>();
+        if (first.getPageNo() != null && last.getPageNo() != null) {
+            parts.add("第 " + first.getPageNo() + "～" + last.getPageNo() + " 页");
+        }
+        if (first.getSegmentNo() != null && last.getSegmentNo() != null) {
+            parts.add("片段 #" + first.getSegmentNo() + "～#" + last.getSegmentNo());
+        }
+        return parts.isEmpty() ? "共 " + bucket.size() + " 段" : String.join(" / ", parts);
+    }
+
+    private String buildSinglePassInputText(
+            StudyMaterial material,
+            SummaryPlan plan,
+            List<MaterialSegment> allSegments
+    ) {
         StringBuilder builder = new StringBuilder();
         builder.append("资料标题：").append(material.getTitle()).append(System.lineSeparator());
         builder.append("资料类型：").append(material.getMaterialType()).append(System.lineSeparator());
-        builder.append("以下是与总结任务最相关的资料摘录，请仅依据这些内容完成总结：").append(System.lineSeparator());
+        builder.append("全篇规模：共 ").append(plan.totalSegments()).append(" 个分段，约 ")
+                .append(plan.totalChars()).append(" 字符").append(System.lineSeparator());
+        if (!plan.outline().isEmpty()) {
+            builder.append("全篇章节/目录脉络：").append(String.join("；", plan.outline())).append(System.lineSeparator());
+        }
+        if (plan.strategy() == SummaryStrategy.FULL) {
+            builder.append("以下为完整原文内容：").append(System.lineSeparator());
+            List<MaterialSegment> orderedAll = allSegments.stream()
+                    .sorted(Comparator.comparing(seg -> seg.getSegmentNo() == null ? Integer.MAX_VALUE : seg.getSegmentNo()))
+                    .toList();
+            appendSegmentsText(builder, orderedAll);
+        } else {
+            builder.append("以下为按全篇阅读顺序均匀采样的 ")
+                    .append(plan.contextSegments().size())
+                    .append(" / ")
+                    .append(plan.totalSegments())
+                    .append(" 处代表性原文摘录：")
+                    .append(System.lineSeparator());
+            appendSegmentsText(builder, plan.contextSegments());
+        }
+        return builder.toString();
+    }
+
+    private String buildMapPartInput(StudyMaterial material, SummaryPart part) {
+        StringBuilder builder = new StringBuilder();
+        builder.append("资料标题：").append(material.getTitle()).append(System.lineSeparator());
+        builder.append("当前阅读进度：第 ").append(part.partIndex()).append(" / ").append(part.totalParts())
+                .append(" 部分（").append(part.rangeLabel()).append("）").append(System.lineSeparator());
+        if (!part.sectionTitles().isEmpty()) {
+            builder.append("本部分涉及章节：").append(String.join("；", part.sectionTitles())).append(System.lineSeparator());
+        }
+        builder.append("本部分代表性原文摘录：").append(System.lineSeparator());
+        appendSegmentsText(builder, part.sampledSegments());
+        return builder.toString();
+    }
+
+    private String buildReduceInputText(
+            StudyMaterial material,
+            SummaryPlan plan,
+            List<String> partialSummaries,
+            int succeededParts
+    ) {
+        StringBuilder builder = new StringBuilder();
+        builder.append("资料标题：").append(material.getTitle()).append(System.lineSeparator());
+        builder.append("资料类型：").append(material.getMaterialType()).append(System.lineSeparator());
+        builder.append("全书规模：共 ").append(plan.totalSegments()).append(" 个分段，约 ")
+                .append(plan.totalChars()).append(" 字符（已完成全书 ")
+                .append(succeededParts).append("/").append(plan.parts().size())
+                .append(" 个区块的分部提炼）").append(System.lineSeparator());
+        if (!plan.outline().isEmpty()) {
+            builder.append("全书章节目录脉络：").append(String.join("；", plan.outline())).append(System.lineSeparator());
+        }
+        builder.append(System.lineSeparator())
+                .append("以下为全书各部分的分部精要，请将它们融合成一份结构完整、贯通全书的学习总结：")
+                .append(System.lineSeparator())
+                .append(System.lineSeparator());
+        for (String partial : partialSummaries) {
+            builder.append(partial).append(System.lineSeparator()).append(System.lineSeparator());
+        }
+        return builder.toString();
+    }
+
+    private void appendSegmentsText(StringBuilder builder, List<MaterialSegment> segments) {
         for (MaterialSegment segment : segments) {
             builder.append("[片段#").append(segment.getSegmentNo() == null ? "--" : segment.getSegmentNo()).append("]");
             if (segment.getPageNo() != null) {
                 builder.append("[第 ").append(segment.getPageNo()).append(" 页]");
             }
             if (StringUtils.hasText(segment.getSectionTitle())) {
-                builder.append("[")
-                        .append(segment.getSectionTitle().trim())
-                        .append("]");
+                builder.append("[").append(segment.getSectionTitle().trim()).append("]");
             }
             builder.append(" ");
-            builder.append(segment.getContentText()).append(System.lineSeparator());
-        }
-        return builder.toString();
-    }
-
-    /**
-     * 为总结任务选择上下文片段。
-     */
-    private List<MaterialSegment> resolveSummaryContextSegments(
-            Long userId,
-            StudyMaterial material,
-            List<MaterialSegment> allSegments,
-            String summaryType
-    ) {
-        try {
-            List<RetrievedSegment> retrievedSegments = retrievalService.retrieveMaterialSegments(
-                    userId,
-                    material.getId(),
-                    buildSummaryRetrievalQuery(material, summaryType),
-                    SUMMARY_RETRIEVAL_LIMIT
-            );
-            if (retrievedSegments == null || retrievedSegments.isEmpty()) {
-                return allSegments;
+            String content = segment.getContentText() == null ? "" : segment.getContentText().trim();
+            if (content.length() > MAX_SEGMENT_CHARS) {
+                content = content.substring(0, MAX_SEGMENT_CHARS) + "…";
             }
-            return retrievedSegments.stream()
-                    .map(this::toContextSegment)
-                    .toList();
-        } catch (Exception exception) {
-            return allSegments;
+            builder.append(content).append(System.lineSeparator());
         }
-    }
-
-    /**
-     * 根据总结类型构造语义检索查询词。
-     */
-    private String buildSummaryRetrievalQuery(StudyMaterial material, String summaryType) {
-        String mode = switch (String.valueOf(summaryType).toUpperCase()) {
-            case "EXAM" -> "考试重点 高频考点 易错点 复习建议";
-            case "OUTLINE" -> "章节结构 主题层级 关键概念 大纲";
-            default -> "核心知识点 重点概念 复习方向";
-        };
-        return material.getTitle() + " " + mode;
-    }
-
-    /**
-     * 将向量检索结果转成 MaterialSegment，方便后续复用展示转换逻辑。
-     */
-    private MaterialSegment toContextSegment(RetrievedSegment segment) {
-        MaterialSegment materialSegment = new MaterialSegment();
-        materialSegment.setId(segment.segmentId());
-        materialSegment.setSegmentNo(segment.segmentNo());
-        materialSegment.setPageNo(segment.pageNo());
-        materialSegment.setSectionTitle(segment.sectionTitle());
-        materialSegment.setContentText(segment.contentText());
-        materialSegment.setKeywords(segment.keywords());
-        return materialSegment;
     }
 
     /**
@@ -675,7 +1061,7 @@ public class AiSummaryServiceImpl implements AiSummaryService {
         if (allSegments.isEmpty()) {
             return List.of();
         }
-        return toRetrievedSegmentVOList(resolveSummaryContextSegments(userId, material, allSegments, record.getSummaryType()));
+        return toRetrievedSegmentVOList(buildSummaryPlan(material, allSegments).contextSegments());
     }
 
     /**
@@ -754,14 +1140,28 @@ public class AiSummaryServiceImpl implements AiSummaryService {
     }
 
     /**
-     * 将来源片段 ID 拼成逗号分隔字符串，保存到笔记里。
+     * 将来源片段 ID 拼成逗号分隔字符串，保存到笔记里（严格保护 varchar(500) 长度上限）。
      */
     private String joinSegmentIds(List<MaterialSegment> segments) {
-        return segments.stream()
-                .map(MaterialSegment::getId)
-                .map(String::valueOf)
-                .reduce((left, right) -> left + "," + right)
-                .orElse(null);
+        if (segments == null || segments.isEmpty()) {
+            return null;
+        }
+        StringBuilder builder = new StringBuilder();
+        for (MaterialSegment segment : segments) {
+            if (segment == null || segment.getId() == null) {
+                continue;
+            }
+            String token = String.valueOf(segment.getId());
+            int nextLen = builder.isEmpty() ? token.length() : builder.length() + 1 + token.length();
+            if (nextLen > MAX_SOURCE_SEGMENT_IDS_LENGTH) {
+                break;
+            }
+            if (!builder.isEmpty()) {
+                builder.append(',');
+            }
+            builder.append(token);
+        }
+        return builder.isEmpty() ? null : builder.toString();
     }
 
     /**

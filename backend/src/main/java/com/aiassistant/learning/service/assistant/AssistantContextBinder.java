@@ -8,9 +8,12 @@ import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.mapper.PracticeSessionMapper;
 import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.mapper.StudyMaterialMapper;
+import com.aiassistant.learning.service.StudyResourceService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import java.util.Locale;
 import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -20,25 +23,47 @@ public class AssistantContextBinder {
     private final PracticeSessionMapper practices;
     private final QuestionSetMapper questionSets;
     private final StudyMaterialMapper materials;
+    private final StudyResourceService studyResourceService;
 
     public AssistantContextBinder(PracticeSessionMapper practices, QuestionSetMapper questionSets, StudyMaterialMapper materials) {
+        this(practices, questionSets, materials, null);
+    }
+
+    @Autowired
+    public AssistantContextBinder(
+            PracticeSessionMapper practices,
+            QuestionSetMapper questionSets,
+            StudyMaterialMapper materials,
+            @Lazy @Autowired(required = false) StudyResourceService studyResourceService
+    ) {
         this.practices = practices;
         this.questionSets = questionSets;
         this.materials = materials;
+        this.studyResourceService = studyResourceService;
     }
 
     public void bind(AssistantSession session, String contextType, Long contextId, Long materialId,
                      Long questionSetId, Long practiceSessionId) {
+        bind(session, contextType, contextId, materialId, questionSetId, practiceSessionId, null);
+    }
+
+    public void bind(AssistantSession session, String contextType, Long contextId, Long materialId,
+                     Long questionSetId, Long practiceSessionId, Long resourceId) {
         boolean explicit = StringUtils.hasText(contextType) || contextId != null || materialId != null
-                || questionSetId != null || practiceSessionId != null;
+                || questionSetId != null || practiceSessionId != null || resourceId != null;
         if (!explicit) return;
-        positive(contextId); positive(materialId); positive(questionSetId); positive(practiceSessionId);
+        positive(contextId); positive(materialId); positive(questionSetId); positive(practiceSessionId); positive(resourceId);
         String type = StringUtils.hasText(contextType) ? contextType.trim().toUpperCase(Locale.ROOT)
-                : practiceSessionId != null ? "PRACTICE_SESSION" : questionSetId != null ? "QUESTION_SET" : "MATERIAL";
+                : practiceSessionId != null ? "PRACTICE_SESSION"
+                : questionSetId != null ? "QUESTION_SET"
+                : materialId != null ? "MATERIAL"
+                : resourceId != null ? "RESOURCE"
+                : "MATERIAL";
         switch (type) {
             case "PRACTICE_SESSION" -> practiceSessionId = reconcile(practiceSessionId, contextId);
             case "QUESTION_SET" -> questionSetId = reconcile(questionSetId, contextId);
             case "MATERIAL" -> materialId = reconcile(materialId, contextId);
+            case "RESOURCE" -> resourceId = reconcile(resourceId, contextId);
             default -> throw new BusinessException("不支持的会话上下文类型");
         }
         Long resolvedMaterial;
@@ -66,8 +91,26 @@ public class AssistantContextBinder {
             resolvedMaterial = set.getMaterialId();
             resolvedQuestionSet = set.getId();
             resolvedId = set.getId();
+        } else if ("RESOURCE".equals(type)) {
+            if (practiceSessionId != null || questionSetId != null) throw new BusinessException("上下文类型与关联记录不一致");
+            if (materialId == null) {
+                required(resourceId);
+                if (studyResourceService == null) {
+                    throw new BusinessException("当前环境不支持公共资源自动绑定");
+                }
+                materialId = studyResourceService.importMaterial(session.getUserId(), resourceId);
+            }
+            StudyMaterial material = materials.selectOne(new LambdaQueryWrapper<StudyMaterial>()
+                    .eq(StudyMaterial::getId, materialId).eq(StudyMaterial::getUserId, session.getUserId()));
+            if (material == null) throw new BusinessException(404, "学习资料不存在");
+            type = "MATERIAL";
+            resolvedMaterial = material.getId();
+            resolvedId = material.getId();
         } else {
             if (practiceSessionId != null || questionSetId != null) throw new BusinessException("上下文类型与关联记录不一致");
+            if (materialId == null && resourceId != null && studyResourceService != null) {
+                materialId = studyResourceService.importMaterial(session.getUserId(), resourceId);
+            }
             required(materialId);
             StudyMaterial material = materials.selectOne(new LambdaQueryWrapper<StudyMaterial>()
                     .eq(StudyMaterial::getId, materialId).eq(StudyMaterial::getUserId, session.getUserId()));

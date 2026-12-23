@@ -372,6 +372,89 @@ class AiSummaryServiceImplTest {
         assertTrue(query.getValue().getParamNameValuePairs().containsValue("SUCCESS"));
     }
 
+    @Test
+    void mediumDocumentUsesStratifiedFullBookCoverageInsteadOfTopEightRetrieval() {
+        List<MaterialSegment> mediumSegments = new java.util.ArrayList<>();
+        for (int i = 1; i <= 30; i++) {
+            MaterialSegment seg = new MaterialSegment();
+            seg.setId((long) i);
+            seg.setMaterialId(42L);
+            seg.setSegmentNo(i);
+            seg.setPageNo(i);
+            seg.setSectionTitle("第" + i + "章 核心主题");
+            seg.setContentText(("第" + i + "章正文内容：").repeat(90));
+            mediumSegments.add(seg);
+        }
+        when(segments.selectList(any())).thenReturn(mediumSegments);
+        when(config.getResolvedConfig(7L)).thenReturn(aiConfig());
+        when(config.getResolvedConfig()).thenReturn(aiConfig());
+        ArgumentCaptor<String> inputCaptor = ArgumentCaptor.forClass(String.class);
+        when(chat.chat(anyString(), inputCaptor.capture(), anyString(), anyDouble())).thenReturn("全书均匀采样总结");
+        when(records.insert(any(AiGenerationRecord.class))).thenAnswer(inv -> {
+            ((AiGenerationRecord) inv.getArgument(0)).setId(301L);
+            return 1;
+        });
+
+        SummaryGenerateRequest request = new SummaryGenerateRequest();
+        request.setSaveAsNote(false);
+        SummaryResultVO result = service.generateMaterialSummary(7L, 42L, request);
+
+        assertEquals("全书均匀采样总结", result.getSummaryText());
+        verify(chat, times(1)).chat(anyString(), anyString(), anyString(), anyDouble());
+        verifyNoInteractions(retrieval);
+        String sentInput = inputCaptor.getValue();
+        assertTrue(sentInput.contains("第1章 核心主题"));
+        assertTrue(sentInput.contains("第15章 核心主题"));
+        assertTrue(sentInput.contains("第30章 核心主题"));
+    }
+
+    @Test
+    void veryLongBookUsesTwoStageMapReduceToCoverAllParts() {
+        List<MaterialSegment> bookSegments = new java.util.ArrayList<>();
+        for (int i = 1; i <= 120; i++) {
+            MaterialSegment seg = new MaterialSegment();
+            seg.setId(1000L + i);
+            seg.setMaterialId(42L);
+            seg.setSegmentNo(i);
+            seg.setPageNo(i * 3);
+            seg.setSectionTitle("第" + ((i - 1) / 10 + 1) + "章 主题" + ((i - 1) / 10 + 1));
+            seg.setContentText(("算法与数据结构第" + i + "段详细讲解与分析内容。").repeat(45));
+            bookSegments.add(seg);
+        }
+        when(segments.selectList(any())).thenReturn(bookSegments);
+        when(config.getResolvedConfig(7L)).thenReturn(aiConfig());
+        when(config.getResolvedConfig()).thenReturn(aiConfig());
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> inputCaptor = ArgumentCaptor.forClass(String.class);
+        when(chat.chat(promptCaptor.capture(), inputCaptor.capture(), anyString(), anyDouble()))
+                .thenAnswer(inv -> {
+                    String prompt = inv.getArgument(0);
+                    return prompt.contains("某一部分摘录")
+                            ? "本部分核心算法提炼"
+                            : "覆盖全书十二章的最终完整总结";
+                });
+        when(records.insert(any(AiGenerationRecord.class))).thenAnswer(inv -> {
+            ((AiGenerationRecord) inv.getArgument(0)).setId(302L);
+            return 1;
+        });
+
+        SummaryGenerateRequest request = new SummaryGenerateRequest();
+        request.setSaveAsNote(true);
+        SummaryResultVO result = service.generateMaterialSummary(7L, 42L, request);
+
+        assertEquals("覆盖全书十二章的最终完整总结", result.getSummaryText());
+        // 至少 4 个区块 Map 调用 + 1 次最终 Reduce 调用
+        assertTrue(inputCaptor.getAllValues().size() >= 5);
+        String reduceInput = inputCaptor.getAllValues().get(inputCaptor.getAllValues().size() - 1);
+        assertTrue(reduceInput.contains("全书章节目录脉络"));
+        assertTrue(reduceInput.contains("第1章 主题1"));
+        assertTrue(reduceInput.contains("第12章 主题12"));
+        assertTrue(result.getSourceSegments().size() > 8);
+        ArgumentCaptor<StudyNote> noteCaptor = ArgumentCaptor.forClass(StudyNote.class);
+        verify(notes).insert(noteCaptor.capture());
+        assertTrue(noteCaptor.getValue().getSourceSegmentIds().length() <= 500);
+    }
+
     private void configureGeneration() {
         when(segments.selectList(any())).thenReturn(List.of(segment()));
         when(config.getResolvedConfig(7L)).thenReturn(aiConfig());

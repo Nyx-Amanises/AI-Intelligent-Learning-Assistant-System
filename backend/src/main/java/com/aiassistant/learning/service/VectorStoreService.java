@@ -15,6 +15,23 @@ public interface VectorStoreService {
     void upsertMaterialSegments(List<MaterialSegmentVector> segmentVectors);
 
     /**
+     * 确保目标向量集合存在且向量维度与当前 Embedding 一致。
+     *
+     * <p>若已有集合的向量维度与 {@code vectorSize} 不一致，实现类会自动删除旧集合并按新维度重建，
+     * 返回 {@code true} 通知调用方清理/失效依赖旧维度的历史索引元数据；其余情况返回 {@code false}。</p>
+     */
+    default boolean ensureCollectionCompatible(int vectorSize) {
+        return false;
+    }
+
+    /**
+     * 检查当前配置的向量集合是否已存在（供共享索引复用前做轻量健康校验）。
+     */
+    default boolean isCollectionPresent() {
+        return true;
+    }
+
+    /**
      * 删除某份资料的所有切片向量。
      */
     void deleteMaterialSegments(Long userId, Long materialId);

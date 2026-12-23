@@ -164,7 +164,7 @@ public class AssistantServiceImpl implements AssistantService {
         session.setStatus("ACTIVE");
         session.setPinned(0);
         applyContext(session, request.getContextType(), request.getContextId(), request.getMaterialId(),
-                request.getQuestionSetId(), request.getPracticeSessionId());
+                request.getQuestionSetId(), request.getPracticeSessionId(), request.getResourceId());
         assistantSessionMapper.insert(session);
         return buildSessionDetail(session, List.of(), List.of());
     }
@@ -543,7 +543,7 @@ public class AssistantServiceImpl implements AssistantService {
      */
     private AssistantMessage persistUserMessage(Long userId, AssistantSession session, AssistantMessageSendRequest request) {
         applyContext(session, request.getContextType(), request.getContextId(), request.getMaterialId(),
-                request.getQuestionSetId(), request.getPracticeSessionId());
+                request.getQuestionSetId(), request.getPracticeSessionId(), request.getResourceId());
 
         String contentText = request.getContentText().trim();
         AssistantMessage userMessage = new AssistantMessage();
@@ -1328,9 +1328,10 @@ public class AssistantServiceImpl implements AssistantService {
             Long contextId,
             Long materialId,
             Long questionSetId,
-            Long practiceSessionId
+            Long practiceSessionId,
+            Long resourceId
     ) {
-        contextBinder.bind(session, contextType, contextId, materialId, questionSetId, practiceSessionId);
+        contextBinder.bind(session, contextType, contextId, materialId, questionSetId, practiceSessionId, resourceId);
     }
 
     /**

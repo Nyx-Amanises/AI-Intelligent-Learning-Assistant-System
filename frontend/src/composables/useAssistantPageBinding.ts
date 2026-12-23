@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import type { AssistantSessionCreatePayload } from '@/api/modules/assistant'
 import { ASSISTANT_PRACTICE_QUERY_KEY } from '@/composables/useAssistantContext'
+import { activeReaderContext } from '@/composables/useReaderAssistantContext'
 
 /**
  * 当前页面可绑定到助手会话的上下文。
@@ -69,6 +70,41 @@ export const useAssistantPageBinding = () => {
   }
 
   const currentBinding = computed<CurrentPageBinding>(() => {
+    const reader = activeReaderContext.value
+    if (reader) {
+      const locationSuffix = reader.chapterTitle
+        ? `（当前章节：${reader.chapterTitle}）`
+        : reader.currentPage && reader.currentPage > 0
+          ? reader.totalPages && reader.totalPages > 0
+            ? `（第 ${reader.currentPage}/${reader.totalPages} 页）`
+            : `（第 ${reader.currentPage} 页）`
+          : ''
+      if (reader.materialId && Number.isSafeInteger(reader.materialId) && reader.materialId > 0) {
+        return {
+          bindable: true,
+          label: `《${reader.title}》`,
+          helperText: `已自动关联当前正在阅读的《${reader.title}》${locationSuffix}，可以直接针对本书提问。`,
+          payload: {
+            contextType: 'MATERIAL',
+            contextId: reader.materialId,
+            materialId: reader.materialId
+          }
+        }
+      }
+      if (reader.importable && reader.resourceId && Number.isSafeInteger(reader.resourceId) && reader.resourceId > 0) {
+        return {
+          bindable: true,
+          label: `《${reader.title}》`,
+          helperText: `已自动关联当前正在阅读的《${reader.title}》${locationSuffix}，提问时将自动绑定本书上下文。`,
+          payload: {
+            contextType: 'RESOURCE',
+            contextId: reader.resourceId,
+            resourceId: reader.resourceId
+          }
+        }
+      }
+    }
+
     const questionSetId = resolveContextQueryId(ASSISTANT_QUESTION_SET_QUERY_KEY)
     const materialId = resolveContextQueryId(ASSISTANT_MATERIAL_QUERY_KEY)
     const pageLabel = resolveRouteLabel(route.path)
