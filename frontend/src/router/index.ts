@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { usePageProgress } from '@/composables/usePageProgress'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
+import { APP_NAME } from '@/config/brand'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -119,9 +120,12 @@ router.beforeEach((to, from) => {
   return true
 })
 
-router.afterEach(() => {
+router.afterEach((to) => {
   usePageProgress().finish()
   sessionStorage.removeItem(DYNAMIC_IMPORT_RELOAD_KEY)
+  if (to.path === '/login' && typeof document !== 'undefined') {
+    document.title = `登录 · ${APP_NAME}`
+  }
 })
 
 router.onError((error, to) => {

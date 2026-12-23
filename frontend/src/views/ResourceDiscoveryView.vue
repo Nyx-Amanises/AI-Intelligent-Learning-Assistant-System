@@ -120,13 +120,21 @@
       </nav>
     </div>
 
-    <p v-if="knowledgePoint && activeTab !== 'admin'" class="resource-context">
-      <span>补强：{{ knowledgePoint }}</span>
-      <RouterLink v-if="practiceTarget" :to="practiceTarget" class="resource-practice-link">继续练习</RouterLink>
-      <button type="button" class="resource-icon-button" aria-label="清除知识点" @click="clearKnowledgePoint">
-        <AppIcon name="close" :size="16" />
-      </button>
-    </p>
+    <section
+      v-if="knowledgePoint && activeTab !== 'admin'"
+      class="resource-context"
+      role="status"
+      aria-label="薄弱知识点补强推荐"
+    >
+      <div class="resource-context__main">
+        <strong class="resource-context__title">薄弱知识点补强：{{ knowledgePoint }}</strong>
+        <p class="resource-context__desc">{{ knowledgePointHint }}</p>
+      </div>
+      <div class="resource-context__actions">
+        <RouterLink v-if="practiceTarget" :to="practiceTarget" class="resource-practice-link">专项出题练习</RouterLink>
+        <button type="button" class="resource-context__clear" @click="clearKnowledgePoint">查看全部资料</button>
+      </div>
+    </section>
     <nav v-if="activeTab === 'admin' && userStore.isAdmin" class="resource-status-tabs" aria-label="资源上架状态">
       <button
         v-for="item in RESOURCE_STATUS_OPTIONS"
@@ -370,6 +378,22 @@ const emptyTitle = computed(() => {
   return '资源正在准备中'
 })
 
+const knowledgePointHint = computed(() => {
+  if (!knowledgePoint.value) return ''
+  if (loading.value) return '正在为你匹配相关学习资料…'
+  if (!resources.value.length) return '公共资源库暂未收录该知识点的专章资料，可直接去专项出题练习或查看全部资料。'
+  const hasDirectMatch = resources.value.some(
+    (item) =>
+      item.recommendationReason?.includes(knowledgePoint.value) ||
+      `${item.title} ${item.summary || ''} ${(item.knowledgePoints || []).join(' ')}`
+        .toLowerCase()
+        .includes(knowledgePoint.value.toLowerCase())
+  )
+  return hasDirectMatch
+    ? `已为你优先筛选出 ${resources.value.length} 份与「${knowledgePoint.value}」相关的补强资料。`
+    : `资源库暂未收录该细粒度知识点的专章，已为你推荐 ${resources.value.length} 份相近核心教材供拓展复习。`
+})
+
 const resources = ref<ResourceVO[]>([])
 const total = ref(0)
 const loading = ref(true)
@@ -399,6 +423,7 @@ const handleAdminUpdated = (updated: ResourceVO) => {
 }
 const importingId = ref<number | null>(null)
 const bookmarkPending = reactive(new Set<number>())
+const inFlightBookmarkRequests = new Set<Promise<unknown>>()
 const statusPending = reactive(new Set<number>())
 const ocrPending = reactive(new Set<number>())
 const deletePending = reactive(new Set<number>())
@@ -459,8 +484,11 @@ const changeTab = (tab: ResourceTab) => {
   return updateQuery({
     tab: tab === 'featured' ? undefined : tab,
     resourceKind: undefined,
+    subject: tab === 'bookmarks' ? undefined : subject.value || undefined,
+    knowledgePoint: tab === 'bookmarks' ? undefined : knowledgePoint.value || undefined,
+    practiceMaterialId: tab === 'bookmarks' ? undefined : route.query.practiceMaterialId,
     accessMode: tab === 'admin' ? undefined : accessMode.value,
-    keyword: keywordInput.value.trim() || undefined,
+    keyword: tab === 'bookmarks' ? undefined : keywordInput.value.trim() || undefined,
     page: undefined
   })
 }
@@ -508,9 +536,14 @@ const loadResources = async () => {
     return
   }
   const requestId = listRequest.begin()
-  const requestVersion = mutationVersion
   loading.value = true
   loadError.value = false
+  if (activeTab.value === 'bookmarks' && inFlightBookmarkRequests.size > 0) {
+    // 刚点收藏立即切至「收藏」Tab 时，等待后端收藏事务提交完毕再查，避免读到未提交的 0 条旧快照。
+    await Promise.allSettled(Array.from(inFlightBookmarkRequests))
+    if (disposed || !listRequest.isLatest(requestId)) return
+  }
+  const requestVersion = mutationVersion
   try {
     if (showRecommendations.value) {
       const response = await getResourceRecommendationsApi({ knowledgePoint: knowledgePoint.value, limit: 3 })
@@ -619,8 +652,10 @@ const toggleBookmark = async (item: ResourceVO) => {
   const delta = previous ? -1 : 1
   bookmarkPending.add(item.id)
   updateBookmark(item.id, !previous, true, delta)
+  const requestPromise = setResourceBookmarkApi(item.id, !previous)
+  inFlightBookmarkRequests.add(requestPromise)
   try {
-    await setResourceBookmarkApi(item.id, !previous)
+    await requestPromise
     if (disposed) return
     updateBookmark(item.id, !previous, false, 0)
     ElMessage.success(
@@ -641,6 +676,7 @@ const toggleBookmark = async (item: ResourceVO) => {
     updateBookmark(item.id, previous, false, -delta)
     ElMessage.error('收藏未保存，请重试')
   } finally {
+    inFlightBookmarkRequests.delete(requestPromise)
     bookmarkPending.delete(item.id)
   }
 }
@@ -1267,11 +1303,20 @@ onUnmounted(() => {
   font-weight: 600;
 }
 .resource-practice-link {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
-  margin-left: auto;
-  padding: 12px 2px;
-  color: inherit;
-  font-weight: 500;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--nav-active, var(--brand));
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.resource-practice-link:hover {
+  opacity: 0.92;
 }
 .resource-icon-button {
   display: inline-flex;
@@ -1296,23 +1341,55 @@ onUnmounted(() => {
 }
 .resource-context {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 14px;
-  padding: 0 4px 0 14px;
-  border-radius: 12px;
-  background: var(--blue-soft);
-  color: var(--blue);
+  gap: 10px 14px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--nav-active, var(--brand)) 24%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--nav-active, var(--brand)) 7%, var(--panel));
+  color: var(--text);
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
-.resource-context > span {
+.resource-context__main {
   min-width: 0;
-  overflow-wrap: anywhere;
+  flex: 1 1 260px;
 }
-.resource-context .resource-icon-button {
-  color: inherit;
+.resource-context__title {
+  display: block;
+  color: var(--nav-active, var(--brand));
+  font-size: 14px;
+  font-weight: 600;
+}
+.resource-context__desc {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.resource-context__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.resource-context__clear {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.resource-context__clear:hover {
+  border-color: var(--nav-active, var(--brand));
+  color: var(--nav-active, var(--brand));
 }
 .resource-grid {
   display: grid;

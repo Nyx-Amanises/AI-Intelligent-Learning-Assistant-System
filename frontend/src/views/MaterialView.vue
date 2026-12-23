@@ -126,11 +126,9 @@
             <h2 class="record-row__title">
               <button type="button" :title="row.title" @click="viewDetail(row.id)">{{ row.title }}</button>
               <el-popover
-                trigger="hover"
+                trigger="click"
                 placement="bottom-start"
                 :width="320"
-                :show-after="100"
-                :hide-after="120"
                 popper-class="material-info-popover"
               >
                 <template #reference>
@@ -138,7 +136,7 @@
                     type="button"
                     class="material-row__info-btn"
                     :aria-label="`查看${row.title}的详情信息`"
-                    @click.stop
+                    title="点击查看资料详情信息"
                   >
                     <AppIcon name="info" :size="15" />
                   </button>

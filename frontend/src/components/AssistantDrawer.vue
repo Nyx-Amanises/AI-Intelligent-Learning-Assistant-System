@@ -550,9 +550,17 @@ const syncViewport = () => {
   }
 }
 
+const handleWindowEscape = (event: KeyboardEvent) => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+  if (!visible.value || !workspaceDocked.value) return
+  if (panelRef.value?.contains(document.activeElement)) return
+  handleAssistantEscape(event)
+}
+
 onMounted(() => {
   syncViewport()
   window.addEventListener('resize', syncViewport)
+  window.addEventListener('keydown', handleWindowEscape)
   window.visualViewport?.addEventListener('resize', syncViewport)
   window.visualViewport?.addEventListener('scroll', syncViewport)
 })
@@ -562,6 +570,7 @@ onBeforeUnmount(() => {
   stopPanelDrag()
   stopPanelResize()
   window.removeEventListener('resize', syncViewport)
+  window.removeEventListener('keydown', handleWindowEscape)
   window.visualViewport?.removeEventListener('resize', syncViewport)
   window.visualViewport?.removeEventListener('scroll', syncViewport)
 })

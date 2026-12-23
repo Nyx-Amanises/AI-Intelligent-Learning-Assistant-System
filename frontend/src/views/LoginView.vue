@@ -622,7 +622,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
@@ -667,14 +667,36 @@ const handleSelectTheme = (theme: ThemeMode) => {
 // 为了不破坏既有单测（tests/password-reset-flow.test.ts 直接找 button.auth-inline-link），
 // 在 Vitest 环境下默认直接展开表单阶段；真实浏览器正常从图7欢迎页开始。
 const isTestEnv = Boolean(import.meta.env.VITEST)
+const hasRedirectTarget = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
 const initialStage: Stage =
-  isTestEnv || route.query.step === 'form' || route.query.mode === 'register' || route.query.mode === 'reset'
+  isTestEnv ||
+  hasRedirectTarget ||
+  route.query.step === 'form' ||
+  route.query.mode === 'register' ||
+  route.query.mode === 'reset'
     ? 'auth'
     : 'landing'
 
 const stage = ref<Stage>(initialStage)
 const mode = ref<AuthMode>(
   route.query.mode === 'register' ? 'register' : route.query.mode === 'reset' ? 'reset' : 'login'
+)
+
+watch(
+  [stage, mode],
+  ([currentStage, currentMode]) => {
+    if (typeof document === 'undefined') return
+    if (currentStage === 'landing') {
+      document.title = `${APP_NAME} · AI 智能学习助手`
+    } else if (currentMode === 'register') {
+      document.title = `注册 · ${APP_NAME}`
+    } else if (currentMode === 'reset') {
+      document.title = `找回密码 · ${APP_NAME}`
+    } else {
+      document.title = `登录 · ${APP_NAME}`
+    }
+  },
+  { immediate: true }
 )
 const loginMethod = ref<LoginMethod>('password')
 const registerMethod = ref<RegisterMethod>('account')
@@ -1115,19 +1137,36 @@ const submit = async () => {
   submitting.value = true
   try {
     if (isRegister.value) {
+      const username = form.username.trim()
+      const password = form.password
       await registerApi({
-        username: form.username.trim(),
-        password: form.password,
+        username,
+        password,
         confirmPassword: form.confirmPassword
       })
-      mode.value = 'login'
-      form.password = ''
-      form.confirmPassword = ''
-      registrationNotice.value = '账号已创建，请输入密码登录。'
-      ElMessage.success('注册成功，请登录')
-      await nextTick()
-      passwordInput.value?.focus()
-      return
+      try {
+        const loginRes = await loginApi({ username, password })
+        const loginData = loginRes.data.data
+        userStore.setLogin(loginData.token, {
+          id: loginData.userId,
+          username: loginData.username,
+          nickname: loginData.nickname,
+          roleCode: loginData.roleCode,
+          hasPassword: loginData.hasPassword ?? true
+        })
+        ElMessage.success(`注册成功，欢迎来到 ${APP_NAME}`)
+        await router.replace(resolvePostLoginTarget())
+        return
+      } catch {
+        mode.value = 'login'
+        form.password = ''
+        form.confirmPassword = ''
+        registrationNotice.value = '账号已创建，请输入密码登录。'
+        ElMessage.success('注册成功，请登录')
+        await nextTick()
+        passwordInput.value?.focus()
+        return
+      }
     }
     const res = await loginApi({ username: form.username.trim(), password: form.password })
     const data = res.data.data

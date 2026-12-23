@@ -550,11 +550,22 @@ const aiMenuOpen = ref(false)
 const aiMenuRef = ref<HTMLElement | null>(null)
 const aiTriggerRef = ref<HTMLButtonElement | null>(null)
 const aiPopoverRef = ref<HTMLElement | null>(null)
-const aiPopoverPos = reactive({ top: 56, right: 20 })
+const aiPopoverPos = reactive({ top: 56, right: 20, zIndex: 4000 })
 const aiPopoverStyle = computed(() => ({
   top: `${aiPopoverPos.top}px`,
-  right: `${aiPopoverPos.right}px`
+  right: `${aiPopoverPos.right}px`,
+  zIndex: aiPopoverPos.zIndex
 }))
+function resolveTopPopoverZIndex() {
+  let maxZ = 3980
+  if (typeof document !== 'undefined') {
+    for (const el of document.querySelectorAll<HTMLElement>('.el-overlay, .note-workspace-layer, .el-dialog, .el-drawer')) {
+      const z = Number(getComputedStyle(el).zIndex) || 0
+      if (z > maxZ) maxZ = z
+    }
+  }
+  return maxZ + 20
+}
 function toggleAiMenu() {
   if (aiMenuOpen.value) {
     aiMenuOpen.value = false
@@ -562,9 +573,11 @@ function toggleAiMenu() {
   }
   const rect = aiTriggerRef.value?.getBoundingClientRect()
   if (rect) {
-    aiPopoverPos.top = Math.round(rect.bottom + 8)
-    aiPopoverPos.right = Math.max(12, Math.round(window.innerWidth - rect.right))
+    const maxTop = Math.max(16, window.innerHeight - 310)
+    aiPopoverPos.top = Math.min(maxTop, Math.round(rect.bottom + 8))
+    aiPopoverPos.right = Math.max(12, Math.min(window.innerWidth - 256, Math.round(window.innerWidth - rect.right)))
   }
+  aiPopoverPos.zIndex = resolveTopPopoverZIndex()
   aiMenuOpen.value = true
 }
 function handleDocPointerDownForAi(event: PointerEvent) {
@@ -964,6 +977,7 @@ async function performSave(): Promise<boolean> {
   try {
     while (key === activeKey && ownerToken === userStore.token && saveable() && fingerprint() !== savedFingerprint) {
       const submitted = { ...form, title: form.title.trim() }
+      const submittedFingerprint = fieldsFingerprint(submitted)
       if (submitted.contentJson.length > 200000 || submitted.contentText.length > 100000)
         throw new Error('这篇笔记较长，请导出后拆成两篇保存')
       const response = noteId.value
@@ -973,8 +987,13 @@ async function performSave(): Promise<boolean> {
       const result = response.data.data
       noteId.value = result.id
       version = result.version
-      if (!submitted.title && !form.title.trim()) form.title = result.title
-      savedFingerprint = fieldsFingerprint(result)
+      const unchangedDuringRequest = fingerprint() === submittedFingerprint
+      if (!submitted.title && !form.title.trim() && result.title) {
+        form.title = result.title
+      }
+      // 以本次已提交快照作为基准（若期间未继续编辑且自动补全了默认标题，一并纳入已保存指纹），
+      // 避免服务端对正文做轻微规范化后导致 while 循环立即重复发起第二次保存请求。
+      savedFingerprint = unchangedDuringRequest ? fingerprint() : submittedFingerprint
       conflict.value = false
       restored.value = false
       editorRevision.value++

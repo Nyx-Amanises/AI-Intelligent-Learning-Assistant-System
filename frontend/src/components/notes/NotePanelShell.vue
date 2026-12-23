@@ -40,6 +40,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { topVisibleDialog } from '@/utils/dialogSurface'
 
 const props = withDefaults(
   defineProps<{
@@ -51,9 +52,9 @@ const props = withDefaults(
   { fullscreen: true }
 )
 
-// 层级低于左侧导航栏（45）与 AI 助教浮层/悬浮球（100+），
-// 这样打开全屏笔记时既可无障碍操作左侧菜单切换页面，也能随时点开悬浮球 AI 助教。
-const layerZIndex = 38
+// 常规页面层级低于左侧导航栏（45）与 AI 助教浮层/悬浮球（100+），便于无障碍切页与打开 AI；
+// 若是从阅读器全屏弹窗内唤起，则抬升至阅读器之上避免被遮挡。
+const layerZIndex = ref(38)
 const viewportHeight = ref(window.innerHeight)
 const viewportTop = ref(0)
 function syncViewport() {
@@ -61,10 +62,19 @@ function syncViewport() {
   viewportHeight.value = viewport && viewport.scale === 1 ? viewport.height : window.innerHeight
   viewportTop.value = viewport && viewport.scale === 1 ? viewport.offsetTop : 0
 }
+function syncLayerZIndex() {
+  if (!props.modelValue || props.compact) {
+    layerZIndex.value = 38
+    return
+  }
+  const { element, zIndex } = topVisibleDialog()
+  layerZIndex.value = element && zIndex >= 100 ? zIndex + 5 : 38
+}
 watch(
   () => [props.modelValue, props.compact],
   () => {
     syncViewport()
+    syncLayerZIndex()
   },
   { immediate: true }
 )

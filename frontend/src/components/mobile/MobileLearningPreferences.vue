@@ -157,13 +157,13 @@
         class="preference-row"
         :aria-expanded="installExpanded"
         aria-controls="preference-install-app"
-        @click="installExpanded = !installExpanded"
+        @click="toggleInstallPanel"
       >
         <span class="preference-row__label">添加到桌面</span>
         <span class="preference-row__value">{{ isStandalone ? '已安装' : '桌面应用' }}</span>
         <MobileIcon :name="installExpanded ? 'down' : 'next'" :size="16" />
       </button>
-      <div v-if="installExpanded" id="preference-install-app" class="preference-install-panel">
+      <div v-if="installExpanded" id="preference-install-app" ref="installPanelRef" class="preference-install-panel">
         <p class="preference-install-panel__desc">将「{{ APP_NAME }}」添加到桌面，全屏启动获得类原生 App 学习体验。</p>
         <p v-if="isStandalone" class="preference-install-panel__hint">当前已处于桌面独立应用模式。</p>
         <div v-else-if="hasNativeInstallPrompt" class="preference-install-panel__actions">
@@ -188,7 +188,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { RouterLink, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
@@ -236,13 +236,24 @@ const router = useRouter()
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '未设置昵称')
 const themeExpanded = ref(false)
 const installExpanded = ref(false)
+const installPanelRef = ref<HTMLElement | null>(null)
 const { currentTheme, currentThemeOption, themeOptions, setTheme } = useTheme()
 const { isStandalone, isIosSafari, hasNativeInstallPrompt, promptInstall } = usePwa()
+
+const toggleInstallPanel = async () => {
+  installExpanded.value = !installExpanded.value
+  if (installExpanded.value) {
+    await nextTick()
+    installPanelRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
+}
 
 const handleInstallApp = async () => {
   const accepted = await promptInstall()
   if (accepted) {
     ElMessage.success('正在添加到桌面')
+  } else {
+    ElMessage.info('未发起安装，你也可以通过浏览器地址栏右侧安装图标或菜单选择「安装应用 / 添加到主屏幕」')
   }
 }
 

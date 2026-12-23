@@ -194,11 +194,10 @@
         </svg>
       </button>
       <button
-        v-if="!workspaceMode"
         type="button"
         class="assistant-top-button assistant-top-button--close"
-        :aria-label="`关闭${ASSISTANT_NAME}`"
-        title="关闭"
+        :aria-label="workspaceMode ? `退出${ASSISTANT_NAME}工作台` : `关闭${ASSISTANT_NAME}`"
+        :title="workspaceMode ? '关闭工作台 (Esc)' : '关闭 (Esc)'"
         @click="emit('close')"
       >
         <AppIcon name="close" :size="18" />
