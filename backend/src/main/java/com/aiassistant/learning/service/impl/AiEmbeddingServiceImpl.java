@@ -160,10 +160,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         if (useSharedNamespace) {
             attempt.sharedResourceId = sharedResourceId;
             StudyResourceVectorIndex existingShared = sharedVectorIndexMapper.selectById(sharedResourceId);
-            boolean collectionReady = !Boolean.TRUE.equals(qdrantProperties.getEnabled())
-                    || vectorStoreService.isCollectionPresent();
-            if (!force && collectionReady
-                    && SharedVectorIndexSupport.matches(existingShared, material, segments.size(), resolvedModel, targetMode)) {
+            if (!force && SharedVectorIndexSupport.matches(existingShared, material, segments.size(), resolvedModel, targetMode)) {
                 LocalDateTime reusedAt = existingShared.getVectorUpdatedAt() != null
                         ? existingShared.getVectorUpdatedAt()
                         : LocalDateTime.now();
