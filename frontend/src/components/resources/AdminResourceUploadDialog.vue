@@ -2,15 +2,45 @@
   <el-dialog
     v-model="visible"
     title="上传书籍到学习资料库"
-    width="min(620px, 94vw)"
+    :width="uploadMode === 'batch' ? 'min(780px, 95vw)' : 'min(620px, 94vw)'"
     align-center
     append-to-body
-    :close-on-click-modal="!submitting && !autofilling"
-    :close-on-press-escape="!submitting && !autofilling"
+    :close-on-click-modal="!isBusy"
+    :close-on-press-escape="!isBusy"
     class="admin-book-upload-dialog"
-    @closed="resetForm"
+    @closed="resetAll"
   >
-    <form class="upload-form" @submit.prevent="submitUpload">
+    <div class="upload-mode-switch" role="tablist" aria-label="上传模式">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="uploadMode === 'single'"
+        :disabled="isBusy"
+        :class="{ 'is-active': uploadMode === 'single' }"
+        @click="uploadMode = 'single'"
+      >
+        单本上传
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="uploadMode === 'batch'"
+        :disabled="isBusy"
+        :class="{ 'is-active': uploadMode === 'batch' }"
+        @click="uploadMode = 'batch'"
+      >
+        批量上传
+      </button>
+    </div>
+
+    <AdminResourceBatchUploadPanel
+      v-if="uploadMode === 'batch'"
+      ref="batchPanelRef"
+      @busy-change="batchBusy = $event"
+      @batch-uploaded="handleBatchUploaded"
+    />
+
+    <form v-show="uploadMode === 'single'" class="upload-form" @submit.prevent="submitUpload">
       <div class="upload-form__files">
         <div class="upload-dropzone" :class="{ 'has-file': Boolean(bookFile) }" @click="triggerBookInput">
           <input
@@ -255,7 +285,30 @@
     </form>
 
     <template #footer>
-      <div class="upload-dialog-actions">
+      <div v-if="uploadMode === 'batch'" class="upload-dialog-actions">
+        <el-button :disabled="batchBusy" @click="visible = false">{{
+          batchPanelRef && !batchPanelRef.pendingCount && !batchPanelRef.failedCount && batchPanelRef.successCount > 0
+            ? '完成'
+            : '取消'
+        }}</el-button>
+        <el-button
+          v-if="batchPanelRef && batchPanelRef.failedCount > 0 && !batchBusy"
+          type="primary"
+          plain
+          @click="batchPanelRef?.startBatchUpload('failed')"
+        >
+          重试失败项（{{ batchPanelRef.failedCount }} 本）
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="Boolean(batchPanelRef?.uploading)"
+          :disabled="batchBusy || !batchPanelRef || batchPanelRef.pendingCount === 0"
+          @click="batchPanelRef?.startBatchUpload('pending')"
+        >
+          {{ batchUploadButtonText }}
+        </el-button>
+      </div>
+      <div v-else class="upload-dialog-actions">
         <el-button :disabled="submitting || autofilling" @click="visible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" :disabled="autofilling" @click="submitUpload">
           {{ submitButtonText }}
@@ -277,6 +330,7 @@ import {
   type ResourceVO
 } from '@/api/modules/resource'
 import { extractResourceSample, type ExtractedResourceSample } from '@/utils/resourceSampleExtractor'
+import AdminResourceBatchUploadPanel from './AdminResourceBatchUploadPanel.vue'
 import { RESOURCE_BROWSE_KINDS, RESOURCE_SUBJECTS } from './resourceHelpers'
 
 type EditableFieldKey =
@@ -298,7 +352,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   uploaded: [item: ResourceVO]
+  'batch-uploaded': [items: ResourceVO[]]
 }>()
+
+const uploadMode = ref<'single' | 'batch'>('single')
+const batchBusy = ref(false)
+const batchPanelRef = ref<InstanceType<typeof AdminResourceBatchUploadPanel>>()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -357,6 +416,32 @@ const uploadStatusText = computed(() => {
   }
   return '正在上传书籍文件至服务器（请勿刷新或关闭当前标签页）…'
 })
+
+const isBusy = computed(() => submitting.value || autofilling.value || batchBusy.value)
+
+const batchUploadButtonText = computed(() => {
+  const panel = batchPanelRef.value
+  if (panel?.uploading) {
+    const done = (panel.successCount || 0) + (panel.failedCount || 0)
+    return `上传中（${Math.min(done + 1, panel.totalCount || 1)}/${panel.totalCount || 1}）…`
+  }
+  const pending = panel?.pendingCount || 0
+  return pending > 0 ? `开始批量上传（${pending} 本）` : '开始批量上传'
+})
+
+const handleBatchUploaded = (payload: { items: ResourceVO[]; allDone: boolean }) => {
+  emit('batch-uploaded', payload.items)
+  if (payload.allDone) {
+    visible.value = false
+  }
+}
+
+const resetAll = () => {
+  resetForm()
+  batchPanelRef.value?.reset()
+  batchBusy.value = false
+  uploadMode.value = 'single'
+}
 
 const submitButtonText = computed(() => {
   if (!submitting.value) return '确认上传'
@@ -730,6 +815,41 @@ onUnmounted(() => {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.upload-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.upload-mode-switch button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+.upload-mode-switch button.is-active {
+  background: var(--panel);
+  color: var(--brand, #2563eb);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+}
+.upload-mode-switch button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .upload-form {

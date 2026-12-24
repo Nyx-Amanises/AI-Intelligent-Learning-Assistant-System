@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AdminResourceBatchUploadPanel: typeof import('./components/resources/AdminResourceBatchUploadPanel.vue')['default']
     AdminResourceEditDialog: typeof import('./components/resources/AdminResourceEditDialog.vue')['default']
     AdminResourceUploadDialog: typeof import('./components/resources/AdminResourceUploadDialog.vue')['default']
     AdminUsersPanel: typeof import('./components/admin/AdminUsersPanel.vue')['default']

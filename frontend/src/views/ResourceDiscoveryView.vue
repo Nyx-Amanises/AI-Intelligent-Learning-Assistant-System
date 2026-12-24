@@ -228,6 +228,7 @@
       v-if="userStore.isAdmin"
       v-model="uploadDialogVisible"
       @uploaded="handleAdminUploaded"
+      @batch-uploaded="handleAdminBatchUploaded"
     />
 
     <AdminResourceEditDialog
@@ -622,6 +623,20 @@ const syncItemMetrics = (updated: ResourceVO) => {
 
 const handleAdminUploaded = async (created: ResourceVO) => {
   if (created.status === 'DRAFT' && activeTab.value !== 'admin') {
+    await updateQuery({ tab: 'admin', status: 'DRAFT', page: undefined })
+    return
+  }
+  await loadResources()
+}
+
+const handleAdminBatchUploaded = async (createdList: ResourceVO[]) => {
+  if (!createdList.length) return
+  if (createdList.length === 1) {
+    await handleAdminUploaded(createdList[0])
+    return
+  }
+  const allDrafts = createdList.every((item) => item.status === 'DRAFT')
+  if (allDrafts && activeTab.value !== 'admin') {
     await updateQuery({ tab: 'admin', status: 'DRAFT', page: undefined })
     return
   }
