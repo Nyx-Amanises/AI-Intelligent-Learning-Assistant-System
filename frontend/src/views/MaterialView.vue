@@ -265,6 +265,7 @@
       :is-mobile-viewport="isMobileViewport"
       :return-to-home="returnToHome"
       @uploaded="handleUploaded"
+      @batch-uploaded="handleBatchUploaded"
       @closed-by-user="returnToOriginAfterClose"
     />
 
@@ -603,6 +604,24 @@ const handleUploaded = async (uploadedId: number) => {
     )
   } else {
     ElMessage.success('上传完成')
+  }
+}
+
+const handleBatchUploaded = async (uploadedIds: number[]) => {
+  if (uploadedIds.length === 1) {
+    await handleUploaded(uploadedIds[0])
+    return
+  }
+  await loadMaterials()
+  const uploadedRows = materialRows.value.filter((row) => uploadedIds.includes(row.id))
+  const failedCount = uploadedRows.filter((row) => row.parseStatus === 'FAILED').length
+  const processingCount = uploadedRows.filter((row) => row.parseStatus === 'PROCESSING').length
+  if (failedCount > 0) {
+    ElMessage.warning(`已上传 ${uploadedIds.length} 份资料，其中 ${failedCount} 份解析失败，打开详情可查看原因`)
+  } else if (processingCount > 0) {
+    ElMessage.info(`已上传 ${uploadedIds.length} 份资料，其中 ${processingCount} 份正在后台解析或执行 OCR`)
+  } else {
+    ElMessage.success(`已成功上传 ${uploadedIds.length} 份资料`)
   }
 }
 

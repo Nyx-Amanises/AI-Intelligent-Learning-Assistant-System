@@ -84,12 +84,21 @@ export const parseMaterialApi = (id: number, data?: { chunkSize: number; chunkOv
 
 export const deleteMaterialApi = (id: number) => http.delete(`/material/${id}`)
 
-export const uploadMaterialApi = (file: File) => {
+export const uploadMaterialApi = (
+  file: File,
+  options?: { onUploadProgress?: (percent: number) => void }
+) => {
   const formData = new FormData()
   formData.append('file', file)
   return http.post('/material/upload', formData, {
     headers: {
       'Content-Type': 'multipart/form-data'
+    },
+    timeout: 300000,
+    onUploadProgress: (evt) => {
+      if (!options?.onUploadProgress || !evt.total) return
+      const pct = Math.min(100, Math.max(0, Math.round((evt.loaded * 100) / evt.total)))
+      options.onUploadProgress(pct)
     }
   })
 }
