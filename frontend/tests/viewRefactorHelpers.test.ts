@@ -179,6 +179,7 @@ describe('resourceHelpers', () => {
     expect(formatReadingLabel({ accessMode: 'CATALOG_ONLY', resourceKind: 'TEXTBOOK' })).toBe('查看书目')
     expect(formatReadingLabel({ accessMode: 'OPEN_RESOURCE', resourceKind: 'TEXTBOOK' })).toBe('阅读教材')
     expect(formatReadingLabel({ accessMode: 'OPEN_RESOURCE', resourceKind: 'REVIEW_PACK' })).toBe('查看复习资料')
+    expect(formatReadingLabel({ accessMode: 'OPEN_RESOURCE', resourceKind: 'EXERCISE_SET' })).toBe('查看习题集')
     expect(formatReadingLabel({ accessMode: 'OPEN_RESOURCE', resourceKind: 'COURSE_PACK' })).toBe('进入课程')
   })
 })

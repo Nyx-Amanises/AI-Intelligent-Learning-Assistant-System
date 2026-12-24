@@ -2,7 +2,7 @@ import http from '@/api/http'
 
 export type ResourceType = 'INTERNAL' | 'EXTERNAL'
 export type ResourceStatus = 'DRAFT' | 'PUBLISHED' | 'WITHDRAWN'
-export type ResourceKind = 'TEXTBOOK' | 'COURSE_PACK' | 'REVIEW_PACK' | 'KNOWLEDGE_CARD'
+export type ResourceKind = 'TEXTBOOK' | 'COURSE_PACK' | 'REVIEW_PACK' | 'EXERCISE_SET' | 'KNOWLEDGE_CARD'
 export type ResourceAccessMode = 'OPEN_RESOURCE' | 'CATALOG_ONLY'
 export type ResourceSortBy = 'DEFAULT' | 'VIEWS' | 'BOOKMARKS' | 'LATEST'
 export type ResourceOcrStatus = 'NOT_NEEDED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'

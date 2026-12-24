@@ -181,7 +181,8 @@ const artwork = computed(
 const kindLabels: Record<string, string> = {
   TEXTBOOK: '教材',
   COURSE_PACK: '课程讲义',
-  REVIEW_PACK: '复习资料'
+  REVIEW_PACK: '复习资料',
+  EXERCISE_SET: '习题集'
 }
 const kindLabel = computed(() => kindLabels[props.resourceKind ?? ''] ?? '学习资料')
 </script>

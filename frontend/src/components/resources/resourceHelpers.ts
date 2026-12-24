@@ -22,7 +22,8 @@ export const RESOURCE_PAGE_SIZE = 18
 export const RESOURCE_BROWSE_KINDS: { value: ResourceKind; label: string }[] = [
   { value: 'TEXTBOOK', label: '教材' },
   { value: 'COURSE_PACK', label: '课程' },
-  { value: 'REVIEW_PACK', label: '复习' }
+  { value: 'REVIEW_PACK', label: '复习' },
+  { value: 'EXERCISE_SET', label: '习题集' }
 ]
 
 export const RESOURCE_SUBJECTS = [
@@ -93,9 +94,11 @@ export const formatReadingLabel = (item: Pick<ResourceVO, 'accessMode' | 'resour
     ? '查看书目'
     : item.resourceKind === 'TEXTBOOK'
       ? '阅读教材'
-      : item.resourceKind === 'REVIEW_PACK'
-        ? '查看复习资料'
-        : '进入课程'
+      : item.resourceKind === 'EXERCISE_SET'
+        ? '查看习题集'
+        : item.resourceKind === 'REVIEW_PACK'
+          ? '查看复习资料'
+          : '进入课程'
 
 export const resolveOpenBookPdfUrl = (url?: string | null) =>
   url && /^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/book\.pdf$/.test(url) ? url : undefined

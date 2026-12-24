@@ -167,4 +167,41 @@ class AdminResourceMetadataExtractorTest {
         BusinessException disabledEx = assertThrows(BusinessException.class, () -> extractor.extract(1L, req));
         assertTrue(disabledEx.getMessage().contains("AI 配置"));
     }
+
+    @Test
+    void classifiesExerciseSetsAndPastExamsInRuleFallbackAndLiveJson() {
+        AiChatService chatService = mock(AiChatService.class);
+        AiConfigService configService = mock(AiConfigService.class);
+        when(configService.getResolvedConfig(1L)).thenReturn(mockConfig());
+
+        AdminResourceMetadataExtractor extractor =
+                new AdminResourceMetadataExtractor(chatService, configService, new ObjectMapper());
+        AdminResourceAutofillRequest req = new AdminResourceAutofillRequest();
+        req.setFileName("概率论与数理统计习题与解答.pdf");
+        req.setFileType("PDF");
+        req.setPageCount(462);
+        req.setSampleText("本书为概率论与数理统计教程配套习题与解答，含600多道习题详解。");
+
+        AdminResourceAutofillVO fallbackVo = extractor.extract(1L, req);
+        assertEquals("EXERCISE_SET", fallbackVo.getResourceKind());
+        assertEquals("概率论与数理统计", fallbackVo.getSubject());
+
+        when(configService.getResolvedConfig(1L)).thenReturn(liveConfig());
+        when(chatService.chat(anyString(), anyString(), eq("deepseek-chat"), eq(0.1D))).thenReturn("""
+                {
+                  "title": "数据结构考研真题",
+                  "subject": "计算机",
+                  "resourceKind": "真题试卷",
+                  "author": "",
+                  "publisher": "",
+                  "publicationYear": null,
+                  "isbn": "",
+                  "knowledgePoints": "链表,树,图",
+                  "summary": "数据结构历年考研真题汇编。",
+                  "difficultyLevel": 4
+                }
+                """);
+        AdminResourceAutofillVO liveVo = extractor.extract(1L, req);
+        assertEquals("EXERCISE_SET", liveVo.getResourceKind());
+    }
 }

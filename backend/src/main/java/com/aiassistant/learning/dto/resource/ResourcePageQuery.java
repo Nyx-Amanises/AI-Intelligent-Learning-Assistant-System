@@ -13,7 +13,7 @@ public class ResourcePageQuery {
     private String keyword;
     @Size(max = 100, message = "学科不能超过100个字符")
     private String subject;
-    @Pattern(regexp = "TEXTBOOK|COURSE_PACK|REVIEW_PACK|KNOWLEDGE_CARD", message = "资源类别不正确")
+    @Pattern(regexp = "TEXTBOOK|COURSE_PACK|REVIEW_PACK|EXERCISE_SET|KNOWLEDGE_CARD", message = "资源类别不正确")
     private String resourceKind;
     @Pattern(regexp = "OPEN_RESOURCE|CATALOG_ONLY", message = "资源访问方式不正确")
     private String accessMode;

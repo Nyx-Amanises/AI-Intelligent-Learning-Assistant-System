@@ -579,7 +579,7 @@ class StudyResourceServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"TEXTBOOK", "COURSE_PACK", "REVIEW_PACK"})
+    @ValueSource(strings = {"TEXTBOOK", "COURSE_PACK", "REVIEW_PACK", "EXERCISE_SET"})
     void completeResourceKindsRequireLanguageAndCoverageBeforePublishing(String kind) {
         prepareAdmin();
         resource.setResourceKind(kind);
