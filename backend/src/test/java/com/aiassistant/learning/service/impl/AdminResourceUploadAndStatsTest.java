@@ -13,6 +13,7 @@ import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.controller.StudyResourceController;
+import com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest;
 import com.aiassistant.learning.dto.resource.AdminResourceUploadRequest;
 import com.aiassistant.learning.dto.resource.ResourcePageQuery;
 import com.aiassistant.learning.dto.resource.ResourceStatusRequest;
@@ -22,6 +23,7 @@ import com.aiassistant.learning.mapper.StudyResourceUserMapper;
 import com.aiassistant.learning.mapper.SysUserMapper;
 import com.aiassistant.learning.service.KnowledgeMasteryService;
 import com.aiassistant.learning.service.StudyMaterialService;
+import com.aiassistant.learning.vo.resource.AdminResourceAutofillVO;
 import com.aiassistant.learning.vo.resource.ResourceVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import java.io.ByteArrayOutputStream;
@@ -38,6 +40,7 @@ import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.h2.jdbcx.JdbcDataSource;
 import org.h2.tools.RunScript;
@@ -45,6 +48,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,6 +64,7 @@ class AdminResourceUploadAndStatsTest {
     private StudyResourceServiceImpl service;
     private StudyResourceController controller;
     private SysUserMapper userMapper;
+    private AdminResourceMetadataExtractor metadataExtractor;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -128,9 +133,10 @@ class AdminResourceUploadAndStatsTest {
         FileStorageProperties props = new FileStorageProperties();
         props.setUploadDir(tempDir.toString());
 
+        metadataExtractor = mock(AdminResourceMetadataExtractor.class);
         service = new StudyResourceServiceImpl(
                 resourceMapper, userResourceMapper, materialService,
-                mock(KnowledgeMasteryService.class), userMapper, props);
+                mock(KnowledgeMasteryService.class), userMapper, props, metadataExtractor);
         controller = new StudyResourceController(service, props);
     }
 
@@ -297,6 +303,61 @@ class AdminResourceUploadAndStatsTest {
         Files.write(orphanDir.resolve("full.txt"), "secret".getBytes(StandardCharsets.UTF_8));
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
                 () -> controller.hostedFile("book-orphan12345678", "full.txt")).getStatusCode());
+    }
+
+    @Test
+    void adminAutofillByIdReadsHostedPdfMetadataAndStripsScannedPlaceholder() throws Exception {
+        byte[] pdfBytes;
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            doc.addPage(new PDPage());
+            PDDocumentInformation info = doc.getDocumentInformation();
+            info.setTitle("深入理解计算机系统");
+            info.setAuthor("Randal E. Bryant");
+            info.setSubject("计算机系统");
+            info.setKeywords("汇编, 虚拟内存");
+            doc.save(out);
+            pdfBytes = out.toByteArray();
+        }
+        MockMultipartFile pdfFile = new MockMultipartFile(
+                "file", "csapp_scan.pdf", "application/pdf", pdfBytes);
+        AdminResourceUploadRequest req = new AdminResourceUploadRequest();
+        req.setSubject("计算机");
+        req.setResourceKind("TEXTBOOK");
+        req.setPublishNow(false);
+
+        ResourceVO uploaded = service.adminUpload(1L, req, pdfFile, null);
+
+        // 非管理员拒绝
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> service.adminAutofillById(2L, uploaded.getId(), null)).getCode());
+        // 不存在的资源返回 404
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> service.adminAutofillById(1L, 999999L, null)).getCode());
+
+        AdminResourceAutofillVO mockedVo = AdminResourceAutofillVO.builder()
+                .title("深入理解计算机系统（原书第3版）")
+                .subject("计算机组成原理")
+                .author("Randal E. Bryant")
+                .modelName("deepseek-chat")
+                .build();
+        when(metadataExtractor.extract(anyLong(), any())).thenReturn(mockedVo);
+
+        AdminResourceAutofillRequest overrides = new AdminResourceAutofillRequest();
+        overrides.setExistingTitle("CSAPP 手动书名");
+        AdminResourceAutofillVO result = service.adminAutofillById(1L, uploaded.getId(), overrides);
+
+        assertEquals("深入理解计算机系统（原书第3版）", result.getTitle());
+        ArgumentCaptor<AdminResourceAutofillRequest> captor = ArgumentCaptor.forClass(AdminResourceAutofillRequest.class);
+        org.mockito.Mockito.verify(metadataExtractor).extract(org.mockito.ArgumentMatchers.eq(1L), captor.capture());
+        AdminResourceAutofillRequest captured = captor.getValue();
+        assertEquals("PDF", captured.getFileType());
+        assertEquals("CSAPP 手动书名", captured.getExistingTitle());
+        assertEquals("深入理解计算机系统", captured.getPdfTitle());
+        assertEquals("Randal E. Bryant", captured.getPdfAuthor());
+        assertEquals("计算机系统", captured.getPdfSubject());
+        assertEquals("汇编, 虚拟内存", captured.getPdfKeywords());
+        // 扫描版占位文本不应被当成真实正文传给大模型
+        org.junit.jupiter.api.Assertions.assertNull(captured.getSampleText());
     }
 
     private static byte[] createSamplePdf(int pages) throws Exception {

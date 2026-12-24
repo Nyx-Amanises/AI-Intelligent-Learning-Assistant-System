@@ -167,6 +167,15 @@ public class StudyResourceController {
     }
 
     @RequireAdmin
+    @PostMapping("/admin/{id}/ai-autofill")
+    public ApiResponse<AdminResourceAutofillVO> adminAutofillById(
+            @PathVariable @Min(1) Long id,
+            @Valid @RequestBody(required = false) AdminResourceAutofillRequest request) {
+        return ApiResponse.success("AI 已完成资料信息提取",
+                resourceService.adminAutofillById(UserContext.getCurrentUserId(), id, request));
+    }
+
+    @RequireAdmin
     @PostMapping(value = "/admin/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<ResourceVO> adminUpload(
             @ModelAttribute AdminResourceUploadRequest request,

@@ -387,6 +387,135 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     }
 
     @Override
+    public AdminResourceAutofillVO adminAutofillById(
+            Long userId, Long resourceId, AdminResourceAutofillRequest overrides) {
+        requireAdmin(userId);
+        requireId(resourceId);
+        if (metadataExtractor == null) {
+            throw new BusinessException(503, "AI 辅助编目服务当前不可用");
+        }
+        StudyResource resource = resourceMapper.findById(resourceId);
+        if (resource == null) {
+            throw new BusinessException(404, "资源不存在");
+        }
+        AdminResourceAutofillRequest request = buildAutofillRequestFromResource(resource, overrides);
+        return metadataExtractor.extract(userId, request);
+    }
+
+    private AdminResourceAutofillRequest buildAutofillRequestFromResource(
+            StudyResource resource, AdminResourceAutofillRequest overrides) {
+        final int maxSamplePages = 10;
+        final int maxSampleChars = 12_000;
+
+        AdminResourceAutofillRequest req = new AdminResourceAutofillRequest();
+        String existingTitle = overrides == null ? null : optionalText(overrides.getExistingTitle(), 200, "已有书名");
+        if (existingTitle == null) {
+            existingTitle = truncate(resource.getTitle(), 200);
+        }
+        req.setExistingTitle(existingTitle);
+        req.setPageCount(resource.getPageCount());
+
+        String documentUrl = resource.getDocumentUrl() == null ? "" : resource.getDocumentUrl().trim();
+        String lowerDocUrl = documentUrl.toLowerCase(Locale.ROOT);
+        String hostedSlug = extractHostedSlug(documentUrl);
+
+        String sampleText = null;
+        if (lowerDocUrl.endsWith("/book.pdf")) {
+            req.setFileType("PDF");
+            req.setFileName(buildAutofillFileName(resource.getTitle(), ".pdf"));
+            if (hostedSlug != null) {
+                Path rootDir = resolveResourcesRootDir();
+                Path pdfPath = rootDir.resolve(hostedSlug).resolve("book.pdf").normalize();
+                if (pdfPath.startsWith(rootDir) && Files.isRegularFile(pdfPath)) {
+                    try (PDDocument document = Loader.loadPDF(pdfPath.toFile())) {
+                        int pages = document.getNumberOfPages();
+                        if (pages >= 1 && pages <= 20_000) {
+                            req.setPageCount(pages);
+                        }
+                        var info = document.getDocumentInformation();
+                        if (info != null) {
+                            req.setPdfTitle(cleanSampleMeta(info.getTitle(), 300));
+                            req.setPdfAuthor(cleanSampleMeta(info.getAuthor(), 200));
+                            req.setPdfSubject(cleanSampleMeta(info.getSubject(), 300));
+                            req.setPdfKeywords(cleanSampleMeta(info.getKeywords(), 400));
+                        }
+                        PDFTextStripper stripper = new PDFTextStripper();
+                        stripper.setStartPage(1);
+                        stripper.setEndPage(Math.min(Math.max(1, pages), maxSamplePages));
+                        String extracted = MaterialTextChunker.normalize(stripper.getText(document));
+                        if (extracted != null && !extracted.isBlank()) {
+                            sampleText = truncate(extracted, maxSampleChars);
+                        }
+                    } catch (Exception ex) {
+                        log.warn("读取已上传 PDF 样本用于 AI 补全失败 resourceId={}: {}", resource.getId(), ex.getMessage());
+                    }
+                }
+            }
+        } else if (lowerDocUrl.endsWith("/full.txt")) {
+            req.setFileType("TXT");
+            req.setFileName(buildAutofillFileName(resource.getTitle(), ".txt"));
+            if (hostedSlug != null) {
+                Path rootDir = resolveResourcesRootDir();
+                Path txtPath = rootDir.resolve(hostedSlug).resolve("full.txt").normalize();
+                if (txtPath.startsWith(rootDir) && Files.isRegularFile(txtPath)) {
+                    try (var reader = Files.newBufferedReader(txtPath, StandardCharsets.UTF_8)) {
+                        char[] buf = new char[maxSampleChars * 2];
+                        int read = reader.read(buf);
+                        if (read > 0) {
+                            String normalized = MaterialTextChunker.normalize(new String(buf, 0, read));
+                            if (normalized != null && !normalized.isBlank()) {
+                                sampleText = truncate(normalized, maxSampleChars);
+                            }
+                        }
+                    } catch (Exception ex) {
+                        log.warn("读取已上传文本样本用于 AI 补全失败 resourceId={}: {}", resource.getId(), ex.getMessage());
+                    }
+                }
+            }
+        } else if (resource.getTitle() != null && !resource.getTitle().isBlank()) {
+            req.setFileName(truncate(resource.getTitle().strip(), 260));
+        }
+
+        if (sampleText == null || sampleText.trim().length() < MIN_PDF_TEXT_LAYER_CHARS) {
+            String fallbackBody = resource.getContentText();
+            if (fallbackBody != null && !fallbackBody.isBlank() && !isScannedPlaceholderText(resource, fallbackBody)) {
+                String normalized = MaterialTextChunker.normalize(fallbackBody);
+                if (normalized != null && !normalized.isBlank()) {
+                    sampleText = truncate(normalized, maxSampleChars);
+                }
+            }
+        }
+        req.setSampleText(sampleText);
+        return req;
+    }
+
+    private static String buildAutofillFileName(String title, String ext) {
+        String base = title == null || title.isBlank() ? "resource" : title.strip();
+        int maxBase = 260 - ext.length();
+        return truncate(base, maxBase) + ext;
+    }
+
+    private static String cleanSampleMeta(String raw, int maxLen) {
+        if (raw == null || raw.isBlank()) return null;
+        String cleaned = raw.replaceAll("\\s+", " ").strip();
+        return cleaned.isEmpty() ? null : truncate(cleaned, maxLen);
+    }
+
+    private static boolean isScannedPlaceholderText(StudyResource resource, String contentText) {
+        String stripped = contentText.strip();
+        if (stripped.contains("本站托管 PDF 教材（共 ") && stripped.contains("支持直接在线阅读")) {
+            return true;
+        }
+        String ocrStatus = resource.getOcrStatus();
+        if (ocrStatus != null && !OCR_NOT_NEEDED.equals(ocrStatus) && !OCR_COMPLETED.equals(ocrStatus)) {
+            String summary = resource.getSummary() == null ? "" : resource.getSummary().strip();
+            String title = resource.getTitle() == null ? "" : resource.getTitle().strip();
+            return stripped.equals(title) || (!summary.isEmpty() && stripped.equals(title + "\n" + summary));
+        }
+        return false;
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public ResourceVO adminUpload(Long userId, AdminResourceUploadRequest request, MultipartFile file, MultipartFile coverFile) {
         requireAdmin(userId);

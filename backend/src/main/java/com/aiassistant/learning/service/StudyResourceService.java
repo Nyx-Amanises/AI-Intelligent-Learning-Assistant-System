@@ -34,6 +34,11 @@ public interface StudyResourceService {
     AdminResourceAutofillVO adminAutofill(Long userId, AdminResourceAutofillRequest request);
 
     /**
+     * 管理员对已上传的公共资源库书籍/资料调用已配置的 Chat AI 重新识别并补全编目信息。
+     */
+    AdminResourceAutofillVO adminAutofillById(Long userId, Long resourceId, AdminResourceAutofillRequest overrides);
+
+    /**
      * 管理员对指定托管 PDF 书籍手动触发或重试后台本地 OCR（生成双层可搜索 PDF 并更新全文）。
      */
     ResourceVO triggerAdminOcr(Long userId, Long resourceId);

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   autofillApi: vi.fn(),
+  autofillByIdApi: vi.fn(),
+  updateApi: vi.fn(),
   uploadApi: vi.fn(),
   extractSample: vi.fn(),
   msgSuccess: vi.fn(),
@@ -22,6 +24,8 @@ vi.mock('element-plus', () => ({
 
 vi.mock('@/api/modules/resource', () => ({
   autofillAdminResourceApi: mocks.autofillApi,
+  autofillAdminResourceByIdApi: mocks.autofillByIdApi,
+  updateAdminResourceApi: mocks.updateApi,
   uploadAdminResourceApi: mocks.uploadApi
 }))
 
@@ -29,6 +33,7 @@ vi.mock('@/utils/resourceSampleExtractor', () => ({
   extractResourceSample: mocks.extractSample
 }))
 
+import AdminResourceEditDialog from '@/components/resources/AdminResourceEditDialog.vue'
 import AdminResourceUploadDialog from '@/components/resources/AdminResourceUploadDialog.vue'
 
 const elementStubs = {
@@ -149,5 +154,110 @@ describe('AdminResourceUploadDialog AI 辅助填写与人工复核上传', () =>
     expect(sentFormData.get('isbn')).toBe('9787111544937')
     expect(sentFormData.get('difficultyLevel')).toBe('4')
     expect(wrapper.emitted('uploaded')?.[0]?.[0]).toEqual({ id: 101, title: '深入理解计算机系统（精选导读）' })
+  })
+})
+
+describe('AdminResourceEditDialog 已上传书籍 AI 补全信息', () => {
+  it('可基于已上传资源调用 AI 补全，保留手动修改字段且不清空已有可选值', async () => {
+    mocks.autofillByIdApi.mockResolvedValue({
+      data: {
+        data: {
+          title: '计算机网络（第8版）',
+          subject: '计算机网络',
+          resourceKind: 'TEXTBOOK',
+          author: '谢希仁',
+          publisher: '电子工业出版社',
+          publicationYear: 2021,
+          isbn: null,
+          knowledgePoints: '物理层, 数据链路层, 网络层, 运输层',
+          summary: '系统讲解计算机网络体系结构与核心协议。',
+          difficultyLevel: 4,
+          modelName: 'deepseek-chat',
+          mockFallback: false,
+          note: '已由 Chat AI（deepseek-chat）自动填写，请核对后保存修改'
+        }
+      }
+    })
+    mocks.updateApi.mockResolvedValue({
+      data: {
+        data: {
+          id: 42,
+          title: '计算机网络（第8版 · 精校）',
+          subject: '计算机网络',
+          resourceKind: 'TEXTBOOK',
+          author: '谢希仁',
+          publisher: '电子工业出版社',
+          publicationYear: 2021,
+          isbn: '9787121411748',
+          knowledgePoints: ['物理层', '数据链路层', '网络层', '运输层'],
+          summary: '系统讲解计算机网络体系结构与核心协议。',
+          difficultyLevel: 4
+        }
+      }
+    })
+
+    const wrapper = mount(AdminResourceEditDialog, {
+      props: {
+        modelValue: true,
+        resource: {
+          id: 42,
+          title: 'computer_network_scan',
+          summary: '《computer_network_scan》，归属学科：计算机，共 432 页完整 PDF。',
+          subject: '计算机',
+          knowledgePoints: ['计算机'],
+          difficultyLevel: 3,
+          estimatedMinutes: 60,
+          resourceType: 'INTERNAL',
+          resourceKind: 'TEXTBOOK',
+          isbn: '9787121411748',
+          sourceName: '学习资料库 · 管理员上传',
+          author: '管理员上传',
+          licenseCode: 'INTERNAL',
+          licenseNote: '',
+          status: 'PUBLISHED',
+          bookmarked: false
+        }
+      },
+      global: { stubs: elementStubs }
+    })
+
+    // 管理员先手动改过书名，再点 AI 智能填写，应保留手动修改的书名，同时 AI 补全其余字段
+    const inputs = wrapper.findAll('.el-input-stub')
+    await inputs[0].setValue('计算机网络（第8版 · 精校）')
+
+    const aiBtn = wrapper.find('.edit-ai-bar__btn')
+    expect(aiBtn.text()).toContain('AI 智能填写')
+    await aiBtn.trigger('click')
+    await flushPromises()
+
+    expect(mocks.autofillByIdApi).toHaveBeenCalledWith(42, { existingTitle: '计算机网络（第8版 · 精校）' })
+    expect(wrapper.find('.edit-ai-bar__model').text()).toBe('deepseek-chat')
+    expect(aiBtn.text()).toContain('重新识别')
+    expect((inputs[0].element as HTMLInputElement).value).toBe('计算机网络（第8版 · 精校）')
+    expect((inputs[1].element as HTMLInputElement).value).toBe('谢希仁')
+    expect((inputs[2].element as HTMLInputElement).value).toBe('电子工业出版社')
+    expect((inputs[3].element as HTMLInputElement).value).toBe('2021')
+    // AI 返回 isbn=null 时，不应清空原有 ISBN
+    expect((inputs[4].element as HTMLInputElement).value).toBe('9787121411748')
+
+    // 点击保存修改，提交最终结果
+    const footerButtons = wrapper.findAll('.el-dialog-footer button')
+    await footerButtons[1].trigger('click')
+    await flushPromises()
+
+    expect(mocks.updateApi).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({
+        title: '计算机网络（第8版 · 精校）',
+        subject: '计算机网络',
+        author: '谢希仁',
+        publisher: '电子工业出版社',
+        sourceName: '电子工业出版社',
+        publicationYear: 2021,
+        isbn: '9787121411748',
+        difficultyLevel: 4
+      })
+    )
+    expect(wrapper.emitted('updated')?.[0]?.[0]).toMatchObject({ id: 42, author: '谢希仁' })
   })
 })

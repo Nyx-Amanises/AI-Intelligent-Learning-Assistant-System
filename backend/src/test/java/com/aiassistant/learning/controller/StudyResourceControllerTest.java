@@ -254,6 +254,32 @@ class StudyResourceControllerTest {
     }
 
     @Test
+    void adminAutofillByIdRequiresAdminAndDelegatesToService() throws Exception {
+        assertNotNull(StudyResourceController.class
+                .getMethod("adminAutofillById", Long.class,
+                        com.aiassistant.learning.dto.resource.AdminResourceAutofillRequest.class)
+                .getAnnotation(RequireAdmin.class));
+
+        com.aiassistant.learning.vo.resource.AdminResourceAutofillVO vo =
+                com.aiassistant.learning.vo.resource.AdminResourceAutofillVO.builder()
+                        .title("操作系统（第4版）")
+                        .subject("操作系统")
+                        .resourceKind("TEXTBOOK")
+                        .author("汤小丹")
+                        .modelName("deepseek-chat")
+                        .build();
+        when(service.adminAutofillById(eq(7L), eq(15L), any())).thenReturn(vo);
+
+        mvc.perform(post("/api/resources/admin/15/ai-autofill")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"existingTitle\":\"操作系统草稿\"}"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.title").value("操作系统（第4版）"))
+                .andExpect(jsonPath("$.data.author").value("汤小丹"));
+        verify(service).adminAutofillById(eq(7L), eq(15L), any());
+    }
+
+    @Test
     void triggerAdminOcrRequiresAdminAndDelegatesToService() throws Exception {
         assertNotNull(StudyResourceController.class
                 .getMethod("triggerAdminOcr", Long.class)

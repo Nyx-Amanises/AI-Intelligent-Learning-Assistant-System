@@ -166,6 +166,11 @@ export const autofillAdminResourceApi = (data: AdminResourceAutofillRequest) =>
     timeout: 90000
   })
 
+export const autofillAdminResourceByIdApi = (id: number, data?: { existingTitle?: string }) =>
+  http.post<ResourceResponse<AdminResourceAutofillVO>>(`/resources/admin/${id}/ai-autofill`, data ?? {}, {
+    timeout: 90000
+  })
+
 export const uploadAdminResourceApi = (
   data: FormData,
   options?: { onUploadProgress?: (percent: number) => void }
