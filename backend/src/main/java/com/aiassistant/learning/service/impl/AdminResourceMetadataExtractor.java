@@ -32,7 +32,7 @@ import org.springframework.util.StringUtils;
 public class AdminResourceMetadataExtractor {
 
     private static final int MAX_PROMPT_SAMPLE_CHARS = 10_000;
-    private static final Set<String> VALID_RESOURCE_KINDS = Set.of("TEXTBOOK", "COURSE_PACK", "REVIEW_PACK");
+    private static final Set<String> VALID_RESOURCE_KINDS = Set.of("TEXTBOOK", "COURSE_PACK", "REVIEW_PACK", "EXERCISE_SET");
     private static final List<String> STANDARD_SUBJECTS = List.of(
             "计算机", "人工智能", "操作系统", "计算机网络", "数据库", "计算机组成原理",
             "软件工程", "离散数学", "高等数学", "线性代数", "概率论与数理统计", "大学物理",
@@ -138,10 +138,11 @@ public class AdminResourceMetadataExtractor {
                 2. JSON 字段定义如下：
                    - "title": string，规范书名或资料名称（去掉 .pdf/.txt/.md 后缀与无意义的下载站水印，不超过 200 字）。
                    - "subject": string，所属学科。请优先从以下标准学科列表中选择最匹配的一个：%s；若明显不属于以上任何学科，再给出简洁的中文学科名称。
-                   - "resourceKind": string，仅允许以下三个值之一：
+                   - "resourceKind": string，仅允许以下四个值之一：
                      * "TEXTBOOK"（教材、专著、经典技术书籍、参考书）
                      * "COURSE_PACK"（课程讲义、PPT 讲义、实验指导书、教学大纲）
-                     * "REVIEW_PACK"（复习笔记、考研/期末真题、重点整理、速查手册）
+                     * "REVIEW_PACK"（复习笔记、重点整理、速查手册）
+                     * "EXERCISE_SET"（习题集、真题试卷、模拟卷、课后题解答、题库）
                    - "author": string，作者姓名（多位作者用 " / " 分隔；若文档中未明确出现作者，返回 ""）。
                    - "publisher": string，出版社或发布机构/来源（若未明确出现，返回 ""）。
                    - "publicationYear": integer 或 null，4 位数字出版年份（如 2024；若未明确出现，返回 null）。
@@ -346,10 +347,16 @@ public class AdminResourceMetadataExtractor {
         if (VALID_RESOURCE_KINDS.contains(normalized)) {
             return normalized;
         }
+        if (normalized.contains("EXERCISE") || normalized.contains("PROBLEM") || normalized.contains("QUESTION")
+                || normalized.contains("EXAM") || normalized.contains("习题") || normalized.contains("题集")
+                || normalized.contains("题库") || normalized.contains("真题") || normalized.contains("试卷")
+                || normalized.contains("模拟卷") || normalized.contains("练习册") || normalized.contains("样卷")) {
+            return "EXERCISE_SET";
+        }
         if (normalized.contains("COURSE") || normalized.contains("讲义") || normalized.contains("课件")) {
             return "COURSE_PACK";
         }
-        if (normalized.contains("REVIEW") || normalized.contains("复习") || normalized.contains("真题")) {
+        if (normalized.contains("REVIEW") || normalized.contains("复习")) {
             return "REVIEW_PACK";
         }
         return "TEXTBOOK";
@@ -498,7 +505,14 @@ public class AdminResourceMetadataExtractor {
         if (!StringUtils.hasText(text)) {
             return "TEXTBOOK";
         }
-        if (text.contains("复习") || text.contains("真题") || text.contains("考研") || text.contains("速查")) {
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (text.contains("习题") || text.contains("题集") || text.contains("题库") || text.contains("真题")
+                || text.contains("试卷") || text.contains("模拟卷") || text.contains("模拟题")
+                || text.contains("练习题") || text.contains("练习册") || text.contains("课后题")
+                || text.contains("样卷") || lower.contains("exercise") || lower.contains("problem set")) {
+            return "EXERCISE_SET";
+        }
+        if (text.contains("复习") || text.contains("考研") || text.contains("速查")) {
             return "REVIEW_PACK";
         }
         if (text.contains("讲义") || text.contains("课件") || text.contains("实验指导") || text.contains("课程")) {

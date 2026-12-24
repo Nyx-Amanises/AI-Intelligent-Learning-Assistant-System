@@ -76,7 +76,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     private static final Logger log = LoggerFactory.getLogger(StudyResourceServiceImpl.class);
     private static final String PUBLISHED = "PUBLISHED";
     private static final Set<String> STATUSES = Set.of(PUBLISHED, "WITHDRAWN", "DRAFT");
-    private static final Set<String> RESOURCE_KINDS = Set.of("TEXTBOOK", "COURSE_PACK", "REVIEW_PACK", "KNOWLEDGE_CARD");
+    private static final Set<String> RESOURCE_KINDS = Set.of("TEXTBOOK", "COURSE_PACK", "REVIEW_PACK", "EXERCISE_SET", "KNOWLEDGE_CARD");
     private static final String OPEN_RESOURCE = "OPEN_RESOURCE";
     private static final String CATALOG_ONLY = "CATALOG_ONLY";
     private static final Set<String> ACCESS_MODES = Set.of(OPEN_RESOURCE, CATALOG_ONLY);

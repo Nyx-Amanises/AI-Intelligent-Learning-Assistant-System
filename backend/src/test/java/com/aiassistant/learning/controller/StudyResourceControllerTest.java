@@ -89,6 +89,10 @@ class StudyResourceControllerTest {
         ArgumentCaptor<ResourceAdminPageQuery> adminQuery = ArgumentCaptor.forClass(ResourceAdminPageQuery.class);
         verify(service).adminPage(eq(7L), adminQuery.capture());
         assertEquals("REVIEW_PACK", adminQuery.getValue().getResourceKind());
+        mvc.perform(get("/api/resources/page").param("resourceKind", "EXERCISE_SET"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(service, times(2)).page(eq(7L), query.capture());
+        assertEquals("EXERCISE_SET", query.getValue().getResourceKind());
     }
 
     @ParameterizedTest
