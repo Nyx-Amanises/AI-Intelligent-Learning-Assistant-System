@@ -27,6 +27,18 @@ public class QuestionGenerateRequest {
     @Size(max = 5, message = "每次最多选择5个知识点")
     private List<@Size(max = 80, message = "单个知识点不能超过80个字符") String> knowledgePoints;
 
+    /** 可选页码范围起始页（从 1 开始，含）。 */
+    @Min(value = 1, message = "起始页码不能小于1")
+    private Integer startPage;
+
+    /** 可选页码范围结束页（含）。 */
+    @Min(value = 1, message = "结束页码不能小于1")
+    private Integer endPage;
+
+    /** 可选章节标题范围（最多选择 5 个章节）。 */
+    @Size(max = 5, message = "每次最多选择5个章节")
+    private List<@Size(max = 120, message = "单个章节名称不能超过120个字符") String> chapterTitles;
+
     /**
      * 总题目数量。
      */

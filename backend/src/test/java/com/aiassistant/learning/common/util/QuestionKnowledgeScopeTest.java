@@ -68,6 +68,52 @@ class QuestionKnowledgeScopeTest {
         assertThrows(BusinessException.class, () -> QuestionKnowledgeScope.selectSegments(List.of(segment(1, "事务", "")), List.of("事务")));
     }
 
+    @Test
+    void longMaterialCandidatesSampleUniformlyAcrossWholeBookInsteadOfStoppingAtFirst100() {
+        List<MaterialSegment> segments = new java.util.ArrayList<>();
+        for (int i = 1; i <= 240; i++) {
+            segments.add(segment(i, "第" + i + "页 · 第1段 · 第" + i + "章 主题" + i, "正文内容说明第" + i + "章核心原理。"));
+        }
+        List<String> points = QuestionKnowledgeScope.candidates(segments);
+        assertEquals(100, points.size());
+        assertEquals("第1章 主题1", points.get(0));
+        assertEquals("第240章 主题240", points.get(points.size() - 1));
+    }
+
+    @Test
+    void tocSegmentsArePenalizedBelowDetailedBodySegments() {
+        MaterialSegment toc = segment(1, "目录", "第一章 事务隔离 ...... 12\n第二章 索引结构 ...... 45\n第三章 日志恢复 ...... 80");
+        MaterialSegment body = segment(2, "第12页 · 第1段 · 事务隔离",
+                "事务隔离级别包括读未提交、读已提交、可重复读和串行化。事务隔离通过锁与 MVCC 机制保证并发一致性。".repeat(3));
+        List<MaterialSegment> selected = QuestionKnowledgeScope.selectSegments(List.of(toc, body), List.of("事务隔离"), 1);
+        assertEquals(1, selected.size());
+        assertEquals(2L, selected.get(0).getId());
+    }
+
+    @Test
+    void pageRangeAndChapterFilteringRestrictSegmentPoolAccurately() {
+        List<MaterialSegment> segments = List.of(
+                segment(1, "第1页 · 第1段 · 第一章 绪论", "绪论内容"),
+                segment(2, "第2页 · 第1段 · 第二章 索引", "索引原理"),
+                segment(3, "第3页 · 第1段 · 第二章 索引", "B+树实现"),
+                segment(4, "第4页 · 第1段 · 第三章 事务", "事务隔离"));
+        List<MaterialSegment> byPage = QuestionKnowledgeScope.filterSegmentsByScope(segments, 2, 3, List.of());
+        assertEquals(List.of(2L, 3L), byPage.stream().map(MaterialSegment::getId).toList());
+
+        List<MaterialSegment> byChapter = QuestionKnowledgeScope.filterSegmentsByScope(segments, null, null, List.of("第二章 索引"));
+        assertEquals(List.of(2L, 3L), byChapter.stream().map(MaterialSegment::getId).toList());
+
+        assertThrows(BusinessException.class, () -> QuestionKnowledgeScope.filterSegmentsByScope(segments, 5, 2, List.of()));
+        assertThrows(BusinessException.class, () -> QuestionKnowledgeScope.filterSegmentsByScope(segments, 10, 20, List.of()));
+
+        var chapters = QuestionKnowledgeScope.extractChapters(segments);
+        assertEquals(3, chapters.size());
+        assertEquals("第二章 索引", chapters.get(1).getTitle());
+        assertEquals(2, chapters.get(1).getStartPage());
+        assertEquals(3, chapters.get(1).getEndPage());
+        assertEquals(2, chapters.get(1).getSegmentCount());
+    }
+
     private MaterialSegment segment(int id, String title, String text) {
         MaterialSegment segment = new MaterialSegment();
         segment.setId((long) id);

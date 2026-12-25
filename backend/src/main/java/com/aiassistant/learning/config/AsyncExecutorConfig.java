@@ -62,6 +62,25 @@ public class AsyncExecutorConfig implements AsyncConfigurer {
     }
 
     /**
+     * 出题 Map-Reduce 分批并发执行器。
+     * 独立于 aiTaskExecutor，避免外层出题任务与内部子批次共用线程池发生饥饿死锁。
+     */
+    @Bean(name = "questionBatchExecutor")
+    public ThreadPoolTaskExecutor questionBatchExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("question-batch-");
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(12);
+        executor.setQueueCapacity(64);
+        executor.setKeepAliveSeconds(60);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * 助手流式回复执行器。
      */
     @Bean(name = "assistantStreamExecutor")

@@ -110,11 +110,12 @@ public final class MaterialTextChunker {
         if (trimmed.length() < 2 || trimmed.length() > 48) {
             return null;
         }
-        boolean heading = trimmed.matches("^(第[一二三四五六七八九十0-9]+[章节部分篇]|[一二三四五六七八九十]+、|\\d+(\\.\\d+)+\\s*.*|\\d+\\.\\s*.+).*$")
+        boolean heading = trimmed.matches("^#{1,6}\\s+.+$")
+                || trimmed.matches("^(第[一二三四五六七八九十百千0-9]+[章节部分篇]|[一二三四五六七八九十]+、|\\d+(\\.\\d+)+\\s*.*|\\d+\\.\\s*.+).*$")
+                || trimmed.matches("^(?i)(chapter|section|part|unit)\\s+\\d+.*$")
                 || trimmed.matches("^[（(]?[一二三四五六七八九十0-9]+[）)]\\s*.+$")
-                || trimmed.matches("^[A-Z][A-Za-z0-9\\s,-]{2,40}$")
-                || (trimmed.length() >= 4 && trimmed.length() <= 18 && !trimmed.contains("：") && !trimmed.contains(":"));
-        return heading ? trimTitle(trimmed) : null;
+                || trimmed.matches("^[A-Z][A-Za-z0-9\\s,-]{2,40}$");
+        return heading ? trimTitle(trimmed.replaceFirst("^#{1,6}\\s+", "")) : null;
     }
 
     private static String firstLineTitle(String content) {

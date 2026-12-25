@@ -64,9 +64,84 @@
       <el-form-item label="出题范围">
         <el-radio-group v-model="form.scope" aria-label="出题范围">
           <el-radio-button value="MATERIAL">整份资料</el-radio-button>
+          <el-radio-button value="CHAPTER">按章节</el-radio-button>
+          <el-radio-button value="PAGE_RANGE">按页码</el-radio-button>
           <el-radio-button value="KNOWLEDGE">指定知识点</el-radio-button>
         </el-radio-group>
       </el-form-item>
+      <div v-if="form.scope === 'CHAPTER'" class="quiz-knowledge-scope">
+        <el-form-item label="选择章节">
+          <el-select
+            v-model="form.chapterTitles"
+            multiple
+            filterable
+            :reserve-keyword="false"
+            :multiple-limit="MAX_CHAPTER_TITLES"
+            :loading="scopeMetaLoading"
+            :disabled="!form.materialId"
+            placeholder="选择 1 到 5 个章节"
+            aria-label="选择章节"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="chapter in scopeMetadata?.chapters || []"
+              :key="chapter.title"
+              :label="formatChapterOption(chapter)"
+              :value="chapter.title"
+            />
+          </el-select>
+        </el-form-item>
+        <p class="quiz-scope-help">
+          最多选择 {{ MAX_CHAPTER_TITLES }} 个章节，适合几百页教材按章巩固复习。
+        </p>
+        <p v-if="scopeMetaError" class="quiz-scope-help quiz-inline-note--error" role="alert">
+          {{ scopeMetaError }}
+          <el-button link type="primary" :loading="scopeMetaLoading" @click="loadScopeMetadata">重新加载</el-button>
+        </p>
+        <p
+          v-else-if="form.materialId && !scopeMetaLoading && !(scopeMetadata?.chapters?.length)"
+          class="quiz-scope-help"
+        >
+          该资料暂未识别出章节目录，可切换为「按页码」或「整份资料」出题。
+        </p>
+        <p v-if="knowledgeScopeError" class="quiz-scope-help quiz-inline-note--error" role="alert">
+          {{ knowledgeScopeError }}
+        </p>
+      </div>
+      <div v-if="form.scope === 'PAGE_RANGE'" class="quiz-knowledge-scope">
+        <div class="quiz-page-range-row">
+          <el-form-item label="起始页">
+            <el-input-number
+              v-model="form.startPage"
+              :min="scopeMetadata?.minPageNo || 1"
+              :max="scopeMetadata?.maxPageNo || 99999"
+              :disabled="!form.materialId || !hasPageNumbers"
+              placeholder="如 1"
+              aria-label="起始页码"
+            />
+          </el-form-item>
+          <span class="quiz-page-range-sep">至</span>
+          <el-form-item label="结束页">
+            <el-input-number
+              v-model="form.endPage"
+              :min="form.startPage || scopeMetadata?.minPageNo || 1"
+              :max="scopeMetadata?.maxPageNo || 99999"
+              :disabled="!form.materialId || !hasPageNumbers"
+              placeholder="如 30"
+              aria-label="结束页码"
+            />
+          </el-form-item>
+        </div>
+        <p v-if="hasPageNumbers" class="quiz-scope-help">
+          当前资料页码范围：第 {{ scopeMetadata?.minPageNo ?? 1 }} 页 ~ 第 {{ scopeMetadata?.maxPageNo ?? scopeMetadata?.totalPages }} 页。
+        </p>
+        <p v-else-if="form.materialId && !scopeMetaLoading" class="quiz-scope-help">
+          该资料不含物理页码信息，建议使用「整份资料」「按章节」或「指定知识点」。
+        </p>
+        <p v-if="knowledgeScopeError" class="quiz-scope-help quiz-inline-note--error" role="alert">
+          {{ knowledgeScopeError }}
+        </p>
+      </div>
       <div v-if="form.scope === 'KNOWLEDGE'" class="quiz-knowledge-scope">
         <el-form-item label="知识点">
           <el-select
@@ -217,7 +292,13 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
-import { getQuestionKnowledgePointsApi, type AiConfigResponse } from '@/api/modules/ai'
+import {
+  getQuestionKnowledgePointsApi,
+  getQuestionScopeMetadataApi,
+  type AiConfigResponse,
+  type QuestionChapterScope,
+  type QuestionScopeMetadata
+} from '@/api/modules/ai'
 import type { QuestionRegenerationConfig } from '@/api/modules/question'
 import type { MaterialPageItem } from '@/api/modules/material'
 import EmptyState from '@/components/EmptyState.vue'
@@ -228,6 +309,7 @@ import { DIFFICULTY_LABELS, formatDifficulty } from '@/utils/labels'
 import {
   buildDefaultQuestionSetTitle,
   calculateTotalQuestionCount,
+  MAX_CHAPTER_TITLES,
   MAX_KNOWLEDGE_POINT_LENGTH,
   MAX_KNOWLEDGE_POINTS,
   MAX_QUESTION_COUNT,
@@ -282,7 +364,11 @@ const lastAutoQuestionSetTitle = ref('')
 const knowledgePointOptions = ref<string[]>([])
 const knowledgePointsLoading = ref(false)
 const knowledgePointsError = ref('')
+const scopeMetadata = ref<QuestionScopeMetadata | null>(null)
+const scopeMetaLoading = ref(false)
+const scopeMetaError = ref('')
 let knowledgePointsRequestId = 0
+let scopeMetaRequestId = 0
 let disposed = false
 
 const totalQuestionCount = computed(() => calculateTotalQuestionCount(form.value))
@@ -290,6 +376,9 @@ const isQuestionCountValid = computed(
   () => totalQuestionCount.value >= 1 && totalQuestionCount.value <= MAX_QUESTION_COUNT
 )
 const hasSelectedMaterial = computed(() => props.materials.some((item) => item.id === form.value.materialId))
+const hasPageNumbers = computed(
+  () => Boolean(scopeMetadata.value?.maxPageNo && scopeMetadata.value.maxPageNo > 0)
+)
 const regenerationCanSubmit = computed(
   () => !props.regenerationSourceId || props.regenerationConfig?.parameterMode === 'SAVED' || regenerationReviewed.value
 )
@@ -324,13 +413,33 @@ const practiceEntryNotice = computed(() => {
 })
 
 const knowledgeScopeError = computed(() =>
-  validateKnowledgeScope(form.value.scope, form.value.knowledgePoints, totalQuestionCount.value)
+  validateKnowledgeScope(form.value.scope, form.value.knowledgePoints, totalQuestionCount.value, {
+    chapterTitles: form.value.chapterTitles,
+    startPage: form.value.startPage,
+    endPage: form.value.endPage,
+    hasPageNumbers: scopeMetaLoading.value ? true : hasPageNumbers.value,
+    maxPageNo: scopeMetadata.value?.maxPageNo
+  })
 )
+
+const formatChapterOption = (chapter: QuestionChapterScope) => {
+  if (chapter.startPage && chapter.endPage) {
+    const pages = chapter.startPage === chapter.endPage
+      ? `第 ${chapter.startPage} 页`
+      : `第 ${chapter.startPage}-${chapter.endPage} 页`
+    return `${chapter.title}（${pages}）`
+  }
+  return `${chapter.title}（${chapter.segmentCount} 段）`
+}
 
 const syncDefaultQuestionSetTitle = () => {
   if (props.regenerationSourceId) return
   const material = form.value.materialId ? props.materials.find((item) => item.id === form.value.materialId) : undefined
-  const nextAutoTitle = buildDefaultQuestionSetTitle(material?.title, form.value.scope, form.value.knowledgePoints)
+  const nextAutoTitle = buildDefaultQuestionSetTitle(material?.title, form.value.scope, form.value.knowledgePoints, {
+    chapterTitles: form.value.chapterTitles,
+    startPage: form.value.startPage,
+    endPage: form.value.endPage
+  })
   if (!form.value.questionSetTitle.trim() || form.value.questionSetTitle === lastAutoQuestionSetTitle.value) {
     form.value.questionSetTitle = nextAutoTitle
   }
@@ -339,6 +448,25 @@ const syncDefaultQuestionSetTitle = () => {
 
 const updateKnowledgePoints = (points: string[]) => {
   form.value.knowledgePoints = normalizeKnowledgePoints(points)
+}
+
+const loadScopeMetadata = async () => {
+  const materialId = form.value.materialId
+  const requestId = ++scopeMetaRequestId
+  scopeMetadata.value = null
+  scopeMetaError.value = ''
+  scopeMetaLoading.value = Boolean(materialId)
+  if (!materialId) return
+  try {
+    const response = await getQuestionScopeMetadataApi(materialId)
+    if (disposed || requestId !== scopeMetaRequestId) return
+    scopeMetadata.value = response.data.data || null
+  } catch (error) {
+    if (!disposed && requestId === scopeMetaRequestId)
+      scopeMetaError.value = getErrorMessage(error, '章节目录和页码信息没有加载出来')
+  } finally {
+    if (!disposed && requestId === scopeMetaRequestId) scopeMetaLoading.value = false
+  }
 }
 
 const loadKnowledgePoints = async () => {
@@ -374,12 +502,25 @@ watch(
   () => form.value.materialId,
   () => {
     form.value.knowledgePoints = []
+    form.value.chapterTitles = []
+    form.value.startPage = undefined
+    form.value.endPage = undefined
     void loadKnowledgePoints()
+    void loadScopeMetadata()
     syncDefaultQuestionSetTitle()
   }
 )
 
-watch([() => form.value.scope, () => form.value.knowledgePoints.join('\u0000')], () => syncDefaultQuestionSetTitle())
+watch(
+  [
+    () => form.value.scope,
+    () => form.value.knowledgePoints.join('\u0000'),
+    () => form.value.chapterTitles.join('\u0000'),
+    () => form.value.startPage,
+    () => form.value.endPage
+  ],
+  () => syncDefaultQuestionSetTitle()
+)
 
 watch(
   () => [props.regenerationSourceId, props.regenerationConfig] as const,
@@ -430,6 +571,9 @@ const handleSubmit = () => {
     difficultyLevel: form.value.difficultyLevel,
     scope: form.value.scope,
     knowledgePoints: [...form.value.knowledgePoints],
+    chapterTitles: [...form.value.chapterTitles],
+    startPage: form.value.startPage,
+    endPage: form.value.endPage,
     configurationReviewed: props.regenerationConfig?.parameterMode === 'SAVED' || regenerationReviewed.value
   })
 }
@@ -441,6 +585,7 @@ defineExpose({
 onUnmounted(() => {
   disposed = true
   knowledgePointsRequestId++
+  scopeMetaRequestId++
 })
 </script>
 
@@ -467,6 +612,17 @@ onUnmounted(() => {
 }
 .quiz-knowledge-scope .el-form-item {
   margin-bottom: 6px;
+}
+.quiz-page-range-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.quiz-page-range-sep {
+  padding-bottom: 12px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .quiz-scope-help {
   margin: 4px 0 0;

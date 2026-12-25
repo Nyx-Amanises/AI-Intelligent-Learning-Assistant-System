@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
 import com.aiassistant.learning.vo.ai.AiConfigVO;
 import com.aiassistant.learning.vo.ai.SummaryHistoryVO;
 import com.aiassistant.learning.vo.ai.SummaryResultVO;
+import com.aiassistant.learning.vo.question.QuestionScopeMetadataVO;
 import com.aiassistant.learning.vo.question.QuestionSetDetailVO;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -245,6 +246,12 @@ public class AiController {
     @GetMapping("/material/{id}/knowledge-points")
     public ApiResponse<List<String>> knowledgePoints(@PathVariable Long id) {
         return ApiResponse.success(aiQuestionService.listKnowledgePoints(UserContext.getCurrentUserId(), id));
+    }
+
+    /** 获取当前用户资料的出题范围元数据（页码区间与章节目录）。 */
+    @GetMapping("/material/{id}/question-scope")
+    public ApiResponse<QuestionScopeMetadataVO> questionScope(@PathVariable Long id) {
+        return ApiResponse.success(aiQuestionService.getQuestionScopeMetadata(UserContext.getCurrentUserId(), id));
     }
 
     /** 为指定资料生成题集。 */

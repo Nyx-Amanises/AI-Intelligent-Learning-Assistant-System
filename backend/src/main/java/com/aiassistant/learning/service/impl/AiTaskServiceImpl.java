@@ -175,6 +175,9 @@ public class AiTaskServiceImpl implements AiTaskService {
         payload.setModelName(request.getModelName());
         payload.setTitle(request.getTitle());
         payload.setKnowledgePoints(request.getKnowledgePoints());
+        payload.setStartPage(request.getStartPage());
+        payload.setEndPage(request.getEndPage());
+        payload.setChapterTitles(request.getChapterTitles());
         payload.setQuestionCount(request.getQuestionCount());
         payload.setSingleCount(request.getSingleCount());
         payload.setMultipleCount(request.getMultipleCount());

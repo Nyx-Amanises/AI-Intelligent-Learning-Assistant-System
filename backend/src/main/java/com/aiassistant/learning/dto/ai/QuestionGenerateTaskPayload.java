@@ -32,6 +32,15 @@ public class QuestionGenerateTaskPayload {
     /** 保留提交任务时选定的知识点，重试时不扩大出题范围。 */
     private List<String> knowledgePoints;
 
+    /** 可选页码范围起始页。 */
+    private Integer startPage;
+
+    /** 可选页码范围结束页。 */
+    private Integer endPage;
+
+    /** 可选章节标题范围。 */
+    private List<String> chapterTitles;
+
     /**
      * 总题目数量。
      */
@@ -65,6 +74,9 @@ public class QuestionGenerateTaskPayload {
         request.setModelName(modelName);
         request.setTitle(title);
         request.setKnowledgePoints(knowledgePoints);
+        request.setStartPage(startPage);
+        request.setEndPage(endPage);
+        request.setChapterTitles(chapterTitles);
         request.setQuestionCount(questionCount);
         request.setSingleCount(singleCount);
         request.setMultipleCount(multipleCount);

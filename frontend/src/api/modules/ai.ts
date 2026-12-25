@@ -18,6 +18,25 @@ export interface QuestionGeneratePayload {
   shortAnswerCount?: number
   difficultyLevel?: number
   knowledgePoints?: string[]
+  startPage?: number
+  endPage?: number
+  chapterTitles?: string[]
+}
+
+export interface QuestionChapterScope {
+  title: string
+  startPage?: number | null
+  endPage?: number | null
+  segmentCount: number
+}
+
+export interface QuestionScopeMetadata {
+  materialId: number
+  totalPages?: number | null
+  minPageNo?: number | null
+  maxPageNo?: number | null
+  totalSegments: number
+  chapters: QuestionChapterScope[]
 }
 
 export type AiConfigUpdateScope = 'ALL' | 'GENERAL' | 'CHAT' | 'EMBEDDING'
@@ -149,6 +168,9 @@ export const generateQuestionSetApi = (id: number, data: QuestionGeneratePayload
   http.post(`/ai/material/${id}/question-set`, data)
 
 export const getQuestionKnowledgePointsApi = (id: number) => http.get(`/ai/material/${id}/knowledge-points`)
+
+export const getQuestionScopeMetadataApi = (id: number) =>
+  http.get<{ code: number; data: QuestionScopeMetadata }>(`/ai/material/${id}/question-scope`)
 
 const notifyTaskSubmitted = <T>(promise: Promise<T>): Promise<T> =>
   promise.then((res) => {

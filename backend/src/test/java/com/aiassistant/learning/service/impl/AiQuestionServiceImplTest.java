@@ -727,6 +727,116 @@ class AiQuestionServiceImplTest {
         return "{\"questions\":[" + String.join(",", items) + "]}";
     }
 
+    @Test
+    void longMaterialStratifiedSamplingCoversBookAndPenalizesRecentlyUsedSegments() {
+        configureGeneration(false);
+        List<MaterialSegment> bookSegments = new ArrayList<>();
+        for (int i = 1; i <= 60; i++) {
+            MaterialSegment seg = new MaterialSegment();
+            seg.setId((long) i);
+            seg.setMaterialId(42L);
+            seg.setSegmentNo(i);
+            seg.setPageNo(i);
+            seg.setSectionTitle("第" + i + "页 · 第1段 · 第" + i + "章 核心原理");
+            seg.setContentText("核心概念与原理定义：第" + i + "章详细说明系统结构、特点与应用场景。1. 要点一 2. 要点二。");
+            bookSegments.add(seg);
+        }
+        when(segments.selectList(any())).thenReturn(bookSegments);
+
+        // 模拟历史题集已经用过第 1、15、30、45 段
+        QuestionSet history = new QuestionSet();
+        history.setSourceSegmentsJson(
+                "[{\"segmentId\":1,\"contentText\":\"历史片段1\"},{\"segmentId\":15,\"contentText\":\"历史片段15\"},"
+                        + "{\"segmentId\":30,\"contentText\":\"历史片段30\"},{\"segmentId\":45,\"contentText\":\"历史片段45\"}]");
+        when(questionSets.selectList(any())).thenReturn(List.of(history));
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setSingleCount(5);
+        when(chat.chat(anyString(), anyString(), anyString(), anyDouble())).thenReturn(questionBatch(
+                typedQuestion("SINGLE", "题1"), typedQuestion("SINGLE", "题2"), typedQuestion("SINGLE", "题3"),
+                typedQuestion("SINGLE", "题4"), typedQuestion("SINGLE", "题5")));
+
+        QuestionSetDetailVO detail = service.generateQuestionSet(7L, 42L, request);
+
+        assertEquals(5, detail.getQuestionCount());
+        List<Integer> pages = detail.getSourceSegments().stream().map(seg -> seg.getPageNo()).toList();
+        assertTrue(pages.stream().anyMatch(p -> p <= 15), "应覆盖前半本书");
+        assertTrue(pages.stream().anyMatch(p -> p >= 45), "应覆盖后半本书");
+        List<Long> usedIds = detail.getSourceSegments().stream().map(seg -> seg.getSegmentId()).toList();
+        assertFalse(usedIds.contains(1L), "近期已出题片段应被降权避开");
+        assertFalse(usedIds.contains(15L), "近期已出题片段应被降权避开");
+    }
+
+    @Test
+    void pageRangeScopeFiltersContextSegmentsAndPersistsScopeInRequestSnapshot() {
+        configureGeneration(false);
+        List<MaterialSegment> bookSegments = new ArrayList<>();
+        for (int i = 1; i <= 20; i++) {
+            MaterialSegment seg = new MaterialSegment();
+            seg.setId((long) i);
+            seg.setMaterialId(42L);
+            seg.setSegmentNo(i);
+            seg.setPageNo(i);
+            seg.setSectionTitle("第" + i + "页 · 第1段 · 第" + i + "章");
+            seg.setContentText("核心概念：第" + i + "页内容。");
+            bookSegments.add(seg);
+        }
+        when(segments.selectList(any())).thenReturn(bookSegments);
+        when(chat.chat(anyString(), anyString(), anyString(), anyDouble()))
+                .thenReturn(modelQuestionJson("SINGLE", "A", null));
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setSingleCount(1);
+        request.setStartPage(10);
+        request.setEndPage(12);
+
+        QuestionSetDetailVO detail = service.generateQuestionSet(7L, 42L, request);
+
+        assertTrue(detail.getSourceSegments().stream().allMatch(s -> s.getPageNo() >= 10 && s.getPageNo() <= 12));
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(chat).chat(anyString(), prompt.capture(), anyString(), anyDouble());
+        assertTrue(prompt.getValue().contains("出题页码范围: 第 10 页至第 12 页"));
+    }
+
+    @Test
+    void largeQuestionCountTriggersMapReduceConcurrentBatches() {
+        configureGeneration(false);
+        List<MaterialSegment> bookSegments = new ArrayList<>();
+        for (int i = 1; i <= 30; i++) {
+            MaterialSegment seg = new MaterialSegment();
+            seg.setId((long) i);
+            seg.setMaterialId(42L);
+            seg.setSegmentNo(i);
+            seg.setPageNo(i);
+            seg.setSectionTitle("第" + i + "页 · 第1段 · 第" + i + "章 核心机制");
+            seg.setContentText("核心原理与步骤：第" + i + "章详细解析关键流程与最佳实践。1. 阶段一 2. 阶段二。");
+            bookSegments.add(seg);
+        }
+        when(segments.selectList(any())).thenReturn(bookSegments);
+        when(questionSets.selectList(any())).thenReturn(List.of());
+        when(chat.chat(anyString(), anyString(), anyString(), anyDouble())).thenAnswer(invocation -> {
+            String userPrompt = invocation.getArgument(1);
+            java.util.regex.Matcher singleM = java.util.regex.Pattern.compile("单选题 (\\d+) 道").matcher(userPrompt);
+            java.util.regex.Matcher judgeM = java.util.regex.Pattern.compile("判断题 (\\d+) 道").matcher(userPrompt);
+            int sc = singleM.find() ? Integer.parseInt(singleM.group(1)) : 0;
+            int jc = judgeM.find() ? Integer.parseInt(judgeM.group(1)) : 0;
+            List<ObjectNode> nodes = new ArrayList<>();
+            for (int i = 0; i < sc; i++) nodes.add(typedQuestion("SINGLE", "并发单选" + i));
+            for (int i = 0; i < jc; i++) nodes.add(typedQuestion("JUDGE", "并发判断" + i));
+            return questionBatch(nodes.toArray(ObjectNode[]::new));
+        });
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setSingleCount(8);
+        request.setJudgeCount(4);
+
+        QuestionSetDetailVO detail = service.generateQuestionSet(7L, 42L, request);
+
+        assertEquals(12, detail.getQuestionCount());
+        // 12 题会拆分为 3 个并发批次调用模型
+        verify(chat, times(3)).chat(anyString(), anyString(), anyString(), anyDouble());
+    }
+
     private void configureScopedMaterial(boolean mockMode) {
         configureGeneration(mockMode);
         when(segments.selectList(any())).thenReturn(List.of(

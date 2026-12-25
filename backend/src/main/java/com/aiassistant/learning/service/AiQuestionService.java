@@ -2,6 +2,7 @@ package com.aiassistant.learning.service;
 
 import com.aiassistant.learning.dto.ai.QuestionGenerateRequest;
 import com.aiassistant.learning.entity.QuestionSet;
+import com.aiassistant.learning.vo.question.QuestionScopeMetadataVO;
 import com.aiassistant.learning.vo.question.QuestionSetDetailVO;
 import java.util.List;
 
@@ -12,6 +13,9 @@ public interface AiQuestionService {
 
     /** 从用户拥有的资料中整理可选出题知识点。 */
     List<String> listKnowledgePoints(Long userId, Long materialId);
+
+    /** 获取资料的出题范围元数据（页码区间与章节目录）。 */
+    QuestionScopeMetadataVO getQuestionScopeMetadata(Long userId, Long materialId);
 
     /**
      * 创建生成中的题集记录，不调用 AI，供异步任务在提交时使用。

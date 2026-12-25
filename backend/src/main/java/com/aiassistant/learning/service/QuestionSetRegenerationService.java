@@ -102,6 +102,8 @@ public class QuestionSetRegenerationService {
         }
         if (total < 1 || total > 50) throw new BusinessException("题目总数必须在1至50之间");
         if (request.getDifficultyLevel() < 1 || request.getDifficultyLevel() > 5) throw new BusinessException("难度必须在1至5之间");
+        QuestionKnowledgeScope.validatePageRange(request.getStartPage(), request.getEndPage());
+        request.setChapterTitles(QuestionKnowledgeScope.normalizeChapters(request.getChapterTitles()));
         request.setQuestionCount(total);
         request.setKnowledgePoints(QuestionKnowledgeScope.normalize(request.getKnowledgePoints(), total));
     }

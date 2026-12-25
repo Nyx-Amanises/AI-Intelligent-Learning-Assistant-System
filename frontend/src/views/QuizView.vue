@@ -484,6 +484,13 @@ const openRegeneration = async (item: QuestionSetItem) => {
     await nextTick()
     if (viewDisposed || requestId !== regenerationRequestId || !generateDialogVisible.value) return
     const request = config.request
+    const resolvedScope = request.knowledgePoints?.length
+      ? 'KNOWLEDGE'
+      : request.chapterTitles?.length
+        ? 'CHAPTER'
+        : request.startPage || request.endPage
+          ? 'PAGE_RANGE'
+          : 'MATERIAL'
     Object.assign(form, {
       questionSetTitle: `${config.title || item.title} - 重新生成`.slice(0, 200),
       modelName: request.modelName || '',
@@ -492,8 +499,11 @@ const openRegeneration = async (item: QuestionSetItem) => {
       judgeCount: request.judgeCount ?? 0,
       shortAnswerCount: request.shortAnswerCount ?? 0,
       difficultyLevel: request.difficultyLevel ?? 3,
-      scope: request.knowledgePoints?.length ? 'KNOWLEDGE' : 'MATERIAL',
-      knowledgePoints: [...(request.knowledgePoints || [])]
+      scope: resolvedScope,
+      knowledgePoints: [...(request.knowledgePoints || [])],
+      chapterTitles: [...(request.chapterTitles || [])],
+      startPage: request.startPage,
+      endPage: request.endPage
     })
     regenerationConfig.value = config
   } catch (error) {
@@ -579,7 +589,10 @@ const generateQuestionSet = async (submission: QuizGenerateSubmission) => {
       judgeCount: submission.judgeCount,
       shortAnswerCount: submission.shortAnswerCount,
       difficultyLevel: submission.difficultyLevel,
-      knowledgePoints: submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : undefined
+      knowledgePoints: submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : undefined,
+      chapterTitles: submission.scope === 'CHAPTER' ? submission.chapterTitles : undefined,
+      startPage: submission.scope === 'PAGE_RANGE' ? submission.startPage : undefined,
+      endPage: submission.scope === 'PAGE_RANGE' ? submission.endPage : undefined
     }
     const submitRes = submission.sourceQuestionSetId
       ? await regenerateQuestionSetApi(submission.sourceQuestionSetId, {
