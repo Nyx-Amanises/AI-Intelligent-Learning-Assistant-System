@@ -41,6 +41,9 @@ public class QuestionGenerateTaskPayload {
     /** 可选章节标题范围。 */
     private List<String> chapterTitles;
 
+    /** 是否为原题提取模式。 */
+    private Boolean extractMode;
+
     /**
      * 总题目数量。
      */
@@ -77,6 +80,7 @@ public class QuestionGenerateTaskPayload {
         request.setStartPage(startPage);
         request.setEndPage(endPage);
         request.setChapterTitles(chapterTitles);
+        request.setExtractMode(extractMode);
         request.setQuestionCount(questionCount);
         request.setSingleCount(singleCount);
         request.setMultipleCount(multipleCount);

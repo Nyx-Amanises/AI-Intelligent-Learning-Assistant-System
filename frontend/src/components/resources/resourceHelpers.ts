@@ -1,6 +1,6 @@
 import type { ResourceKind, ResourceSortBy, ResourceStatus, ResourceVO } from '@/api/modules/resource'
 
-export type ResourceTab = 'featured' | 'bookmarks' | 'admin'
+export type ResourceTab = 'featured' | 'admin'
 
 export const RESOURCE_SORT_OPTIONS: { value: ResourceSortBy; label: string }[] = [
   { value: 'DEFAULT', label: '综合推荐' },

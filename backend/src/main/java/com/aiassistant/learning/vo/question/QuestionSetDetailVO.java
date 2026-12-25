@@ -33,6 +33,9 @@ public class QuestionSetDetailVO {
      */
     private String title;
 
+    /** 题集来源类型：AI 或 RESOURCE_EXTRACT。 */
+    private String sourceType;
+
     /**
      * 题目数量。
      */

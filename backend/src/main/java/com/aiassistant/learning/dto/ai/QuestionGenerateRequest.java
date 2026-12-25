@@ -39,6 +39,9 @@ public class QuestionGenerateRequest {
     @Size(max = 5, message = "每次最多选择5个章节")
     private List<@Size(max = 120, message = "单个章节名称不能超过120个字符") String> chapterTitles;
 
+    /** 是否为「原题提取模式」（用于将 PDF 习题集忠实提取为可在线作答的题集）。 */
+    private Boolean extractMode;
+
     /**
      * 总题目数量。
      */

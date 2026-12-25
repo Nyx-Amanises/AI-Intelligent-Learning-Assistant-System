@@ -29,6 +29,9 @@ public class QuestionSetPageVO {
      */
     private String title;
 
+    /** 题集来源类型：AI（AI 出题）或 RESOURCE_EXTRACT（习题集原题提取）。 */
+    private String sourceType;
+
     /**
      * 题目数量。
      */

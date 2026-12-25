@@ -837,6 +837,39 @@ class AiQuestionServiceImplTest {
         verify(chat, times(3)).chat(anyString(), anyString(), anyString(), anyDouble());
     }
 
+    @Test
+    void extractModeExtractsOriginalQuestionsWithResourceExtractSourceType() {
+        configureGeneration(false);
+        List<MaterialSegment> exerciseSegments = List.of(
+                scopedSegmentWithPage(1L, 1, "第一章 习题", "1. 下列关于 TCP 的说法正确的是？ A. 面向连接 B. 无连接 C. 不可靠 D. 无流量控制"),
+                scopedSegmentWithPage(2L, 2, "第一章 习题", "2. 简述三次握手的过程。"),
+                scopedSegmentWithPage(3L, 5, "参考答案", "【答案】1. A  2. SYN -> SYN-ACK -> ACK"));
+        when(segments.selectList(any())).thenReturn(exerciseSegments);
+        when(chat.chat(anyString(), anyString(), anyString(), anyDouble())).thenReturn(questionBatch(
+                typedQuestion("SINGLE", "下列关于 TCP 的说法正确的是？"),
+                typedQuestion("SHORT_ANSWER", "简述三次握手的过程。")));
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setExtractMode(true);
+        request.setQuestionCount(10);
+
+        QuestionSetDetailVO detail = service.generateQuestionSet(7L, 42L, request);
+
+        assertEquals("RESOURCE_EXTRACT", detail.getSourceType());
+        assertEquals(2, detail.getQuestionCount());
+        ArgumentCaptor<String> systemPrompt = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(chat).chat(systemPrompt.capture(), userPrompt.capture(), anyString(), anyDouble());
+        assertTrue(systemPrompt.getValue().contains("习题结构化提取助手"));
+        assertTrue(userPrompt.getValue().contains("参考答案"));
+    }
+
+    private MaterialSegment scopedSegmentWithPage(Long id, int pageNo, String title, String content) {
+        MaterialSegment seg = scopedSegment(id, title, content);
+        seg.setPageNo(pageNo);
+        return seg;
+    }
+
     private void configureScopedMaterial(boolean mockMode) {
         configureGeneration(mockMode);
         when(segments.selectList(any())).thenReturn(List.of(

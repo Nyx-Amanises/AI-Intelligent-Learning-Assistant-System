@@ -96,6 +96,7 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
                         .id(item.getId())
                         .materialId(item.getMaterialId())
                         .title(item.getTitle())
+                        .sourceType(item.getSourceType())
                         .questionCount(item.getQuestionCount())
                         .totalScore(item.getTotalScore())
                         .difficultyLevel(item.getDifficultyLevel())
@@ -155,6 +156,7 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
                         .id(item.getId())
                         .materialId(item.getMaterialId())
                         .title(item.getTitle())
+                        .sourceType(item.getSourceType())
                         .questionCount(item.getQuestionCount())
                         .totalScore(item.getTotalScore())
                         .difficultyLevel(item.getDifficultyLevel())
@@ -186,7 +188,7 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
     public QuestionSetDetailVO getQuestionSetDetail(Long userId, Long questionSetId) {
         QuestionSet questionSet = this.getOne(new LambdaQueryWrapper<QuestionSet>()
                 .select(QuestionSet::getId, QuestionSet::getUserId, QuestionSet::getMaterialId,
-                        QuestionSet::getTitle, QuestionSet::getQuestionCount, QuestionSet::getTotalScore,
+                        QuestionSet::getTitle, QuestionSet::getSourceType, QuestionSet::getQuestionCount, QuestionSet::getTotalScore,
                         QuestionSet::getDifficultyLevel, QuestionSet::getStatus, QuestionSet::getCreatedAt,
                         QuestionSet::getSourceSegmentsJson, QuestionSet::getGenerationMode)
                 .eq(QuestionSet::getId, questionSetId)
@@ -222,6 +224,7 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
                 .id(questionSet.getId())
                 .materialId(questionSet.getMaterialId())
                 .title(questionSet.getTitle())
+                .sourceType(questionSet.getSourceType())
                 .questionCount(questionSet.getQuestionCount())
                 .totalScore(questionSet.getTotalScore())
                 .difficultyLevel(questionSet.getDifficultyLevel())

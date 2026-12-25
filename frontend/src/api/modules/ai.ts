@@ -21,6 +21,7 @@ export interface QuestionGeneratePayload {
   startPage?: number
   endPage?: number
   chapterTitles?: string[]
+  extractMode?: boolean
 }
 
 export interface QuestionChapterScope {

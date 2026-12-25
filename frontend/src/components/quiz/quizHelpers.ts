@@ -5,6 +5,7 @@ import type { GenerationMode } from '@/utils/generationMode'
 export interface QuestionSetItem {
   id: number
   materialId?: number
+  sourceType?: string
   generationMode?: GenerationMode
   title: string
   status?: string
@@ -50,6 +51,8 @@ export interface QuizGenerateFormState {
   chapterTitles: string[]
   startPage: number | undefined
   endPage: number | undefined
+  extractMode: boolean
+  extractQuestionCount: number
   questionSetTitle: string
   modelName: string
   singleCount: number
@@ -76,6 +79,7 @@ export interface QuizGenerateSubmission {
   chapterTitles: string[]
   startPage?: number
   endPage?: number
+  extractMode: boolean
   configurationReviewed: boolean
 }
 
@@ -97,6 +101,8 @@ export const createDefaultQuizForm = (): QuizGenerateFormState => ({
   chapterTitles: [],
   startPage: undefined,
   endPage: undefined,
+  extractMode: false,
+  extractQuestionCount: 20,
   questionSetTitle: '',
   modelName: '',
   singleCount: 2,
@@ -169,17 +175,18 @@ export const buildDefaultQuestionSetTitle = (
   materialTitle: string | undefined,
   scope: QuizGenerateScope,
   knowledgePoints: string[],
-  options?: { chapterTitles?: string[]; startPage?: number; endPage?: number }
+  options?: { chapterTitles?: string[]; startPage?: number; endPage?: number; extractMode?: boolean }
 ) => {
-  let suffix = '练习题'
+  const modeSuffix = options?.extractMode ? '原题练习' : '练习题'
+  let suffix = modeSuffix
   if (scope === 'KNOWLEDGE') {
     suffix = `${knowledgePoints.join('、') || '知识点'}专项练习`
   } else if (scope === 'CHAPTER') {
-    suffix = `${(options?.chapterTitles || []).slice(0, 2).join('、') || '章节'}练习`
+    suffix = `${(options?.chapterTitles || []).slice(0, 2).join('、') || '章节'}${options?.extractMode ? '原题' : '练习'}`
   } else if (scope === 'PAGE_RANGE') {
     const start = options?.startPage ?? 1
     const end = options?.endPage
-    suffix = end ? `第${start}-${end}页练习` : `第${start}页起练习`
+    suffix = end ? `第${start}-${end}页${options?.extractMode ? '原题' : '练习'}` : `第${start}页起${options?.extractMode ? '原题' : '练习'}`
   }
   return (materialTitle ? `${materialTitle} - ${suffix}` : suffix).slice(0, 200)
 }

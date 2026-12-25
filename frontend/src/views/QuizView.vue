@@ -155,6 +155,12 @@
                   :tone="statusTone(item.status)"
                   :label="formatQuestionSetStatus(item.status)"
                 />
+                <StatusPill
+                  v-else-if="item.sourceType === 'RESOURCE_EXTRACT'"
+                  class="quiz-row__status"
+                  tone="brand"
+                  label="原题提取"
+                />
                 <GenerationModeBadge
                   v-else-if="item.generationMode === 'MOCK'"
                   class="quiz-row__status"
@@ -334,7 +340,9 @@ const route = useRoute()
 const initialGenerateRequest = {
   materialId: Number(route.query.materialId),
   knowledgePoint: typeof route.query.knowledgePoint === 'string' ? route.query.knowledgePoint.trim() : '',
-  open: route.query.generate === '1'
+  open: route.query.generate === '1',
+  extractMode: route.query.mode === 'extract',
+  startPage: Number(route.query.startPage) > 0 ? Number(route.query.startPage) : undefined
 }
 const router = useRouter()
 const assistantContext = useAssistantContext()
@@ -584,15 +592,16 @@ const generateQuestionSet = async (submission: QuizGenerateSubmission) => {
       modelName: submission.modelName,
       title: submission.title,
       questionCount: submission.questionCount,
-      singleCount: submission.singleCount,
-      multipleCount: submission.multipleCount,
-      judgeCount: submission.judgeCount,
-      shortAnswerCount: submission.shortAnswerCount,
+      singleCount: submission.extractMode ? undefined : submission.singleCount,
+      multipleCount: submission.extractMode ? undefined : submission.multipleCount,
+      judgeCount: submission.extractMode ? undefined : submission.judgeCount,
+      shortAnswerCount: submission.extractMode ? undefined : submission.shortAnswerCount,
       difficultyLevel: submission.difficultyLevel,
-      knowledgePoints: submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : undefined,
+      knowledgePoints: !submission.extractMode && submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : undefined,
       chapterTitles: submission.scope === 'CHAPTER' ? submission.chapterTitles : undefined,
       startPage: submission.scope === 'PAGE_RANGE' ? submission.startPage : undefined,
-      endPage: submission.scope === 'PAGE_RANGE' ? submission.endPage : undefined
+      endPage: submission.scope === 'PAGE_RANGE' ? submission.endPage : undefined,
+      extractMode: submission.extractMode ? true : undefined
     }
     const submitRes = submission.sourceQuestionSetId
       ? await regenerateQuestionSetApi(submission.sourceQuestionSetId, {
@@ -713,7 +722,13 @@ onMounted(async () => {
     form.materialId = queryId
   }
   await nextTick()
-  if (initialGenerateRequest.knowledgePoint) {
+  if (initialGenerateRequest.extractMode) {
+    form.extractMode = true
+    if (initialGenerateRequest.startPage) {
+      form.scope = 'PAGE_RANGE'
+      form.startPage = initialGenerateRequest.startPage
+    }
+  } else if (initialGenerateRequest.knowledgePoint) {
     form.scope = 'KNOWLEDGE'
     if (
       materials.value.some((item) => item.id === form.materialId) &&

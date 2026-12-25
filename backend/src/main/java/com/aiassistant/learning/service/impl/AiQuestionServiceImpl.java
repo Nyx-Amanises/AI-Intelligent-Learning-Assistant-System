@@ -202,7 +202,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         questionSet.setUserId(userId);
         questionSet.setMaterialId(materialId);
         questionSet.setTitle(resolveQuestionSetTitle(material, request));
-        questionSet.setSourceType("AI");
+        questionSet.setSourceType(Boolean.TRUE.equals(request.getExtractMode()) ? "RESOURCE_EXTRACT" : "AI");
         questionSet.setQuestionCount(plan.totalCount());
         questionSet.setTotalScore(0);
         questionSet.setDifficultyLevel(request.getDifficultyLevel() == null ? 3 : request.getDifficultyLevel());
@@ -300,7 +300,10 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         }
 
         QuestionPlan questionPlan = resolveQuestionPlan(request);
-        List<String> knowledgePoints = QuestionKnowledgeScope.normalize(request.getKnowledgePoints(), questionPlan.totalCount());
+        boolean extractMode = Boolean.TRUE.equals(request.getExtractMode());
+        List<String> knowledgePoints = extractMode
+                ? List.of()
+                : QuestionKnowledgeScope.normalize(request.getKnowledgePoints(), questionPlan.totalCount());
         List<String> chapterTitles = QuestionKnowledgeScope.normalizeChapters(request.getChapterTitles());
         List<MaterialSegment> scopedPool = QuestionKnowledgeScope.filterSegmentsByScope(
                 segments, request.getStartPage(), request.getEndPage(), chapterTitles);
@@ -309,43 +312,54 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         boolean mockMode = Boolean.TRUE.equals(resolvedConfig.mockMode());
         String defaultModel = resolvedConfig.defaultModel();
         String modelName = StringUtils.hasText(request.getModelName()) ? request.getModelName() : defaultModel;
-        String promptText = buildQuestionSystemPrompt();
-        List<MaterialSegment> contextSegments = knowledgePoints.isEmpty()
-                ? resolveQuestionContextSegments(
-                        userId,
-                        material,
-                        scopedPool,
-                        questionPlan,
-                        chapterTitles
-                )
-                : resolveScopedKnowledgeSegments(
-                        userId,
-                        material,
-                        scopedPool,
-                        knowledgePoints,
-                        questionPlan.totalCount(),
-                        mockMode
-                );
-        String inputText = buildQuestionUserPrompt(
-                material, contextSegments, questionPlan, difficultyLevel, knowledgePoints,
-                request.getStartPage(), request.getEndPage(), chapterTitles);
+        String promptText = extractMode ? buildExtractSystemPrompt() : buildQuestionSystemPrompt();
+        List<MaterialSegment> contextSegments = extractMode
+                ? resolveExtractContextSegments(scopedPool, questionPlan.totalCount())
+                : (knowledgePoints.isEmpty()
+                        ? resolveQuestionContextSegments(
+                                userId,
+                                material,
+                                scopedPool,
+                                questionPlan,
+                                chapterTitles
+                        )
+                        : resolveScopedKnowledgeSegments(
+                                userId,
+                                material,
+                                scopedPool,
+                                knowledgePoints,
+                                questionPlan.totalCount(),
+                                mockMode
+                        ));
+        String inputText = extractMode
+                ? buildExtractUserPrompt(material, contextSegments, questionPlan.totalCount(),
+                        request.getStartPage(), request.getEndPage(), chapterTitles)
+                : buildQuestionUserPrompt(
+                        material, contextSegments, questionPlan, difficultyLevel, knowledgePoints,
+                        request.getStartPage(), request.getEndPage(), chapterTitles);
 
         // 阶段二：调用模型。此时没有任何事务打开。
         LocalDateTime start = LocalDateTime.now();
-        GeneratedQuestionBatch generated = callAiOrMock(
-                userId,
-                material,
-                contextSegments,
-                questionPlan,
-                difficultyLevel,
-                modelName,
-                knowledgePoints,
-                request.getStartPage(),
-                request.getEndPage(),
-                chapterTitles
-        );
+        GeneratedQuestionBatch generated = extractMode
+                ? callExtractAiOrMock(
+                        userId, material, contextSegments, questionPlan, difficultyLevel, modelName,
+                        request.getStartPage(), request.getEndPage(), chapterTitles)
+                : callAiOrMock(
+                        userId,
+                        material,
+                        contextSegments,
+                        questionPlan,
+                        difficultyLevel,
+                        modelName,
+                        knowledgePoints,
+                        request.getStartPage(),
+                        request.getEndPage(),
+                        chapterTitles
+                );
         List<GeneratedQuestion> generatedQuestions = generated.questions();
-        validateKnowledgeCoverage(generatedQuestions, knowledgePoints);
+        if (!extractMode) {
+            validateKnowledgeCoverage(generatedQuestions, knowledgePoints);
+        }
         int responseTimeMs = (int) Duration.between(start, LocalDateTime.now()).toMillis();
 
         // 阶段三：短事务落库。
@@ -380,7 +394,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             questionSet.setUserId(userId);
             questionSet.setMaterialId(materialId);
             questionSet.setTitle(resolveQuestionSetTitle(material, request));
-            questionSet.setSourceType("AI");
+            questionSet.setSourceType(Boolean.TRUE.equals(request.getExtractMode()) ? "RESOURCE_EXTRACT" : "AI");
             questionSet.setDeleted(0);
         }
         questionSet.setQuestionCount(generatedQuestions.size());
@@ -465,6 +479,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                 .id(questionSet.getId())
                 .materialId(questionSet.getMaterialId())
                 .title(questionSet.getTitle())
+                .sourceType(questionSet.getSourceType())
                 .questionCount(questionSet.getQuestionCount())
                 .totalScore(questionSet.getTotalScore())
                 .difficultyLevel(questionSet.getDifficultyLevel())
@@ -492,10 +507,281 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         snapshot.setStartPage(request.getStartPage());
         snapshot.setEndPage(request.getEndPage());
         snapshot.setChapterTitles(QuestionKnowledgeScope.normalizeChapters(request.getChapterTitles()));
+        snapshot.setExtractMode(Boolean.TRUE.equals(request.getExtractMode()) ? Boolean.TRUE : null);
         try {
             return objectMapper.writeValueAsString(snapshot);
         } catch (Exception exception) {
             throw new BusinessException("保存出题配置失败，题集未发布");
+        }
+    }
+
+    /**
+     * 原题提取模式：按原文顺序保留完整连续片段（并尽量附带末尾集中参考答案区），避免截断题干/选项。
+     */
+    private List<MaterialSegment> resolveExtractContextSegments(List<MaterialSegment> scopedPool, int targetCount) {
+        if (scopedPool == null || scopedPool.isEmpty()) {
+            return List.of();
+        }
+        int segmentCap = Math.min(QUESTION_LARGE_SEGMENT_LIMIT, Math.max(10, targetCount));
+        int charBudget = targetCount >= MAP_REDUCE_MIN_QUESTIONS ? 24000 : 14000;
+        List<MaterialSegment> ordered = sortQuestionContextSegments(scopedPool);
+        List<MaterialSegment> selected = new ArrayList<>();
+        Set<Long> selectedIds = new HashSet<>();
+        int totalChars = 0;
+        for (MaterialSegment segment : ordered) {
+            if (segment == null || !StringUtils.hasText(segment.getContentText())) {
+                continue;
+            }
+            int len = segment.getContentText().length();
+            if (!selected.isEmpty() && (selected.size() >= segmentCap || totalChars + len > charBudget)) {
+                break;
+            }
+            selected.add(segment);
+            if (segment.getId() != null) {
+                selectedIds.add(segment.getId());
+            }
+            totalChars += len;
+        }
+        // 若范围末尾存在“参考答案/答案解析”段且尚未包含，最多附带 2 段供答案对齐。
+        int answerTailAdded = 0;
+        for (int i = ordered.size() - 1; i >= 0 && answerTailAdded < 2; i--) {
+            MaterialSegment seg = ordered.get(i);
+            if (seg == null || (seg.getId() != null && selectedIds.contains(seg.getId()))) {
+                continue;
+            }
+            String title = seg.getSectionTitle() == null ? "" : seg.getSectionTitle();
+            String text = seg.getContentText() == null ? "" : seg.getContentText();
+            if (title.contains("参考答案") || title.contains("答案")
+                    || text.contains("参考答案") || text.contains("【答案】")) {
+                if (totalChars + text.length() <= charBudget + 4000) {
+                    selected.add(seg);
+                    if (seg.getId() != null) selectedIds.add(seg.getId());
+                    totalChars += text.length();
+                    answerTailAdded++;
+                }
+            }
+        }
+        return selected.isEmpty() ? List.of(ordered.get(0)) : sortQuestionContextSegments(selected);
+    }
+
+    /**
+     * 原题提取模式的 AI/Mock 调用，支持大题量分块并发提取。
+     */
+    private GeneratedQuestionBatch callExtractAiOrMock(
+            Long userId,
+            StudyMaterial material,
+            List<MaterialSegment> segments,
+            QuestionPlan questionPlan,
+            int difficultyLevel,
+            String modelName,
+            Integer startPage,
+            Integer endPage,
+            List<String> chapterTitles
+    ) {
+        AiConfigService.ResolvedAiConfig config = aiConfigService.getResolvedConfig();
+        if (!Boolean.TRUE.equals(config.enabled())) {
+            throw new BusinessException("AI 功能未启用");
+        }
+        if (Boolean.TRUE.equals(config.mockMode())) {
+            return new GeneratedQuestionBatch(
+                    buildMockQuestions(material, segments, questionPlan, difficultyLevel),
+                    GenerationModes.MOCK);
+        }
+
+        int targetCount = questionPlan.totalCount();
+        String systemPrompt = buildExtractSystemPrompt();
+        if (targetCount >= 12 && segments.size() >= MAP_REDUCE_MIN_SEGMENTS) {
+            int batchCount = Math.min(4, Math.max(2, (int) Math.ceil(targetCount / 10.0D)));
+            batchCount = Math.min(batchCount, Math.max(2, segments.size() / 2));
+            List<List<MaterialSegment>> segmentBatches = partitionList(segments, batchCount);
+            int[] quotas = distributeCount(targetCount, segmentBatches.size(), 0);
+            String inheritedScene = AiUsageContext.currentSceneOrDefault(AiUsageContext.SCENE_QUIZ_GENERATE);
+            Long inheritedUserId = UserContext.getCurrentUserId() != null ? UserContext.getCurrentUserId() : userId;
+
+            List<CompletableFuture<List<GeneratedQuestion>>> futures = new ArrayList<>(segmentBatches.size());
+            for (int i = 0; i < segmentBatches.size(); i++) {
+                List<MaterialSegment> subSegments = segmentBatches.get(i);
+                int subQuota = Math.max(1, quotas[i]);
+                futures.add(CompletableFuture.supplyAsync(() -> {
+                    Long previousUser = UserContext.getCurrentUserId();
+                    UserContext.setCurrentUserId(inheritedUserId);
+                    try {
+                        return AiUsageContext.callWithScene(inheritedScene, () -> {
+                            String userPrompt = buildExtractUserPrompt(
+                                    material, subSegments, subQuota, startPage, endPage, chapterTitles);
+                            String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
+                            return parseExtractedQuestions(content, subQuota, false);
+                        });
+                    } finally {
+                        if (previousUser == null) UserContext.clear();
+                        else UserContext.setCurrentUserId(previousUser);
+                    }
+                }, questionBatchExecutor));
+            }
+            List<GeneratedQuestion> merged = new ArrayList<>();
+            Set<String> seenStems = new HashSet<>();
+            try {
+                CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+                for (CompletableFuture<List<GeneratedQuestion>> future : futures) {
+                    for (GeneratedQuestion q : future.join()) {
+                        String stemKey = normalizeSignalText(q.stemText());
+                        if (StringUtils.hasText(stemKey) && seenStems.add(stemKey)) {
+                            merged.add(q);
+                            if (merged.size() >= targetCount) break;
+                        }
+                    }
+                    if (merged.size() >= targetCount) break;
+                }
+            } catch (CompletionException exception) {
+                Throwable cause = exception.getCause();
+                if (cause instanceof BusinessException businessException) throw businessException;
+                if (cause instanceof RuntimeException runtimeException) throw runtimeException;
+                throw new BusinessException(500, "并发提取习题失败，请重试");
+            }
+            if (merged.isEmpty()) {
+                throw new BusinessException("未能从所选范围提取出有效习题，请确认所选页码包含题目正文后重试");
+            }
+            return new GeneratedQuestionBatch(merged, GenerationModes.LIVE);
+        }
+
+        String userPrompt = buildExtractUserPrompt(material, segments, targetCount, startPage, endPage, chapterTitles);
+        String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
+        return new GeneratedQuestionBatch(parseExtractedQuestions(content, targetCount, true), GenerationModes.LIVE);
+    }
+
+    private String buildExtractSystemPrompt() {
+        return """
+                你是一个精准的中文习题结构化提取助手。
+                你会收到一份 PDF 习题集/试卷的文本摘录，请从中忠实提取原题并转换为标准 JSON，不要输出 Markdown，不要输出任何额外解释。
+                提取原则：
+                1. 忠实保留原题的题干、选项、公式与数值，不要擅自编造资料中不存在的题目。
+                2. 题型自动映射：单选题 -> SINGLE，多选题/不定项 -> MULTIPLE，判断题 -> JUDGE，填空题/计算题/证明题/简答题 -> SHORT_ANSWER。
+                3. 若摘录中已包含原卷答案与解析，严格以原卷为准；若原卷未附答案，请准确求解补全 correctAnswer 与 answerAnalysis，并在解析末尾注明“（参考答案由 AI 补全）”。
+                4. 忽略目录、封面、页眉页脚、纯提示文字与残缺不完整的半截题目。
+                5. 返回格式必须是：
+                {
+                  "title": "题集标题",
+                  "questions": [
+                    {
+                      "questionType": "SINGLE",
+                      "stemText": "原题题干",
+                      "optionA": "选项A",
+                      "optionB": "选项B",
+                      "optionC": "选项C",
+                      "optionD": "选项D",
+                      "correctAnswer": "A",
+                      "answerAnalysis": "答案解析",
+                      "knowledgePoint": "所属知识点",
+                      "score": 5
+                    }
+                  ]
+                }
+                SINGLE 必须提供 optionA 到 optionD，correctAnswer 用 A/B/C/D。
+                MULTIPLE 必须提供 optionA 到 optionD，至少两个正确选项，correctAnswer 用逗号分隔字母如 A,C。
+                JUDGE 必须提供 optionA=正确、optionB=错误，correctAnswer 用 正确 或 错误。
+                SHORT_ANSWER 不要提供 optionC/optionD，correctAnswer 填完整参考答案。
+                """;
+    }
+
+    private String buildExtractUserPrompt(
+            StudyMaterial material,
+            List<MaterialSegment> segments,
+            int maxCount,
+            Integer startPage,
+            Integer endPage,
+            List<String> chapterTitles
+    ) {
+        StringBuilder builder = new StringBuilder();
+        builder.append("请从以下习题集原文中按原卷顺序提取最多 ").append(maxCount).append(" 道完整原题。").append(System.lineSeparator());
+        builder.append("如果原文包含的完整题目少于 ").append(maxCount).append(" 道，请只提取真实存在的原题，不要凑数编造。").append(System.lineSeparator());
+        if (startPage != null || endPage != null) {
+            builder.append("提取页码范围: 第 ").append(startPage == null ? 1 : startPage).append(" 页至第 ")
+                    .append(endPage == null ? "末" : endPage).append(" 页").append(System.lineSeparator());
+        }
+        if (chapterTitles != null && !chapterTitles.isEmpty()) {
+            builder.append("提取章节范围: ").append(String.join("、", chapterTitles)).append(System.lineSeparator());
+        }
+        builder.append("习题集名称: ").append(material.getTitle()).append(System.lineSeparator());
+        builder.append("习题集原文摘录: ").append(System.lineSeparator());
+        for (MaterialSegment segment : segments) {
+            builder.append("[片段#").append(segment.getSegmentNo() == null ? "--" : segment.getSegmentNo()).append("]");
+            if (segment.getPageNo() != null) {
+                builder.append("[第 ").append(segment.getPageNo()).append(" 页]");
+            }
+            if (StringUtils.hasText(segment.getSectionTitle())) {
+                builder.append("[").append(segment.getSectionTitle().trim()).append("]");
+            }
+            builder.append(" ").append(segment.getContentText()).append(System.lineSeparator());
+        }
+        return builder.toString();
+    }
+
+    /**
+     * 解析原题提取结果：不强制固定题型配比，容错过滤个别残缺项，保留所有合法原题。
+     */
+    private List<GeneratedQuestion> parseExtractedQuestions(String content, int maxCount, boolean requireNonEmpty) {
+        try {
+            String normalized = normalizeJsonContent(content);
+            GeneratedQuestionSetPayload payload = objectMapper.readValue(normalized, GeneratedQuestionSetPayload.class);
+            if (payload == null || payload.questions == null || payload.questions.isEmpty()) {
+                if (requireNonEmpty) {
+                    throw new BusinessException("未能从该习题集提取出有效题目，请调整页码范围或重试");
+                }
+                return List.of();
+            }
+            List<GeneratedQuestion> extracted = new ArrayList<>();
+            for (GeneratedQuestionPayload item : payload.questions) {
+                if (extracted.size() >= maxCount) break;
+                if (item == null || !StringUtils.hasText(item.stemText)) continue;
+                String questionType = normalizeQuestionType(item.questionType);
+                if (!Set.of("SINGLE", "MULTIPLE", "JUDGE", "SHORT_ANSWER").contains(questionType)) {
+                    questionType = "SHORT_ANSWER";
+                }
+                try {
+                    if ("MULTIPLE".equals(questionType)
+                            && (!StringUtils.hasText(item.optionA) || !StringUtils.hasText(item.optionB)
+                            || !StringUtils.hasText(item.optionC) || !StringUtils.hasText(item.optionD))) {
+                        continue;
+                    }
+                    String optionA = "JUDGE".equals(questionType) ? "正确" : trimToNull(item.optionA);
+                    String optionB = "JUDGE".equals(questionType) ? "错误" : trimToNull(item.optionB);
+                    String optionC = "JUDGE".equals(questionType) || "SHORT_ANSWER".equals(questionType) ? null : trimToNull(item.optionC);
+                    String optionD = "JUDGE".equals(questionType) || "SHORT_ANSWER".equals(questionType) ? null : trimToNull(item.optionD);
+                    String correctAnswer = normalizeCorrectAnswer(questionType, item.correctAnswer);
+                    if ("SINGLE".equals(questionType)) {
+                        String selectedOption = switch (correctAnswer) {
+                            case "A" -> optionA;
+                            case "B" -> optionB;
+                            case "C" -> optionC;
+                            case "D" -> optionD;
+                            default -> null;
+                        };
+                        if (!StringUtils.hasText(selectedOption)) continue;
+                    }
+                    extracted.add(new GeneratedQuestion(
+                            questionType,
+                            sanitizeQuestionStem(item.stemText, questionType),
+                            optionA,
+                            optionB,
+                            optionC,
+                            optionD,
+                            correctAnswer,
+                            trimToNull(item.answerAnalysis),
+                            trimToNull(item.knowledgePoint),
+                            item.score == null || item.score <= 0 ? ("SHORT_ANSWER".equals(questionType) ? 10 : 5) : item.score
+                    ));
+                } catch (BusinessException ignored) {
+                    // 单道残缺原题跳过，不影响整卷其余合法原题。
+                }
+            }
+            if (extracted.isEmpty() && requireNonEmpty) {
+                throw new BusinessException("未能从该习题集提取出符合格式的有效题目，请调整页码范围后重试");
+            }
+            return extracted;
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new BusinessException(500, "解析习题提取结果失败: " + exception.getMessage());
         }
     }
 

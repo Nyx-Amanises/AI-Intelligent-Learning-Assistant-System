@@ -43,7 +43,6 @@
           >
             {{ kind.label }}
           </button>
-          <button type="button" :aria-pressed="activeTab === 'bookmarks'" @click="changeTab('bookmarks')">收藏</button>
           <button
             v-if="userStore.isAdmin"
             type="button"
@@ -161,9 +160,6 @@
     </EmptyState>
     <EmptyState v-else-if="!resources.length" class="resource-empty" icon="book-open" :title="emptyTitle">
       <el-button v-if="hasSearchContext" class="resource-soft-button" @click="clearSearch">清除搜索</el-button>
-      <el-button v-else-if="activeTab === 'bookmarks'" class="resource-soft-button" @click="changeTab('featured')"
-        >返回全部</el-button
-      >
     </EmptyState>
     <ul v-else class="resource-grid" aria-label="资源列表">
       <ResourceCard
@@ -328,7 +324,7 @@ const practiceTarget = computed(() => {
 
 const activeTab = computed<ResourceTab>(() => {
   if (route.query.tab === 'admin' && userStore.isAdmin) return 'admin'
-  return route.query.tab === 'bookmarks' ? 'bookmarks' : 'featured'
+  return 'featured'
 })
 
 const linkedResourceId = computed(() => {
@@ -374,7 +370,6 @@ const hasSearchContext = computed(() =>
 
 const emptyTitle = computed(() => {
   if (hasSearchContext.value) return '没有找到相关资源'
-  if (activeTab.value === 'bookmarks') return '还没有收藏的资源'
   if (activeTab.value === 'admin') return '暂无这类资源'
   return '资源正在准备中'
 })
@@ -472,24 +467,16 @@ const updateQuery = async (patch: LocationQueryRaw) => {
 
 const submitSearch = () => updateQuery({ keyword: keywordInput.value.trim() || undefined, page: undefined })
 const changeTab = (tab: ResourceTab) => {
-  if (tab === 'bookmarks' && !userStore.token) {
-    openLoginPrompt({
-      title: '登录后查看收藏资料',
-      description: '登录账号即可查看并管理你收藏的学习资料与个人书架。',
-      redirect: '/resources?tab=bookmarks'
-    })
-    return
-  }
   if (tab === 'admin' && !userStore.isAdmin) return
   sourceVisible.value = false
   return updateQuery({
     tab: tab === 'featured' ? undefined : tab,
     resourceKind: undefined,
-    subject: tab === 'bookmarks' ? undefined : subject.value || undefined,
-    knowledgePoint: tab === 'bookmarks' ? undefined : knowledgePoint.value || undefined,
-    practiceMaterialId: tab === 'bookmarks' ? undefined : route.query.practiceMaterialId,
+    subject: subject.value || undefined,
+    knowledgePoint: knowledgePoint.value || undefined,
+    practiceMaterialId: route.query.practiceMaterialId,
     accessMode: tab === 'admin' ? undefined : accessMode.value,
-    keyword: tab === 'bookmarks' ? undefined : keywordInput.value.trim() || undefined,
+    keyword: keywordInput.value.trim() || undefined,
     page: undefined
   })
 }
@@ -539,11 +526,6 @@ const loadResources = async () => {
   const requestId = listRequest.begin()
   loading.value = true
   loadError.value = false
-  if (activeTab.value === 'bookmarks' && inFlightBookmarkRequests.size > 0) {
-    // 刚点收藏立即切至「收藏」Tab 时，等待后端收藏事务提交完毕再查，避免读到未提交的 0 条旧快照。
-    await Promise.allSettled(Array.from(inFlightBookmarkRequests))
-    if (disposed || !listRequest.isLatest(requestId)) return
-  }
   const requestVersion = mutationVersion
   try {
     if (showRecommendations.value) {
@@ -568,7 +550,7 @@ const loadResources = async () => {
               resourceKind: resourceKind.value,
               accessMode: accessMode.value,
               sortBy: sortBy.value !== 'DEFAULT' ? sortBy.value : undefined,
-              bookmarkedOnly: activeTab.value === 'bookmarks',
+              bookmarkedOnly: false,
               current: currentPage.value,
               size: RESOURCE_PAGE_SIZE
             })
@@ -676,16 +658,12 @@ const toggleBookmark = async (item: ResourceVO) => {
     ElMessage.success(
       previous
         ? item.resourceType === 'INTERNAL'
-          ? '已取消收藏，资料库中已添加的资料仍会保留'
-          : '已从收藏资料中移除'
+          ? '已取消收藏，我的资料中已添加的资料仍会保留'
+          : '已取消收藏'
         : item.resourceType === 'INTERNAL'
-          ? '已收藏并加入资料库'
-          : '已加入资料库的收藏资料，可继续前往原站阅读'
+          ? '已加入「我的资料」'
+          : '已收藏，可继续前往原站阅读'
     )
-    if (activeTab.value === 'bookmarks') {
-      if (previous) await reloadAfterRemoval(item.id)
-      else await loadResources()
-    }
   } catch {
     if (disposed) return
     updateBookmark(item.id, previous, false, -delta)
@@ -738,11 +716,21 @@ const startLearning = async (item: ResourceVO) => {
   }
 }
 
-const quickStudyResource = async (item: ResourceVO, target: 'summary' | 'quiz') => {
+const quickStudyResource = async (item: ResourceVO, target: 'summary' | 'quiz' | 'extract', currentPage?: number) => {
   if (!userStore.token) {
+    const titleMap = {
+      summary: '登录后生成学习总结',
+      quiz: '登录后生成练习题集',
+      extract: '登录后转为在线题集'
+    }
+    const descMap = {
+      summary: `登录账号后将自动导入《${item.title}》到我的资料，并立即为你生成学习总结。`,
+      quiz: `登录账号后将自动导入《${item.title}》到我的资料，并立即为你生成练习题集。`,
+      extract: `登录账号后将自动导入《${item.title}》并提取原题为可在线作答的题集。`
+    }
     openLoginPrompt({
-      title: target === 'summary' ? '登录后生成学习总结' : '登录后生成练习题集',
-      description: `登录账号后将自动导入《${item.title}》到我的资料，并立即为你${target === 'summary' ? '生成学习总结' : '生成练习题集'}。`,
+      title: titleMap[target],
+      description: descMap[target],
       redirect: route.fullPath
     })
     return
@@ -760,9 +748,16 @@ const quickStudyResource = async (item: ResourceVO, target: 'summary' | 'quiz') 
       if (detail.value?.id === item.id) detail.value = { ...detail.value, materialId }
     }
     sourceVisible.value = false
+    const query: Record<string, string> = { materialId: String(materialId), generate: '1' }
+    if (target === 'extract') {
+      query.mode = 'extract'
+      if (currentPage && currentPage > 0) {
+        query.startPage = String(currentPage)
+      }
+    }
     await router.push({
       path: target === 'summary' ? '/summary' : '/quiz',
-      query: { materialId: String(materialId), generate: '1' }
+      query
     })
   } catch {
     if (!disposed) ElMessage.error('自动导入资料失败，请稍后重试')

@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="visible"
-    :title="regenerationSourceId ? '重新生成题集' : '生成题集'"
+    :title="regenerationSourceId ? '重新生成题集' : form.extractMode ? '提取习题集为在线题集' : '生成题集'"
     width="min(680px, calc(100vw - 32px))"
     destroy-on-close
     class="quiz-generate-dialog"
@@ -61,12 +61,21 @@
           <el-option v-for="item in materials" :key="item.id" :label="item.title" :value="item.id" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="!regenerationSourceId" label="生成方式">
+        <el-radio-group v-model="form.extractMode" aria-label="生成方式">
+          <el-radio-button :value="false">AI 智能出题</el-radio-button>
+          <el-radio-button :value="true">原题提取（习题集 PDF）</el-radio-button>
+        </el-radio-group>
+        <p v-if="form.extractMode" class="quiz-scope-help">
+          忠实提取资料中的原题题干、选项与答案；若原卷未附答案则由 AI 补全解析，提取后可直接在线作答并自动归入错题本。
+        </p>
+      </el-form-item>
       <el-form-item label="出题范围">
         <el-radio-group v-model="form.scope" aria-label="出题范围">
           <el-radio-button value="MATERIAL">整份资料</el-radio-button>
           <el-radio-button value="CHAPTER">按章节</el-radio-button>
           <el-radio-button value="PAGE_RANGE">按页码</el-radio-button>
-          <el-radio-button value="KNOWLEDGE">指定知识点</el-radio-button>
+          <el-radio-button v-if="!form.extractMode" value="KNOWLEDGE">指定知识点</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <div v-if="form.scope === 'CHAPTER'" class="quiz-knowledge-scope">
@@ -185,24 +194,39 @@
       <el-form-item label="题集名称"
         ><el-input v-model="form.questionSetTitle" maxlength="200" show-word-limit placeholder="给这次练习起个名字"
       /></el-form-item>
-      <div class="quiz-form-heading">
-        <strong>题型和题量</strong><span>共 {{ totalQuestionCount }} 道，最多 {{ MAX_QUESTION_COUNT }} 道</span>
-      </div>
-      <div class="quiz-count-grid">
-        <el-form-item label="单选题"
-          ><el-input-number v-model="form.singleCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="单选题数量"
-        /></el-form-item>
-        <el-form-item label="多选题"
-          ><el-input-number v-model="form.multipleCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="多选题数量"
-        /></el-form-item>
-        <el-form-item label="判断题"
-          ><el-input-number v-model="form.judgeCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="判断题数量"
-        /></el-form-item>
-        <el-form-item label="简答题"
-          ><el-input-number v-model="form.shortAnswerCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="简答题数量"
-        /></el-form-item>
-      </div>
-      <p v-if="form.multipleCount" class="quiz-scope-help">多选题全部选对才得分，少选、多选或选错都不得分。</p>
+      <template v-if="form.extractMode">
+        <el-form-item label="最多提取题数">
+          <el-input-number
+            v-model="form.extractQuestionCount"
+            :min="1"
+            :max="MAX_QUESTION_COUNT"
+            aria-label="最多提取题数"
+          />
+        </el-form-item>
+        <p class="quiz-scope-help">
+          将自动识别原卷中的单选、多选、判断、填空与简答题，最多提取 {{ form.extractQuestionCount }} 道（上限 {{ MAX_QUESTION_COUNT }} 道）。
+        </p>
+      </template>
+      <template v-else>
+        <div class="quiz-form-heading">
+          <strong>题型和题量</strong><span>共 {{ totalQuestionCount }} 道，最多 {{ MAX_QUESTION_COUNT }} 道</span>
+        </div>
+        <div class="quiz-count-grid">
+          <el-form-item label="单选题"
+            ><el-input-number v-model="form.singleCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="单选题数量"
+          /></el-form-item>
+          <el-form-item label="多选题"
+            ><el-input-number v-model="form.multipleCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="多选题数量"
+          /></el-form-item>
+          <el-form-item label="判断题"
+            ><el-input-number v-model="form.judgeCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="判断题数量"
+          /></el-form-item>
+          <el-form-item label="简答题"
+            ><el-input-number v-model="form.shortAnswerCount" :min="0" :max="MAX_QUESTION_COUNT" aria-label="简答题数量"
+          /></el-form-item>
+        </div>
+        <p v-if="form.multipleCount" class="quiz-scope-help">多选题全部选对才得分，少选、多选或选错都不得分。</p>
+      </template>
       <el-alert
         v-if="!isQuestionCountValid"
         :title="`题目数量要在 1 到 ${MAX_QUESTION_COUNT} 道之间。`"
@@ -282,7 +306,7 @@
           !regenerationCanSubmit
         "
         @click="handleSubmit"
-        >生成 {{ totalQuestionCount }} 道题</el-button
+        >{{ form.extractMode ? `提取最多 ${totalQuestionCount} 道原题` : `生成 ${totalQuestionCount} 道题` }}</el-button
       >
     </template>
   </el-dialog>
@@ -371,7 +395,9 @@ let knowledgePointsRequestId = 0
 let scopeMetaRequestId = 0
 let disposed = false
 
-const totalQuestionCount = computed(() => calculateTotalQuestionCount(form.value))
+const totalQuestionCount = computed(() =>
+  form.value.extractMode ? Number(form.value.extractQuestionCount || 0) : calculateTotalQuestionCount(form.value)
+)
 const isQuestionCountValid = computed(
   () => totalQuestionCount.value >= 1 && totalQuestionCount.value <= MAX_QUESTION_COUNT
 )
@@ -438,7 +464,8 @@ const syncDefaultQuestionSetTitle = () => {
   const nextAutoTitle = buildDefaultQuestionSetTitle(material?.title, form.value.scope, form.value.knowledgePoints, {
     chapterTitles: form.value.chapterTitles,
     startPage: form.value.startPage,
-    endPage: form.value.endPage
+    endPage: form.value.endPage,
+    extractMode: form.value.extractMode
   })
   if (!form.value.questionSetTitle.trim() || form.value.questionSetTitle === lastAutoQuestionSetTitle.value) {
     form.value.questionSetTitle = nextAutoTitle
@@ -512,6 +539,16 @@ watch(
 )
 
 watch(
+  () => form.value.extractMode,
+  (isExtract) => {
+    if (isExtract && form.value.scope === 'KNOWLEDGE') {
+      form.value.scope = 'MATERIAL'
+    }
+    syncDefaultQuestionSetTitle()
+  }
+)
+
+watch(
   [
     () => form.value.scope,
     () => form.value.knowledgePoints.join('\u0000'),
@@ -574,6 +611,7 @@ const handleSubmit = () => {
     chapterTitles: [...form.value.chapterTitles],
     startPage: form.value.startPage,
     endPage: form.value.endPage,
+    extractMode: form.value.extractMode,
     configurationReviewed: props.regenerationConfig?.parameterMode === 'SAVED' || regenerationReviewed.value
   })
 }

@@ -58,6 +58,24 @@
       @total-pages="readerTotalPages = $event"
     >
       <template #toolbar-end>
+        <button
+          v-if="
+            !isAdminTab &&
+            detail.resourceType === 'INTERNAL' &&
+            detail.status === 'PUBLISHED' &&
+            detail.resourceKind === 'EXERCISE_SET'
+          "
+          type="button"
+          class="reader-quick-study-btn"
+          :disabled="importingId !== null"
+          aria-label="将习题集转为可在线作答的题集"
+          title="忠实提取原题为在线题集，支持按页码或章节提取"
+          @click="emit('quick-study', detail, 'extract', readerPage)"
+        >
+          <AppIcon name="quiz" :size="15" />
+          <span>{{ importingId === detail.id ? '准备中…' : '转为在线题集' }}</span>
+        </button>
+
         <el-dropdown
           v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
           trigger="click"
@@ -77,6 +95,10 @@
           </button>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item v-if="detail.resourceKind === 'EXERCISE_SET'" command="extract">
+                <AppIcon name="quiz" :size="15" />
+                <span style="margin-left: 6px">提取原题为在线题集</span>
+              </el-dropdown-item>
               <el-dropdown-item command="summary">
                 <AppIcon name="summary" :size="15" />
                 <span style="margin-left: 6px">基于本书生成总结</span>
@@ -536,6 +558,19 @@
           @click="emit('delete', detail)"
           >删除资源</el-button
         >
+        <el-button
+          v-if="
+            !isAdminTab &&
+            detail.resourceType === 'INTERNAL' &&
+            detail.status === 'PUBLISHED' &&
+            detail.resourceKind === 'EXERCISE_SET'
+          "
+          type="primary"
+          :loading="importingId === detail.id"
+          :disabled="importingId !== null"
+          @click="emit('quick-study', detail, 'extract')"
+          >转为在线题集</el-button
+        >
         <template v-if="!isAdminTab && detail.resourceType !== 'INTERNAL'">
           <a
             v-if="allowHttpsUrl(detail.sourceUrl) && detail.status === 'PUBLISHED'"
@@ -661,7 +696,7 @@ const emit = defineEmits<{
   closed: []
   reload: [id: number]
   'start-learning': [item: ResourceVO]
-  'quick-study': [item: ResourceVO, target: 'summary' | 'quiz']
+  'quick-study': [item: ResourceVO, target: 'summary' | 'quiz' | 'extract', currentPage?: number]
   'toggle-bookmark': [item: ResourceVO]
   'change-status': [item: ResourceVO, status: ResourceStatus]
   'trigger-ocr': [item: ResourceVO]
@@ -857,6 +892,8 @@ const { openLoginPrompt } = useLoginPrompt()
 const handleQuickStudyCommand = (command: string, item: ResourceVO) => {
   if (command === 'summary' || command === 'quiz') {
     emit('quick-study', item, command)
+  } else if (command === 'extract') {
+    emit('quick-study', item, 'extract', readerPage.value)
   }
 }
 
