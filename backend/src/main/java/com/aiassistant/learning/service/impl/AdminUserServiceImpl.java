@@ -3,7 +3,6 @@ package com.aiassistant.learning.service.impl;
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.UserRoles;
 import com.aiassistant.learning.dto.user.AdminUserStatusRequest;
-import com.aiassistant.learning.entity.AiUsageLog;
 import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.mapper.AiUsageLogMapper;
 import com.aiassistant.learning.mapper.SysUserMapper;
@@ -254,25 +253,18 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (aiUsageLogMapper == null || userIds == null || userIds.isEmpty()) {
             return Map.of();
         }
-        List<AiUsageLog> logs = aiUsageLogMapper.selectList(new LambdaQueryWrapper<AiUsageLog>()
-                .select(AiUsageLog::getUserId, AiUsageLog::getInputTokens, AiUsageLog::getOutputTokens,
-                        AiUsageLog::getTotalTokens, AiUsageLog::getEstimatedCost)
-                .in(AiUsageLog::getUserId, userIds));
-        Map<Long, UserAiTotals> map = new HashMap<>();
-        for (AiUsageLog item : logs) {
-            if (item.getUserId() == null) continue;
-            UserAiTotals acc = map.computeIfAbsent(item.getUserId(), k -> new UserAiTotals());
-            acc.calls++;
-            int inTok = item.getInputTokens() == null ? 0 : Math.max(0, item.getInputTokens());
-            int outTok = item.getOutputTokens() == null ? 0 : Math.max(0, item.getOutputTokens());
-            int totTok = item.getTotalTokens() == null ? 0 : Math.max(0, item.getTotalTokens());
-            if (totTok == 0 && (inTok > 0 || outTok > 0)) {
-                totTok = inTok + outTok;
-            }
-            acc.totalTokens += totTok;
-            if (item.getEstimatedCost() != null) {
-                acc.cost = acc.cost.add(item.getEstimatedCost());
-            }
+        List<AiUsageLogMapper.UserTotalUsageRow> rows = aiUsageLogMapper.aggregateTotalsByUserIds(userIds);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, UserAiTotals> map = new HashMap<>(rows.size());
+        for (AiUsageLogMapper.UserTotalUsageRow row : rows) {
+            if (row == null || row.getUserId() == null) continue;
+            UserAiTotals acc = new UserAiTotals();
+            acc.calls = row.getCalls() == null ? 0L : Math.max(0L, row.getCalls());
+            acc.totalTokens = row.getTotalTokens() == null ? 0L : Math.max(0L, row.getTotalTokens());
+            acc.cost = row.getEstimatedCost() == null ? BigDecimal.ZERO : row.getEstimatedCost();
+            map.put(row.getUserId(), acc);
         }
         return map;
     }

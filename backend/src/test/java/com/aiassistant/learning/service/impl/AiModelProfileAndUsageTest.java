@@ -54,15 +54,23 @@ class AiModelProfileAndUsageTest {
         AiUsageLogMapper mapper = mock(AiUsageLogMapper.class);
         AiUsageAnalyticsServiceImpl service = new AiUsageAnalyticsServiceImpl(mapper);
 
-        LocalDateTime now = LocalDateTime.now();
-        AiUsageLog log1 = entry(1L, "CHAT", AiUsageContext.SCENE_ASSISTANT_CHAT, "deepseek-chat", "SUCCESS",
-                1200, 800, 300, new BigDecimal("0.001200"), 900, now.minusHours(2));
-        AiUsageLog log2 = entry(2L, "CHAT", AiUsageContext.SCENE_SUMMARY, "deepseek-chat", "FAILED",
-                500, 0, 0, BigDecimal.ZERO, 300, now.minusHours(1));
-        AiUsageLog log3 = entry(3L, "EMBEDDING", AiUsageContext.SCENE_EMBEDDING, "text-embedding-3-small", "SUCCESS",
-                4000, 0, 0, new BigDecimal("0.000080"), 150, now.minusMinutes(10));
-
-        when(mapper.selectList(any())).thenReturn(List.of(log1, log2, log3));
+        when(mapper.selectDistinctModelsInWindow(any(), any()))
+                .thenReturn(List.of("deepseek-chat", "text-embedding-3-small"));
+        when(mapper.aggregateSummary(any(), any(), any(), any(), any(), any()))
+                .thenReturn(aggRow(null, null, 3, 2, 5700, 800, 300, 6500, 1350, "0.001280"));
+        when(mapper.aggregateByTimeBucket(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of());
+        when(mapper.aggregateByModel(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(
+                        aggRow("deepseek-chat", "CHAT", 2, 1, 1700, 800, 300, 2500, 1200, "0.001200"),
+                        aggRow("text-embedding-3-small", "EMBEDDING", 1, 1, 4000, 0, 0, 4000, 150, "0.000080")
+                ));
+        when(mapper.aggregateByScene(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(
+                        aggRow(AiUsageContext.SCENE_ASSISTANT_CHAT, null, 1, 1, 1200, 800, 300, 2000, 900, "0.001200"),
+                        aggRow(AiUsageContext.SCENE_SUMMARY, null, 1, 0, 500, 0, 0, 500, 300, "0"),
+                        aggRow(AiUsageContext.SCENE_EMBEDDING, null, 1, 1, 4000, 0, 0, 4000, 150, "0.000080")
+                ));
 
         AiUsageOverviewVO overview = service.getOverview(7, null, null, null, null, null, null);
         assertEquals(3L, overview.getTotalCalls());
@@ -91,13 +99,22 @@ class AiModelProfileAndUsageTest {
         AiUsageLog u1a = entry(1L, "CHAT", AiUsageContext.SCENE_ASSISTANT_CHAT, "deepseek-chat", "SUCCESS",
                 2000, 1000, 400, new BigDecimal("0.002000"), 1000, now.minusHours(3));
         u1a.setUserId(10L);
-        AiUsageLog u1b = entry(2L, "CHAT", AiUsageContext.SCENE_SUMMARY, "deepseek-chat", "SUCCESS",
-                3000, 1500, 200, new BigDecimal("0.003000"), 800, now.minusHours(1));
-        u1b.setUserId(10L);
-        AiUsageLog u2a = entry(3L, "EMBEDDING", AiUsageContext.SCENE_EMBEDDING, "text-embedding-3-small", "SUCCESS",
-                12000, 0, 0, new BigDecimal("0.000240"), 200, now.minusMinutes(20));
-        u2a.setUserId(20L);
-        when(usageMapper.selectList(any())).thenReturn(List.of(u1a, u1b, u2a));
+
+        when(usageMapper.aggregateByUser(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(
+                        userAggRow(10L, 2, 2, 5000, 2500, 600, 7500, 1800, "0.005000", now.minusHours(1)),
+                        userAggRow(20L, 1, 1, 12000, 0, 0, 12000, 200, "0.000240", now.minusMinutes(20))
+                ));
+        when(usageMapper.aggregateUserModelWeights(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(
+                        dimRow(10L, "deepseek-chat", 7500L),
+                        dimRow(20L, "text-embedding-3-small", 12000L)
+                ));
+        when(usageMapper.aggregateUserSceneWeights(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(
+                        dimRow(10L, AiUsageContext.SCENE_ASSISTANT_CHAT, 1L),
+                        dimRow(20L, AiUsageContext.SCENE_EMBEDDING, 1L)
+                ));
 
         SysUser alice = new SysUser();
         alice.setId(10L);
@@ -147,6 +164,50 @@ class AiModelProfileAndUsageTest {
         assertEquals(1, logs.getRecords().size());
         assertEquals("alice", logs.getRecords().get(0).getUsername());
         assertEquals("爱丽丝", logs.getRecords().get(0).getNickname());
+    }
+
+    private static AiUsageLogMapper.UsageAggregateRow aggRow(
+            String groupKey, String extraKey, long calls, long successCalls,
+            long input, long output, long cached, long total, long latency, String cost
+    ) {
+        AiUsageLogMapper.UsageAggregateRow row = new AiUsageLogMapper.UsageAggregateRow();
+        row.setGroupKey(groupKey);
+        row.setExtraKey(extraKey);
+        row.setCalls(calls);
+        row.setSuccessCalls(successCalls);
+        row.setInputTokens(input);
+        row.setOutputTokens(output);
+        row.setCachedTokens(cached);
+        row.setTotalTokens(total);
+        row.setLatencySum(latency);
+        row.setEstimatedCost(new BigDecimal(cost));
+        return row;
+    }
+
+    private static AiUsageLogMapper.UserUsageAggregateRow userAggRow(
+            Long userId, long calls, long successCalls, long input, long output, long cached,
+            long total, long latency, String cost, LocalDateTime lastCallAt
+    ) {
+        AiUsageLogMapper.UserUsageAggregateRow row = new AiUsageLogMapper.UserUsageAggregateRow();
+        row.setUserId(userId);
+        row.setCalls(calls);
+        row.setSuccessCalls(successCalls);
+        row.setInputTokens(input);
+        row.setOutputTokens(output);
+        row.setCachedTokens(cached);
+        row.setTotalTokens(total);
+        row.setLatencySum(latency);
+        row.setEstimatedCost(new BigDecimal(cost));
+        row.setLastCallAt(lastCallAt);
+        return row;
+    }
+
+    private static AiUsageLogMapper.UserDimensionWeightRow dimRow(Long userId, String groupKey, long weight) {
+        AiUsageLogMapper.UserDimensionWeightRow row = new AiUsageLogMapper.UserDimensionWeightRow();
+        row.setUserId(userId);
+        row.setGroupKey(groupKey);
+        row.setWeight(weight);
+        return row;
     }
 
     private AiUsageLog entry(

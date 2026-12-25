@@ -199,9 +199,8 @@ class AiEmbeddingServiceImplTest {
 
         assertThrows(BusinessException.class, () -> service.prepareMaterialEmbedding(7L, 42L, "emb", false, 100L));
 
-        verify(transaction).rollbackToSavepoint(savepoint);
-        verify(transaction).releaseSavepoint(savepoint);
-        verify(transactionManager).commit(transaction);
+        // 短事务三段式：阶段一（标 QUEUED）和失败补偿事务各自独立提交，外部调用期间不持有数据库事务/行锁
+        verify(transactionManager, times(2)).commit(transaction);
         verify(transactionManager, never()).rollback(any());
         assertFailedIndex(11L);
         assertFailedIndex(12L);
@@ -210,7 +209,7 @@ class AiEmbeddingServiceImplTest {
         verify(vectors).deleteSegmentVectors(7L, 42L, List.of(11L, 12L), null);
         verify(vectors, never()).deleteMaterialSegments(any(), any());
         ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
-        verify(transactionManager).getTransaction(definition.capture());
+        verify(transactionManager, times(2)).getTransaction(definition.capture());
         assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, definition.getValue().getPropagationBehavior());
     }
 
@@ -226,7 +225,7 @@ class AiEmbeddingServiceImplTest {
 
         assertTrue(indexedPoints.isEmpty());
         assertFailedIndex(10L);
-        verify(transactionManager).commit(transaction);
+        verify(transactionManager, times(2)).commit(transaction);
     }
 
     @Test
@@ -242,14 +241,15 @@ class AiEmbeddingServiceImplTest {
         assertTrue(failure.getMessage().contains("可能残留"));
         assertTrue(failure.getMessage().contains("重试"));
         assertFailedIndex(10L);
-        verify(transactionManager).commit(transaction);
+        verify(transactionManager, times(2)).commit(transaction);
     }
 
     @Test
     void aSuccessfulDatabaseCommitFailureIsCompensatedInANewTransaction() {
         AtomicInteger commits = new AtomicInteger();
         doAnswer(invocation -> {
-            if (commits.getAndIncrement() == 0) throw new TransactionSystemException("提交失败");
+            // 第 1 次为阶段一准备提交，第 2 次为阶段三成功状态提交（模拟失败），第 3 次为补偿事务提交
+            if (commits.getAndIncrement() == 1) throw new TransactionSystemException("提交失败");
             return null;
         }).when(transactionManager).commit(transaction);
 
@@ -259,9 +259,9 @@ class AiEmbeddingServiceImplTest {
         assertTrue(failure.getMessage().contains("数据库提交未完成"));
         assertFailedIndex(10L);
         assertTrue(indexedPoints.isEmpty());
-        verify(transactionManager, times(2)).getTransaction(any());
-        verify(transactionManager, times(2)).commit(transaction);
-        verify(materials, times(2)).selectOne(any());
+        verify(transactionManager, times(3)).getTransaction(any());
+        verify(transactionManager, times(3)).commit(transaction);
+        verify(materials, times(3)).selectOne(any());
     }
 
     @Test
@@ -276,7 +276,7 @@ class AiEmbeddingServiceImplTest {
         original.setEmbeddedAt(segment.getEmbeddedAt());
         AtomicInteger commits = new AtomicInteger();
         doAnswer(invocation -> {
-            if (commits.getAndIncrement() == 0) {
+            if (commits.getAndIncrement() == 1) {
                 when(segments.selectList(any())).thenReturn(List.of(original));
                 throw new TransactionSystemException("事务已回滚");
             }
@@ -304,15 +304,15 @@ class AiEmbeddingServiceImplTest {
         assertNull(segment.getVectorId());
         assertNull(segment.getEmbeddedAt());
         assertTrue(indexedPoints.isEmpty());
-        verify(transaction).rollbackToSavepoint(savepoint);
-        verify(transactionManager).commit(transaction);
+        verify(transactionManager).rollback(transaction);
+        verify(transactionManager, times(2)).commit(transaction);
     }
 
     @Test
     void commitCompensationDoesNotInvalidateANewerAttemptForTheSameTaskId() {
         AtomicInteger commits = new AtomicInteger();
         doAnswer(invocation -> {
-            if (commits.getAndIncrement() == 0) {
+            if (commits.getAndIncrement() == 1) {
                 segment.setEmbeddingAttemptId("newer-attempt");
                 segment.setEmbeddingStatus("SUCCESS");
                 segment.setEmbeddingTaskId(100L);
@@ -333,14 +333,49 @@ class AiEmbeddingServiceImplTest {
 
     @Test
     void compensationFailureIsReportedWithoutClaimingIndexOrStatusRecoverySucceeded() {
-        doThrow(new TransactionSystemException("提交失败")).when(transactionManager).commit(transaction);
+        AtomicInteger commits = new AtomicInteger();
+        doAnswer(invocation -> {
+            // 阶段一准备成功，阶段三提交和补偿提交均失败
+            if (commits.getAndIncrement() >= 1) throw new TransactionSystemException("提交失败");
+            return null;
+        }).when(transactionManager).commit(transaction);
 
         BusinessException failure = assertThrows(BusinessException.class,
                 () -> service.prepareMaterialEmbedding(7L, 42L, "emb", true, 100L));
 
         assertTrue(failure.getMessage().contains("失败状态保存未完成"));
         assertTrue(failure.getMessage().contains("不能确认索引已清理"));
-        verify(transactionManager, times(2)).commit(transaction);
+        verify(transactionManager, times(3)).commit(transaction);
+    }
+
+    @Test
+    void externalEmbeddingAndQdrantCallsRunOutsideDatabaseTransaction() {
+        AtomicInteger activeTxCount = new AtomicInteger();
+        when(transactionManager.getTransaction(any())).thenAnswer(inv -> {
+            activeTxCount.incrementAndGet();
+            return transaction;
+        });
+        doAnswer(inv -> {
+            activeTxCount.decrementAndGet();
+            return null;
+        }).when(transactionManager).commit(transaction);
+        doAnswer(inv -> {
+            activeTxCount.decrementAndGet();
+            return null;
+        }).when(transactionManager).rollback(transaction);
+
+        when(embeddings.embedTexts(anyList(), eq("emb"))).thenAnswer(inv -> {
+            assertEquals(0, activeTxCount.get(), "Embedding API 调用不应处于数据库事务中");
+            return new TextEmbeddingService.EmbeddingBatchResult("emb", List.of(List.of(0.1D)), false);
+        });
+        doAnswer(inv -> {
+            assertEquals(0, activeTxCount.get(), "Qdrant 写入不应处于数据库事务中");
+            return null;
+        }).when(vectors).upsertMaterialSegments(anyList());
+
+        var result = service.prepareMaterialEmbedding(7L, 42L, "emb", true, 100L);
+        assertEquals(1, result.getStoredSegments());
+        assertEquals(0, activeTxCount.get());
     }
 
     private MaterialSegment pending(Long id) {

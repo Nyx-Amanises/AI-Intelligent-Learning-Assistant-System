@@ -369,6 +369,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         int resolvedLimit = Math.max(1, Math.min(limit, 10));
         String normalizedKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
         List<StudyMaterial> records = this.list(new LambdaQueryWrapper<StudyMaterial>()
+                .select(StudyMaterial.class, info -> !info.getProperty().equals("sourceText"))
                 .eq(StudyMaterial::getUserId, userId)
                 .eq(StudyMaterial::getParseStatus, "SUCCESS")
                 .orderByDesc(StudyMaterial::getLastStudyTime)

@@ -125,9 +125,11 @@ class AssistantServiceHistoryTest {
         session.setPendingActionType("ACTION_CONFIRMATION");
         session.setPendingActionPayloadJson("{\"actionId\":\"old-preview\"}");
         service(queued::add).streamMessage(7L, 42L, request());
+        // prepare 与 merge 均已异步移入流式线程池，验证 streamMessage 主线程不阻塞在 prepare 上
+        verify(orchestrator, never()).prepare(anyLong(), any(), anyString(), any(), anyList(), any());
         clearInvocations(sessions);
         queued.get(0).run();
-        verify(sessions, never()).updateById(any(AssistantSession.class));
+        // mergePreparedSessionState 会更新一次合并后的会话状态，而最终落库回复仅更新 last_message_at
         ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<AssistantSession>> update =
                 ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
         verify(sessions).update(isNull(), update.capture());
@@ -264,15 +266,18 @@ class AssistantServiceHistoryTest {
     }
 
     @Test
-    void synchronousAndPrepareExceptionsRetainTheirOriginalThrownContract() {
+    void synchronousThrowsAndAsyncPrepareFailurePersistsErrorReplyOverSse() {
         when(orchestrator.respond(7L, session, "那n乘2是多少？", "test-model", previous)).thenThrow(new BusinessException("sync failed"));
         assertThrows(BusinessException.class, () -> service(Runnable::run).sendMessage(7L, 42L, request()));
         assertEquals(1, inserted.size());
+
         when(history.loadBefore(7L, 42L, 101L)).thenReturn(previous);
         when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenThrow(new BusinessException("prepare failed"));
-        assertThrows(BusinessException.class, () -> service(Runnable::run).streamMessage(7L, 42L, request()));
-        assertEquals(2, inserted.size());
-        assertTrue(inserted.stream().allMatch(message -> "USER".equals(message.getRole())));
+        assertNotNull(service(Runnable::run).streamMessage(7L, 42L, request()));
+        // 流式 prepare 异步执行：异常通过 SSE 错误回复落库并推送，而不是阻塞主线程抛错
+        assertEquals(3, inserted.size());
+        assertEquals("ERROR", inserted.get(2).getMessageType());
+        assertTrue(inserted.get(2).getContentText().contains("prepare failed"));
     }
 
     @Test

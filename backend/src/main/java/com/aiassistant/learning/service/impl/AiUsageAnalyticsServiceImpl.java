@@ -71,72 +71,91 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
     ) {
         TimeWindow window = resolveWindow(days, startDate, endDate);
         boolean hourly = Duration.between(window.start(), window.end()).toHours() <= 48;
+        String normModel = normalizeFilter(modelName, false);
+        String normScene = normalizeFilter(bizScene, true);
+        String normCallType = normalizeFilter(callType, true);
+        String normStatus = normalizeFilter(status, true);
 
-        List<AiUsageLog> logs = usageLogMapper.selectList(buildFilterWrapper(
-                window, modelName, bizScene, callType, status, null));
+        // 所有指标与分组下推至 MySQL GROUP BY 聚合，避免把窗口内全部明细日志加载进 JVM 内存。
+        List<String> availableModels = usageLogMapper.selectDistinctModelsInWindow(window.start(), window.end());
+        if (availableModels == null) {
+            availableModels = List.of();
+        }
 
-        // 收集当前窗口内出现过的全部模型名（不受 modelName 自身过滤影响），供筛选下拉框展示。
-        List<String> availableModels = usageLogMapper.selectList(new LambdaQueryWrapper<AiUsageLog>()
-                        .select(AiUsageLog::getModelName)
-                        .ge(AiUsageLog::getCreatedAt, window.start())
-                        .le(AiUsageLog::getCreatedAt, window.end()))
-                .stream()
-                .map(AiUsageLog::getModelName)
-                .filter(StringUtils::hasText)
-                .distinct()
-                .sorted()
-                .toList();
-
-        long totalCalls = logs.size();
-        long successCalls = 0;
-        long failedCalls = 0;
-        long totalTokens = 0;
-        long inputTokens = 0;
-        long outputTokens = 0;
-        long cachedTokens = 0;
-        long totalLatency = 0;
-        BigDecimal totalCost = BigDecimal.ZERO;
+        AiUsageLogMapper.UsageAggregateRow summary = usageLogMapper.aggregateSummary(
+                window.start(), window.end(), normModel, normScene, normCallType, normStatus);
+        long totalCalls = safeLong(summary == null ? null : summary.getCalls());
+        long successCalls = safeLong(summary == null ? null : summary.getSuccessCalls());
+        long failedCalls = Math.max(0L, totalCalls - successCalls);
+        long inputTokens = safeLong(summary == null ? null : summary.getInputTokens());
+        long outputTokens = safeLong(summary == null ? null : summary.getOutputTokens());
+        long cachedTokens = safeLong(summary == null ? null : summary.getCachedTokens());
+        long totalTokens = safeLong(summary == null ? null : summary.getTotalTokens());
+        long totalLatency = safeLong(summary == null ? null : summary.getLatencySum());
+        BigDecimal totalCost = summary == null || summary.getEstimatedCost() == null
+                ? BigDecimal.ZERO : summary.getEstimatedCost();
 
         Map<String, BucketAcc> bucketMap = initBuckets(window, hourly);
-        Map<String, GroupAcc> modelMap = new LinkedHashMap<>();
-        Map<String, GroupAcc> sceneMap = new LinkedHashMap<>();
-
-        for (AiUsageLog item : logs) {
-            boolean ok = "SUCCESS".equalsIgnoreCase(item.getStatus());
-            if (ok) successCalls++;
-            else failedCalls++;
-
-            int inTok = safeInt(item.getInputTokens());
-            int outTok = safeInt(item.getOutputTokens());
-            int cached = safeInt(item.getCachedTokens());
-            int totTok = safeInt(item.getTotalTokens());
-            if (totTok == 0 && (inTok > 0 || outTok > 0)) totTok = inTok + outTok;
-            int latency = safeInt(item.getLatencyMs());
-            BigDecimal cost = item.getEstimatedCost() == null ? BigDecimal.ZERO : item.getEstimatedCost();
-
-            inputTokens += inTok;
-            outputTokens += outTok;
-            cachedTokens += cached;
-            totalTokens += totTok;
-            totalLatency += latency;
-            totalCost = totalCost.add(cost);
-
-            if (item.getCreatedAt() != null) {
-                String bKey = hourly ? item.getCreatedAt().format(HOUR_KEY_FMT) : item.getCreatedAt().format(DAY_KEY_FMT);
-                BucketAcc acc = bucketMap.get(bKey);
+        String dateFormat = hourly ? "%Y-%m-%d %H" : "%Y-%m-%d";
+        List<AiUsageLogMapper.UsageAggregateRow> bucketRows = usageLogMapper.aggregateByTimeBucket(
+                window.start(), window.end(), normModel, normScene, normCallType, normStatus, dateFormat);
+        if (bucketRows != null) {
+            for (AiUsageLogMapper.UsageAggregateRow row : bucketRows) {
+                if (row == null || !StringUtils.hasText(row.getGroupKey())) continue;
+                BucketAcc acc = bucketMap.get(row.getGroupKey());
                 if (acc != null) {
-                    acc.add(ok, inTok, outTok, totTok, latency, cost);
+                    acc.mergeRow(row);
                 }
             }
-
-            String mKey = StringUtils.hasText(item.getModelName()) ? item.getModelName() : "unknown";
-            modelMap.computeIfAbsent(mKey, k -> new GroupAcc(k, item.getCallType()))
-                    .add(ok, inTok, outTok, totTok, latency, cost);
-
-            String sKey = StringUtils.hasText(item.getBizScene()) ? item.getBizScene() : AiUsageContext.SCENE_OTHER;
-            sceneMap.computeIfAbsent(sKey, k -> new GroupAcc(k, null))
-                    .add(ok, inTok, outTok, totTok, latency, cost);
         }
+
+        List<AiUsageLogMapper.UsageAggregateRow> modelRows = usageLogMapper.aggregateByModel(
+                window.start(), window.end(), normModel, normScene, normCallType, normStatus);
+        List<AiUsageOverviewVO.ModelBreakdown> byModel = (modelRows == null ? List.<AiUsageLogMapper.UsageAggregateRow>of() : modelRows)
+                .stream()
+                .sorted(Comparator.comparingLong((AiUsageLogMapper.UsageAggregateRow r) -> safeLong(r.getTotalTokens())).reversed()
+                        .thenComparing(Comparator.comparingLong((AiUsageLogMapper.UsageAggregateRow r) -> safeLong(r.getCalls())).reversed()))
+                .map(r -> {
+                    long calls = safeLong(r.getCalls());
+                    long ok = safeLong(r.getSuccessCalls());
+                    long latency = safeLong(r.getLatencySum());
+                    BigDecimal cost = r.getEstimatedCost() == null ? BigDecimal.ZERO : r.getEstimatedCost();
+                    return AiUsageOverviewVO.ModelBreakdown.builder()
+                            .modelName(StringUtils.hasText(r.getGroupKey()) ? r.getGroupKey() : "unknown")
+                            .callType(StringUtils.hasText(r.getExtraKey()) ? r.getExtraKey() : "CHAT")
+                            .calls(calls)
+                            .totalTokens(safeLong(r.getTotalTokens()))
+                            .inputTokens(safeLong(r.getInputTokens()))
+                            .outputTokens(safeLong(r.getOutputTokens()))
+                            .estimatedCost(cost.setScale(6, RoundingMode.HALF_UP))
+                            .avgLatencyMs(calls == 0 ? 0.0 : round1(latency * 1.0 / calls))
+                            .successRate(calls == 0 ? 100.0 : round2(ok * 100.0 / calls))
+                            .build();
+                })
+                .toList();
+
+        List<AiUsageLogMapper.UsageAggregateRow> sceneRows = usageLogMapper.aggregateByScene(
+                window.start(), window.end(), normModel, normScene, normCallType, normStatus);
+        List<AiUsageOverviewVO.SceneBreakdown> byScene = (sceneRows == null ? List.<AiUsageLogMapper.UsageAggregateRow>of() : sceneRows)
+                .stream()
+                .sorted(Comparator.comparingLong((AiUsageLogMapper.UsageAggregateRow r) -> safeLong(r.getCalls())).reversed())
+                .map(r -> {
+                    long calls = safeLong(r.getCalls());
+                    long ok = safeLong(r.getSuccessCalls());
+                    long latency = safeLong(r.getLatencySum());
+                    BigDecimal cost = r.getEstimatedCost() == null ? BigDecimal.ZERO : r.getEstimatedCost();
+                    String key = StringUtils.hasText(r.getGroupKey()) ? r.getGroupKey() : AiUsageContext.SCENE_OTHER;
+                    return AiUsageOverviewVO.SceneBreakdown.builder()
+                            .bizScene(key)
+                            .sceneLabel(AiUsageContext.labelOf(key))
+                            .calls(calls)
+                            .totalTokens(safeLong(r.getTotalTokens()))
+                            .estimatedCost(cost.setScale(6, RoundingMode.HALF_UP))
+                            .avgLatencyMs(calls == 0 ? 0.0 : round1(latency * 1.0 / calls))
+                            .successRate(calls == 0 ? 100.0 : round2(ok * 100.0 / calls))
+                            .build();
+                })
+                .toList();
 
         double minutes = Math.max(1.0, Duration.between(window.start(), window.end()).toMinutes());
         double successRate = totalCalls == 0 ? 100.0 : round2(successCalls * 100.0 / totalCalls);
@@ -146,35 +165,6 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
 
         List<AiUsageOverviewVO.TrendBucket> buckets = bucketMap.values().stream()
                 .map(BucketAcc::toVO)
-                .toList();
-
-        List<AiUsageOverviewVO.ModelBreakdown> byModel = modelMap.values().stream()
-                .sorted(Comparator.comparingLong((GroupAcc g) -> g.totalTokens).reversed()
-                        .thenComparing(Comparator.comparingLong((GroupAcc g) -> g.calls).reversed()))
-                .map(g -> AiUsageOverviewVO.ModelBreakdown.builder()
-                        .modelName(g.key)
-                        .callType(g.extra == null ? "CHAT" : g.extra)
-                        .calls(g.calls)
-                        .totalTokens(g.totalTokens)
-                        .inputTokens(g.inputTokens)
-                        .outputTokens(g.outputTokens)
-                        .estimatedCost(g.cost.setScale(6, RoundingMode.HALF_UP))
-                        .avgLatencyMs(g.calls == 0 ? 0.0 : round1(g.latencySum * 1.0 / g.calls))
-                        .successRate(g.calls == 0 ? 100.0 : round2(g.successCalls * 100.0 / g.calls))
-                        .build())
-                .toList();
-
-        List<AiUsageOverviewVO.SceneBreakdown> byScene = sceneMap.values().stream()
-                .sorted(Comparator.comparingLong((GroupAcc g) -> g.calls).reversed())
-                .map(g -> AiUsageOverviewVO.SceneBreakdown.builder()
-                        .bizScene(g.key)
-                        .sceneLabel(AiUsageContext.labelOf(g.key))
-                        .calls(g.calls)
-                        .totalTokens(g.totalTokens)
-                        .estimatedCost(g.cost.setScale(6, RoundingMode.HALF_UP))
-                        .avgLatencyMs(g.calls == 0 ? 0.0 : round1(g.latencySum * 1.0 / g.calls))
-                        .successRate(g.calls == 0 ? 100.0 : round2(g.successCalls * 100.0 / g.calls))
-                        .build())
                 .toList();
 
         return AiUsageOverviewVO.builder()
@@ -279,26 +269,41 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
         long safeCurrent = Math.max(1L, current);
         long safeSize = Math.min(100L, Math.max(1L, size));
         TimeWindow window = resolveWindow(days, startDate, endDate);
+        String normModel = normalizeFilter(modelName, false);
+        String normScene = normalizeFilter(bizScene, true);
+        String normCallType = normalizeFilter(callType, true);
+        String normStatus = normalizeFilter(status, true);
 
-        List<AiUsageLog> logs = usageLogMapper.selectList(buildFilterWrapper(
-                window, modelName, bizScene, callType, status, null));
-
-        Map<Long, UserUsageAcc> accMap = new LinkedHashMap<>();
-        for (AiUsageLog item : logs) {
-            Long uidKey = item.getUserId() == null ? 0L : item.getUserId();
-            UserUsageAcc acc = accMap.computeIfAbsent(uidKey, k -> new UserUsageAcc(item.getUserId()));
-            acc.add(item);
+        List<AiUsageLogMapper.UserUsageAggregateRow> userRows = usageLogMapper.aggregateByUser(
+                window.start(), window.end(), normModel, normScene, normCallType, normStatus);
+        if (userRows == null || userRows.isEmpty()) {
+            return PageVO.<AiUserUsageVO>builder()
+                    .current(safeCurrent)
+                    .size(safeSize)
+                    .total(0L)
+                    .pages(0L)
+                    .records(List.of())
+                    .build();
         }
 
-        List<Long> realUserIds = accMap.values().stream()
-                .map(acc -> acc.userId)
+        Map<Long, String> topModelByUser = pickTopDimensionByUser(usageLogMapper.aggregateUserModelWeights(
+                window.start(), window.end(), normModel, normScene, normCallType, normStatus));
+        Map<Long, String> topSceneByUser = pickTopDimensionByUser(usageLogMapper.aggregateUserSceneWeights(
+                window.start(), window.end(), normModel, normScene, normCallType, normStatus));
+
+        List<Long> realUserIds = userRows.stream()
+                .map(AiUsageLogMapper.UserUsageAggregateRow::getUserId)
                 .filter(id -> id != null && id > 0)
                 .toList();
         Map<Long, SysUser> userMap = loadUserMap(realUserIds);
 
         String trimmedKeyword = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(Locale.ROOT) : null;
-        List<AiUserUsageVO> allRows = accMap.values().stream()
-                .map(acc -> acc.toVO(acc.userId == null ? null : userMap.get(acc.userId)))
+        List<AiUserUsageVO> allRows = userRows.stream()
+                .map(row -> toUserUsageVO(
+                        row,
+                        row.getUserId() == null ? null : userMap.get(row.getUserId()),
+                        topModelByUser.get(row.getUserId() == null ? 0L : row.getUserId()),
+                        topSceneByUser.get(row.getUserId() == null ? 0L : row.getUserId())))
                 .filter(vo -> matchesUserKeyword(vo, trimmedKeyword))
                 .sorted(buildUserComparator(sortBy))
                 .toList();
@@ -316,6 +321,79 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
                 .pages(pages)
                 .records(pageRecords)
                 .build();
+    }
+
+    private Map<Long, String> pickTopDimensionByUser(List<AiUsageLogMapper.UserDimensionWeightRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, AiUsageLogMapper.UserDimensionWeightRow> best = new HashMap<>();
+        for (AiUsageLogMapper.UserDimensionWeightRow row : rows) {
+            if (row == null || !StringUtils.hasText(row.getGroupKey())) continue;
+            Long key = row.getUserId() == null ? 0L : row.getUserId();
+            AiUsageLogMapper.UserDimensionWeightRow prev = best.get(key);
+            if (prev == null || safeLong(row.getWeight()) > safeLong(prev.getWeight())) {
+                best.put(key, row);
+            }
+        }
+        Map<Long, String> result = new HashMap<>(best.size());
+        best.forEach((k, v) -> result.put(k, v.getGroupKey()));
+        return result;
+    }
+
+    private AiUserUsageVO toUserUsageVO(
+            AiUsageLogMapper.UserUsageAggregateRow row,
+            SysUser user,
+            String topModel,
+            String topScene
+    ) {
+        Long userId = row.getUserId();
+        long calls = safeLong(row.getCalls());
+        long successCalls = safeLong(row.getSuccessCalls());
+        long failedCalls = Math.max(0L, calls - successCalls);
+        long latencySum = safeLong(row.getLatencySum());
+        BigDecimal cost = row.getEstimatedCost() == null ? BigDecimal.ZERO : row.getEstimatedCost();
+
+        String username = user != null ? user.getUsername() : (userId == null ? "system" : "user#" + userId);
+        String nickname = user != null && StringUtils.hasText(user.getNickname())
+                ? user.getNickname()
+                : (user != null ? user.getUsername() : (userId == null ? "系统 / 匿名调用" : "已删除用户 #" + userId));
+
+        return AiUserUsageVO.builder()
+                .userId(userId)
+                .username(username)
+                .nickname(nickname)
+                .email(user == null ? null : user.getEmail())
+                .avatarUrl(user == null ? null : user.getAvatarUrl())
+                .roleCode(user == null ? null : user.getRoleCode())
+                .status(user == null ? null : user.getStatus())
+                .calls(calls)
+                .successCalls(successCalls)
+                .failedCalls(failedCalls)
+                .successRate(calls == 0 ? 100.0 : round2(successCalls * 100.0 / calls))
+                .inputTokens(safeLong(row.getInputTokens()))
+                .outputTokens(safeLong(row.getOutputTokens()))
+                .cachedTokens(safeLong(row.getCachedTokens()))
+                .totalTokens(safeLong(row.getTotalTokens()))
+                .estimatedCost(cost.setScale(6, RoundingMode.HALF_UP))
+                .avgLatencyMs(calls == 0 ? 0.0 : round1(latencySum * 1.0 / calls))
+                .topModel(topModel)
+                .topScene(topScene)
+                .topSceneLabel(topScene == null ? null : AiUsageContext.labelOf(topScene))
+                .lastCallAt(row.getLastCallAt())
+                .build();
+    }
+
+    private static String normalizeFilter(String raw, boolean upper) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return upper ? trimmed.toUpperCase(Locale.ROOT) : trimmed;
+    }
+
+    private static long safeLong(Long value) {
+        return value == null ? 0L : Math.max(0L, value);
     }
 
     private Map<Long, SysUser> loadUserMap(List<Long> userIds) {
@@ -363,98 +441,6 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
             default -> Comparator.comparingLong(AiUserUsageVO::getTotalTokens).reversed()
                     .thenComparing(Comparator.comparingLong(AiUserUsageVO::getCalls).reversed());
         };
-    }
-
-    private static class UserUsageAcc {
-        final Long userId;
-        long calls;
-        long successCalls;
-        long failedCalls;
-        long inputTokens;
-        long outputTokens;
-        long cachedTokens;
-        long totalTokens;
-        long latencySum;
-        BigDecimal cost = BigDecimal.ZERO;
-        LocalDateTime lastCallAt;
-        final Map<String, Long> modelTokens = new HashMap<>();
-        final Map<String, Long> sceneCalls = new HashMap<>();
-
-        UserUsageAcc(Long userId) {
-            this.userId = userId;
-        }
-
-        void add(AiUsageLog item) {
-            calls++;
-            if ("SUCCESS".equalsIgnoreCase(item.getStatus())) {
-                successCalls++;
-            } else {
-                failedCalls++;
-            }
-            int inTok = safeInt(item.getInputTokens());
-            int outTok = safeInt(item.getOutputTokens());
-            int cached = safeInt(item.getCachedTokens());
-            int totTok = safeInt(item.getTotalTokens());
-            if (totTok == 0 && (inTok > 0 || outTok > 0)) {
-                totTok = inTok + outTok;
-            }
-            inputTokens += inTok;
-            outputTokens += outTok;
-            cachedTokens += cached;
-            totalTokens += totTok;
-            latencySum += safeInt(item.getLatencyMs());
-            if (item.getEstimatedCost() != null) {
-                cost = cost.add(item.getEstimatedCost());
-            }
-            if (item.getCreatedAt() != null && (lastCallAt == null || item.getCreatedAt().isAfter(lastCallAt))) {
-                lastCallAt = item.getCreatedAt();
-            }
-            if (StringUtils.hasText(item.getModelName())) {
-                modelTokens.merge(item.getModelName(), (long) Math.max(1, totTok), Long::sum);
-            }
-            String scene = StringUtils.hasText(item.getBizScene()) ? item.getBizScene() : AiUsageContext.SCENE_OTHER;
-            sceneCalls.merge(scene, 1L, Long::sum);
-        }
-
-        AiUserUsageVO toVO(SysUser user) {
-            String topModel = modelTokens.entrySet().stream()
-                    .max(Map.Entry.comparingByValue())
-                    .map(Map.Entry::getKey)
-                    .orElse(null);
-            String topScene = sceneCalls.entrySet().stream()
-                    .max(Map.Entry.comparingByValue())
-                    .map(Map.Entry::getKey)
-                    .orElse(null);
-
-            String username = user != null ? user.getUsername() : (userId == null ? "system" : "user#" + userId);
-            String nickname = user != null && StringUtils.hasText(user.getNickname())
-                    ? user.getNickname()
-                    : (user != null ? user.getUsername() : (userId == null ? "系统 / 匿名调用" : "已删除用户 #" + userId));
-
-            return AiUserUsageVO.builder()
-                    .userId(userId)
-                    .username(username)
-                    .nickname(nickname)
-                    .email(user == null ? null : user.getEmail())
-                    .avatarUrl(user == null ? null : user.getAvatarUrl())
-                    .roleCode(user == null ? null : user.getRoleCode())
-                    .status(user == null ? null : user.getStatus())
-                    .calls(calls)
-                    .successCalls(successCalls)
-                    .failedCalls(failedCalls)
-                    .successRate(calls == 0 ? 100.0 : round2(successCalls * 100.0 / calls))
-                    .inputTokens(inputTokens)
-                    .outputTokens(outputTokens)
-                    .cachedTokens(cachedTokens)
-                    .totalTokens(totalTokens)
-                    .estimatedCost(cost.setScale(6, RoundingMode.HALF_UP))
-                    .avgLatencyMs(calls == 0 ? 0.0 : round1(latencySum * 1.0 / calls))
-                    .topModel(topModel)
-                    .topScene(topScene)
-                    .topSceneLabel(topScene == null ? null : AiUsageContext.labelOf(topScene))
-                    .lastCallAt(lastCallAt)
-                    .build();
-        }
     }
 
     private LambdaQueryWrapper<AiUsageLog> buildFilterWrapper(
@@ -590,15 +576,19 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
             this.label = label;
         }
 
-        void add(boolean ok, int inTok, int outTok, int totTok, int latency, BigDecimal c) {
-            calls++;
-            if (ok) successCalls++;
-            else failedCalls++;
-            inputTokens += inTok;
-            outputTokens += outTok;
-            totalTokens += totTok;
-            latencySum += latency;
-            cost = cost.add(c);
+        void mergeRow(AiUsageLogMapper.UsageAggregateRow row) {
+            long c = safeLong(row.getCalls());
+            long ok = safeLong(row.getSuccessCalls());
+            calls += c;
+            successCalls += ok;
+            failedCalls += Math.max(0L, c - ok);
+            inputTokens += safeLong(row.getInputTokens());
+            outputTokens += safeLong(row.getOutputTokens());
+            totalTokens += safeLong(row.getTotalTokens());
+            latencySum += safeLong(row.getLatencySum());
+            if (row.getEstimatedCost() != null) {
+                cost = cost.add(row.getEstimatedCost());
+            }
         }
 
         AiUsageOverviewVO.TrendBucket toVO() {
@@ -614,33 +604,6 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
                     .estimatedCost(cost.setScale(6, RoundingMode.HALF_UP))
                     .avgLatencyMs(calls == 0 ? 0.0 : round1(latencySum * 1.0 / calls))
                     .build();
-        }
-    }
-
-    private static final class GroupAcc {
-        final String key;
-        final String extra;
-        long calls;
-        long successCalls;
-        long inputTokens;
-        long outputTokens;
-        long totalTokens;
-        long latencySum;
-        BigDecimal cost = BigDecimal.ZERO;
-
-        GroupAcc(String key, String extra) {
-            this.key = key;
-            this.extra = extra;
-        }
-
-        void add(boolean ok, int inTok, int outTok, int totTok, int latency, BigDecimal c) {
-            calls++;
-            if (ok) successCalls++;
-            inputTokens += inTok;
-            outputTokens += outTok;
-            totalTokens += totTok;
-            latencySum += latency;
-            cost = cost.add(c);
         }
     }
 }

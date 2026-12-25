@@ -417,7 +417,8 @@ public class AssistantServiceImpl implements AssistantService {
     }
 
     /**
-     * 流式发送消息：短事务保存用户消息并释放行锁 -> 无锁执行多轮工具规划与 ReAct -> 短事务合并会话状态 -> 异步 SSE 推送回复。
+     * 流式发送消息：短事务保存用户消息并释放行锁 -> 立即返回 SseEmitter ->
+     * 在异步流式线程中实时推送会话事件与工具规划步骤 -> 短事务合并会话状态 -> SSE 流式推送回复。
      */
     @Override
     public SseEmitter streamMessage(Long userId, Long sessionId, AssistantMessageSendRequest request) {
@@ -440,23 +441,29 @@ public class AssistantServiceImpl implements AssistantService {
                     locked.getCurrentPracticeSessionId()
             );
         });
+
+        SseEmitter emitter = new SseEmitter(300000L);
+        try {
+            assistantStreamExecutor.execute(() -> streamAssistantReply(
+                    emitter,
+                    userId,
+                    sessionId,
+                    bootstrap,
+                    request,
+                    turnStartMs
+            ));
+        } catch (TaskRejectedException exception) {
+            // 线程池已满：立即告知前端，而不是让请求无限排队。
+            log.warn("助手流式线程池已满，拒绝新的流式请求 userId={} sessionId={}", userId, sessionId);
+            sendStreamError(emitter, "助手当前繁忙，请稍后再试");
+            completeQuietly(emitter);
+        }
+        return emitter;
+    }
+
+    private AssistantSession mergePreparedSessionState(Long userId, Long sessionId, StreamTurnBootstrap bootstrap) {
         AssistantSession session = bootstrap.session();
-        AssistantMessage userMessage = bootstrap.userMessage();
-        List<AiChatService.ChatMessage> history = bootstrap.history();
-
-        // 在事务外执行意图规划、RAG 与有界多轮 Function Calling，避免长耗时 HTTP 调用持有 MySQL FOR UPDATE 行锁。
-        List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps = new ArrayList<>();
-        AssistantAgentOrchestrator.AssistantPreparedResult preparedResult = assistantAgentOrchestrator.prepare(
-                userId,
-                session,
-                request.getContentText().trim(),
-                request.getModelName(),
-                history,
-                preparedSteps::add
-        );
-
-        // 准备完成后重新短锁合并会话状态：仅当期间未发生并发待确认状态变更时写回，避免旧请求覆盖新请求。
-        AssistantSession mergedSession = runInTransaction(() -> {
+        return runInTransaction(() -> {
             AssistantSession fresh = getOwnedSessionForUpdate(userId, sessionId);
             if (fresh != session) {
                 boolean pendingUnchanged = java.util.Objects.equals(fresh.getPendingActionType(), bootstrap.pendingType())
@@ -482,26 +489,6 @@ public class AssistantServiceImpl implements AssistantService {
             assistantSessionMapper.updateById(fresh);
             return fresh;
         });
-
-        SseEmitter emitter = new SseEmitter(300000L);
-        try {
-            assistantStreamExecutor.execute(() -> streamAssistantReply(
-                    emitter,
-                    userId,
-                    mergedSession,
-                    userMessage,
-                    request,
-                    preparedResult,
-                    preparedSteps,
-                    turnStartMs
-            ));
-        } catch (TaskRejectedException exception) {
-            // 线程池已满：立即告知前端，而不是让请求无限排队。
-            log.warn("助手流式线程池已满，拒绝新的流式请求 userId={} sessionId={}", userId, sessionId);
-            sendStreamError(emitter, "助手当前繁忙，请稍后再试");
-            completeQuietly(emitter);
-        }
-        return emitter;
     }
 
     private <T> T runInTransaction(java.util.function.Supplier<T> action) {
@@ -564,19 +551,20 @@ public class AssistantServiceImpl implements AssistantService {
     }
 
     /**
-     * 在线程池中执行流式助手回复。
+     * 在线程池中执行流式助手回复：立即推送首包会话事件与实时工具规划步骤，再流式输出模型回答。
      */
     private void streamAssistantReply(
             SseEmitter emitter,
             Long userId,
-            AssistantSession session,
-            AssistantMessage userMessage,
+            Long sessionId,
+            StreamTurnBootstrap bootstrap,
             AssistantMessageSendRequest request,
-            AssistantAgentOrchestrator.AssistantPreparedResult preparedResult,
-            List<AssistantAgentOrchestrator.ToolStepEvent> preparedSteps,
             long turnStartMs
     ) {
         UserContext.setCurrentUserId(userId);
+        AssistantSession session = bootstrap.session();
+        AssistantMessage userMessage = bootstrap.userMessage();
+        List<AiChatService.ChatMessage> history = bootstrap.history();
         StringBuilder assistantReplyBuilder = new StringBuilder();
         StringBuilder reasoningBuilder = new StringBuilder();
         boolean deepThinkingEnabled = !Boolean.FALSE.equals(request.getDeepThinking());
@@ -584,17 +572,29 @@ public class AssistantServiceImpl implements AssistantService {
         long[] thinkingStartMs = new long[] {0L};
         long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
-        AssistantAgentOrchestrator.AssistantPreparedResult effectivePrepared = preparedResult;
-        Map<String, AssistantAgentOrchestrator.ToolStepEvent> stepTracker = collapseToolStepsMap(preparedSteps);
+        AssistantAgentOrchestrator.AssistantPreparedResult effectivePrepared = null;
+        Map<String, AssistantAgentOrchestrator.ToolStepEvent> stepTracker = new LinkedHashMap<>();
         java.util.function.Consumer<AssistantAgentOrchestrator.ToolStepEvent> liveStepEmitter = step -> {
             upsertStep(stepTracker, step);
             sendStreamEvent(emitter, buildToolStepEventPayload(step));
         };
         try {
+            // 首包立即可见：前端马上拿到真实 userMessageId，随后工具步骤逐条实时推送。
             sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
-            for (AssistantAgentOrchestrator.ToolStepEvent step : stepTracker.values()) {
-                sendStreamEvent(emitter, buildToolStepEventPayload(step));
-            }
+
+            AssistantAgentOrchestrator.AssistantPreparedResult preparedResult = assistantAgentOrchestrator.prepare(
+                    userId,
+                    session,
+                    request.getContentText().trim(),
+                    request.getModelName(),
+                    history,
+                    liveStepEmitter
+            );
+            effectivePrepared = preparedResult;
+
+            // 工具规划完成后短锁合并会话上下文/待确认状态，再下发一次最新 session 事件确保前端动作卡片同步。
+            session = mergePreparedSessionState(userId, sessionId, bootstrap);
+            sendStreamEvent(emitter, buildSessionEventPayload(session, userMessage));
 
             boolean skipWebSearch = shouldSkipWebSearchForStationTools(preparedResult, request.getContentText());
             boolean tryNativeWebSearch = Boolean.TRUE.equals(request.getWebSearch())
@@ -752,7 +752,7 @@ public class AssistantServiceImpl implements AssistantService {
             emitter.complete();
         } catch (AiStreamAbortedException exception) {
             // 前端主动停止或连接断开：不再推送事件，只把已经生成的部分保存下来。
-            if (!replyPersisted) {
+            if (!replyPersisted && effectivePrepared != null) {
                 long totalDurationMs = Math.max(0L, System.currentTimeMillis() - turnStartMs);
                 String interruptedReasoningJson = enrichReasoningJson(
                         effectivePrepared.reasoningJson(),
@@ -771,13 +771,17 @@ public class AssistantServiceImpl implements AssistantService {
             log.error("助手流式回复失败 userId={} sessionId={}: {}",
                     userId, session.getId(), exception.getMessage(), exception);
             if (!replyPersisted) {
+                AssistantAgentOrchestrator.AssistantPreparedResult fallbackPrepared = effectivePrepared != null
+                        ? effectivePrepared
+                        : new AssistantAgentOrchestrator.AssistantPreparedResult(
+                                false, "", "", "", "{}", "{}", request.getModelName(), List.of(), List.of(), List.of());
                 sendStreamFailureReply(
                     emitter,
                     userId,
                     session,
                     userMessage,
                     request,
-                    effectivePrepared,
+                    fallbackPrepared,
                     resolveStreamErrorMessage(exception)
                 );
             } else {
