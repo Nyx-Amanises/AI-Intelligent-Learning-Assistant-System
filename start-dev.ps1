@@ -1,4 +1,4 @@
-# 一键启动本地开发环境脚本
+﻿# 一键启动本地开发环境脚本
 param([switch]$RebuildBackend)
 
 $ErrorActionPreference = 'Stop'
@@ -38,5 +38,5 @@ Write-Host "系统服务状态就绪！" -ForegroundColor Green
 Write-Host "前端访问地址: http://localhost:5173" -ForegroundColor Yellow
 Write-Host "后端接口地址: http://localhost:8083" -ForegroundColor Yellow
 Write-Host "后端健康检查: http://localhost:8083/api/health" -ForegroundColor Yellow
-Write-Host "测试登录账号: admin / 123456" -ForegroundColor Yellow
+Write-Host "管理员账号初始化: 如需管理员权限请在启动前设置环境变量 APP_BOOTSTRAP_ADMIN_PASSWORD（普通用户可直接注册使用）" -ForegroundColor Yellow
 Write-Host "==========================================" -ForegroundColor Green

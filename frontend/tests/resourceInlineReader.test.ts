@@ -49,6 +49,9 @@ const mountDrawer = (detail: ResourceVO | null) =>
           template: '<div class="el-dialog"><slot name="header" :title-id="\'t\'" /><slot /><slot name="footer" /></div>'
         },
         ElButton: { template: '<button type="button"><slot /></button>' },
+        ElDropdown: { template: '<div class="el-dropdown-stub"><slot /><slot name="dropdown" /></div>' },
+        ElDropdownMenu: { template: '<div class="el-dropdown-menu-stub"><slot /></div>' },
+        ElDropdownItem: { template: '<div class="el-dropdown-item-stub"><slot /></div>' },
         PdfBookReader: { template: '<div class="pdf-book-reader-stub" />' },
         ResourceCover: { template: '<span class="cover-stub" />' },
         EmptyState: { template: '<div class="empty-stub" />' }

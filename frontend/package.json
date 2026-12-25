@@ -20,7 +20,6 @@
     "@tiptap/extension-task-list": "^3.33.0",
     "@tiptap/starter-kit": "^3.33.0",
     "@tiptap/vue-3": "^3.33.0",
-    "@types/katex": "^0.16.8",
     "axios": "^1.7.7",
     "element-plus": "^2.8.4",
     "fflate": "^0.8.3",
@@ -33,6 +32,7 @@
     "vue-router": "^4.4.5"
   },
   "devDependencies": {
+    "@types/katex": "^0.16.8",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.7.5",
     "@vitejs/plugin-vue": "^5.1.4",
