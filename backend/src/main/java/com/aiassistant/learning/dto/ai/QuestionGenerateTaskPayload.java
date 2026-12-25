@@ -44,6 +44,12 @@ public class QuestionGenerateTaskPayload {
     /** 是否为原题提取模式。 */
     private Boolean extractMode;
 
+    /** 单独的参考答案资料 ID。 */
+    private Long answerMaterialId;
+
+    /** 是否跳过共享缓存强制重新提取。 */
+    private Boolean forceReextract;
+
     /**
      * 总题目数量。
      */
@@ -81,6 +87,8 @@ public class QuestionGenerateTaskPayload {
         request.setEndPage(endPage);
         request.setChapterTitles(chapterTitles);
         request.setExtractMode(extractMode);
+        request.setAnswerMaterialId(answerMaterialId);
+        request.setForceReextract(forceReextract);
         request.setQuestionCount(questionCount);
         request.setSingleCount(singleCount);
         request.setMultipleCount(multipleCount);

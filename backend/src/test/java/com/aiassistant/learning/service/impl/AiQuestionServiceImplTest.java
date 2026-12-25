@@ -864,6 +864,76 @@ class AiQuestionServiceImplTest {
         assertTrue(userPrompt.getValue().contains("参考答案"));
     }
 
+    @Test
+    void sharedTemplateCacheSkipsLlmAndClonesQuestionsInZeroTokens() {
+        var templateMapper = mock(com.aiassistant.learning.mapper.StudyResourceQuestionTemplateMapper.class);
+        AiQuestionServiceImpl cachedService = new AiQuestionServiceImpl(
+                materials, segments, questionSets, questionItems, records, config, chat, retrieval,
+                new ObjectMapper(), new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                Runnable::run, null, templateMapper);
+
+        configureGeneration(false);
+        StudyMaterial sharedMaterial = new StudyMaterial();
+        sharedMaterial.setId(42L);
+        sharedMaterial.setUserId(7L);
+        sharedMaterial.setTitle("高数 1000 题");
+        sharedMaterial.setSharedVectorResourceId(888L);
+        when(materials.getOne(any())).thenReturn(sharedMaterial);
+
+        var cachedTemplate = new com.aiassistant.learning.entity.StudyResourceQuestionTemplate();
+        cachedTemplate.setResourceId(888L);
+        cachedTemplate.setGenerationMode("LIVE");
+        cachedTemplate.setQuestionsJson("""
+                [{"questionType":"SINGLE","stemText":"缓存原题1","optionA":"A","optionB":"B","optionC":"C","optionD":"D","correctAnswer":"A","answerAnalysis":"原卷解析","knowledgePoint":"极限","score":5}]
+                """);
+        cachedTemplate.setSourceSegmentsJson("[{\"segmentId\":1,\"pageNo\":1,\"contentText\":\"原文\"}]");
+        when(templateMapper.findByResourceAndScope(org.mockito.ArgumentMatchers.eq(888L), anyString()))
+                .thenReturn(cachedTemplate);
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setExtractMode(true);
+        request.setQuestionCount(10);
+
+        QuestionSetDetailVO detail = cachedService.generateQuestionSet(7L, 42L, request);
+
+        assertEquals(1, detail.getQuestionCount());
+        assertEquals("缓存原题1", detail.getQuestions().get(0).getStemText());
+        assertEquals("RESOURCE_EXTRACT", detail.getSourceType());
+        verifyNoInteractions(chat);
+    }
+
+    @Test
+    void separateAnswerMaterialIsPairedIntoExtractPrompt() {
+        configureGeneration(false);
+        StudyMaterial exerciseMat = new StudyMaterial();
+        exerciseMat.setId(42L);
+        exerciseMat.setUserId(7L);
+        exerciseMat.setTitle("线代习题集");
+        StudyMaterial answerMat = new StudyMaterial();
+        answerMat.setId(99L);
+        answerMat.setUserId(7L);
+        answerMat.setTitle("线代习题集参考答案");
+        when(materials.getOne(any())).thenReturn(exerciseMat, answerMat);
+        when(segments.selectList(any())).thenReturn(
+                List.of(scopedSegmentWithPage(1L, 1, "第一章 习题", "1. 求矩阵 A 的秩。")),
+                List.of(scopedSegmentWithPage(10L, 1, "答案", "1. 矩阵 A 的秩为 2。")));
+        when(chat.chat(anyString(), anyString(), anyString(), anyDouble()))
+                .thenReturn(questionBatch(typedQuestion("SHORT_ANSWER", "求矩阵 A 的秩。")));
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setExtractMode(true);
+        request.setQuestionCount(5);
+        request.setAnswerMaterialId(99L);
+
+        QuestionSetDetailVO detail = service.generateQuestionSet(7L, 42L, request);
+
+        assertEquals(1, detail.getQuestionCount());
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(chat).chat(anyString(), userPrompt.capture(), anyString(), anyDouble());
+        assertTrue(userPrompt.getValue().contains("【参考答案与解析对照区】"));
+        assertTrue(userPrompt.getValue().contains("矩阵 A 的秩为 2"));
+    }
+
     private MaterialSegment scopedSegmentWithPage(Long id, int pageNo, String title, String content) {
         MaterialSegment seg = scopedSegment(id, title, content);
         seg.setPageNo(pageNo);

@@ -42,6 +42,13 @@ public class QuestionGenerateRequest {
     /** 是否为「原题提取模式」（用于将 PDF 习题集忠实提取为可在线作答的题集）。 */
     private Boolean extractMode;
 
+    /** 原题提取模式可选：单独的参考答案资料 ID（当试题与答案分处两个文件时自动配对）。 */
+    @Min(value = 1, message = "答案资料 ID 不合法")
+    private Long answerMaterialId;
+
+    /** 是否强制重新提取（跳过公共习题集共享缓存模板，供管理员或用户刷新模板）。 */
+    private Boolean forceReextract;
+
     /**
      * 总题目数量。
      */

@@ -2,6 +2,8 @@ package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.util.GenerationModes;
+import com.aiassistant.learning.common.util.MultipleChoiceAnswers;
+import com.aiassistant.learning.dto.question.QuestionItemUpdateRequest;
 import com.aiassistant.learning.entity.QuestionItem;
 import com.aiassistant.learning.entity.QuestionSet;
 import com.aiassistant.learning.entity.PracticeAnswer;
@@ -21,6 +23,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -235,6 +238,134 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
                 .sourceMode(QuestionSetSources.mode(sourceSegments))
                 .questions(questions)
                 .build();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public QuestionItemVO updateQuestionItem(
+            Long userId,
+            Long questionSetId,
+            Long questionItemId,
+            QuestionItemUpdateRequest request
+    ) {
+        QuestionSet questionSet = this.getOne(new LambdaQueryWrapper<QuestionSet>()
+                .eq(QuestionSet::getId, questionSetId)
+                .eq(QuestionSet::getUserId, userId)
+                .last("limit 1 for update"));
+        if (questionSet == null) {
+            throw new BusinessException(404, "题集不存在");
+        }
+        if ("GENERATING".equals(questionSet.getStatus())) {
+            throw new BusinessException("题集正在生成，请完成后再微调题目");
+        }
+        QuestionItem item = questionItemMapper.selectOne(new LambdaQueryWrapper<QuestionItem>()
+                .eq(QuestionItem::getId, questionItemId)
+                .eq(QuestionItem::getQuestionSetId, questionSetId)
+                .last("limit 1 for update"));
+        if (item == null) {
+            throw new BusinessException(404, "题目不存在");
+        }
+
+        String questionType = item.getQuestionType() == null ? "SHORT_ANSWER" : item.getQuestionType().trim().toUpperCase(Locale.ROOT);
+        String stemText = request.getStemText() == null ? "" : request.getStemText().trim();
+        if (!StringUtils.hasText(stemText)) {
+            throw new BusinessException("题干不能为空");
+        }
+        String optionA = trimToNull(request.getOptionA());
+        String optionB = trimToNull(request.getOptionB());
+        String optionC = trimToNull(request.getOptionC());
+        String optionD = trimToNull(request.getOptionD());
+        String rawAnswer = request.getCorrectAnswer() == null ? "" : request.getCorrectAnswer().trim();
+        String normalizedAnswer;
+
+        switch (questionType) {
+            case "SINGLE" -> {
+                normalizedAnswer = rawAnswer.toUpperCase(Locale.ROOT);
+                if (!normalizedAnswer.matches("[A-D]")) {
+                    throw new BusinessException("单选题参考答案必须是 A、B、C、D 之一");
+                }
+                String targetOption = switch (normalizedAnswer) {
+                    case "A" -> optionA;
+                    case "B" -> optionB;
+                    case "C" -> optionC;
+                    default -> optionD;
+                };
+                if (!StringUtils.hasText(targetOption)) {
+                    throw new BusinessException("参考答案对应的选项不能为空");
+                }
+            }
+            case "MULTIPLE", "MULTI" -> {
+                if (!StringUtils.hasText(optionA) || !StringUtils.hasText(optionB)
+                        || !StringUtils.hasText(optionC) || !StringUtils.hasText(optionD)) {
+                    throw new BusinessException("多选题必须保留 A 到 D 四个选项");
+                }
+                normalizedAnswer = MultipleChoiceAnswers.normalize(rawAnswer);
+                if (normalizedAnswer == null || !normalizedAnswer.contains(",")) {
+                    throw new BusinessException("多选题参考答案至少包含两个选项（如 A,C）");
+                }
+            }
+            case "JUDGE" -> {
+                optionA = "正确";
+                optionB = "错误";
+                optionC = null;
+                optionD = null;
+                normalizedAnswer = switch (rawAnswer.toLowerCase(Locale.ROOT)) {
+                    case "正确", "对", "true", "t", "1", "yes", "√" -> "正确";
+                    case "错误", "错", "false", "f", "0", "no", "×" -> "错误";
+                    default -> throw new BusinessException("判断题参考答案必须是「正确」或「错误」");
+                };
+            }
+            default -> {
+                optionA = null;
+                optionB = null;
+                optionC = null;
+                optionD = null;
+                if (!StringUtils.hasText(rawAnswer)) {
+                    throw new BusinessException("参考答案不能为空");
+                }
+                normalizedAnswer = rawAnswer.length() > 2000 ? rawAnswer.substring(0, 2000) : rawAnswer;
+            }
+        }
+
+        int oldScore = item.getScore() == null ? 0 : item.getScore();
+        int newScore = request.getScore() == null ? (oldScore > 0 ? oldScore : 5) : request.getScore();
+
+        item.setStemText(stemText);
+        item.setOptionA(optionA);
+        item.setOptionB(optionB);
+        item.setOptionC(optionC);
+        item.setOptionD(optionD);
+        item.setCorrectAnswer(normalizedAnswer);
+        item.setAnswerAnalysis(trimToNull(request.getAnswerAnalysis()));
+        item.setKnowledgePoint(trimToNull(request.getKnowledgePoint()));
+        item.setScore(newScore);
+        questionItemMapper.updateById(item);
+
+        if (newScore != oldScore) {
+            int nextTotal = Math.max(0, (questionSet.getTotalScore() == null ? 0 : questionSet.getTotalScore()) - oldScore + newScore);
+            questionSet.setTotalScore(nextTotal);
+            this.updateById(questionSet);
+        }
+
+        return QuestionItemVO.builder()
+                .id(item.getId())
+                .questionType(item.getQuestionType())
+                .stemText(item.getStemText())
+                .optionA(item.getOptionA())
+                .optionB(item.getOptionB())
+                .optionC(item.getOptionC())
+                .optionD(item.getOptionD())
+                .correctAnswer(item.getCorrectAnswer())
+                .answerAnalysis(item.getAnswerAnalysis())
+                .knowledgePoint(item.getKnowledgePoint())
+                .difficultyLevel(item.getDifficultyLevel())
+                .score(item.getScore())
+                .sortNo(item.getSortNo())
+                .build();
+    }
+
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 
     /**

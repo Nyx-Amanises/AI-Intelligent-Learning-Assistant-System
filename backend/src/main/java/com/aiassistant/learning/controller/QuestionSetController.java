@@ -7,7 +7,9 @@ import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.service.QuestionSetService;
 import com.aiassistant.learning.service.QuestionSetRegenerationService;
 import com.aiassistant.learning.dto.ai.QuestionRegenerateRequest;
+import com.aiassistant.learning.dto.question.QuestionItemUpdateRequest;
 import com.aiassistant.learning.vo.ai.AiTaskDetailVO;
+import com.aiassistant.learning.vo.question.QuestionItemVO;
 import com.aiassistant.learning.vo.question.QuestionRegenerationConfigVO;
 import jakarta.validation.Valid;
 import com.aiassistant.learning.vo.page.PageVO;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -100,6 +103,17 @@ public class QuestionSetController {
     @PostMapping("/{id}/regenerate")
     public ApiResponse<AiTaskDetailVO> regenerate(@PathVariable Long id, @Valid @RequestBody QuestionRegenerateRequest request) {
         return ApiResponse.success("已创建新的出题任务", regenerationService.regenerate(UserContext.getCurrentUserId(), id, request));
+    }
+
+    /** 人工微调单道题目（纠错题干、选项、参考答案或解析）。 */
+    @PutMapping("/{id}/questions/{questionId}")
+    public ApiResponse<QuestionItemVO> updateQuestion(
+            @PathVariable Long id,
+            @PathVariable Long questionId,
+            @Valid @RequestBody QuestionItemUpdateRequest request
+    ) {
+        Long userId = UserContext.getCurrentUserId();
+        return ApiResponse.success("题目已更新", questionSetService.updateQuestionItem(userId, id, questionId, request));
     }
 
     /**

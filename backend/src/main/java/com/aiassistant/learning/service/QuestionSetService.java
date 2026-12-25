@@ -1,7 +1,9 @@
 package com.aiassistant.learning.service;
 
+import com.aiassistant.learning.dto.question.QuestionItemUpdateRequest;
 import com.aiassistant.learning.entity.QuestionSet;
 import com.aiassistant.learning.vo.page.PageVO;
+import com.aiassistant.learning.vo.question.QuestionItemVO;
 import com.aiassistant.learning.vo.question.QuestionSetDetailVO;
 import com.aiassistant.learning.vo.question.QuestionSetPageVO;
 import com.baomidou.mybatisplus.extension.service.IService;
@@ -62,6 +64,11 @@ public interface QuestionSetService extends IService<QuestionSet> {
      * @return 题集详情
      */
     QuestionSetDetailVO getQuestionSetDetail(Long userId, Long questionSetId);
+
+    /**
+     * 人工微调单道题目（纠错题干、选项、参考答案、解析、知识点与分值），同步更新题集总分。
+     */
+    QuestionItemVO updateQuestionItem(Long userId, Long questionSetId, Long questionItemId, QuestionItemUpdateRequest request);
 
     /**
      * 删除题集以及相关题目、练习记录。

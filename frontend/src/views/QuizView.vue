@@ -279,6 +279,7 @@
       @retry="previewTarget && viewQuestionSet(previewTarget)"
       @regenerate="openRegeneration"
       @start-practice="startPractice"
+      @question-updated="handleQuestionUpdated"
     />
   </section>
 </template>
@@ -332,6 +333,7 @@ import {
   type AssistantQuestionContext,
   type QuestionSetDetail,
   type QuestionSetItem,
+  type QuestionSetQuestion,
   type QuizGenerateSubmission
 } from '@/components/quiz/quizHelpers'
 
@@ -601,7 +603,9 @@ const generateQuestionSet = async (submission: QuizGenerateSubmission) => {
       chapterTitles: submission.scope === 'CHAPTER' ? submission.chapterTitles : undefined,
       startPage: submission.scope === 'PAGE_RANGE' ? submission.startPage : undefined,
       endPage: submission.scope === 'PAGE_RANGE' ? submission.endPage : undefined,
-      extractMode: submission.extractMode ? true : undefined
+      extractMode: submission.extractMode ? true : undefined,
+      answerMaterialId: submission.extractMode ? submission.answerMaterialId : undefined,
+      forceReextract: submission.extractMode && submission.forceReextract ? true : undefined
     }
     const submitRes = submission.sourceQuestionSetId
       ? await regenerateQuestionSetApi(submission.sourceQuestionSetId, {
@@ -678,6 +682,19 @@ const viewQuestionSet = async (item: QuestionSetItem) => {
   } finally {
     if (questionSetDetailRequest.isLatest(requestId)) detailLoading.value = false
   }
+}
+
+const handleQuestionUpdated = (updated: QuestionSetQuestion) => {
+  if (!questionSetDetail.value?.questions) return
+  questionSetDetail.value = {
+    ...questionSetDetail.value,
+    questions: questionSetDetail.value.questions.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+    totalScore: questionSetDetail.value.questions.reduce(
+      (sum, item) => sum + Number((item.id === updated.id ? updated.score : item.score) || 0),
+      0
+    )
+  }
+  void loadQuestionSets(true)
 }
 
 const startPractice = async (questionSetId: number) => {

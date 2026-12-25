@@ -204,8 +204,31 @@
           />
         </el-form-item>
         <p class="quiz-scope-help">
-          将自动识别原卷中的单选、多选、判断、填空与简答题，最多提取 {{ form.extractQuestionCount }} 道（上限 {{ MAX_QUESTION_COUNT }} 道）。
+          将自动识别原卷中的单选、多选、判断、填空与简答题，最多提取 {{ form.extractQuestionCount }} 道（上限 {{ MAX_QUESTION_COUNT }} 道）。公共习题集首次提取后会自动共享模板，后续导入秒级完成。
         </p>
+        <el-form-item label="单独参考答案资料（选填）" style="margin-top: 12px">
+          <el-select
+            v-model="form.answerMaterialId"
+            clearable
+            filterable
+            style="width: 100%"
+            placeholder="若试题与答案分在两个文件，可在此选择对应的答案资料自动配对"
+            aria-label="单独参考答案资料"
+          >
+            <el-option
+              v-for="item in answerMaterialOptions"
+              :key="item.id"
+              :label="item.title"
+              :value="item.id"
+            />
+          </el-select>
+          <p class="quiz-scope-help">
+            不选时会自动检测习题集文末的“参考答案 / 答案解析”区域并逐题配对；无答案时由 AI 求解补全。
+          </p>
+        </el-form-item>
+        <el-checkbox v-model="form.forceReextract" style="margin-bottom: 10px">
+          跳过共享模板缓存，强制重新提取
+        </el-checkbox>
       </template>
       <template v-else>
         <div class="quiz-form-heading">
@@ -402,6 +425,9 @@ const isQuestionCountValid = computed(
   () => totalQuestionCount.value >= 1 && totalQuestionCount.value <= MAX_QUESTION_COUNT
 )
 const hasSelectedMaterial = computed(() => props.materials.some((item) => item.id === form.value.materialId))
+const answerMaterialOptions = computed(() =>
+  props.materials.filter((item) => item.id !== form.value.materialId)
+)
 const hasPageNumbers = computed(
   () => Boolean(scopeMetadata.value?.maxPageNo && scopeMetadata.value.maxPageNo > 0)
 )
@@ -612,6 +638,8 @@ const handleSubmit = () => {
     startPage: form.value.startPage,
     endPage: form.value.endPage,
     extractMode: form.value.extractMode,
+    answerMaterialId: form.value.extractMode ? form.value.answerMaterialId : undefined,
+    forceReextract: form.value.extractMode && form.value.forceReextract ? true : undefined,
     configurationReviewed: props.regenerationConfig?.parameterMode === 'SAVED' || regenerationReviewed.value
   })
 }

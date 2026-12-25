@@ -12,10 +12,12 @@ import com.aiassistant.learning.entity.MaterialSegment;
 import com.aiassistant.learning.entity.QuestionItem;
 import com.aiassistant.learning.entity.QuestionSet;
 import com.aiassistant.learning.entity.StudyMaterial;
+import com.aiassistant.learning.entity.StudyResourceQuestionTemplate;
 import com.aiassistant.learning.mapper.AiGenerationRecordMapper;
 import com.aiassistant.learning.mapper.MaterialSegmentMapper;
 import com.aiassistant.learning.mapper.QuestionItemMapper;
 import com.aiassistant.learning.mapper.QuestionSetMapper;
+import com.aiassistant.learning.mapper.StudyResourceQuestionTemplateMapper;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiQuestionService;
@@ -30,6 +32,8 @@ import com.aiassistant.learning.vo.rag.RetrievedSegmentVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -37,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -134,6 +139,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     private final Executor questionBatchExecutor;
     /** 题目配图提取与裁剪服务。 */
     private final QuestionImageService questionImageService;
+    /** 公共习题集原题提取共享缓存模板 Mapper。 */
+    private final StudyResourceQuestionTemplateMapper questionTemplateMapper;
 
     public AiQuestionServiceImpl(
             StudyMaterialService studyMaterialService,
@@ -149,7 +156,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     ) {
         this(studyMaterialService, materialSegmentMapper, questionSetMapper, questionItemMapper,
                 aiGenerationRecordMapper, aiConfigService, aiChatService, retrievalService,
-                objectMapper, transactionTemplate, Runnable::run, null);
+                objectMapper, transactionTemplate, Runnable::run, null, null);
     }
 
     @Autowired
@@ -165,7 +172,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate,
             @Autowired(required = false) @Qualifier("questionBatchExecutor") Executor questionBatchExecutor,
-            @Autowired(required = false) QuestionImageService questionImageService
+            @Autowired(required = false) QuestionImageService questionImageService,
+            @Autowired(required = false) StudyResourceQuestionTemplateMapper questionTemplateMapper
     ) {
         this.transactionTemplate = transactionTemplate;
         this.studyMaterialService = studyMaterialService;
@@ -179,6 +187,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         this.objectMapper = objectMapper;
         this.questionBatchExecutor = questionBatchExecutor != null ? questionBatchExecutor : Runnable::run;
         this.questionImageService = questionImageService;
+        this.questionTemplateMapper = questionTemplateMapper;
     }
 
     /**
@@ -317,6 +326,28 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         String defaultModel = resolvedConfig.defaultModel();
         String modelName = StringUtils.hasText(request.getModelName()) ? request.getModelName() : defaultModel;
         String promptText = extractMode ? buildExtractSystemPrompt() : buildQuestionSystemPrompt();
+
+        // 公共习题集共享模板缓存复用：命中后 0 Token 秒级克隆为当前用户题集。
+        Long linkedResourceId = extractMode ? resolveLinkedResourceId(userId, material) : null;
+        String templateScopeKey = extractMode
+                ? buildExtractTemplateScopeKey(request, chapterTitles, questionPlan.totalCount())
+                : null;
+        if (extractMode && linkedResourceId != null
+                && !Boolean.TRUE.equals(request.getForceReextract())
+                && request.getAnswerMaterialId() == null) {
+            CachedExtractHit cached = tryLoadCachedExtractTemplate(linkedResourceId, templateScopeKey);
+            if (cached != null) {
+                QuestionSet questionSetToSave = existingQuestionSet;
+                return transactionTemplate.execute(status -> persistQuestionSet(
+                        userId, material, request, questionSetId, questionSetToSave, cached.questions(),
+                        difficultyLevel, modelName, promptText, "[SHARED_TEMPLATE_CACHE] resourceId=" + linkedResourceId,
+                        cached.generationMode(), cached.sourceSegments(), 1));
+            }
+        }
+
+        List<MaterialSegment> answerKeySegments = extractMode
+                ? resolveAnswerKeySegments(userId, segments, scopedPool, request.getAnswerMaterialId())
+                : List.of();
         List<MaterialSegment> contextSegments = extractMode
                 ? resolveExtractContextSegments(scopedPool, questionPlan.totalCount())
                 : (knowledgePoints.isEmpty()
@@ -336,8 +367,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                                 mockMode
                         ));
         String inputText = extractMode
-                ? buildExtractUserPrompt(material, contextSegments, questionPlan.totalCount(),
-                        request.getStartPage(), request.getEndPage(), chapterTitles)
+                ? buildExtractUserPrompt(material, contextSegments, answerKeySegments, questionPlan.totalCount(),
+                        request.getStartPage(), request.getEndPage(), chapterTitles, Map.of())
                 : buildQuestionUserPrompt(
                         material, contextSegments, questionPlan, difficultyLevel, knowledgePoints,
                         request.getStartPage(), request.getEndPage(), chapterTitles);
@@ -346,7 +377,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         LocalDateTime start = LocalDateTime.now();
         GeneratedQuestionBatch generated = extractMode
                 ? callExtractAiOrMock(
-                        userId, material, contextSegments, questionPlan, difficultyLevel, modelName,
+                        userId, material, contextSegments, answerKeySegments, questionPlan, difficultyLevel, modelName,
                         request.getStartPage(), request.getEndPage(), chapterTitles)
                 : callAiOrMock(
                         userId,
@@ -366,11 +397,20 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         }
         int responseTimeMs = (int) Duration.between(start, LocalDateTime.now()).toMillis();
 
-        // 阶段三：短事务落库。
+        // 阶段三：短事务落库；公共习题集首次真实提取后自动回写共享模板供后续用户秒级复用。
         QuestionSet questionSetToSave = existingQuestionSet;
-        return transactionTemplate.execute(status -> persistQuestionSet(
+        QuestionSetDetailVO detail = transactionTemplate.execute(status -> persistQuestionSet(
                 userId, material, request, questionSetId, questionSetToSave, generatedQuestions,
                 difficultyLevel, modelName, promptText, inputText, generated.mode(), contextSegments, responseTimeMs));
+
+        if (extractMode && linkedResourceId != null
+                && GenerationModes.LIVE.equals(generated.mode())
+                && request.getAnswerMaterialId() == null) {
+            saveSharedExtractTemplateQuietly(
+                    linkedResourceId, templateScopeKey, request, chapterTitles, material,
+                    generatedQuestions, contextSegments, difficultyLevel, userId);
+        }
+        return detail;
     }
 
     /**
@@ -512,6 +552,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         snapshot.setEndPage(request.getEndPage());
         snapshot.setChapterTitles(QuestionKnowledgeScope.normalizeChapters(request.getChapterTitles()));
         snapshot.setExtractMode(Boolean.TRUE.equals(request.getExtractMode()) ? Boolean.TRUE : null);
+        snapshot.setAnswerMaterialId(request.getAnswerMaterialId());
         try {
             return objectMapper.writeValueAsString(snapshot);
         } catch (Exception exception) {
@@ -520,7 +561,229 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     }
 
     /**
-     * 原题提取模式：按原文顺序保留完整连续片段（并尽量附带末尾集中参考答案区），避免截断题干/选项。
+     * 解析当前资料关联的公共学习资源 ID（优先读共享向量绑定字段，再查 study_resource_user）。
+     */
+    private Long resolveLinkedResourceId(Long userId, StudyMaterial material) {
+        if (material == null) return null;
+        if (material.getSharedVectorResourceId() != null && material.getSharedVectorResourceId() > 0) {
+            return material.getSharedVectorResourceId();
+        }
+        if (questionTemplateMapper != null && userId != null && material.getId() != null) {
+            try {
+                return questionTemplateMapper.findLinkedResourceId(userId, material.getId());
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private String buildExtractTemplateScopeKey(
+            QuestionGenerateRequest request,
+            List<String> chapterTitles,
+            int targetCount
+    ) {
+        String raw = "extract|p=" + (request.getStartPage() == null ? "*" : request.getStartPage())
+                + "-" + (request.getEndPage() == null ? "*" : request.getEndPage())
+                + "|c=" + (chapterTitles == null ? "" : String.join(",", chapterTitles))
+                + "|n=" + targetCount;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 32);
+        } catch (Exception ex) {
+            return Integer.toHexString(raw.hashCode());
+        }
+    }
+
+    private CachedExtractHit tryLoadCachedExtractTemplate(Long resourceId, String scopeKey) {
+        if (questionTemplateMapper == null || resourceId == null || !StringUtils.hasText(scopeKey)) {
+            return null;
+        }
+        try {
+            StudyResourceQuestionTemplate template = questionTemplateMapper.findByResourceAndScope(resourceId, scopeKey);
+            if (template == null || !StringUtils.hasText(template.getQuestionsJson())) {
+                return null;
+            }
+            List<GeneratedQuestion> questions = objectMapper.readValue(
+                    template.getQuestionsJson(),
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, GeneratedQuestion.class));
+            if (questions == null || questions.isEmpty()) {
+                return null;
+            }
+            List<RetrievedSegmentVO> decodedSources = QuestionSetSources.decode(objectMapper, template.getSourceSegmentsJson());
+            List<MaterialSegment> segments = decodedSources.stream().map(src -> {
+                MaterialSegment seg = new MaterialSegment();
+                seg.setId(src.getSegmentId());
+                seg.setSegmentNo(src.getSegmentNo());
+                seg.setPageNo(src.getPageNo());
+                seg.setSectionTitle(src.getSectionTitle());
+                seg.setContentText(src.getContentText());
+                seg.setKeywords(src.getKeywords());
+                return seg;
+            }).toList();
+            String mode = GenerationModes.normalize(template.getGenerationMode());
+            return new CachedExtractHit(questions, segments, GenerationModes.UNKNOWN.equals(mode) ? GenerationModes.LIVE : mode);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void saveSharedExtractTemplateQuietly(
+            Long resourceId,
+            String scopeKey,
+            QuestionGenerateRequest request,
+            List<String> chapterTitles,
+            StudyMaterial material,
+            List<GeneratedQuestion> questions,
+            List<MaterialSegment> contextSegments,
+            int difficultyLevel,
+            Long userId
+    ) {
+        if (questionTemplateMapper == null || resourceId == null || !StringUtils.hasText(scopeKey)
+                || questions == null || questions.isEmpty()) {
+            return;
+        }
+        try {
+            String questionsJson = objectMapper.writeValueAsString(questions);
+            String sourcesJson = QuestionSetSources.encode(
+                    objectMapper, toRetrievedSegmentVOListFromMaterialSegments(contextSegments));
+            String scopeLabel = buildScopeLabel(request, chapterTitles);
+            int totalScore = questions.stream().mapToInt(GeneratedQuestion::score).sum();
+
+            StudyResourceQuestionTemplate existing = questionTemplateMapper.findByResourceAndScope(resourceId, scopeKey);
+            if (existing != null) {
+                existing.setTitle(resolveQuestionSetTitle(material, request));
+                existing.setScopeLabel(scopeLabel);
+                existing.setQuestionCount(questions.size());
+                existing.setTotalScore(totalScore);
+                existing.setDifficultyLevel(difficultyLevel);
+                existing.setGenerationMode(GenerationModes.LIVE);
+                existing.setQuestionsJson(questionsJson);
+                existing.setSourceSegmentsJson(sourcesJson);
+                existing.setUpdatedAt(LocalDateTime.now());
+                questionTemplateMapper.updateById(existing);
+            } else {
+                StudyResourceQuestionTemplate created = new StudyResourceQuestionTemplate();
+                created.setResourceId(resourceId);
+                created.setScopeKey(scopeKey);
+                created.setScopeLabel(scopeLabel);
+                created.setTitle(resolveQuestionSetTitle(material, request));
+                created.setQuestionCount(questions.size());
+                created.setTotalScore(totalScore);
+                created.setDifficultyLevel(difficultyLevel);
+                created.setGenerationMode(GenerationModes.LIVE);
+                created.setQuestionsJson(questionsJson);
+                created.setSourceSegmentsJson(sourcesJson);
+                created.setCreatedBy(userId);
+                questionTemplateMapper.insert(created);
+            }
+        } catch (Exception ignored) {
+            // 共享缓存写入失败不影响用户本次题集发布。
+        }
+    }
+
+    private String buildScopeLabel(QuestionGenerateRequest request, List<String> chapterTitles) {
+        if (chapterTitles != null && !chapterTitles.isEmpty()) {
+            return "章节：" + String.join("、", chapterTitles);
+        }
+        if (request.getStartPage() != null || request.getEndPage() != null) {
+            return "第 " + (request.getStartPage() == null ? 1 : request.getStartPage())
+                    + "-" + (request.getEndPage() == null ? "末" : request.getEndPage()) + " 页";
+        }
+        return "整份资料";
+    }
+
+    private record CachedExtractHit(
+            List<GeneratedQuestion> questions,
+            List<MaterialSegment> sourceSegments,
+            String generationMode
+    ) {
+    }
+
+    /**
+     * 汇总参考答案对照区：支持「单独答案资料」以及「主资料文末集中答案区」自动识别配对。
+     */
+    private List<MaterialSegment> resolveAnswerKeySegments(
+            Long userId,
+            List<MaterialSegment> allMaterialSegments,
+            List<MaterialSegment> scopedPool,
+            Long answerMaterialId
+    ) {
+        List<MaterialSegment> collected = new ArrayList<>();
+        int charBudget = 6000;
+        int usedChars = 0;
+
+        // 1. 若用户指定了单独的参考答案资料，校验归属并优先加载其分段
+        if (answerMaterialId != null) {
+            getOwnedMaterial(userId, answerMaterialId);
+            List<MaterialSegment> externalSegments = listMaterialSegments(answerMaterialId);
+            if (externalSegments.isEmpty()) {
+                throw new BusinessException("所选参考答案资料尚未解析或无文本内容");
+            }
+            for (MaterialSegment seg : sortQuestionContextSegments(externalSegments)) {
+                if (seg == null || !StringUtils.hasText(seg.getContentText())) continue;
+                int len = seg.getContentText().length();
+                if (!collected.isEmpty() && usedChars + len > charBudget) break;
+                collected.add(seg);
+                usedChars += len;
+            }
+            return List.copyOf(collected);
+        }
+
+        // 2. 自动检测主资料末尾（含跨页码范围的整本书末尾）是否存在集中答案区
+        List<MaterialSegment> orderedAll = sortQuestionContextSegments(allMaterialSegments);
+        Set<Long> scopedIds = new HashSet<>();
+        for (MaterialSegment s : scopedPool) {
+            if (s != null && s.getId() != null) scopedIds.add(s.getId());
+        }
+        List<MaterialSegment> tailCandidates = new ArrayList<>();
+        int scanFloor = Math.max(0, orderedAll.size() - 25);
+        for (int i = orderedAll.size() - 1; i >= scanFloor && tailCandidates.size() < 4; i--) {
+            MaterialSegment seg = orderedAll.get(i);
+            if (seg == null || !StringUtils.hasText(seg.getContentText())) continue;
+            if (looksLikeAnswerKeySegment(seg)) {
+                tailCandidates.add(seg);
+            }
+        }
+        if (!tailCandidates.isEmpty()) {
+            for (MaterialSegment seg : sortQuestionContextSegments(tailCandidates)) {
+                if (seg.getId() != null && scopedIds.contains(seg.getId()) && scopedPool.size() <= 8) {
+                    continue;
+                }
+                int len = seg.getContentText().length();
+                if (!collected.isEmpty() && usedChars + len > 4500) break;
+                collected.add(seg);
+                usedChars += len;
+            }
+        }
+        return List.copyOf(collected);
+    }
+
+    private boolean looksLikeAnswerKeySegment(MaterialSegment seg) {
+        String title = seg.getSectionTitle() == null ? "" : seg.getSectionTitle().toLowerCase(Locale.ROOT);
+        String text = seg.getContentText() == null ? "" : seg.getContentText();
+        if (title.contains("参考答案") || title.contains("答案与解析") || title.contains("习题解答")
+                || title.contains("answer key") || title.contains("solutions")
+                || title.endsWith("答案") || title.contains("答案解析")) {
+            return true;
+        }
+        if (text.contains("参考答案") || text.contains("【答案】") || text.contains("答案与解析")
+                || text.contains("Answer Key")) {
+            return true;
+        }
+        // 密集题号答案特征：如 "1. A  2. C  3. B  4. D"
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?:^|\\s)\\d{1,3}[.、．]\\s*[A-D√×对错]{1,4}(?=\\s|$)").matcher(text);
+        int hits = 0;
+        while (matcher.find()) {
+            hits++;
+            if (hits >= 4) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 原题提取模式：按原文顺序保留完整连续片段，避免截断题干/选项。
      */
     private List<MaterialSegment> resolveExtractContextSegments(List<MaterialSegment> scopedPool, int targetCount) {
         if (scopedPool == null || scopedPool.isEmpty()) {
@@ -530,7 +793,6 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         int charBudget = targetCount >= MAP_REDUCE_MIN_QUESTIONS ? 24000 : 14000;
         List<MaterialSegment> ordered = sortQuestionContextSegments(scopedPool);
         List<MaterialSegment> selected = new ArrayList<>();
-        Set<Long> selectedIds = new HashSet<>();
         int totalChars = 0;
         for (MaterialSegment segment : ordered) {
             if (segment == null || !StringUtils.hasText(segment.getContentText())) {
@@ -541,29 +803,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                 break;
             }
             selected.add(segment);
-            if (segment.getId() != null) {
-                selectedIds.add(segment.getId());
-            }
             totalChars += len;
-        }
-        // 若范围末尾存在“参考答案/答案解析”段且尚未包含，最多附带 2 段供答案对齐。
-        int answerTailAdded = 0;
-        for (int i = ordered.size() - 1; i >= 0 && answerTailAdded < 2; i--) {
-            MaterialSegment seg = ordered.get(i);
-            if (seg == null || (seg.getId() != null && selectedIds.contains(seg.getId()))) {
-                continue;
-            }
-            String title = seg.getSectionTitle() == null ? "" : seg.getSectionTitle();
-            String text = seg.getContentText() == null ? "" : seg.getContentText();
-            if (title.contains("参考答案") || title.contains("答案")
-                    || text.contains("参考答案") || text.contains("【答案】")) {
-                if (totalChars + text.length() <= charBudget + 4000) {
-                    selected.add(seg);
-                    if (seg.getId() != null) selectedIds.add(seg.getId());
-                    totalChars += text.length();
-                    answerTailAdded++;
-                }
-            }
         }
         return selected.isEmpty() ? List.of(ordered.get(0)) : sortQuestionContextSegments(selected);
     }
@@ -575,6 +815,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             Long userId,
             StudyMaterial material,
             List<MaterialSegment> segments,
+            List<MaterialSegment> answerKeySegments,
             QuestionPlan questionPlan,
             int difficultyLevel,
             String modelName,
@@ -615,7 +856,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                     try {
                         return AiUsageContext.callWithScene(inheritedScene, () -> {
                             String userPrompt = buildExtractUserPrompt(
-                                    material, subSegments, subQuota, startPage, endPage, chapterTitles, pageImages);
+                                    material, subSegments, answerKeySegments, subQuota,
+                                    startPage, endPage, chapterTitles, pageImages);
                             String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
                             return parseExtractedQuestions(content, subQuota, false);
                         });
@@ -650,7 +892,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             }
         } else {
             String userPrompt = buildExtractUserPrompt(
-                    material, segments, targetCount, startPage, endPage, chapterTitles, pageImages);
+                    material, segments, answerKeySegments, targetCount, startPage, endPage, chapterTitles, pageImages);
             String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
             rawExtracted = parseExtractedQuestions(content, targetCount, true);
         }
@@ -787,17 +1029,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     private String buildExtractUserPrompt(
             StudyMaterial material,
             List<MaterialSegment> segments,
-            int maxCount,
-            Integer startPage,
-            Integer endPage,
-            List<String> chapterTitles
-    ) {
-        return buildExtractUserPrompt(material, segments, maxCount, startPage, endPage, chapterTitles, Map.of());
-    }
-
-    private String buildExtractUserPrompt(
-            StudyMaterial material,
-            List<MaterialSegment> segments,
+            List<MaterialSegment> answerKeySegments,
             int maxCount,
             Integer startPage,
             Integer endPage,
@@ -843,6 +1075,17 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                     }
                     builder.append(System.lineSeparator());
                 }
+            }
+        }
+        if (answerKeySegments != null && !answerKeySegments.isEmpty()) {
+            builder.append(System.lineSeparator())
+                    .append("【参考答案与解析对照区】（请严格按题号将上述题目与以下参考答案逐题配对，优先采用对照区答案与解析）：")
+                    .append(System.lineSeparator());
+            for (MaterialSegment answerSeg : answerKeySegments) {
+                if (answerSeg.getPageNo() != null) {
+                    builder.append("[答案第 ").append(answerSeg.getPageNo()).append(" 页] ");
+                }
+                builder.append(answerSeg.getContentText()).append(System.lineSeparator());
             }
         }
         return builder.toString();

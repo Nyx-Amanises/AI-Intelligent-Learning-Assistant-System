@@ -26,33 +26,91 @@
       <div class="quiz-preview-questions">
         <article v-for="(question, index) in detail.questions" :key="question.id" class="quiz-preview-question">
           <div class="quiz-preview-question__meta">
-            <span>{{ formatQuestionType(question.questionType, '练习题') }}</span
-            ><span>{{ question.score }} 分</span>
-          </div>
-          <div class="quiz-preview-question__stem">
-            <QuestionRichText :prefix="`${question.sortNo || index + 1}. `" :text="question.stemText" />
-          </div>
-          <p v-if="isMultiQuestion(question)" class="quiz-preview-question__note">多选题，全部选对才得分。</p>
-          <div v-if="question.optionA" class="option-list">
-            <div>A. {{ question.optionA }}</div>
-            <div v-if="question.optionB">B. {{ question.optionB }}</div>
-            <div v-if="question.optionC">C. {{ question.optionC }}</div>
-            <div v-if="question.optionD">D. {{ question.optionD }}</div>
-          </div>
-          <details class="quiz-answer">
-            <summary>答案和解析</summary>
-            <div class="analysis-box">
-              <p>
-                <strong>参考答案</strong
-                >{{ question.correctAnswer ? formatAnswer(question, question.correctAnswer) : '没有记录参考答案' }}
-              </p>
-              <div class="analysis-box__rich">
-                <strong>解析</strong>
-                <QuestionRichText :text="question.answerAnalysis || '没有解析'" />
-              </div>
-              <p v-if="question.knowledgePoint"><strong>知识点</strong>{{ question.knowledgePoint }}</p>
+            <span>{{ formatQuestionType(question.questionType, '练习题') }}</span>
+            <div class="quiz-preview-question__meta-right">
+              <span>{{ question.score }} 分</span>
+              <el-button
+                v-if="editingQuestionId !== question.id"
+                link
+                type="primary"
+                size="small"
+                @click="startEditQuestion(question)"
+                >编辑微调</el-button
+              >
             </div>
-          </details>
+          </div>
+          <div v-if="editingQuestionId === question.id" class="quiz-edit-panel">
+            <el-form label-position="top" size="small">
+              <el-form-item label="题干（支持 Markdown 图片与 LaTeX 公式）">
+                <el-input v-model="editForm.stemText" type="textarea" :rows="3" maxlength="5000" />
+              </el-form-item>
+              <template v-if="isChoiceEditable(question.questionType)">
+                <div class="quiz-edit-options">
+                  <el-form-item label="选项 A"><el-input v-model="editForm.optionA" maxlength="1000" /></el-form-item>
+                  <el-form-item label="选项 B"><el-input v-model="editForm.optionB" maxlength="1000" /></el-form-item>
+                  <el-form-item label="选项 C"><el-input v-model="editForm.optionC" maxlength="1000" /></el-form-item>
+                  <el-form-item label="选项 D"><el-input v-model="editForm.optionD" maxlength="1000" /></el-form-item>
+                </div>
+              </template>
+              <div class="quiz-edit-row">
+                <el-form-item label="参考答案" style="flex: 2">
+                  <el-input
+                    v-model="editForm.correctAnswer"
+                    :placeholder="
+                      question.questionType === 'SINGLE'
+                        ? 'A / B / C / D'
+                        : question.questionType === 'MULTIPLE'
+                          ? '如 A,C'
+                          : question.questionType === 'JUDGE'
+                            ? '正确 或 错误'
+                            : '填写参考答案'
+                    "
+                  />
+                </el-form-item>
+                <el-form-item label="知识点" style="flex: 2">
+                  <el-input v-model="editForm.knowledgePoint" maxlength="120" />
+                </el-form-item>
+                <el-form-item label="分值" style="width: 110px">
+                  <el-input-number v-model="editForm.score" :min="1" :max="100" style="width: 100%" />
+                </el-form-item>
+              </div>
+              <el-form-item label="答案解析">
+                <el-input v-model="editForm.answerAnalysis" type="textarea" :rows="3" maxlength="4000" />
+              </el-form-item>
+              <div class="quiz-edit-actions">
+                <el-button size="small" :disabled="savingQuestion" @click="cancelEditQuestion">取消</el-button>
+                <el-button size="small" type="primary" :loading="savingQuestion" @click="saveEditQuestion(question)"
+                  >保存修改</el-button
+                >
+              </div>
+            </el-form>
+          </div>
+          <template v-else>
+            <div class="quiz-preview-question__stem">
+              <QuestionRichText :prefix="`${question.sortNo || index + 1}. `" :text="question.stemText" />
+            </div>
+            <p v-if="isMultiQuestion(question)" class="quiz-preview-question__note">多选题，全部选对才得分。</p>
+            <div v-if="question.optionA" class="option-list">
+              <div>A. {{ question.optionA }}</div>
+              <div v-if="question.optionB">B. {{ question.optionB }}</div>
+              <div v-if="question.optionC">C. {{ question.optionC }}</div>
+              <div v-if="question.optionD">D. {{ question.optionD }}</div>
+            </div>
+            <details class="quiz-answer">
+              <summary>答案和解析</summary>
+              <div class="analysis-box">
+                <p>
+                  <strong>参考答案</strong
+                  >{{ question.correctAnswer ? formatAnswer(question, question.correctAnswer) : '没有记录参考答案' }}
+                </p>
+                <div class="analysis-box__rich">
+                  <strong>解析</strong>
+                  <QuestionRichText :text="question.answerAnalysis || '没有解析'" />
+                </div>
+                <p v-if="question.knowledgePoint"><strong>知识点</strong>{{ question.knowledgePoint }}</p>
+              </div>
+            </details>
+          </template>
         </article>
       </div>
       <details
@@ -92,14 +150,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { updateQuestionItemApi } from '@/api/modules/question'
 import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import SourceSegmentList from '@/components/SourceSegmentList.vue'
 import QuestionRichText from './QuestionRichText.vue'
 import { formatAnswer, isMultiQuestion } from '@/components/practice/practiceHelpers'
+import { getErrorMessage } from '@/utils/errorMessage'
 import { formatQuestionSetStatus, formatQuestionType } from '@/utils/labels'
-import { canPracticeQuestionSet, canPreviewQuestionSet, type QuestionSetDetail } from './quizHelpers'
+import {
+  canPracticeQuestionSet,
+  canPreviewQuestionSet,
+  type QuestionSetDetail,
+  type QuestionSetQuestion
+} from './quizHelpers'
 
 const props = defineProps<{
   modelValue: boolean
@@ -115,12 +181,90 @@ const emit = defineEmits<{
   retry: []
   regenerate: [detail: QuestionSetDetail]
   'start-practice': [questionSetId: number]
+  'question-updated': [question: QuestionSetQuestion]
 }>()
 
 const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit('update:modelValue', value)
 })
+
+const editingQuestionId = ref<number | null>(null)
+const savingQuestion = ref(false)
+const editForm = reactive({
+  stemText: '',
+  optionA: '',
+  optionB: '',
+  optionC: '',
+  optionD: '',
+  correctAnswer: '',
+  answerAnalysis: '',
+  knowledgePoint: '',
+  score: 5
+})
+
+const isChoiceEditable = (type?: string) => {
+  const upper = (type || '').toUpperCase()
+  return upper === 'SINGLE' || upper === 'MULTIPLE' || upper === 'MULTI'
+}
+
+const startEditQuestion = (q: QuestionSetQuestion) => {
+  editingQuestionId.value = q.id
+  editForm.stemText = q.stemText || ''
+  editForm.optionA = q.optionA || ''
+  editForm.optionB = q.optionB || ''
+  editForm.optionC = q.optionC || ''
+  editForm.optionD = q.optionD || ''
+  editForm.correctAnswer = q.correctAnswer || ''
+  editForm.answerAnalysis = q.answerAnalysis || ''
+  editForm.knowledgePoint = q.knowledgePoint || ''
+  editForm.score = q.score || 5
+}
+
+const cancelEditQuestion = () => {
+  editingQuestionId.value = null
+}
+
+const saveEditQuestion = async (q: QuestionSetQuestion) => {
+  if (!props.detail?.id || savingQuestion.value) return
+  if (!editForm.stemText.trim()) {
+    ElMessage.warning('题干不能为空')
+    return
+  }
+  if (!editForm.correctAnswer.trim()) {
+    ElMessage.warning('参考答案不能为空')
+    return
+  }
+  savingQuestion.value = true
+  try {
+    const res = await updateQuestionItemApi(props.detail.id, q.id, {
+      stemText: editForm.stemText.trim(),
+      optionA: editForm.optionA.trim() || undefined,
+      optionB: editForm.optionB.trim() || undefined,
+      optionC: editForm.optionC.trim() || undefined,
+      optionD: editForm.optionD.trim() || undefined,
+      correctAnswer: editForm.correctAnswer.trim(),
+      answerAnalysis: editForm.answerAnalysis.trim() || undefined,
+      knowledgePoint: editForm.knowledgePoint.trim() || undefined,
+      score: editForm.score
+    })
+    const updated = res.data.data as QuestionSetQuestion
+    emit('question-updated', updated)
+    editingQuestionId.value = null
+    ElMessage.success('题目已更新')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '保存修改失败，请检查格式后重试'))
+  } finally {
+    savingQuestion.value = false
+  }
+}
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (!open) editingQuestionId.value = null
+  }
+)
 </script>
 
 <style scoped>
@@ -164,8 +308,36 @@ const visible = computed({
 .quiz-preview-question__meta {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   color: var(--muted);
   font-size: 12px;
+}
+.quiz-preview-question__meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.quiz-edit-panel {
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.quiz-edit-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.quiz-edit-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.quiz-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .quiz-preview-question__meta > span:first-child {
   color: var(--brand);

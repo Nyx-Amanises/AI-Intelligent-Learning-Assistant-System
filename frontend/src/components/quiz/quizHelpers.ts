@@ -53,6 +53,8 @@ export interface QuizGenerateFormState {
   endPage: number | undefined
   extractMode: boolean
   extractQuestionCount: number
+  answerMaterialId: number | undefined
+  forceReextract: boolean
   questionSetTitle: string
   modelName: string
   singleCount: number
@@ -80,6 +82,8 @@ export interface QuizGenerateSubmission {
   startPage?: number
   endPage?: number
   extractMode: boolean
+  answerMaterialId?: number
+  forceReextract?: boolean
   configurationReviewed: boolean
 }
 
@@ -103,6 +107,8 @@ export const createDefaultQuizForm = (): QuizGenerateFormState => ({
   endPage: undefined,
   extractMode: false,
   extractQuestionCount: 20,
+  answerMaterialId: undefined,
+  forceReextract: false,
   questionSetTitle: '',
   modelName: '',
   singleCount: 2,
