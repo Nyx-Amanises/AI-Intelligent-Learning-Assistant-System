@@ -49,12 +49,20 @@ import org.springframework.util.StringUtils;
 @Service
 public class AiQuestionServiceImpl implements AiQuestionService {
 
+    /** 单次出题数量上限。 */
+    private static final int MAX_QUESTION_COUNT = 50;
+    /** 单次大模型调用最大出题数，超过后自动分批生成避免输出截断。 */
+    private static final int MAX_QUESTIONS_PER_BATCH = 20;
     /** 语义检索最多召回的片段数。 */
     private static final int QUESTION_RETRIEVAL_LIMIT = 14;
     /** 语义检索失败时，兜底最多选取的片段数。 */
     private static final int QUESTION_FALLBACK_SEGMENT_LIMIT = 14;
+    /** 大题量（>20 道）出题时最多召回/选取的片段数。 */
+    private static final int QUESTION_LARGE_SEGMENT_LIMIT = 24;
     /** 发送给大模型的上下文最大字符数，避免提示词过长。 */
     private static final int QUESTION_MAX_CONTEXT_CHARS = 12000;
+    /** 大题量（>20 道）出题时的上下文最大字符数。 */
+    private static final int QUESTION_LARGE_MAX_CONTEXT_CHARS = 20000;
     /** 能代表“高价值出题内容”的关键词。 */
     private static final List<String> QUESTION_PRIORITY_TERMS = List.of(
             "核心", "重点", "考点", "关键", "总结", "概念", "原理", "定义", "流程", "步骤", "区别", "对比",
@@ -417,12 +425,64 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             return new GeneratedQuestionBatch(questions, GenerationModes.MOCK);
         }
 
-        String userPrompt = buildQuestionUserPrompt(material, segments, questionPlan, difficultyLevel, knowledgePoints);
-        String content = aiChatService.chat(buildQuestionSystemPrompt(), userPrompt, modelName, 0.4);
-        return new GeneratedQuestionBatch(parseGeneratedQuestions(content, questionPlan), GenerationModes.LIVE);
+        List<QuestionPlan> batches = splitQuestionPlanIntoBatches(questionPlan, MAX_QUESTIONS_PER_BATCH);
+        List<GeneratedQuestion> merged = new ArrayList<>(questionPlan.totalCount());
+        List<String> existingStems = new ArrayList<>();
+        for (QuestionPlan batchPlan : batches) {
+            String userPrompt = buildQuestionUserPrompt(
+                    material, segments, batchPlan, difficultyLevel, knowledgePoints, existingStems);
+            String content = aiChatService.chat(buildQuestionSystemPrompt(), userPrompt, modelName, 0.4);
+            List<GeneratedQuestion> batchQuestions = parseGeneratedQuestions(content, batchPlan);
+            merged.addAll(batchQuestions);
+            for (GeneratedQuestion item : batchQuestions) {
+                if (StringUtils.hasText(item.stemText())) {
+                    existingStems.add(item.stemText().trim());
+                }
+            }
+        }
+        return new GeneratedQuestionBatch(merged, GenerationModes.LIVE);
     }
 
     private record GeneratedQuestionBatch(List<GeneratedQuestion> questions, String mode) {
+    }
+
+    /** 将超过单批上限的出题计划均衡拆分，确保各批题型合计严格等于原计划。 */
+    private List<QuestionPlan> splitQuestionPlanIntoBatches(QuestionPlan plan, int maxPerBatch) {
+        int total = plan.totalCount();
+        if (total <= maxPerBatch) {
+            return List.of(plan);
+        }
+        int batchCount = (total + maxPerBatch - 1) / maxPerBatch;
+        int[] remaining = {plan.singleCount(), plan.multipleCount(), plan.judgeCount(), plan.shortAnswerCount()};
+        int[][] batches = new int[batchCount][4];
+        int[] targets = new int[batchCount];
+        int base = total / batchCount;
+        int extra = total % batchCount;
+        for (int i = 0; i < batchCount; i++) {
+            targets[i] = base + (i < extra ? 1 : 0);
+        }
+        int cursor = 0;
+        for (int typeIdx = 0; typeIdx < 4; typeIdx++) {
+            while (remaining[typeIdx] > 0) {
+                if (sumRow(batches[cursor]) < targets[cursor]) {
+                    batches[cursor][typeIdx]++;
+                    remaining[typeIdx]--;
+                }
+                cursor = (cursor + 1) % batchCount;
+            }
+        }
+        List<QuestionPlan> plans = new ArrayList<>(batchCount);
+        for (int i = 0; i < batchCount; i++) {
+            int bTotal = sumRow(batches[i]);
+            if (bTotal > 0) {
+                plans.add(new QuestionPlan(batches[i][0], batches[i][1], batches[i][2], batches[i][3], bTotal));
+            }
+        }
+        return plans;
+    }
+
+    private int sumRow(int[] row) {
+        return row[0] + row[1] + row[2] + row[3];
     }
 
     /**
@@ -440,7 +500,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                     userId,
                     material.getId(),
                     buildQuestionRetrievalQuery(material, questionPlan, difficultyLevel),
-                    QUESTION_RETRIEVAL_LIMIT
+                    resolveQuestionRetrievalLimit(questionPlan.totalCount())
             );
             if (retrievedSegments == null || retrievedSegments.isEmpty()) {
                 return buildFallbackQuestionContextSegments(allSegments, questionPlan.totalCount());
@@ -449,6 +509,13 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         } catch (Exception exception) {
             return buildFallbackQuestionContextSegments(allSegments, questionPlan.totalCount());
         }
+    }
+
+    private int resolveQuestionRetrievalLimit(int questionCount) {
+        if (questionCount <= 20) {
+            return QUESTION_RETRIEVAL_LIMIT;
+        }
+        return Math.min(QUESTION_LARGE_SEGMENT_LIMIT, QUESTION_RETRIEVAL_LIMIT + (questionCount - 20 + 2) / 3);
     }
 
     /**
@@ -516,6 +583,17 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             int difficultyLevel,
             List<String> knowledgePoints
     ) {
+        return buildQuestionUserPrompt(material, segments, questionPlan, difficultyLevel, knowledgePoints, List.of());
+    }
+
+    private String buildQuestionUserPrompt(
+            StudyMaterial material,
+            List<MaterialSegment> segments,
+            QuestionPlan questionPlan,
+            int difficultyLevel,
+            List<String> knowledgePoints,
+            List<String> existingStems
+    ) {
         StringBuilder builder = new StringBuilder();
         builder.append("请基于以下检索出的资料摘录生成 ").append(questionPlan.totalCount()).append(" 道题。").append(System.lineSeparator());
         builder.append("题型要求: 单选题 ").append(questionPlan.singleCount()).append(" 道，多选题 ")
@@ -533,6 +611,16 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                     .append(System.lineSeparator());
         } else {
             builder.append("题目尽量覆盖不同知识点，严格保留用户指定的题型组合。").append(System.lineSeparator());
+        }
+        if (existingStems != null && !existingStems.isEmpty()) {
+            builder.append("以下题干已在前面批次生成，请尽量考查不同考点或不同角度，避免重复：").append(System.lineSeparator());
+            int limit = Math.min(existingStems.size(), 40);
+            for (int i = 0; i < limit; i++) {
+                String stem = existingStems.get(i);
+                builder.append("- ")
+                        .append(stem.length() > 40 ? stem.substring(0, 40) + "…" : stem)
+                        .append(System.lineSeparator());
+            }
         }
         builder.append("优先围绕核心概念、关键流程、重要定义、区别联系、最佳实践、易错点出题，不要围绕目录、附录、参考链接出题。")
                 .append(System.lineSeparator());
@@ -582,15 +670,15 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         if (total <= 0) {
             throw new BusinessException("请至少选择一种题型并设置数量");
         }
-        if (total > 20) {
-            throw new BusinessException("题目总数最多为20道");
+        if (total > MAX_QUESTION_COUNT) {
+            throw new BusinessException("题目总数最多为" + MAX_QUESTION_COUNT + "道");
         }
         return new QuestionPlan(resolvedSingle, resolvedMultiple, resolvedJudge, resolvedShort, total);
     }
 
     private int validateTypeCount(Integer count) {
-        if (count != null && (count < 0 || count > 20)) {
-            throw new BusinessException("各题型数量必须在0至20之间");
+        if (count != null && (count < 0 || count > MAX_QUESTION_COUNT)) {
+            throw new BusinessException("各题型数量必须在0至" + MAX_QUESTION_COUNT + "之间");
         }
         return count == null ? 0 : count;
     }
@@ -602,18 +690,22 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         if (total <= 0) {
             throw new BusinessException("题目总数最少为1道");
         }
-        if (total > 20) {
-            throw new BusinessException("题目总数最多为20道");
+        if (total > MAX_QUESTION_COUNT) {
+            throw new BusinessException("题目总数最多为" + MAX_QUESTION_COUNT + "道");
         }
 
-        int shortAnswerCount = total >= 5 ? 1 : 0;
+        int shortAnswerCount = total > 20
+                ? Math.min(5, Math.max(1, total / 10))
+                : (total >= 5 ? 1 : 0);
         int judgeCount;
         if (total <= 1) {
             judgeCount = 0;
         } else if (total <= 3) {
             judgeCount = 1;
-        } else {
+        } else if (total <= 20) {
             judgeCount = Math.max(1, Math.min(3, total / 3));
+        } else {
+            judgeCount = Math.max(3, Math.min(8, total / 5));
         }
         if (judgeCount + shortAnswerCount >= total) {
             judgeCount = Math.max(0, total - shortAnswerCount - 1);
@@ -661,6 +753,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         }
 
         int segmentLimit = resolveQuestionContextSegmentLimit(questionCount);
+        int maxContextChars = questionCount > 20 ? QUESTION_LARGE_MAX_CONTEXT_CHARS : QUESTION_MAX_CONTEXT_CHARS;
         List<MaterialSegment> trimmed = new ArrayList<>();
         int totalChars = 0;
         for (MaterialSegment segment : segments) {
@@ -669,7 +762,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             }
             int segmentChars = segment.getContentText().length();
             if (!trimmed.isEmpty()
-                    && (trimmed.size() >= segmentLimit || totalChars + segmentChars > QUESTION_MAX_CONTEXT_CHARS)) {
+                    && (trimmed.size() >= segmentLimit || totalChars + segmentChars > maxContextChars)) {
                 break;
             }
             trimmed.add(segment);
@@ -750,7 +843,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
      * 根据题目数量推导上下文片段上限。
      */
     private int resolveQuestionContextSegmentLimit(int questionCount) {
-        return Math.max(6, Math.min(QUESTION_FALLBACK_SEGMENT_LIMIT, Math.max(8, questionCount * 3)));
+        int cap = questionCount > 20 ? QUESTION_LARGE_SEGMENT_LIMIT : QUESTION_FALLBACK_SEGMENT_LIMIT;
+        return Math.max(6, Math.min(cap, Math.max(8, questionCount * 3)));
     }
 
     /**

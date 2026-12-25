@@ -528,7 +528,7 @@ class AiQuestionServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-1, 21, Integer.MAX_VALUE})
+    @ValueSource(ints = {-1, 51, Integer.MAX_VALUE})
     void invalidMultipleCountsDoNotCreatePlaceholders(int count) {
         QuestionGenerateRequest request = new QuestionGenerateRequest();
         request.setMultipleCount(count);
@@ -539,10 +539,10 @@ class AiQuestionServiceImplTest {
     }
 
     @Test
-    void combinedCountsCannotExceedTwenty() {
+    void combinedCountsCannotExceedFifty() {
         QuestionGenerateRequest request = new QuestionGenerateRequest();
-        request.setSingleCount(12);
-        request.setMultipleCount(9);
+        request.setSingleCount(30);
+        request.setMultipleCount(21);
 
         assertThrows(BusinessException.class, () -> service.createGeneratingQuestionSet(7L, 42L, request));
 
@@ -670,6 +670,61 @@ class AiQuestionServiceImplTest {
         assertThrows(BusinessException.class, () -> service.generateQuestionSet(7L, 42L, request));
 
         verifyNoInteractions(questionSets, questionItems, records);
+    }
+
+    @Test
+    void allowsUpToFiftyQuestionsAndRejectsFiftyOne() {
+        configureGeneration(true);
+        when(questionSets.insert(any(QuestionSet.class))).thenAnswer(invocation -> {
+            QuestionSet questionSet = invocation.getArgument(0);
+            questionSet.setId(101L);
+            return 1;
+        });
+
+        QuestionGenerateRequest fifty = new QuestionGenerateRequest();
+        fifty.setSingleCount(50);
+        QuestionSetDetailVO result = service.generateQuestionSet(7L, 42L, fifty);
+        assertEquals(50, result.getQuestionCount());
+        assertEquals(50, result.getQuestions().size());
+
+        QuestionGenerateRequest fiftyOne = new QuestionGenerateRequest();
+        fiftyOne.setSingleCount(51);
+        assertThrows(BusinessException.class, () -> service.generateQuestionSet(7L, 42L, fiftyOne));
+    }
+
+    @Test
+    void liveModeBatchesLargeQuestionSetsAndPassesDedupHint() {
+        configureGeneration(false);
+        when(questionSets.insert(any(QuestionSet.class))).thenAnswer(invocation -> {
+            QuestionSet questionSet = invocation.getArgument(0);
+            questionSet.setId(102L);
+            return 1;
+        });
+        when(chat.chat(anyString(), anyString(), anyString(), anyDouble()))
+                .thenReturn(singleQuestionsJson(1, 20), singleQuestionsJson(21, 20));
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setSingleCount(40);
+        QuestionSetDetailVO result = service.generateQuestionSet(7L, 42L, request);
+
+        assertEquals(40, result.getQuestionCount());
+        assertEquals(40, result.getQuestions().size());
+        ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+        verify(chat, times(2)).chat(anyString(), prompts.capture(), anyString(), anyDouble());
+        assertFalse(prompts.getAllValues().get(0).contains("以下题干已在前面批次生成"));
+        assertTrue(prompts.getAllValues().get(1).contains("以下题干已在前面批次生成"));
+        assertTrue(prompts.getAllValues().get(1).contains("题干1"));
+    }
+
+    private String singleQuestionsJson(int startIndex, int count) {
+        List<String> items = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int n = startIndex + i;
+            items.add("""
+                    {"questionType":"SINGLE","stemText":"题干%d","optionA":"A","optionB":"B","optionC":"C","optionD":"D","correctAnswer":"A","answerAnalysis":"解析","knowledgePoint":"核心概念","score":2}
+                    """.formatted(n).trim());
+        }
+        return "{\"questions\":[" + String.join(",", items) + "]}";
     }
 
     private void configureScopedMaterial(boolean mockMode) {

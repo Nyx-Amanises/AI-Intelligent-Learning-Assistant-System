@@ -116,40 +116,66 @@
         <el-button v-else type="primary" @click="router.push('/materials')">去资料库</el-button>
       </EmptyState>
       <ul v-else class="record-list">
-        <li v-for="item in questionSets" :key="item.id" class="list-row record-row quiz-row">
-          <span
-            class="quiz-row__count"
-            :class="{ 'is-muted': !canPreviewQuestionSet(item.status) }"
-            :title="
-              canPreviewQuestionSet(item.status) ? `${item.questionCount} 道题` : `计划 ${item.questionCount} 道题`
-            "
-          >
-            <b>{{ item.questionCount ?? '–' }}</b
-            >题
-          </span>
-          <div class="record-row__main">
-            <h2 class="record-row__title">
-              <button v-if="canPreviewQuestionSet(item.status)" type="button" @click="viewQuestionSet(item)">
-                {{ item.title }}
-              </button>
-              <span v-else>{{ item.title }}</span>
-              <StatusPill
-                v-if="item.status !== 'PUBLISHED'"
-                :tone="statusTone(item.status)"
-                :label="formatQuestionSetStatus(item.status)"
-              />
-              <GenerationModeBadge v-else-if="item.generationMode === 'MOCK'" :mode="item.generationMode" />
-            </h2>
-            <p v-if="CARD_HINTS[item.status || '']" class="record-row__desc">{{ CARD_HINTS[item.status || ''] }}</p>
-            <p class="record-row__meta">
-              <span v-if="canPreviewQuestionSet(item.status)">满分 {{ item.totalScore }} 分</span>
-              <span>{{ formatDifficulty(item.difficultyLevel) }}</span>
-              <time :datetime="item.createdAt" :title="formatDateTime(item.createdAt)">{{
-                formatRelativeDay(item.createdAt)
-              }}</time>
-            </p>
+        <li
+          v-for="item in questionSets"
+          :key="item.id"
+          class="list-row record-row quiz-row"
+          :class="{
+            'quiz-row--generating': item.status === 'GENERATING',
+            'quiz-row--failed': item.status === 'FAILED'
+          }"
+        >
+          <div class="quiz-row__head">
+            <span
+              class="quiz-row__count"
+              :class="{
+                'is-generating': item.status === 'GENERATING',
+                'is-failed': item.status === 'FAILED',
+                'is-muted':
+                  !canPreviewQuestionSet(item.status) && item.status !== 'GENERATING' && item.status !== 'FAILED'
+              }"
+              :title="
+                canPreviewQuestionSet(item.status) ? `${item.questionCount} 道题` : `计划 ${item.questionCount} 道题`
+              "
+            >
+              <b>{{ item.questionCount ?? '–' }}</b>
+              <small>题</small>
+            </span>
+            <div class="quiz-row__heading">
+              <div class="quiz-row__title-bar">
+                <h2 class="record-row__title quiz-row__title">
+                  <button v-if="canPreviewQuestionSet(item.status)" type="button" @click="viewQuestionSet(item)">
+                    {{ item.title }}
+                  </button>
+                  <span v-else>{{ item.title }}</span>
+                </h2>
+                <StatusPill
+                  v-if="item.status !== 'PUBLISHED'"
+                  class="quiz-row__status"
+                  :tone="statusTone(item.status)"
+                  :label="formatQuestionSetStatus(item.status)"
+                />
+                <GenerationModeBadge
+                  v-else-if="item.generationMode === 'MOCK'"
+                  class="quiz-row__status"
+                  :mode="item.generationMode"
+                />
+              </div>
+              <p v-if="CARD_HINTS[item.status || '']" class="record-row__desc quiz-row__hint">
+                {{ CARD_HINTS[item.status || ''] }}
+              </p>
+              <p class="record-row__meta quiz-row__meta">
+                <span v-if="canPreviewQuestionSet(item.status)" class="record-row__chip quiz-row__meta-pill"
+                  >满分 {{ item.totalScore }} 分</span
+                >
+                <span class="record-row__chip quiz-row__meta-pill">{{ formatDifficulty(item.difficultyLevel) }}</span>
+                <time :datetime="item.createdAt" :title="formatDateTime(item.createdAt)">{{
+                  formatRelativeDay(item.createdAt)
+                }}</time>
+              </p>
+            </div>
           </div>
-          <div class="record-row__actions" role="group" :aria-label="`${item.title}的操作`">
+          <div class="record-row__actions quiz-row__actions" role="group" :aria-label="`${item.title}的操作`">
             <el-button
               v-if="canPracticeQuestionSet(item.status)"
               size="small"
@@ -160,7 +186,12 @@
               @click="startPractice(item.id)"
               >开始练习</el-button
             >
-            <el-button v-else-if="item.status === 'GENERATING'" size="small" text @click="router.push('/ai-tasks')"
+            <el-button
+              v-else-if="item.status === 'GENERATING'"
+              size="small"
+              type="primary"
+              plain
+              @click="router.push('/ai-tasks')"
               >查看进度</el-button
             >
             <el-button v-else-if="item.status === 'FAILED'" size="small" @click="router.push('/ai-tasks')"
@@ -710,33 +741,182 @@ onUnmounted(() => {
 .quiz-row .record-row__actions {
   flex-wrap: wrap;
 }
+.quiz-row__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.quiz-row__heading {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.quiz-row__title-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.quiz-row__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.quiz-row__title > :first-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.quiz-row__status {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
 .quiz-row__count {
   display: inline-flex;
-  flex: 0 0 auto;
-  align-items: baseline;
+  flex: 0 0 54px;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
   gap: 2px;
-  min-width: 54px;
-  height: 38px;
-  padding: 0 10px;
-  border-radius: 11px;
+  width: 54px;
+  height: 54px;
+  border: 1px solid color-mix(in srgb, var(--brand) 16%, transparent);
+  border-radius: 14px;
   background: var(--brand-light);
-  color: var(--brand);
-  font-size: 11.5px;
+  color: var(--brand-ink);
   line-height: 1;
   white-space: nowrap;
   text-align: center;
 }
 .quiz-row__count b {
-  font-size: 15px;
+  font-size: 19px;
   font-weight: 700;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
 }
+.quiz-row__count small {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  opacity: 0.78;
+}
+.quiz-row__count.is-generating {
+  border-color: color-mix(in srgb, var(--brand) 28%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.quiz-row__count.is-failed {
+  border-color: color-mix(in srgb, var(--red) 24%, transparent);
+  background: var(--red-soft);
+  color: var(--red);
+}
 .quiz-row__count.is-muted {
+  border-color: var(--line);
   background: var(--bg-secondary);
   color: var(--muted);
 }
+.quiz-row__hint {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.quiz-row__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: 10px;
+}
+.quiz-row__meta-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.quiz-row__meta > time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.quiz-row__meta > time::before {
+  content: none;
+}
+.quiz-view .workspace-progress {
+  gap: 10px;
+  padding: 11px 16px;
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--line));
+  border-radius: 12px;
+  background: var(--brand-light);
+  color: var(--brand-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.quiz-view .workspace-progress__spinner {
+  border-color: color-mix(in srgb, var(--brand) 24%, transparent);
+  border-top-color: var(--brand);
+}
+.quiz-row--generating {
+  position: relative;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--line));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand-light) 72%, var(--panel)) 0%, var(--panel) 56%);
+}
+.quiz-row--generating::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--brand) 30%, transparent) 22%,
+    var(--brand) 50%,
+    color-mix(in srgb, var(--brand) 30%, transparent) 78%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: quiz-progress-sweep 2s var(--ease-in-out) infinite;
+}
+@keyframes quiz-progress-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quiz-row--generating::before {
+    animation: none;
+    background: var(--brand);
+    opacity: 0.45;
+  }
+}
 @media (max-width: 760px) {
+  .quiz-view .quiz-row {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+  }
+  .quiz-row__actions {
+    width: 100%;
+    padding-top: 10px;
+    border-top: 1px solid var(--line-subtle);
+  }
+  .quiz-row__actions > .el-dropdown {
+    margin-left: auto;
+  }
   :root .el-button.quiz-generate-button {
     --el-button-text-color: var(--nav-active, #1677ff);
     --el-button-bg-color: var(--panel);
@@ -811,67 +991,66 @@ onUnmounted(() => {
   }
   .quiz-view .record-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
     gap: 16px;
   }
   .quiz-view .record-row {
-    --record-lead: 40px;
-    display: grid;
-    grid-template-columns: var(--record-lead) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    gap: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0;
     min-width: 0;
-    padding: 18px;
+    padding: 0;
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: 16px;
     background: var(--panel);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    transition:
+      border-color var(--duration-fast) ease,
+      box-shadow var(--duration-fast) ease,
+      transform var(--duration-fast) ease;
   }
   .quiz-view .record-row:hover {
     border-color: var(--line-strong);
+    box-shadow: var(--shadow);
   }
-  .quiz-view .record-row__main {
-    grid-column: 2;
+  .quiz-view .quiz-row--generating {
+    border-color: color-mix(in srgb, var(--brand) 30%, var(--line));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--brand-light) 72%, var(--panel)) 0%, var(--panel) 58%);
   }
-  .quiz-view .record-row__title {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 16px;
+  .quiz-view .quiz-row--generating:hover {
+    border-color: color-mix(in srgb, var(--brand) 44%, var(--line));
   }
-  .quiz-view .record-row__title > :first-child {
-    display: -webkit-box;
-    flex: 1 1 100%;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .quiz-view .quiz-row--failed {
+    border-color: color-mix(in srgb, var(--red) 24%, var(--line));
   }
-  .quiz-view .record-row__meta {
-    margin-top: 8px;
-    row-gap: 6px;
+  .quiz-view .quiz-row__head {
+    flex: 1 1 auto;
+    padding: 18px 18px 16px;
   }
   .quiz-view .record-row__actions {
-    grid-column: 1 / -1;
-    align-self: end;
+    display: flex;
+    align-items: center;
     justify-content: flex-start;
     flex-wrap: wrap;
     gap: 6px;
     min-width: 0;
-    padding: 12px 0 0;
-    border-top: 1px solid var(--line);
+    padding: 10px 14px 10px 18px;
+    border-top: 1px solid var(--line-subtle);
+    background: color-mix(in srgb, var(--bg) 42%, var(--panel));
   }
   .quiz-view .record-row__actions > .el-dropdown {
     margin-left: auto;
   }
   .quiz-view .record-row__actions > .el-button,
   .quiz-view .record-row__actions :deep(.icon-menu-button) {
-    min-height: 44px;
-    border-radius: 11px;
+    min-height: 36px;
+    border-radius: 10px;
   }
   .quiz-view .record-row__sk-actions {
-    grid-column: 1 / -1;
     width: 160px;
-    margin-top: 12px;
+    margin: 12px 18px 14px;
   }
   .quiz-view .workspace-pagination {
     padding: 18px 0 0;
@@ -879,8 +1058,6 @@ onUnmounted(() => {
   }
   .quiz-view .workspace-progress {
     margin-bottom: 16px;
-    border: 0;
-    border-radius: 12px;
   }
 }
 @media (min-width: 761px) and (max-width: 980px) {

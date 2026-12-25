@@ -18,7 +18,7 @@ import org.springframework.util.StringUtils;
 public class AssistantTaskIntentParser {
 
     /** 单次出题数量上限。 */
-    private static final int QUESTION_LIMIT = 20;
+    private static final int QUESTION_LIMIT = 50;
     /** 从用户消息中提取模型名。 */
     private static final Pattern MODEL_PATTERN = Pattern.compile(
             "(?:用|使用|模型(?:名称)?|model)\\s*[:：]?\\s*([A-Za-z0-9._:-]+)",
@@ -292,7 +292,7 @@ public class AssistantTaskIntentParser {
             judgeCount = scaled[2];
             shortAnswerCount = scaled[3];
             questionCount = QUESTION_LIMIT;
-            adjustmentNote = "系统当前单次最多支持 20 道题，已自动按上限提交。";
+            adjustmentNote = "系统当前单次最多支持 50 道题，已自动按上限提交。";
         }
 
         boolean requiresQuestionTypeConfirmation = !defaultChoice && !explicitDistribution;
@@ -719,7 +719,7 @@ public class AssistantTaskIntentParser {
         }
 
         if (singleCount + multipleCount + judgeCount + shortAnswerCount > QUESTION_LIMIT) {
-            return new QuestionConfigResolution(false, scopedPendingTask, "当前单次最多支持 20 道题，你可以减少一点题量，或者直接回复“默认”。");
+            return new QuestionConfigResolution(false, scopedPendingTask, "当前单次最多支持 50 道题，你可以减少一点题量，或者直接回复“默认”。");
         }
 
         AssistantPlannedTask resolvedTask = scopedPendingTask;

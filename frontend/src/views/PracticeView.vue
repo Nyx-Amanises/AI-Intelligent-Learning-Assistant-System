@@ -5,33 +5,33 @@
     aria-labelledby="practice-view-title"
   >
     <nav
-      v-if="activeTab === 'current' && (practiceDetail || detailSessionId)"
+      v-if="activeTab === 'current' && practiceDetail?.questionIds?.length"
       class="practice-navigation"
       aria-label="练习导航"
     >
-      <RouterLink :to="practiceBack.path" class="practice-back-link" @click="savePracticeDraft">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-          <path d="m10 5-7 7 7 7M3 12h18" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <span>{{ practiceBack.label }}</span>
-      </RouterLink>
-      <RouterLink
-        v-if="practiceDetail?.questionIds?.length"
-        to="/wrong-questions"
-        class="practice-back-link"
-        @click="savePracticeDraft"
-        >返回错题本</RouterLink
-      >
+      <RouterLink to="/wrong-questions" class="practice-back-link" @click="savePracticeDraft">返回错题本</RouterLink>
     </nav>
     <header class="page-header">
       <div class="page-title-row">
-        <PageBackButton />
+        <PageBackButton
+          v-if="activeTab === 'current' && (practiceDetail || detailSessionId)"
+          :to="practiceBack.path"
+          :label="practiceBack.label"
+          @click="savePracticeDraft"
+        />
+        <PageBackButton v-else />
         <div>
           <h1 id="practice-view-title" class="page-title">练习记录</h1>
           <p class="page-desc">继续未完成的练习，或回顾交卷后的成绩、答案和解析。</p>
         </div>
       </div>
-      <div class="toolbar toolbar--flush">
+      <div
+        v-if="
+          (assistantPracticeContext && isSubmitted) ||
+          !(activeTab === 'current' && (practiceDetail || detailSessionId))
+        "
+        class="toolbar toolbar--flush"
+      >
         <el-button v-if="assistantPracticeContext && isSubmitted" type="primary" @click="analyzePractice"
           ><AppIcon name="assistant" :size="16" />分析这次练习</el-button
         >

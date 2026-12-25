@@ -97,10 +97,10 @@ public class QuestionSetRegenerationService {
         }
         int total = 0;
         for (int count : List.of(request.getSingleCount(), request.getMultipleCount(), request.getJudgeCount(), request.getShortAnswerCount())) {
-            if (count < 0 || count > 20) throw new BusinessException("各题型数量必须在0至20之间");
+            if (count < 0 || count > 50) throw new BusinessException("各题型数量必须在0至50之间");
             total += count;
         }
-        if (total < 1 || total > 20) throw new BusinessException("题目总数必须在1至20之间");
+        if (total < 1 || total > 50) throw new BusinessException("题目总数必须在1至50之间");
         if (request.getDifficultyLevel() < 1 || request.getDifficultyLevel() > 5) throw new BusinessException("难度必须在1至5之间");
         request.setQuestionCount(total);
         request.setKnowledgePoints(QuestionKnowledgeScope.normalize(request.getKnowledgePoints(), total));

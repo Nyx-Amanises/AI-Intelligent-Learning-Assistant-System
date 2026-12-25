@@ -1,10 +1,11 @@
 <template>
-  <el-drawer
+  <el-dialog
     v-model="visible"
     title="题集预览"
-    size="min(720px, 100vw)"
+    width="min(840px, calc(100vw - 32px))"
+    align-center
     :close-on-click-modal="false"
-    class="quiz-preview-drawer"
+    class="quiz-preview-dialog"
   >
     <div v-if="loading" class="state-block" role="status">正在打开题集…</div>
     <EmptyState v-else-if="error" variant="error" title="题集没有打开" :description="error">
@@ -82,7 +83,7 @@
         >开始练习</el-button
       >
     </template>
-  </el-drawer>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -220,6 +221,11 @@ details.quiz-references > p {
 p.quiz-references {
   margin-top: 20px;
 }
+:global(.quiz-preview-dialog .el-dialog__body) {
+  max-height: min(72vh, 720px);
+  overflow-y: auto;
+  padding-top: 8px;
+}
 @media (max-width: 760px) {
   .quiz-preview-heading {
     padding-bottom: 24px;
@@ -290,6 +296,10 @@ p.quiz-references {
   .quiz-references :deep(.source-segment__body) {
     font-size: 16px;
     line-height: 1.85;
+  }
+  :global(.quiz-preview-dialog .el-dialog__body) {
+    max-height: calc(100dvh - 180px);
+    padding: 12px 16px;
   }
 }
 </style>

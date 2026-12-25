@@ -31,33 +31,33 @@ public class QuestionGenerateRequest {
      * 总题目数量。
      */
     @Min(value = 1, message = "题目数量最少为1")
-    @Max(value = 20, message = "题目数量最多为20")
+    @Max(value = 50, message = "题目数量最多为50")
     private Integer questionCount = 5;
 
     /**
      * 单选题数量。
      */
     @Min(value = 0, message = "单选题数量不能小于0")
-    @Max(value = 20, message = "单选题数量不能超过20")
+    @Max(value = 50, message = "单选题数量不能超过50")
     private Integer singleCount;
 
     /** 多选题数量。 */
     @Min(value = 0, message = "多选题数量不能小于0")
-    @Max(value = 20, message = "多选题数量不能超过20")
+    @Max(value = 50, message = "多选题数量不能超过50")
     private Integer multipleCount;
 
     /**
      * 判断题数量。
      */
     @Min(value = 0, message = "判断题数量不能小于0")
-    @Max(value = 20, message = "判断题数量不能超过20")
+    @Max(value = 50, message = "判断题数量不能超过50")
     private Integer judgeCount;
 
     /**
      * 简答题数量。
      */
     @Min(value = 0, message = "简答题数量不能小于0")
-    @Max(value = 20, message = "简答题数量不能超过20")
+    @Max(value = 50, message = "简答题数量不能超过50")
     private Integer shortAnswerCount;
 
     /**

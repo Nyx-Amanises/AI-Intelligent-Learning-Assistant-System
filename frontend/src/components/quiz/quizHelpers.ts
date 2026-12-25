@@ -71,12 +71,12 @@ export interface QuizGenerateSubmission {
   configurationReviewed: boolean
 }
 
-export const MAX_QUESTION_COUNT = 20
+export const MAX_QUESTION_COUNT = 50
 export const MAX_KNOWLEDGE_POINTS = 5
 export const MAX_KNOWLEDGE_POINT_LENGTH = 80
 export const FILTERABLE_STATUSES = ['GENERATING', 'PUBLISHED', 'FAILED', 'CANCELLED', 'DISABLED']
 export const CARD_HINTS: Record<string, string> = {
-  GENERATING: '正在出题，完成后就可以预览和练习。',
+  GENERATING: '正在根据资料出题（大题量自动分批生成），完成后即可预览和练习。',
   FAILED: '这次没有生成成功，可以在任务中心查看原因。',
   CANCELLED: '这次生成已取消。'
 }

@@ -111,13 +111,18 @@ class AssistantTaskIntentParserTest {
 
     @Test
     void shouldIncludeMultipleChoicesInLimitAndTotalValidation() {
-        AssistantTaskIntentParser.QuestionTaskOptions limited =
+        AssistantTaskIntentParser.QuestionTaskOptions withinLimit =
                 parser.parseQuestionRequest("单选10道，多选20道", null);
-        assertEquals(20, limited.questionCount());
-        assertEquals(20, limited.singleCount() + limited.multipleCount() + limited.judgeCount() + limited.shortAnswerCount());
+        assertEquals(30, withinLimit.questionCount());
+        assertEquals(20, withinLimit.multipleCount());
+        assertNull(withinLimit.adjustmentNote());
+        AssistantTaskIntentParser.QuestionTaskOptions limited =
+                parser.parseQuestionRequest("单选25道，多选35道", null);
+        assertEquals(50, limited.questionCount());
+        assertEquals(50, limited.singleCount() + limited.multipleCount() + limited.judgeCount() + limited.shortAnswerCount());
         assertTrue(limited.multipleCount() > 0);
         assertNotNull(limited.adjustmentNote());
-        assertFalse(parser.resolveQuestionConfigReply("单选10道，多选20道", buildPendingQuestionTask()).resolved());
+        assertFalse(parser.resolveQuestionConfigReply("单选25道，多选35道", buildPendingQuestionTask()).resolved());
         assertFalse(parser.resolveQuestionConfigReply("一共5道，单选3道，多选3道", buildPendingQuestionTask()).resolved());
     }
 
