@@ -6,218 +6,44 @@
     :aria-busy="loading || rendering"
     :data-mode="textMode ? 'text' : 'original'"
   >
-    <header class="book-reader__toolbar">
-      <div class="book-reader__toolbar-left">
-        <button
-          v-if="showBack"
-          type="button"
-          class="book-reader__icon-btn"
-          aria-label="返回资源列表"
-          title="返回"
-          @click="emit('close')"
-        >
-          <MobileIcon name="back" :size="20" />
-        </button>
-
-        <div v-if="chapters.length" ref="tocWrapperRef" class="book-reader__toc-wrap">
-          <button
-            type="button"
-            class="book-reader__toc-trigger"
-            :aria-expanded="tocOpen"
-            aria-haspopup="listbox"
-            aria-label="展开或收起目录"
-            @click="tocOpen = !tocOpen"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              aria-hidden="true"
-            >
-              <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round" />
-            </svg>
-            <span class="book-reader__toc-label">目录</span>
-            <svg
-              class="book-reader__toc-chevron"
-              :class="{ 'is-open': tocOpen }"
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              aria-hidden="true"
-            >
-              <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
-
-          <transition name="book-toc-fade">
-            <div v-if="tocOpen" class="book-reader__toc-popover" role="listbox" aria-label="教材章节目录">
-              <div class="book-reader__toc-head">
-                <span>目录 · 共 {{ chapters.length }} 章</span>
-                <button type="button" class="book-reader__toc-close" aria-label="关闭目录" @click="tocOpen = false">
-                  ✕
-                </button>
-              </div>
-              <ul class="book-reader__toc-list">
-                <li v-for="(chapter, index) in chapters" :key="index">
-                  <button
-                    type="button"
-                    role="option"
-                    :aria-selected="chapterIndex === index"
-                    :class="{ 'is-active': chapterIndex === index }"
-                    @click="selectChapter(index)"
-                  >
-                    {{ chapter.title }}
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </transition>
-        </div>
-
-        <span class="book-reader__title" :title="title">{{ title }}</span>
-      </div>
-
-      <div class="book-reader__toolbar-center">
-        <div v-if="!textMode" class="book-reader__group" role="group" aria-label="缩放调整">
-          <button
-            type="button"
-            class="book-reader__tool-btn"
-            :aria-label="`缩小书页，当前 ${zoomPercent}%`"
-            title="缩小"
-            :disabled="zoom <= MIN_ZOOM"
-            @click="adjustZoom(-ZOOM_STEP)"
-          >
-            −
-          </button>
-          <button
-            type="button"
-            class="book-reader__readout"
-            :aria-label="`当前缩放 ${zoomPercent}%，点击重置为 100%`"
-            title="点击重置为默认大小"
-            @click="resetZoom"
-          >
-            {{ zoomPercent }}%
-          </button>
-          <button
-            type="button"
-            class="book-reader__tool-btn"
-            :aria-label="`放大书页，当前 ${zoomPercent}%`"
-            title="放大"
-            :disabled="zoom >= MAX_ZOOM"
-            @click="adjustZoom(ZOOM_STEP)"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            class="book-reader__pill-btn book-reader__desktop-only"
-            :aria-pressed="fitMode === 'page'"
-            :title="fitMode === 'page' ? '切换为适宽阅读' : '整页完整显示'"
-            @click="toggleFitMode"
-          >
-            {{ fitMode === 'page' ? '整页' : '适宽' }}
-          </button>
-        </div>
-
-        <div v-else class="book-reader__group" role="group" aria-label="字号调整">
-          <button
-            type="button"
-            class="book-reader__tool-btn"
-            :aria-label="`减小字号，当前 ${fontSize} 像素`"
-            :disabled="fontSize <= MIN_FONT_SIZE"
-            @click="adjustFontSize(-2)"
-          >
-            A−
-          </button>
-          <span class="book-reader__readout book-reader__readout--static">{{ fontSize }}px</span>
-          <button
-            type="button"
-            class="book-reader__tool-btn"
-            :aria-label="`增大字号，当前 ${fontSize} 像素`"
-            :disabled="fontSize >= MAX_FONT_SIZE"
-            @click="adjustFontSize(2)"
-          >
-            A+
-          </button>
-        </div>
-
-        <div class="book-reader__pager" role="group" aria-label="教材翻页">
-          <button
-            type="button"
-            class="book-reader__tool-btn"
-            aria-label="上一页教材"
-            title="上一页"
-            :disabled="pageNumber <= 1 || loading"
-            @click="goToPage(pageNumber - 1)"
-          >
-            ‹
-          </button>
-          <label class="book-reader__page-box">
-            <input
-              v-model="pageInput"
-              inputmode="numeric"
-              aria-label="教材页码"
-              :disabled="loading"
-              @change="jumpToPage"
-              @keydown.enter="jumpToPage"
-            />
-            <span>/ {{ totalPages || '—' }}</span>
-          </label>
-          <button
-            type="button"
-            class="book-reader__tool-btn"
-            aria-label="下一页教材"
-            title="下一页"
-            :disabled="pageNumber >= totalPages || loading"
-            @click="goToPage(pageNumber + 1)"
-          >
-            ›
-          </button>
-        </div>
-
-        <div class="book-reader__group" role="group" aria-label="翻页方式">
-          <button
-            type="button"
-            class="book-reader__pill-btn"
-            :aria-pressed="scrollMode"
-            :title="scrollMode ? '切换为单页翻页' : '切换为上下连续滚动翻页'"
-            @click="toggleScrollMode"
-          >
-            {{ scrollMode ? '连续滚动' : '单页翻页' }}
-          </button>
-        </div>
-      </div>
-
-      <div class="book-reader__toolbar-right">
-        <div class="book-reader__modes" role="group" aria-label="阅读视图">
-          <button type="button" :aria-pressed="!textMode" aria-label="原版 PDF 阅读" @click="setMode(false)">
-            原版
-          </button>
-          <button type="button" :aria-pressed="textMode" aria-label="图文重排阅读" @click="setMode(true)">重排</button>
-        </div>
-
-        <button
-          v-if="resourceId"
-          type="button"
-          class="book-reader__icon-btn"
-          aria-label="记笔记"
-          title="记笔记"
-          :disabled="loading"
-          @mousedown.prevent
-          @click="recordNote"
-        >
-          <MobileIcon name="pencil" :size="18" />
-        </button>
-
+    <PdfBookToolbar
+      v-model:toc-open="tocOpen"
+      v-model:page-input="pageInput"
+      :title="title"
+      :show-back="showBack"
+      :resource-id="resourceId"
+      :loading="loading"
+      :chapters="chapters"
+      :chapter-index="chapterIndex"
+      :text-mode="textMode"
+      :scroll-mode="scrollMode"
+      :fit-mode="fitMode"
+      :zoom="zoom"
+      :zoom-percent="zoomPercent"
+      :min-zoom="MIN_ZOOM"
+      :max-zoom="MAX_ZOOM"
+      :zoom-step="ZOOM_STEP"
+      :font-size="fontSize"
+      :min-font-size="MIN_FONT_SIZE"
+      :max-font-size="MAX_FONT_SIZE"
+      :page-number="pageNumber"
+      :total-pages="totalPages"
+      @close="emit('close')"
+      @select-chapter="selectChapter"
+      @adjust-zoom="adjustZoom"
+      @reset-zoom="resetZoom"
+      @toggle-fit-mode="toggleFitMode"
+      @adjust-font-size="adjustFontSize"
+      @go-to-page="goToPage"
+      @jump-to-page="jumpToPage"
+      @toggle-scroll-mode="toggleScrollMode"
+      @set-mode="setMode"
+      @record-note="recordNote"
+    >
+      <template #toolbar-end>
         <slot name="toolbar-end" />
-      </div>
-    </header>
+      </template>
+    </PdfBookToolbar>
 
     <div
       ref="viewport"
@@ -262,23 +88,14 @@
           <p v-if="loadingTextPages.has(p)" class="book-reader__inline-loading" role="status">
             正在排版第 {{ p }} 页图文…
           </p>
-          <template v-else-if="textPageBlocks[p]?.length">
-            <template v-for="(block, index) in textPageBlocks[p]" :key="index">
-              <ReflowFigure
-                v-if="block.type === 'figure' && block.imageUrl"
-                :block="block"
-                :page-number="p"
-                :get-page="getFigurePage"
-                :default-zoom="reflowFigureDefaultZoom"
-                @set-default-zoom="setReflowFigureDefaultZoom"
-              />
-              <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
-              <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
-              <p v-else :class="{ 'book-reader__caption': block.type === 'caption' }">
-                <BookTextRuns :runs="block.runs" />
-              </p>
-            </template>
-          </template>
+          <PdfReflowBlocks
+            v-else-if="textPageBlocks[p]?.length"
+            :blocks="textPageBlocks[p]"
+            :page-number="p"
+            :get-page="getFigurePage"
+            :default-zoom="reflowFigureDefaultZoom"
+            @set-default-zoom="setReflowFigureDefaultZoom"
+          />
           <p v-else class="book-reader__empty-tip">本页以整版图片为主，请切换「原版」查看。</p>
         </article>
 
@@ -300,21 +117,13 @@
       >
         <p v-if="rendering" class="book-reader__inline-loading" role="status">正在排版图文…</p>
         <template v-else>
-          <template v-for="(block, index) in readingBlocks" :key="index">
-            <ReflowFigure
-              v-if="block.type === 'figure' && block.imageUrl"
-              :block="block"
-              :page-number="pageNumber"
-              :get-page="getFigurePage"
-              :default-zoom="reflowFigureDefaultZoom"
-              @set-default-zoom="setReflowFigureDefaultZoom"
-            />
-            <h3 v-else-if="block.type === 'heading'"><BookTextRuns :runs="block.runs" /></h3>
-            <pre v-else-if="block.type === 'code'"><code><BookTextRuns :runs="block.runs" /></code></pre>
-            <p v-else :class="{ 'book-reader__caption': block.type === 'caption' }">
-              <BookTextRuns :runs="block.runs" />
-            </p>
-          </template>
+          <PdfReflowBlocks
+            :blocks="readingBlocks"
+            :page-number="pageNumber"
+            :get-page="getFigurePage"
+            :default-zoom="reflowFigureDefaultZoom"
+            @set-default-zoom="setReflowFigureDefaultZoom"
+          />
           <p v-if="!readingBlocks.length" class="book-reader__empty-tip">本页以整版图片为主，请切换「原版」查看。</p>
         </template>
       </article>
@@ -384,22 +193,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url'
-import {
-  detectFigureRegions,
-  mergeFiguresIntoReadingBlocks,
-  reflowPdfText,
-  type ReadingBlock
-} from '@/utils/pdfReadingLayout'
+import { reflowPdfText, type ReadingBlock } from '@/utils/pdfReadingLayout'
+import { extractReflowFigures } from '@/utils/pdfReflowFigures'
 import { createPdfReadingSource } from '@/utils/pdfReadingSource'
 import { indexedPdfSource, PDF_RANGE_SIZE } from '@/utils/pdfPageIndex'
-import BookTextRuns from './BookTextRuns.vue'
-import ReflowFigure from './ReflowFigure.vue'
+import PdfBookToolbar, { type PdfChapterItem } from './PdfBookToolbar.vue'
+import PdfReflowBlocks from './PdfReflowBlocks.vue'
 import PdfTextLayer from './PdfTextLayer.vue'
-import MobileIcon from '@/components/MobileIcon.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { useReaderPrefs } from '@/composables/useReaderPrefs'
 import { readStorage } from '@/utils/storage'
+import './pdf-book-reader.css'
 
 const props = defineProps<{
   url: string
@@ -422,7 +227,6 @@ const { createNote } = useNoteWorkspace()
 const { openLoginPrompt } = useLoginPrompt()
 const { reflowFigureDefaultZoom, setReflowFigureDefaultZoom, syncReflowFigureDefaultZoom } = useReaderPrefs()
 const viewport = ref<HTMLElement>()
-const tocWrapperRef = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const pageNumber = ref(1)
 const pageInput = ref('1')
@@ -449,7 +253,7 @@ const MAX_FONT_SIZE = 26
 
 const basePageSize = reactive({ width: 612, height: 792 })
 const readingBlocks = ref<ReadingBlock[]>([])
-const chapters = ref<{ title: string; dest: string | unknown[] }[]>([])
+const chapters = ref<PdfChapterItem[]>([])
 const chapterIndex = ref(-1)
 
 const renderedContinuousPages = reactive(new Set<number>())
@@ -653,7 +457,7 @@ const loadReflowPage = async (pageIndex: number, isStale: () => boolean): Promis
     text.styles,
     base.height
   )
-  const merged = await extractReflowFigures(page, reflowed, isStale)
+  const merged = await extractReflowFigures(page, reflowed, () => isStale() || disposed)
   if (isStale() || disposed || book !== pdfDoc) return null
   pageTextCache.set(pageIndex, merged)
   if (pageTextCache.size > 30) pageTextCache.delete(pageTextCache.keys().next().value!)
@@ -793,7 +597,6 @@ const mountIdleTextLayers = (centerPage: number) => {
   const candidates = [centerPage, centerPage + 1, centerPage - 1].filter(
     (p) => p >= 1 && p <= book.numPages && renderedContinuousPages.has(p) && !selectablePages.has(p)
   )
-  // 停稳后分批错峰挂载文本选区层，避免同时测宽上百个字块抢占帧时间。
   candidates.forEach((nearPage, index) => {
     const timer = setTimeout(() => {
       if (
@@ -840,7 +643,6 @@ const renderContinuousWindow = async (centerPage: number, centerOnly = false) =>
   await nextTick()
   if (version !== continuousVersion || book !== pdfDoc || centerPage !== pageNumber.value || disposed) return
 
-  // 仅在停稳后清理 ±6 页之外的画布，避免滚动过程中频繁拆删画布引发白屏或回流。
   if (!centerOnly && !isScrolling.value) {
     const keepMin = Math.max(1, centerPage - 6)
     const keepMax = Math.min(book.numPages, centerPage + 6)
@@ -859,7 +661,6 @@ const renderContinuousWindow = async (centerPage: number, centerOnly = false) =>
     }
   }
 
-  // 快速滚动中仅画当前页；停稳后预渲染前后邻页并让出帧控制权，用户重新滚动即刻让路。
   const renderOrder = (
     centerOnly
       ? [centerPage]
@@ -921,7 +722,6 @@ const renderContinuousWindow = async (centerPage: number, centerOnly = false) =>
       if (activeContinuousTasks.get(p) === task) activeContinuousTasks.delete(p)
       if (version === continuousVersion && !disposed && targetCanvas === continuousCanvasRefs.get(p)) {
         renderedContinuousPages.add(p)
-        // 让出一帧给主线程响应滚动与绘制，避免连续多页渲染把滚轮锁死。
         await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
       }
     } catch (exception) {
@@ -944,7 +744,6 @@ const handleViewportScroll = () => {
     const container = viewport.value
     if (!container || !pdfDoc || !scrollMode.value) return
 
-    // 重排模式连续滚动：实时更新当前页码，滚到底部附近自动衔接下一页。
     if (textMode.value) {
       if (Date.now() >= programmaticScrollUntil) {
         const probeY = container.scrollTop + container.clientHeight * 0.28
@@ -1005,7 +804,6 @@ const handleViewportScroll = () => {
       return
     }
     const probeY = container.scrollTop + container.clientHeight * 0.32
-    // 先按估算页高 O(1) 定位附近页码，仅在小范围邻域内读取 offsetTop，避免每帧遍历上百页引发强制回流。
     const estScale = computeScale(basePageSize.width, basePageSize.height)
     const estStep = Math.max(120, Math.round(basePageSize.height * estScale) + 16)
     const guess = Math.max(1, Math.min(pdfDoc.numPages, Math.floor(probeY / estStep) + 1))
@@ -1037,7 +835,6 @@ const handleViewportScroll = () => {
       pageInput.value = String(bestPage)
     }
 
-    // 滚动期间仅暂停命中与新建渲染，绝不销毁已建好的文本 DOM；停稳 220ms 后再懒加载邻页与选区层。
     if (!isScrolling.value) {
       isScrolling.value = true
       clearIdleTextTimers()
@@ -1076,75 +873,6 @@ const saveReadingPosition = (pageIdx: number) => {
 }
 
 const getFigurePage = (pageIndex: number) => pdfDoc?.getPage(pageIndex)
-
-const extractReflowFigures = async (
-  page: PDFPageProxy,
-  blocks: ReadingBlock[],
-  isStale: () => boolean
-): Promise<ReadingBlock[]> => {
-  const base = page.getViewport({ scale: 1 })
-  let hasEmbeddedImage = false
-  try {
-    const ops = await page.getOperatorList()
-    // PDF.js OPS image paint opcodes: 82 (paintImageMaskXObject), 85 (paintImageXObject), 88 (paintInlineImageXObject)
-    hasEmbeddedImage = ops.fnArray.some((fn) => fn === 82 || fn === 85 || fn === 88)
-  } catch {
-    hasEmbeddedImage = false
-  }
-  const hasFigureCaption = blocks.some((b) => b.type === 'caption')
-  const bodyChars = blocks.reduce((sum, b) => sum + b.text.replace(/\s+/g, '').length, 0)
-  // 纯文字页且无内嵌图片、无图注时直接跳过像素检测，保证重排秒开。
-  if (!hasEmbeddedImage && !hasFigureCaption && bodyChars >= 16) return blocks
-
-  const renderScale = Math.min(1.6, 900 / Math.max(base.width, base.height))
-  const view = page.getViewport({ scale: renderScale })
-  const offscreen = window.document.createElement('canvas')
-  offscreen.width = Math.ceil(view.width)
-  offscreen.height = Math.ceil(view.height)
-  const task = page.render({ canvas: offscreen, viewport: view })
-  try {
-    await task.promise
-    if (isStale() || disposed) return blocks
-    const ctx = offscreen.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return blocks
-    const pixels = ctx.getImageData(0, 0, offscreen.width, offscreen.height)
-    const regions = detectFigureRegions(pixels, blocks, hasEmbeddedImage)
-    if (!regions.length) return blocks
-
-    const extracted = []
-    for (const region of regions.slice(0, 4)) {
-      const sx = Math.max(0, Math.floor(region.leftRatio * offscreen.width))
-      const sy = Math.max(0, Math.floor(region.topRatio * offscreen.height))
-      const sw = Math.min(offscreen.width - sx, Math.ceil((region.rightRatio - region.leftRatio) * offscreen.width))
-      const sh = Math.min(offscreen.height - sy, Math.ceil((region.bottomRatio - region.topRatio) * offscreen.height))
-      if (sw < 40 || sh < 30) continue
-      const crop = window.document.createElement('canvas')
-      crop.width = sw
-      crop.height = sh
-      const cropCtx = crop.getContext('2d')
-      if (!cropCtx) continue
-      cropCtx.fillStyle = '#ffffff'
-      cropCtx.fillRect(0, 0, sw, sh)
-      cropCtx.drawImage(offscreen, sx, sy, sw, sh, 0, 0, sw, sh)
-      extracted.push({
-        region,
-        topRatio: region.topRatio,
-        bottomRatio: region.bottomRatio,
-        imageUrl: crop.toDataURL('image/png'),
-        width: sw,
-        height: sh
-      })
-      crop.width = 0
-      crop.height = 0
-    }
-    return mergeFiguresIntoReadingBlocks(blocks, extracted)
-  } catch {
-    return blocks
-  } finally {
-    offscreen.width = 0
-    offscreen.height = 0
-  }
-}
 
 const renderActiveView = async () => {
   const book = pdfDoc
@@ -1320,8 +1048,6 @@ const loadBook = async (usePageIndex = true) => {
       ? await indexedPdfSource(props.url, pdf.PDFDataRangeTransport, controller.signal, fallback)
       : { url: props.url }
     if (version !== loadVersion || disposed) return
-    // PDF.js requires streaming to be disabled as well, otherwise the full GET
-    // keeps downloading alongside on-demand byte ranges.
     loadingTask = pdf.getDocument({
       ...source,
       rangeChunkSize: PDF_RANGE_SIZE,
@@ -1350,7 +1076,6 @@ const loadBook = async (usePageIndex = true) => {
     pageNumber.value = Math.max(1, Math.min(book.numPages, Math.floor(requestedPage)))
     pageInput.value = String(pageNumber.value)
 
-    // 先取首页尺寸，立即结束 loading 并渲染首屏；目录在后台异步加载，不阻塞首屏显示。
     try {
       const firstPage = await book.getPage(pageNumber.value)
       if (version === loadVersion && !disposed) {
@@ -1366,7 +1091,6 @@ const loadBook = async (usePageIndex = true) => {
     await nextTick()
     await renderActiveView()
 
-    // 异步拉取目录，不阻塞首屏渲染。
     void book
       .getOutline()
       .then((outline) => {
@@ -1386,13 +1110,6 @@ const loadBook = async (usePageIndex = true) => {
   }
 }
 
-const handleDocumentPointerDown = (event: PointerEvent) => {
-  if (!tocOpen.value) return
-  if (tocWrapperRef.value && !tocWrapperRef.value.contains(event.target as Node)) {
-    tocOpen.value = false
-  }
-}
-
 watch(pageNumber, (value) => {
   pageInput.value = String(value)
   if (!scrollMode.value) {
@@ -1403,7 +1120,6 @@ watch(pageNumber, (value) => {
     void renderActiveView()
     return
   }
-  // 连续滚动模式将 emit('pageChange') 与 localStorage 持久化合并到停稳后执行，避免每切一页触发父组件联动刷新。
   if (pageSideEffectTimer) clearTimeout(pageSideEffectTimer)
   pageSideEffectTimer = setTimeout(() => {
     pageSideEffectTimer = undefined
@@ -1431,7 +1147,6 @@ watch([textMode, scrollMode], () => {
   }
 })
 
-// 缩放、适配模式与容器宽度变化只影响原版 PDF Canvas 渲染；重排文本通过 CSS 自适应，绝不能因此重置已加载页面。
 watch([zoom, fitMode, width], () => {
   if (textMode.value || loading.value || !pdfDoc) return
   if (scrollMode.value) {
@@ -1477,7 +1192,6 @@ watch(
 
 onMounted(() => {
   restoreReadingPreferences()
-  window.document.addEventListener('pointerdown', handleDocumentPointerDown)
   observer = new ResizeObserver((entries) => {
     const rect = entries[0]?.contentRect
     const nextWidth = Math.round(rect?.width || 360)
@@ -1508,7 +1222,6 @@ onBeforeUnmount(() => {
   if (pageSideEffectTimer) clearTimeout(pageSideEffectTimer)
   clearIdleTextTimers()
   if (scrollSyncFrame) window.cancelAnimationFrame(scrollSyncFrame)
-  window.document.removeEventListener('pointerdown', handleDocumentPointerDown)
   observer?.disconnect()
   singleRenderTask?.cancel()
   cancelContinuousRenders()
@@ -1520,508 +1233,3 @@ onBeforeUnmount(() => {
   void loadingTask?.destroy()
 })
 </script>
-
-<style scoped>
-.book-reader {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: var(--bg);
-  color: var(--text);
-}
-.book-reader--text {
-  background: #ffffff;
-}
-.book-reader__toolbar {
-  position: relative;
-  z-index: 5;
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto minmax(max-content, 1fr);
-  align-items: center;
-  gap: 8px 12px;
-  flex: none;
-  min-height: 48px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-.book-reader__toolbar-left,
-.book-reader__toolbar-center,
-.book-reader__toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.book-reader__toolbar-center {
-  justify-content: center;
-  flex-wrap: nowrap;
-}
-.book-reader__toolbar-right {
-  justify-content: flex-end;
-  flex-shrink: 0;
-}
-.book-reader__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-.book-reader__toc-wrap {
-  position: relative;
-  flex: none;
-}
-.book-reader__toc-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 34px;
-  padding: 0 9px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.book-reader__toc-trigger:hover,
-.book-reader__toc-trigger[aria-expanded='true'] {
-  background: var(--bg-secondary);
-}
-.book-reader__toc-chevron {
-  transition: transform 0.16s ease;
-}
-.book-reader__toc-chevron.is-open {
-  transform: rotate(180deg);
-}
-.book-reader__toc-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  width: min(320px, 84vw);
-  max-height: min(68dvh, 520px);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
-}
-.book-reader__toc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.book-reader__toc-close {
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.book-reader__toc-close:hover {
-  background: var(--bg-secondary);
-  color: var(--text);
-}
-.book-reader__toc-list {
-  flex: 1;
-  min-height: 0;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.book-reader__toc-list button {
-  display: block;
-  width: 100%;
-  min-height: 36px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.45;
-  text-align: left;
-  cursor: pointer;
-}
-.book-reader__toc-list button:hover {
-  background: var(--bg-secondary);
-}
-.book-reader__toc-list button.is-active {
-  background: var(--brand-light);
-  color: var(--brand);
-  font-weight: 600;
-}
-.book-reader__group,
-.book-reader__pager,
-.book-reader__modes {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--bg-secondary);
-}
-.book-reader__tool-btn,
-.book-reader__pill-btn,
-.book-reader__readout,
-.book-reader__icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
-  min-width: 30px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.book-reader__icon-btn {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  border-radius: 8px;
-  color: var(--text-secondary);
-}
-.book-reader__tool-btn:hover:not(:disabled),
-.book-reader__pill-btn:hover:not(:disabled),
-.book-reader__readout:hover:not(:disabled),
-.book-reader__icon-btn:hover:not(:disabled) {
-  background: var(--bg-secondary);
-  color: var(--text);
-}
-.book-reader__tool-btn:disabled,
-.book-reader__icon-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.book-reader__readout {
-  min-width: 46px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-.book-reader__readout--static {
-  cursor: default;
-}
-.book-reader__pill-btn {
-  padding: 0 9px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.book-reader__pill-btn[aria-pressed='true'],
-.book-reader__modes button[aria-pressed='true'] {
-  background: var(--panel);
-  color: var(--brand);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
-}
-.book-reader__modes button {
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.book-reader__page-box {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 4px;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.book-reader__page-box input {
-  width: 44px;
-  height: 26px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  text-align: center;
-  font: inherit;
-  font-size: 12px;
-}
-.book-reader__viewport {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
-  padding: 18px 16px 32px;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  contain: layout paint;
-  will-change: scroll-position;
-}
-.book-reader--text .book-reader__viewport {
-  background: #ffffff;
-}
-.book-reader__continuous-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 100%;
-  width: max-content;
-  gap: 16px;
-}
-.book-reader__continuous-stack.is-scrolling :deep(.pdf-selectable-text) {
-  pointer-events: none;
-}
-.book-reader__continuous-slot {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  margin-inline: auto;
-  width: var(--slot-w);
-  height: var(--slot-h);
-  background: #ffffff;
-  border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
-  border-radius: 2px;
-  contain: layout paint style;
-}
-.book-reader__slot-placeholder {
-  position: absolute;
-  color: var(--muted);
-  font-size: 13px;
-  pointer-events: none;
-}
-.book-reader__single-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 100%;
-  width: max-content;
-}
-.book-reader__single-wrap > .book-reader__inline-loading {
-  width: 100%;
-}
-.book-reader__single-page {
-  position: relative;
-  flex: none;
-  margin-inline: auto;
-}
-.book-reader__page {
-  display: block;
-  margin: 0 auto;
-  background: #ffffff;
-  box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
-}
-.book-reader__continuous-slot .book-reader__page {
-  box-shadow: none;
-}
-.book-reader__text {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 12px 16px 36px;
-  line-height: 1.9;
-  overflow-wrap: anywhere;
-  color: #212629;
-}
-.book-reader__text-continuous {
-  max-width: 780px;
-  margin: 0 auto;
-  padding-bottom: 40px;
-}
-.book-reader__text--section {
-  padding: 4px 16px 24px;
-  font-size: inherit;
-}
-.book-reader__text-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 0 18px;
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.book-reader__text-divider::before,
-.book-reader__text-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
-.book-reader__text-edge-action {
-  display: flex;
-  justify-content: center;
-  padding: 12px 0;
-}
-.book-reader__edge-btn {
-  min-height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-}
-.book-reader__edge-btn:hover:not(:disabled) {
-  border-color: var(--brand);
-  color: var(--brand);
-}
-.book-reader__edge-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.book-reader__text-end-tip {
-  text-align: center;
-  color: var(--muted);
-  font-size: 12px;
-  padding: 16px 0;
-}
-.book-reader__text h3 {
-  margin: 1.2em 0 0.6em;
-  font-size: 1.15em;
-  line-height: 1.5;
-}
-.book-reader__text p {
-  margin: 0 0 0.85em;
-}
-.book-reader__text pre {
-  margin: 16px 0;
-  padding: 14px;
-  overflow-x: auto;
-  background: #f6f7f8;
-  border-radius: 10px;
-  line-height: 1.65;
-  font-size: 0.84em;
-  white-space: pre;
-}
-.book-reader__caption {
-  color: #697078;
-  font-size: 13px;
-  text-align: center;
-}
-.book-reader__inline-loading,
-.book-reader__empty-tip {
-  text-align: center;
-  padding: 40px 12px;
-  color: var(--muted);
-  font-size: 14px;
-}
-.book-reader__state {
-  text-align: center;
-  padding: 80px 16px;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-.book-reader__error-detail {
-  max-width: 460px;
-  margin: 6px auto 14px;
-  font-size: 12px;
-  color: var(--muted);
-  word-break: break-word;
-}
-.book-reader__retry-btn {
-  height: 36px;
-  padding: 0 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-}
-.book-reader__statusbar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  flex: none;
-  contain: layout style;
-  min-height: 28px;
-  padding: 3px 12px max(3px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.book-reader__source-credit {
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.book-toc-fade-enter-active,
-.book-toc-fade-leave-active {
-  transition:
-    opacity 0.14s ease,
-    transform 0.14s ease;
-}
-.book-toc-fade-enter-from,
-.book-toc-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-@media (max-width: 1220px) {
-  .book-reader__toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    padding: 6px 10px;
-    gap: 6px 10px;
-  }
-  .book-reader__toolbar-left {
-    flex: 1 1 160px;
-    min-width: 0;
-  }
-  .book-reader__toolbar-right {
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
-  .book-reader__toolbar-center {
-    order: 3;
-    flex: 1 0 100%;
-    width: 100%;
-    flex-wrap: wrap;
-    justify-content: center;
-    padding-top: 6px;
-    border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-  }
-}
-@media (max-width: 960px) {
-  .book-reader__desktop-only {
-    display: none !important;
-  }
-}
-@media (max-width: 640px) {
-  .book-reader__title {
-    display: none;
-  }
-  .book-reader__viewport {
-    padding: 10px 8px 20px;
-  }
-  .book-reader__readout {
-    display: none;
-  }
-}
-</style>

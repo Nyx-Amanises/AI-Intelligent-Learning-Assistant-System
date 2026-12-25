@@ -112,6 +112,8 @@ declare module 'vue' {
     OAuthButtons: typeof import('./components/auth/OAuthButtons.vue')['default']
     PageBackButton: typeof import('./components/layout/PageBackButton.vue')['default']
     PdfBookReader: typeof import('./components/resources/PdfBookReader.vue')['default']
+    PdfBookToolbar: typeof import('./components/resources/PdfBookToolbar.vue')['default']
+    PdfReflowBlocks: typeof import('./components/resources/PdfReflowBlocks.vue')['default']
     PdfTextLayer: typeof import('./components/resources/PdfTextLayer.vue')['default']
     PracticeAnswerSheet: typeof import('./components/practice/PracticeAnswerSheet.vue')['default']
     PracticeCountTrendChart: typeof import('./components/charts/PracticeCountTrendChart.vue')['default']
