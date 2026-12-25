@@ -23,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -30,14 +31,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 @Service
-@RequiredArgsConstructor
 public class OAuthServiceImpl implements OAuthService {
 
     public static final String PROVIDER_GOOGLE = "GOOGLE";
@@ -61,6 +62,38 @@ public class OAuthServiceImpl implements OAuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenUtil jwtTokenUtil;
     private final ObjectMapper objectMapper;
+    private final List<String> allowedOriginPatterns;
+
+    public OAuthServiceImpl(
+            OAuthProperties oauthProperties,
+            UserOAuthBindingMapper bindingMapper,
+            SysUserService sysUserService,
+            PasswordEncoder passwordEncoder,
+            JwtTokenUtil jwtTokenUtil,
+            ObjectMapper objectMapper
+    ) {
+        this(oauthProperties, bindingMapper, sysUserService, passwordEncoder, jwtTokenUtil, objectMapper,
+                "http://localhost:*,http://127.0.0.1:*");
+    }
+
+    @Autowired
+    public OAuthServiceImpl(
+            OAuthProperties oauthProperties,
+            UserOAuthBindingMapper bindingMapper,
+            SysUserService sysUserService,
+            PasswordEncoder passwordEncoder,
+            JwtTokenUtil jwtTokenUtil,
+            ObjectMapper objectMapper,
+            @Value("${app.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}") String corsAllowedOrigins
+    ) {
+        this.oauthProperties = oauthProperties;
+        this.bindingMapper = bindingMapper;
+        this.sysUserService = sysUserService;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenUtil = jwtTokenUtil;
+        this.objectMapper = objectMapper;
+        this.allowedOriginPatterns = parseOriginPatterns(corsAllowedOrigins);
+    }
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -485,9 +518,69 @@ public class OAuthServiceImpl implements OAuthService {
             return oauthProperties.getFrontendBaseUrl().trim().replaceAll("/+$", "");
         }
         if (StringUtils.hasText(requestOrigin)) {
-            return requestOrigin.trim().replaceAll("/+$", "");
+            String candidate = requestOrigin.trim().replaceAll("/+$", "");
+            if (isAllowedOrigin(candidate)) {
+                return candidate;
+            }
+            // 不允许跳转到未在允许列表中的外部域名，回退为同域相对路径防止 Host 头注入劫持 Token。
+            return "";
         }
         return "";
+    }
+
+    private boolean isAllowedOrigin(String origin) {
+        try {
+            URI uri = URI.create(origin);
+            String scheme = uri.getScheme();
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+                return false;
+            }
+            if (uri.getRawUserInfo() != null || !StringUtils.hasText(uri.getHost())) {
+                return false;
+            }
+            for (String pattern : allowedOriginPatterns) {
+                if (matchesOriginPattern(origin, pattern)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static List<String> parseOriginPatterns(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .map(s -> s.replaceAll("/+$", ""))
+                .toList();
+    }
+
+    private static boolean matchesOriginPattern(String origin, String pattern) {
+        if (pattern.equalsIgnoreCase(origin)) {
+            return true;
+        }
+        if ("*".equals(pattern)) {
+            return false;
+        }
+        // 支持 http://localhost:* 或 https://*.example.com 等 Spring CORS 风格通配模式
+        StringBuilder regex = new StringBuilder("^");
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '*') {
+                regex.append("[^/@?#]*");
+            } else if ("\\.^$|?+()[]{}".indexOf(c) >= 0) {
+                regex.append('\\').append(c);
+            } else {
+                regex.append(c);
+            }
+        }
+        regex.append('$');
+        return origin.toLowerCase(Locale.ROOT).matches(regex.toString().toLowerCase(Locale.ROOT));
     }
 
     private static String buildFrontendErrorRedirect(String frontendBase, String mode, String redirect, String message) {

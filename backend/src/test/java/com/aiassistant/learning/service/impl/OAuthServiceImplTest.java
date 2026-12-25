@@ -163,6 +163,31 @@ class OAuthServiceImplTest {
         assertEquals("octocat", list.get(1).getProviderUsername());
     }
 
+    @Test
+    void untrustedOriginIsNeverUsedAsOAuthCallbackRedirectHostWhenFrontendBaseUrlIsBlank() {
+        properties.setFrontendBaseUrl("");
+        String authUrl = service.buildAuthorizeUrl("google", "login", null, "/notes", "http://localhost:5173");
+        String state = extractQueryParam(authUrl, "state");
+
+        when(bindingMapper.selectOne(any())).thenReturn(null);
+        when(sysUserService.getByEmail("alice@example.com")).thenReturn(null);
+        when(sysUserService.getByUsername(any())).thenReturn(null);
+        when(sysUserService.save(any(SysUser.class))).thenAnswer(inv -> {
+            SysUser u = inv.getArgument(0);
+            u.setId(99L);
+            return true;
+        });
+        SysUser saved = new SysUser();
+        saved.setId(99L);
+        saved.setStatus(1);
+        when(sysUserService.getRequiredById(99L)).thenReturn(saved);
+
+        // 模拟攻击者伪造 X-Forwarded-Host: https://evil.example.com
+        String redirect = service.handleCallback("google", "auth-code", state, null, "https://evil.example.com");
+        assertTrue(redirect.startsWith("/oauth/callback#mode=login&provider=GOOGLE&token="));
+        assertFalse(redirect.contains("evil.example.com"));
+    }
+
     private static String extractQueryParam(String url, String key) {
         String query = url.substring(url.indexOf('?') + 1);
         for (String pair : query.split("&")) {

@@ -104,6 +104,13 @@ public class RequiredEnvironmentValidator implements ApplicationListener<Applica
                 problems.add("环境变量 " + property.environmentVariable() + " 长度至少 " + property.minLength() + " 个字符");
             }
         }
+        boolean oauthConfigured = hasOAuthCredentials(environment, "google") || hasOAuthCredentials(environment, "github");
+        if (oauthConfigured) {
+            String frontendBase = resolvePropertyValue(environment, "app.oauth.frontend-base-url");
+            if (frontendBase == null || frontendBase.isBlank() || frontendBase.contains("${")) {
+                problems.add("已启用 OAuth 登录但缺少环境变量 APP_OAUTH_FRONTEND_BASE_URL（配置项 app.oauth.frontend-base-url）");
+            }
+        }
         if (!problems.isEmpty()) {
             throw new IllegalStateException("启动中止，生产模式要求显式配置以下项：" + String.join("；", problems)
                     + "。请参考项目根目录 .env.example 补齐后重试。");
@@ -148,6 +155,12 @@ public class RequiredEnvironmentValidator implements ApplicationListener<Applica
             return false;
         }
         return value.trim().length() >= minLength;
+    }
+
+    private static boolean hasOAuthCredentials(ConfigurableEnvironment environment, String provider) {
+        String clientId = resolvePropertyValue(environment, "app.oauth." + provider + ".client-id");
+        String clientSecret = resolvePropertyValue(environment, "app.oauth." + provider + ".client-secret");
+        return isValidSecret(clientId, 1) && isValidSecret(clientSecret, 1);
     }
 
     static String resolvePropertyValue(ConfigurableEnvironment environment, String key) {

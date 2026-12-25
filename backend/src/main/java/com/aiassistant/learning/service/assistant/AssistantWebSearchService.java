@@ -79,7 +79,7 @@ public class AssistantWebSearchService {
         this.pageFetcher = pageFetcher;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
-                .followRedirects(HttpClient.Redirect.NORMAL)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
 
@@ -372,14 +372,11 @@ public class AssistantWebSearchService {
     }
 
     List<WebSearchItem> searchBingRss(String url, String sourceLabel) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(6))
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
-                .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-                .GET()
-                .build();
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> response = sendSafeSearchGet(
+                URI.create(url),
+                "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+                true
+        );
         if (response.statusCode() < 200 || response.statusCode() >= 300 || !StringUtils.hasText(response.body())) {
             throw new IllegalStateException("HTTP " + response.statusCode());
         }
@@ -387,15 +384,63 @@ public class AssistantWebSearchService {
     }
 
     List<WebSearchItem> searchDuckDuckGo(String query) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("https://html.duckduckgo.com/html/?q=" + encode(query)))
-                .timeout(Duration.ofSeconds(6)).header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html").GET().build();
-        var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var response = sendSafeSearchGet(
+                URI.create("https://html.duckduckgo.com/html/?q=" + encode(query)),
+                "text/html",
+                false
+        );
         // 202/anomaly 页面是验证码，不视为成功或绕过挑战。
         if (response.statusCode() != 200 || response.body().contains("anomaly.js") || response.body().contains("challenge-form")) {
             throw new IllegalStateException("Search unavailable");
         }
         return parseDuckDuckGoResults(response.body());
+    }
+
+    /**
+     * 手动处理最多 2 次同域/公网安全重定向，禁止跳往内网或非 HTTP(S) 协议，避免自动重定向引入 SSRF 风险。
+     */
+    private HttpResponse<String> sendSafeSearchGet(URI initialUri, String acceptHeader, boolean includeAcceptLanguage) throws Exception {
+        URI current = initialUri;
+        for (int hops = 0; hops < 3; hops++) {
+            HttpRequest.Builder builder = HttpRequest.newBuilder(current)
+                    .timeout(Duration.ofSeconds(6))
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", acceptHeader)
+                    .GET();
+            if (includeAcceptLanguage) {
+                builder.header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+            }
+            HttpResponse<String> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = response.statusCode();
+            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                String location = response.headers().firstValue("Location").orElse("");
+                if (!StringUtils.hasText(location)) {
+                    return response;
+                }
+                URI next = current.resolve(location.trim());
+                if (!isAllowedSearchRedirectTarget(next)) {
+                    throw new IllegalStateException("Blocked unsafe redirect target");
+                }
+                current = next;
+                continue;
+            }
+            return response;
+        }
+        throw new IllegalStateException("Too many redirects");
+    }
+
+    private static boolean isAllowedSearchRedirectTarget(URI uri) {
+        if (uri == null || !StringUtils.hasText(uri.getHost())) {
+            return false;
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) && !"http".equals(scheme)) {
+            return false;
+        }
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        return host.equals("bing.com") || host.endsWith(".bing.com")
+                || host.equals("duckduckgo.com") || host.endsWith(".duckduckgo.com")
+                || host.equals("wikipedia.org") || host.endsWith(".wikipedia.org");
     }
 
     List<WebSearchItem> parseDuckDuckGoResults(String html) {

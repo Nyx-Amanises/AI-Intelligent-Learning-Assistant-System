@@ -33,6 +33,12 @@ public class SecurityProtectionProperties {
     /** 单条验证码允许的最大校验错误次数，超过后立即作废。 */
     private int emailCodeMaxVerifyAttempts = 5;
 
+    /**
+     * 是否信任反向代理透传的 X-Real-IP / X-Forwarded-For 请求头。
+     * 即使开启，也仅在直连 remoteAddr 属于本机或内网代理网段时才采信代理头，防止公网直连伪造 IP 绕过限流。
+     */
+    private boolean trustProxyHeaders = true;
+
     /** 邮件配置。 */
     private Mail mail = new Mail();
 

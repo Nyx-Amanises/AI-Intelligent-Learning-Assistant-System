@@ -68,6 +68,7 @@ app:
     email-code-cooldown-seconds: ${APP_SECURITY_EMAIL_CODE_COOLDOWN_SECONDS:60}
     email-code-ip-hourly-limit: ${APP_SECURITY_EMAIL_CODE_IP_HOURLY_LIMIT:20}
     email-code-max-verify-attempts: ${APP_SECURITY_EMAIL_CODE_MAX_VERIFY_ATTEMPTS:5}
+    trust-proxy-headers: ${APP_SECURITY_TRUST_PROXY_HEADERS:true}
     mail:
       enabled: ${APP_MAIL_ENABLED:false}
       from: ${APP_MAIL_FROM:${SPRING_MAIL_USERNAME:}}

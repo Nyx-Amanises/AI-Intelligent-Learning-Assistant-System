@@ -104,7 +104,7 @@ public class AiController {
      */
     @RequireAdmin
     @PutMapping("/config")
-    public ApiResponse<AiConfigVO> updateConfig(@RequestBody AiConfigUpdateRequest request) {
+    public ApiResponse<AiConfigVO> updateConfig(@Valid @RequestBody AiConfigUpdateRequest request) {
         Long userId = UserContext.getCurrentUserId();
         AiConfigVO updated = aiConfigService.updateConfig(userId, request);
         if (securityAuditService != null) {
@@ -133,7 +133,7 @@ public class AiController {
 
     @RequireAdmin
     @PutMapping("/config/global")
-    public ApiResponse<AiConfigVO> updateGlobalConfig(@RequestBody AiConfigUpdateRequest request) {
+    public ApiResponse<AiConfigVO> updateGlobalConfig(@Valid @RequestBody AiConfigUpdateRequest request) {
         Long userId = UserContext.getCurrentUserId();
         AiConfigVO updated = aiConfigService.updateGlobalConfig(userId, request);
         if (securityAuditService != null) {

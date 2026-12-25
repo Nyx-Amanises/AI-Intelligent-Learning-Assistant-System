@@ -1,6 +1,7 @@
 package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.common.util.JpegExifOrientation;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.dto.user.SendBindEmailCodeRequest;
 import com.aiassistant.learning.dto.user.UpdateProfileRequest;
@@ -16,17 +17,31 @@ import com.aiassistant.learning.vo.user.UserProfileVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -39,7 +54,10 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implements SysUserService {
 
-    private static final long MAX_AVATAR_FILE_SIZE = 5L * 1024 * 1024;
+    private static final int MAX_AVATAR_FILE_SIZE = 5 * 1024 * 1024;
+    private static final int MAX_AVATAR_EDGE = 1024;
+    private static final Pattern STORED_AVATAR_NAME =
+            Pattern.compile("^[a-fA-F0-9-]{8,64}\\.(?:jpg|jpeg|png|webp|gif)$");
 
     private static final String AVATAR_PUBLIC_PATH = "/api/user/avatar/files/";
 
@@ -49,14 +67,6 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             "image/png",
             "image/webp",
             "image/gif"
-    );
-
-    private static final Set<String> ALLOWED_AVATAR_EXTENSIONS = Set.of(
-            ".jpg",
-            ".jpeg",
-            ".png",
-            ".webp",
-            ".gif"
     );
 
     private final FileStorageProperties fileStorageProperties;
@@ -171,32 +181,50 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Transactional(rollbackFor = Exception.class)
     public UserProfileVO uploadAvatar(Long userId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new BusinessException("\u5934\u50cf\u6587\u4ef6\u4e0d\u80fd\u4e3a\u7a7a");
+            throw new BusinessException("头像文件不能为空");
         }
         if (file.getSize() > MAX_AVATAR_FILE_SIZE) {
-            throw new BusinessException("\u5934\u50cf\u6587\u4ef6\u4e0d\u80fd\u8d85\u8fc7 5MB");
+            throw new BusinessException("头像文件不能超过 5MB");
         }
 
         String contentType = normalizeContentType(file.getContentType());
-        String extension = resolveAvatarExtension(file.getOriginalFilename(), contentType);
         if (StringUtils.hasText(contentType) && !ALLOWED_AVATAR_CONTENT_TYPES.contains(contentType)) {
-            throw new BusinessException("\u4ec5\u652f\u6301 JPG\u3001PNG\u3001WebP \u6216 GIF \u56fe\u7247");
+            throw new BusinessException("仅支持 JPG、PNG、WebP 或 GIF 图片");
         }
+
+        NormalizedAvatar normalized = normalizeAvatarImage(file);
+        SysUser existing = this.getRequiredById(userId);
+        String previousAvatarUrl = existing.getAvatarUrl();
 
         Path avatarDir = initAvatarDir();
-        String storedFilename = UUID.randomUUID() + extension;
+        String storedFilename = UUID.randomUUID() + "." + normalized.extension();
         Path targetPath = avatarDir.resolve(storedFilename).normalize();
-
-        try (InputStream inputStream = file.getInputStream()) {
-            Files.copy(inputStream, targetPath, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException exception) {
-            throw new BusinessException(500, "\u5934\u50cf\u4fdd\u5b58\u5931\u8d25");
+        if (!targetPath.startsWith(avatarDir)) {
+            throw new BusinessException(500, "头像保存路径异常");
         }
 
-        this.getRequiredById(userId);
-        this.update(new LambdaUpdateWrapper<SysUser>()
-                .eq(SysUser::getId, userId)
-                .set(SysUser::getAvatarUrl, AVATAR_PUBLIC_PATH + storedFilename));
+        boolean written = false;
+        try (var out = Files.newOutputStream(targetPath, StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            written = true;
+            out.write(normalized.bytes());
+        } catch (IOException exception) {
+            deleteQuietly(targetPath);
+            throw new BusinessException(500, "头像保存失败");
+        }
+
+        try {
+            this.update(new LambdaUpdateWrapper<SysUser>()
+                    .eq(SysUser::getId, userId)
+                    .set(SysUser::getAvatarUrl, AVATAR_PUBLIC_PATH + storedFilename));
+        } catch (RuntimeException ex) {
+            if (written) {
+                deleteQuietly(targetPath);
+            }
+            throw ex;
+        }
+
+        scheduleDeletePreviousAvatar(avatarDir, previousAvatarUrl, storedFilename);
         return this.getCurrentUserProfile(userId);
     }
 
@@ -273,6 +301,136 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         return this.getCurrentUserProfile(userId);
     }
 
+    private record NormalizedAvatar(byte[] bytes, String extension) {}
+
+    /**
+     * 解码并重编码头像像素数据，拒绝伪造后缀/MIME 的非图片载荷，并剥离 EXIF、注释及尾部附加字节。
+     */
+    private NormalizedAvatar normalizeAvatarImage(MultipartFile file) {
+        try (InputStream source = file.getInputStream()) {
+            byte[] bytes = source.readNBytes(MAX_AVATAR_FILE_SIZE + 1);
+            if (bytes.length == 0) {
+                throw new BusinessException("头像文件不能为空");
+            }
+            if (bytes.length > MAX_AVATAR_FILE_SIZE) {
+                throw new BusinessException("头像文件不能超过 5MB");
+            }
+            try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+                var readers = ImageIO.getImageReaders(input);
+                if (!readers.hasNext()) {
+                    throw new BusinessException("请上传有效的 JPG、PNG、WebP 或 GIF 图片");
+                }
+                var reader = readers.next();
+                try {
+                    String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                    boolean supported = "png".equals(format) || "jpeg".equals(format)
+                            || "jpg".equals(format) || "gif".equals(format) || "webp".equals(format);
+                    if (!supported) {
+                        throw new BusinessException("仅支持 JPG、PNG、WebP 或 GIF 图片");
+                    }
+                    reader.setInput(input, true, true);
+                    int width = reader.getWidth(0);
+                    int height = reader.getHeight(0);
+                    if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long) width * height > 16_000_000L) {
+                        throw new BusinessException("头像图片分辨率过高，请使用 8192px 以内的图片");
+                    }
+                    BufferedImage decoded = reader.read(0);
+                    if (decoded == null) {
+                        throw new BusinessException("无法解析该图片文件，请更换图片后重试");
+                    }
+                    boolean isJpeg = "jpeg".equals(format) || "jpg".equals(format);
+                    int orientation = isJpeg ? JpegExifOrientation.read(bytes) : 1;
+                    int orientedWidth = orientation >= 5 ? height : width;
+                    int orientedHeight = orientation >= 5 ? width : height;
+                    double scale = Math.min(1.0, (double) MAX_AVATAR_EDGE / Math.max(orientedWidth, orientedHeight));
+                    boolean outputPng = !isJpeg && decoded.getColorModel().hasAlpha();
+                    int outW = Math.max(1, (int) Math.round(orientedWidth * scale));
+                    int outH = Math.max(1, (int) Math.round(orientedHeight * scale));
+                    BufferedImage output = new BufferedImage(
+                            outW,
+                            outH,
+                            outputPng ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB
+                    );
+                    try {
+                        var graphics = output.createGraphics();
+                        try {
+                            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                            AffineTransform transform = AffineTransform.getScaleInstance(
+                                    (double) outW / orientedWidth, (double) outH / orientedHeight);
+                            transform.concatenate(JpegExifOrientation.transform(orientation, width, height));
+                            graphics.drawImage(decoded, transform, null);
+                        } finally {
+                            graphics.dispose();
+                            decoded.flush();
+                        }
+                        ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+                        String writerFormat = outputPng ? "png" : "jpeg";
+                        var writer = ImageIO.getImageWritersByFormatName(writerFormat).next();
+                        try (var destination = new MemoryCacheImageOutputStream(encoded)) {
+                            writer.setOutput(destination);
+                            ImageWriteParam params = writer.getDefaultWriteParam();
+                            if (!outputPng) {
+                                params.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                                params.setCompressionQuality(0.90f);
+                            }
+                            writer.write(null, new IIOImage(output, null, null), params);
+                        } finally {
+                            writer.dispose();
+                        }
+                        if (encoded.size() > MAX_AVATAR_FILE_SIZE) {
+                            throw new BusinessException("头像文件不能超过 5MB");
+                        }
+                        return new NormalizedAvatar(encoded.toByteArray(), outputPng ? "png" : "jpg");
+                    } finally {
+                        output.flush();
+                    }
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (IOException | IllegalArgumentException ex) {
+            throw new BusinessException("请上传有效的 JPG、PNG、WebP 或 GIF 图片");
+        }
+    }
+
+    private void scheduleDeletePreviousAvatar(Path avatarDir, String previousAvatarUrl, String currentStoredFilename) {
+        if (!StringUtils.hasText(previousAvatarUrl) || !previousAvatarUrl.startsWith(AVATAR_PUBLIC_PATH)) {
+            return;
+        }
+        String oldName = previousAvatarUrl.substring(AVATAR_PUBLIC_PATH.length()).trim();
+        if (!STORED_AVATAR_NAME.matcher(oldName).matches() || oldName.equals(currentStoredFilename)) {
+            return;
+        }
+        Path oldPath = avatarDir.resolve(oldName).normalize();
+        if (!oldPath.startsWith(avatarDir)) {
+            return;
+        }
+        Runnable cleanup = () -> deleteQuietly(oldPath);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanup.run();
+                }
+            });
+        } else {
+            cleanup.run();
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        if (path == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // 忽略旧头像删除异常
+        }
+    }
+
     private Path initAvatarDir() {
         try {
             Path avatarDir = Path.of(fileStorageProperties.getUploadDir(), "avatars")
@@ -281,36 +439,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             Files.createDirectories(avatarDir);
             return avatarDir;
         } catch (IOException exception) {
-            throw new BusinessException(500, "\u5934\u50cf\u76ee\u5f55\u521b\u5efa\u5931\u8d25");
+            throw new BusinessException(500, "头像目录创建失败");
         }
-    }
-
-    private String resolveAvatarExtension(String fileName, String contentType) {
-        if ("image/jpeg".equals(contentType) || "image/jpg".equals(contentType)) {
-            return ".jpg";
-        }
-        if ("image/png".equals(contentType)) {
-            return ".png";
-        }
-        if ("image/webp".equals(contentType)) {
-            return ".webp";
-        }
-        if ("image/gif".equals(contentType)) {
-            return ".gif";
-        }
-
-        String extension = getExtension(fileName).toLowerCase(Locale.ROOT);
-        if (!ALLOWED_AVATAR_EXTENSIONS.contains(extension)) {
-            throw new BusinessException("\u4ec5\u652f\u6301 JPG\u3001PNG\u3001WebP \u6216 GIF \u56fe\u7247");
-        }
-        return ".jpeg".equals(extension) ? ".jpg" : extension;
-    }
-
-    private String getExtension(String fileName) {
-        if (!StringUtils.hasText(fileName) || !fileName.contains(".")) {
-            return "";
-        }
-        return fileName.substring(fileName.lastIndexOf("."));
     }
 
     private String normalizeContentType(String contentType) {

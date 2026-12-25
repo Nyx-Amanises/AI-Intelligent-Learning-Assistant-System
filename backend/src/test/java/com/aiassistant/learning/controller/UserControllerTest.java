@@ -8,8 +8,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.aiassistant.learning.common.exception.GlobalExceptionHandler;
 import com.aiassistant.learning.config.FileStorageProperties;
@@ -175,5 +178,29 @@ class UserControllerTest {
         mvc.perform(put("/api/user/profile").header("Authorization", "Bearer valid-token")
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(jsonPath("$.code").value(code));
+    }
+
+    @Test
+    void avatarFileServesWithSandboxHeadersAndRejectsInvalidFilename(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir
+    ) throws Exception {
+        FileStorageProperties props = new FileStorageProperties();
+        props.setUploadDir(tempDir.toString());
+        java.nio.file.Path avatarDir = tempDir.resolve("avatars");
+        java.nio.file.Files.createDirectories(avatarDir);
+        String validName = "11111111-2222-3333-4444-555555555555.png";
+        java.nio.file.Files.write(avatarDir.resolve(validName), new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47});
+
+        MockMvc localMvc = MockMvcBuilders.standaloneSetup(new UserController(users, props))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+
+        localMvc.perform(get("/api/user/avatar/files/" + validName))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", "default-src 'none'; sandbox"));
+
+        localMvc.perform(get("/api/user/avatar/files/evil.html"))
+                .andExpect(status().isNotFound());
     }
 }

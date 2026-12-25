@@ -1,5 +1,8 @@
 package com.aiassistant.learning.config;
 
+import com.aiassistant.learning.common.security.ClientIpResolver;
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -13,6 +16,24 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  */
 @Configuration
 public class SecurityConfig {
+
+    private final SecurityProtectionProperties securityProtectionProperties;
+
+    public SecurityConfig() {
+        this(null);
+    }
+
+    @Autowired
+    public SecurityConfig(SecurityProtectionProperties securityProtectionProperties) {
+        this.securityProtectionProperties = securityProtectionProperties;
+    }
+
+    @PostConstruct
+    public void syncClientIpProxyPolicy() {
+        if (securityProtectionProperties != null) {
+            ClientIpResolver.setTrustProxyHeaders(securityProtectionProperties.isTrustProxyHeaders());
+        }
+    }
 
     /**
      * 注册密码加密器。

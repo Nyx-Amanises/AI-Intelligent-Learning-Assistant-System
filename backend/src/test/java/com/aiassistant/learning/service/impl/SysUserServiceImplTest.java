@@ -1,6 +1,5 @@
 package com.aiassistant.learning.service.impl;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -140,7 +139,59 @@ class SysUserServiceImplTest {
         String prefix = "/api/user/avatar/files/";
         assertTrue(result.getAvatarUrl().startsWith(prefix));
         Path storedFile = uploadDir.resolve("avatars").resolve(result.getAvatarUrl().substring(prefix.length()));
-        assertArrayEquals(image, Files.readAllBytes(storedFile));
+        assertTrue(Files.isRegularFile(storedFile));
+        assertTrue(Files.size(storedFile) > 0);
+        // 确认落盘文件是经过重编码清洗的有效图片
+        try (var in = Files.newInputStream(storedFile)) {
+            var decoded = javax.imageio.ImageIO.read(in);
+            assertTrue(decoded != null && decoded.getWidth() == 1 && decoded.getHeight() == 1);
+        }
+    }
+
+    @Test
+    void avatarUploadRejectsFakeImagePayloadEvenWithImageExtensionAndMime(@TempDir Path uploadDir) {
+        storage.setUploadDir(uploadDir.toString());
+        MockMultipartFile fake = new MockMultipartFile(
+                "file",
+                "evil.png",
+                "image/png",
+                "<html><script>alert(1)</script></html>".getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.uploadAvatar(7L, fake));
+        assertTrue(ex.getMessage().contains("有效"));
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void avatarUploadCleansUpPreviousLocalAvatarFile(@TempDir Path uploadDir) throws Exception {
+        storage.setUploadDir(uploadDir.toString());
+        Path avatarsDir = uploadDir.resolve("avatars");
+        Files.createDirectories(avatarsDir);
+        String oldName = "11111111-2222-3333-4444-555555555555.png";
+        Path oldFile = avatarsDir.resolve(oldName);
+        Files.writeString(oldFile, "old-bytes");
+
+        SysUser original = user();
+        original.setAvatarUrl("/api/user/avatar/files/" + oldName);
+        SysUser updated = user();
+        when(mapper.selectById(7L)).thenReturn(original, updated);
+        when(mapper.update(isNull(), any(Wrapper.class))).thenAnswer(invocation -> {
+            LambdaUpdateWrapper<SysUser> statement = invocation.getArgument(1);
+            String avatarUrl = statement.getParamNameValuePairs().values().stream()
+                    .filter(String.class::isInstance).map(String.class::cast).findFirst().orElseThrow();
+            updated.setAvatarUrl(avatarUrl);
+            return 1;
+        });
+        byte[] image = Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGQAAAABJRU5ErkJggg==");
+        MockMultipartFile file = new MockMultipartFile("file", "avatar.png", "image/png", image);
+
+        UserProfileVO result = service.uploadAvatar(7L, file);
+
+        assertTrue(result.getAvatarUrl().startsWith("/api/user/avatar/files/"));
+        assertTrue(Files.notExists(oldFile));
     }
 
     @Test

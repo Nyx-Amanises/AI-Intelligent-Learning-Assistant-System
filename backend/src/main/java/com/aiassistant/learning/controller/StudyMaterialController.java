@@ -95,7 +95,7 @@ public class StudyMaterialController {
      * @return 资料分页结果
      */
     @GetMapping("/page")
-    public ApiResponse<PageVO<MaterialPageVO>> page(MaterialPageQuery query) {
+    public ApiResponse<PageVO<MaterialPageVO>> page(@Valid MaterialPageQuery query) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success(studyMaterialService.pageMaterials(userId, query));
     }

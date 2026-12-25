@@ -98,33 +98,54 @@ public class UserController {
         return ApiResponse.success("\u5934\u50cf\u5df2\u66f4\u65b0", sysUserService.uploadAvatar(userId, file));
     }
 
+    private static final java.util.regex.Pattern AVATAR_FILENAME_PATTERN =
+            java.util.regex.Pattern.compile("^[a-fA-F0-9-]{8,64}\\.(?:jpg|jpeg|png|webp|gif)$");
+
     @GetMapping("/avatar/files/{filename:.+}")
     public ResponseEntity<Resource> avatarFile(@PathVariable String filename) {
+        if (filename == null || !AVATAR_FILENAME_PATTERN.matcher(filename).matches()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .cacheControl(CacheControl.noStore())
+                    .build();
+        }
         try {
             Path avatarDir = Path.of(fileStorageProperties.getUploadDir(), "avatars")
                     .toAbsolutePath()
                     .normalize();
             Path filePath = avatarDir.resolve(filename).normalize();
             if (!filePath.startsWith(avatarDir) || !Files.exists(filePath) || !Files.isRegularFile(filePath)) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .cacheControl(CacheControl.noStore())
+                        .build();
             }
 
             Resource resource = new UrlResource(filePath.toUri());
-            String contentType = Files.probeContentType(filePath);
-            MediaType mediaType = contentType == null
-                    ? MediaType.APPLICATION_OCTET_STREAM
-                    : MediaType.parseMediaType(contentType);
+            MediaType mediaType = resolveAvatarMediaType(filename);
             return ResponseEntity.ok()
                     .contentType(mediaType)
                     .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Content-Security-Policy", "default-src 'none'; sandbox")
                     .body(resource);
         } catch (MalformedURLException exception) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Avatar not found", exception);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .cacheControl(CacheControl.noStore())
+                    .build();
         } catch (Exception exception) {
             if (exception instanceof ResponseStatusException responseStatusException) {
                 throw responseStatusException;
             }
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Avatar not found", exception);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .cacheControl(CacheControl.noStore())
+                    .build();
         }
+    }
+
+    private static MediaType resolveAvatarMediaType(String filename) {
+        String lower = filename.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG;
+        if (lower.endsWith(".webp")) return MediaType.parseMediaType("image/webp");
+        if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF;
+        return MediaType.IMAGE_JPEG;
     }
 }

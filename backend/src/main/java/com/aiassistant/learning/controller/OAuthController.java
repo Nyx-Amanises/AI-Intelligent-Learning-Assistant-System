@@ -1,6 +1,7 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.ClientIpResolver;
 import com.aiassistant.learning.common.security.OptionalAuth;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.service.OAuthService;
@@ -72,17 +73,51 @@ public class OAuthController {
         return ApiResponse.success("已解除第三方账号绑定", null);
     }
 
-    private static String resolveOrigin(HttpServletRequest request) {
-        String forwardedProto = request.getHeader("X-Forwarded-Proto");
-        String forwardedHost = request.getHeader("X-Forwarded-Host");
-        String scheme = StringUtils.hasText(forwardedProto) ? forwardedProto.split(",")[0].trim() : request.getScheme();
-        if (StringUtils.hasText(forwardedHost)) {
-            return scheme + "://" + forwardedHost.split(",")[0].trim();
+    static String resolveOrigin(HttpServletRequest request) {
+        String scheme = request.getScheme();
+        boolean trustProxy = ClientIpResolver.isTrustProxyHeaders()
+                && isTrustedProxyAddr(request.getRemoteAddr());
+        if (trustProxy) {
+            String forwardedProto = request.getHeader("X-Forwarded-Proto");
+            if (StringUtils.hasText(forwardedProto)) {
+                String candidateProto = forwardedProto.split(",")[0].trim().toLowerCase(java.util.Locale.ROOT);
+                if ("http".equals(candidateProto) || "https".equals(candidateProto)) {
+                    scheme = candidateProto;
+                }
+            }
+            String forwardedHost = request.getHeader("X-Forwarded-Host");
+            if (StringUtils.hasText(forwardedHost)) {
+                String candidateHost = forwardedHost.split(",")[0].trim();
+                if (isSafeHostToken(candidateHost)) {
+                    return scheme + "://" + candidateHost;
+                }
+            }
         }
         String host = request.getServerName();
         int port = request.getServerPort();
         boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
                 || ("https".equalsIgnoreCase(scheme) && port == 443);
         return defaultPort ? scheme + "://" + host : scheme + "://" + host + ":" + port;
+    }
+
+    private static boolean isTrustedProxyAddr(String remoteAddr) {
+        if (!StringUtils.hasText(remoteAddr)) {
+            return false;
+        }
+        try {
+            java.net.InetAddress addr = java.net.InetAddress.getByName(remoteAddr.trim());
+            return addr.isLoopbackAddress() || addr.isSiteLocalAddress() || addr.isLinkLocalAddress();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isSafeHostToken(String host) {
+        return StringUtils.hasText(host)
+                && host.length() <= 255
+                && !host.contains("@")
+                && !host.contains("/")
+                && !host.contains("\\")
+                && host.matches("^[a-zA-Z0-9.\\-:\\[\\]]+$");
     }
 }

@@ -71,6 +71,18 @@ class RequiredEnvironmentValidatorTest {
     }
 
     @Test
+    void strictMode_requiresOAuthFrontendBaseUrlWhenOAuthCredentialsConfigured() {
+        MockEnvironment environment = completeStrict();
+        environment.setProperty("app.oauth.github.client-id", "gh-id");
+        environment.setProperty("app.oauth.github.client-secret", "gh-secret");
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> RequiredEnvironmentValidator.validate(environment));
+
+        assertTrue(failure.getMessage().contains("APP_OAUTH_FRONTEND_BASE_URL"));
+    }
+
+    @Test
     void devMode_autoGeneratesJwtSecretAndPersistsEncryptionKey(@TempDir Path tempDir) throws IOException {
         MockEnvironment environment = new MockEnvironment();
         Path keyFile = tempDir.resolve("secret-encryption.key");
