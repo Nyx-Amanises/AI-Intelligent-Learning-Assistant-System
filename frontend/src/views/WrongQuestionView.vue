@@ -411,7 +411,7 @@ const exportWrongQuestionsMarkdown = () => {
     lines.push(item.stemText || '')
     lines.push('')
     const opts = buildOptions(item)
-    opts.forEach((opt) => lines.push(`- ${opt.key}. ${opt.text}`))
+    opts.forEach((opt) => lines.push(`- ${opt.label}`))
     if (opts.length) lines.push('')
     lines.push(`**我的作答**：${item.userAnswer ? formatAnswer(item, item.userAnswer) : '未作答'}`)
     lines.push(`**参考答案**：${item.correctAnswer ? formatAnswer(item, item.correctAnswer) : '未记录'}`)
