@@ -132,6 +132,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     private final TransactionTemplate transactionTemplate;
     /** Map-Reduce 分批并发出题执行器。 */
     private final Executor questionBatchExecutor;
+    /** 题目配图提取与裁剪服务。 */
+    private final QuestionImageService questionImageService;
 
     public AiQuestionServiceImpl(
             StudyMaterialService studyMaterialService,
@@ -147,7 +149,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     ) {
         this(studyMaterialService, materialSegmentMapper, questionSetMapper, questionItemMapper,
                 aiGenerationRecordMapper, aiConfigService, aiChatService, retrievalService,
-                objectMapper, transactionTemplate, Runnable::run);
+                objectMapper, transactionTemplate, Runnable::run, null);
     }
 
     @Autowired
@@ -162,7 +164,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             RetrievalService retrievalService,
             ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate,
-            @Autowired(required = false) @Qualifier("questionBatchExecutor") Executor questionBatchExecutor
+            @Autowired(required = false) @Qualifier("questionBatchExecutor") Executor questionBatchExecutor,
+            @Autowired(required = false) QuestionImageService questionImageService
     ) {
         this.transactionTemplate = transactionTemplate;
         this.studyMaterialService = studyMaterialService;
@@ -175,6 +178,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         this.retrievalService = retrievalService;
         this.objectMapper = objectMapper;
         this.questionBatchExecutor = questionBatchExecutor != null ? questionBatchExecutor : Runnable::run;
+        this.questionImageService = questionImageService;
     }
 
     /**
@@ -589,7 +593,10 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         }
 
         int targetCount = questionPlan.totalCount();
+        Map<Integer, List<QuestionImageService.QuestionImageAsset>> pageImages = extractEmbeddedImagesForSegments(
+                userId, material, segments);
         String systemPrompt = buildExtractSystemPrompt();
+        List<ExtractedQuestionEntry> rawExtracted;
         if (targetCount >= 12 && segments.size() >= MAP_REDUCE_MIN_SEGMENTS) {
             int batchCount = Math.min(4, Math.max(2, (int) Math.ceil(targetCount / 10.0D)));
             batchCount = Math.min(batchCount, Math.max(2, segments.size() / 2));
@@ -598,7 +605,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             String inheritedScene = AiUsageContext.currentSceneOrDefault(AiUsageContext.SCENE_QUIZ_GENERATE);
             Long inheritedUserId = UserContext.getCurrentUserId() != null ? UserContext.getCurrentUserId() : userId;
 
-            List<CompletableFuture<List<GeneratedQuestion>>> futures = new ArrayList<>(segmentBatches.size());
+            List<CompletableFuture<List<ExtractedQuestionEntry>>> futures = new ArrayList<>(segmentBatches.size());
             for (int i = 0; i < segmentBatches.size(); i++) {
                 List<MaterialSegment> subSegments = segmentBatches.get(i);
                 int subQuota = Math.max(1, quotas[i]);
@@ -608,7 +615,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                     try {
                         return AiUsageContext.callWithScene(inheritedScene, () -> {
                             String userPrompt = buildExtractUserPrompt(
-                                    material, subSegments, subQuota, startPage, endPage, chapterTitles);
+                                    material, subSegments, subQuota, startPage, endPage, chapterTitles, pageImages);
                             String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
                             return parseExtractedQuestions(content, subQuota, false);
                         });
@@ -618,19 +625,19 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                     }
                 }, questionBatchExecutor));
             }
-            List<GeneratedQuestion> merged = new ArrayList<>();
+            rawExtracted = new ArrayList<>();
             Set<String> seenStems = new HashSet<>();
             try {
                 CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
-                for (CompletableFuture<List<GeneratedQuestion>> future : futures) {
-                    for (GeneratedQuestion q : future.join()) {
-                        String stemKey = normalizeSignalText(q.stemText());
+                for (CompletableFuture<List<ExtractedQuestionEntry>> future : futures) {
+                    for (ExtractedQuestionEntry entry : future.join()) {
+                        String stemKey = normalizeSignalText(entry.question().stemText());
                         if (StringUtils.hasText(stemKey) && seenStems.add(stemKey)) {
-                            merged.add(q);
-                            if (merged.size() >= targetCount) break;
+                            rawExtracted.add(entry);
+                            if (rawExtracted.size() >= targetCount) break;
                         }
                     }
-                    if (merged.size() >= targetCount) break;
+                    if (rawExtracted.size() >= targetCount) break;
                 }
             } catch (CompletionException exception) {
                 Throwable cause = exception.getCause();
@@ -638,33 +645,127 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                 if (cause instanceof RuntimeException runtimeException) throw runtimeException;
                 throw new BusinessException(500, "并发提取习题失败，请重试");
             }
-            if (merged.isEmpty()) {
+            if (rawExtracted.isEmpty()) {
                 throw new BusinessException("未能从所选范围提取出有效习题，请确认所选页码包含题目正文后重试");
             }
-            return new GeneratedQuestionBatch(merged, GenerationModes.LIVE);
+        } else {
+            String userPrompt = buildExtractUserPrompt(
+                    material, segments, targetCount, startPage, endPage, chapterTitles, pageImages);
+            String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
+            rawExtracted = parseExtractedQuestions(content, targetCount, true);
         }
 
-        String userPrompt = buildExtractUserPrompt(material, segments, targetCount, startPage, endPage, chapterTitles);
-        String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
-        return new GeneratedQuestionBatch(parseExtractedQuestions(content, targetCount, true), GenerationModes.LIVE);
+        List<GeneratedQuestion> finalQuestions = attachFallbackDiagramsIfNeeded(
+                userId, material, segments, rawExtracted, modelName);
+        return new GeneratedQuestionBatch(finalQuestions, GenerationModes.LIVE);
+    }
+
+    private Map<Integer, List<QuestionImageService.QuestionImageAsset>> extractEmbeddedImagesForSegments(
+            Long userId,
+            StudyMaterial material,
+            List<MaterialSegment> segments
+    ) {
+        if (questionImageService == null || segments == null || segments.isEmpty()) {
+            return Map.of();
+        }
+        Set<Integer> pages = new HashSet<>();
+        for (MaterialSegment segment : segments) {
+            if (segment != null && segment.getPageNo() != null && segment.getPageNo() > 0) {
+                pages.add(segment.getPageNo());
+            }
+        }
+        return questionImageService.extractEmbeddedImages(userId, material, pages);
+    }
+
+    /**
+     * 对于题干引用图示但尚未包含 Markdown 图片的题目，触发视觉裁剪或原卷参考附图兜底。
+     */
+    private List<GeneratedQuestion> attachFallbackDiagramsIfNeeded(
+            Long userId,
+            StudyMaterial material,
+            List<MaterialSegment> segments,
+            List<ExtractedQuestionEntry> entries,
+            String modelName
+    ) {
+        if (entries == null || entries.isEmpty()) {
+            return List.of();
+        }
+        if (questionImageService == null) {
+            return entries.stream().map(ExtractedQuestionEntry::question).toList();
+        }
+        Map<Integer, QuestionImageService.QuestionImageAsset> pageCache = new HashMap<>();
+        Integer fallbackDefaultPage = segments.stream()
+                .map(MaterialSegment::getPageNo)
+                .filter(p -> p != null && p > 0)
+                .findFirst()
+                .orElse(null);
+
+        List<GeneratedQuestion> result = new ArrayList<>(entries.size());
+        int resolvedCount = 0;
+        for (ExtractedQuestionEntry entry : entries) {
+            GeneratedQuestion q = entry.question();
+            String stem = q.stemText();
+            if (resolvedCount < 6 && needsDiagramFallback(stem)) {
+                Integer targetPage = entry.pageNo() != null && entry.pageNo() > 0
+                        ? entry.pageNo()
+                        : inferQuestionPageNo(stem, segments, fallbackDefaultPage);
+                if (targetPage != null && targetPage > 0) {
+                    QuestionImageService.QuestionImageAsset asset = questionImageService
+                            .resolveFallbackDiagramForQuestion(userId, material, targetPage, stem, modelName, pageCache);
+                    if (asset != null && StringUtils.hasText(asset.url())) {
+                        String enrichedStem = stem + "\n\n![" + asset.label() + "](" + asset.url() + ")";
+                        q = new GeneratedQuestion(
+                                q.questionType(), enrichedStem, q.optionA(), q.optionB(), q.optionC(), q.optionD(),
+                                q.correctAnswer(), q.answerAnalysis(), q.knowledgePoint(), q.score());
+                        resolvedCount++;
+                    }
+                }
+            }
+            result.add(q);
+        }
+        return result;
+    }
+
+    private boolean needsDiagramFallback(String stemText) {
+        if (!StringUtils.hasText(stemText) || stemText.contains("![")) {
+            return false;
+        }
+        return stemText.matches("(?s).*(?:如图|下图|见图|右图|左图|上图|图中|图示|示意图|电路图|波形图|流程图|图\\s*[0-9一二三四五六七八九十]).*");
+    }
+
+    private Integer inferQuestionPageNo(String stemText, List<MaterialSegment> segments, Integer defaultPage) {
+        String normalizedStem = normalizeSignalText(stemText);
+        if (StringUtils.hasText(normalizedStem)) {
+            String probe = normalizedStem.length() > 14 ? normalizedStem.substring(0, 14) : normalizedStem;
+            for (MaterialSegment segment : segments) {
+                if (segment == null || segment.getPageNo() == null) continue;
+                if (normalizeSignalText(segment.getContentText()).contains(probe)) {
+                    return segment.getPageNo();
+                }
+            }
+        }
+        return defaultPage;
     }
 
     private String buildExtractSystemPrompt() {
         return """
                 你是一个精准的中文习题结构化提取助手。
-                你会收到一份 PDF 习题集/试卷的文本摘录，请从中忠实提取原题并转换为标准 JSON，不要输出 Markdown，不要输出任何额外解释。
+                你会收到一份 PDF 习题集/试卷的文本摘录（可能附带已抽取的 [可用配图] Markdown 链接），请从中忠实提取原题并转换为标准 JSON，不要输出 Markdown 代码块，不要输出任何额外解释。
                 提取原则：
-                1. 忠实保留原题的题干、选项、公式与数值，不要擅自编造资料中不存在的题目。
+                1. 忠实保留原题的题干、选项、公式（可用 LaTeX 如 $x^2$ 表示）与数值，不要擅自编造资料中不存在的题目。
                 2. 题型自动映射：单选题 -> SINGLE，多选题/不定项 -> MULTIPLE，判断题 -> JUDGE，填空题/计算题/证明题/简答题 -> SHORT_ANSWER。
                 3. 若摘录中已包含原卷答案与解析，严格以原卷为准；若原卷未附答案，请准确求解补全 correctAnswer 与 answerAnalysis，并在解析末尾注明“（参考答案由 AI 补全）”。
-                4. 忽略目录、封面、页眉页脚、纯提示文字与残缺不完整的半截题目。
-                5. 返回格式必须是：
+                4. 如果某道题题干依赖同页的 [可用配图]（如出现“如图/下图/图1”），请直接把对应的 Markdown 图片 `![配图说明](/api/question-images/...)` 换行附加在 `stemText` 中；不要捏造不存在的图片链接。
+                5. 请在每道题中记录其所在页码 `pageNo`（取自摘录中的 `[第 X 页]`，无页码可省略）。
+                6. 忽略目录、封面、页眉页脚、纯提示文字与残缺不完整的半截题目。
+                7. 返回格式必须是：
                 {
                   "title": "题集标题",
                   "questions": [
                     {
                       "questionType": "SINGLE",
-                      "stemText": "原题题干",
+                      "pageNo": 3,
+                      "stemText": "原题题干（如有配图可换行附带 ![配图](/api/question-images/xxx.png)）",
                       "optionA": "选项A",
                       "optionB": "选项B",
                       "optionC": "选项C",
@@ -691,6 +792,18 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             Integer endPage,
             List<String> chapterTitles
     ) {
+        return buildExtractUserPrompt(material, segments, maxCount, startPage, endPage, chapterTitles, Map.of());
+    }
+
+    private String buildExtractUserPrompt(
+            StudyMaterial material,
+            List<MaterialSegment> segments,
+            int maxCount,
+            Integer startPage,
+            Integer endPage,
+            List<String> chapterTitles,
+            Map<Integer, List<QuestionImageService.QuestionImageAsset>> pageImages
+    ) {
         StringBuilder builder = new StringBuilder();
         builder.append("请从以下习题集原文中按原卷顺序提取最多 ").append(maxCount).append(" 道完整原题。").append(System.lineSeparator());
         builder.append("如果原文包含的完整题目少于 ").append(maxCount).append(" 道，请只提取真实存在的原题，不要凑数编造。").append(System.lineSeparator());
@@ -702,7 +815,15 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             builder.append("提取章节范围: ").append(String.join("、", chapterTitles)).append(System.lineSeparator());
         }
         builder.append("习题集名称: ").append(material.getTitle()).append(System.lineSeparator());
+        if (pageImages != null && pageImages.containsKey(0) && !pageImages.get(0).isEmpty()) {
+            builder.append("文档可用配图: ");
+            for (QuestionImageService.QuestionImageAsset img : pageImages.get(0)) {
+                builder.append("![").append(img.label()).append("](").append(img.url()).append(") ");
+            }
+            builder.append(System.lineSeparator());
+        }
         builder.append("习题集原文摘录: ").append(System.lineSeparator());
+        Set<Integer> emittedImagePages = new HashSet<>();
         for (MaterialSegment segment : segments) {
             builder.append("[片段#").append(segment.getSegmentNo() == null ? "--" : segment.getSegmentNo()).append("]");
             if (segment.getPageNo() != null) {
@@ -712,6 +833,17 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                 builder.append("[").append(segment.getSectionTitle().trim()).append("]");
             }
             builder.append(" ").append(segment.getContentText()).append(System.lineSeparator());
+            if (segment.getPageNo() != null && pageImages != null
+                    && emittedImagePages.add(segment.getPageNo())) {
+                List<QuestionImageService.QuestionImageAsset> imgs = pageImages.get(segment.getPageNo());
+                if (imgs != null && !imgs.isEmpty()) {
+                    builder.append("[第 ").append(segment.getPageNo()).append(" 页可用配图]: ");
+                    for (QuestionImageService.QuestionImageAsset img : imgs) {
+                        builder.append("![").append(img.label()).append("](").append(img.url()).append(") ");
+                    }
+                    builder.append(System.lineSeparator());
+                }
+            }
         }
         return builder.toString();
     }
@@ -719,7 +851,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     /**
      * 解析原题提取结果：不强制固定题型配比，容错过滤个别残缺项，保留所有合法原题。
      */
-    private List<GeneratedQuestion> parseExtractedQuestions(String content, int maxCount, boolean requireNonEmpty) {
+    private List<ExtractedQuestionEntry> parseExtractedQuestions(String content, int maxCount, boolean requireNonEmpty) {
         try {
             String normalized = normalizeJsonContent(content);
             GeneratedQuestionSetPayload payload = objectMapper.readValue(normalized, GeneratedQuestionSetPayload.class);
@@ -729,7 +861,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                 }
                 return List.of();
             }
-            List<GeneratedQuestion> extracted = new ArrayList<>();
+            List<ExtractedQuestionEntry> extracted = new ArrayList<>();
             for (GeneratedQuestionPayload item : payload.questions) {
                 if (extracted.size() >= maxCount) break;
                 if (item == null || !StringUtils.hasText(item.stemText)) continue;
@@ -758,7 +890,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                         };
                         if (!StringUtils.hasText(selectedOption)) continue;
                     }
-                    extracted.add(new GeneratedQuestion(
+                    GeneratedQuestion q = new GeneratedQuestion(
                             questionType,
                             sanitizeQuestionStem(item.stemText, questionType),
                             optionA,
@@ -769,7 +901,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                             trimToNull(item.answerAnalysis),
                             trimToNull(item.knowledgePoint),
                             item.score == null || item.score <= 0 ? ("SHORT_ANSWER".equals(questionType) ? 10 : 5) : item.score
-                    ));
+                    );
+                    extracted.add(new ExtractedQuestionEntry(q, item.pageNo));
                 } catch (BusinessException ignored) {
                     // 单道残缺原题跳过，不影响整卷其余合法原题。
                 }
@@ -783,6 +916,9 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         } catch (Exception exception) {
             throw new BusinessException(500, "解析习题提取结果失败: " + exception.getMessage());
         }
+    }
+
+    private record ExtractedQuestionEntry(GeneratedQuestion question, Integer pageNo) {
     }
 
     /** 根据 AI 配置决定使用真实模型还是 Mock 题目；大题量长上下文自动走 Map-Reduce 分批并发生成。 */
@@ -2345,6 +2481,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
      */
     private static class GeneratedQuestionPayload {
         public String questionType;
+        public Integer pageNo;
         public String stemText;
         public String optionA;
         public String optionB;

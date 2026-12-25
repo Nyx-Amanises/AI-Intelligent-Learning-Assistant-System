@@ -148,7 +148,7 @@
           <span class="wrong-row__icon" aria-hidden="true"><AppIcon name="wrong" :size="19" /></span>
           <div class="record-row__main">
             <h2 class="record-row__title wrong-row__title">
-              <button type="button" @click="openDetail(item)">{{ item.stemText }}</button>
+              <button type="button" @click="openDetail(item)">{{ stripMarkdownImages(item.stemText) }}</button>
             </h2>
             <p class="record-row__desc" :title="item.knowledgePoint ? `${item.materialTitle || '未关联资料'} · ${item.knowledgePoint}` : item.materialTitle">
               {{ item.materialTitle || '未关联资料' }}
@@ -243,7 +243,9 @@
               >{{ detail.obtainedScore ?? 0 }} <small>/ {{ detail.fullScore || 0 }} 分</small></span
             >
           </div>
-          <h2>{{ detail.stemText }}</h2>
+          <div class="wrong-detail__stem">
+            <QuestionRichText :text="detail.stemText" />
+          </div>
           <div v-if="hasOptions(detail)" class="wrong-detail-options">
             <div
               v-for="option in buildOptions(detail)"
@@ -276,7 +278,7 @@
         </div>
         <div v-if="detail.answerAnalysis" class="wrong-analysis">
           <h3>答案解析</h3>
-          <p>{{ detail.answerAnalysis }}</p>
+          <QuestionRichText :text="detail.answerAnalysis" />
         </div>
         <div v-if="detail.reviewComment" class="wrong-analysis wrong-detail-desktop">
           <h3>
@@ -341,6 +343,10 @@ import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
+import QuestionRichText from '@/components/quiz/QuestionRichText.vue'
+
+const stripMarkdownImages = (text?: string | null) =>
+  (text || '').replace(/!\[[^\]]*\]\([^)]+\)/g, '[配图]').replace(/\s+/g, ' ').trim()
 import AppIcon from '@/components/AppIcon.vue'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
 import MobileIcon from '@/components/MobileIcon.vue'

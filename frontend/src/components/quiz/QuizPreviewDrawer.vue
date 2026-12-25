@@ -29,7 +29,9 @@
             <span>{{ formatQuestionType(question.questionType, '练习题') }}</span
             ><span>{{ question.score }} 分</span>
           </div>
-          <h3>{{ question.sortNo || index + 1 }}. {{ question.stemText }}</h3>
+          <div class="quiz-preview-question__stem">
+            <QuestionRichText :prefix="`${question.sortNo || index + 1}. `" :text="question.stemText" />
+          </div>
           <p v-if="isMultiQuestion(question)" class="quiz-preview-question__note">多选题，全部选对才得分。</p>
           <div v-if="question.optionA" class="option-list">
             <div>A. {{ question.optionA }}</div>
@@ -44,7 +46,10 @@
                 <strong>参考答案</strong
                 >{{ question.correctAnswer ? formatAnswer(question, question.correctAnswer) : '没有记录参考答案' }}
               </p>
-              <p><strong>解析</strong>{{ question.answerAnalysis || '没有解析' }}</p>
+              <div class="analysis-box__rich">
+                <strong>解析</strong>
+                <QuestionRichText :text="question.answerAnalysis || '没有解析'" />
+              </div>
               <p v-if="question.knowledgePoint"><strong>知识点</strong>{{ question.knowledgePoint }}</p>
             </div>
           </details>
@@ -91,6 +96,7 @@ import { computed } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import SourceSegmentList from '@/components/SourceSegmentList.vue'
+import QuestionRichText from './QuestionRichText.vue'
 import { formatAnswer, isMultiQuestion } from '@/components/practice/practiceHelpers'
 import { formatQuestionSetStatus, formatQuestionType } from '@/utils/labels'
 import { canPracticeQuestionSet, canPreviewQuestionSet, type QuestionSetDetail } from './quizHelpers'

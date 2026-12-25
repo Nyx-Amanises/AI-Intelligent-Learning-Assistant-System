@@ -75,6 +75,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/auth/oauth/providers",
                         "/api/auth/oauth/*/callback",
                         "/api/user/avatar/files/**",
+                        "/api/question-images/**",
                         "/api/health",
                         "/api/health/**"
                 )

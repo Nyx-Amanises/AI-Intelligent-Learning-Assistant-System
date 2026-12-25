@@ -118,7 +118,9 @@
             <MobileIcon name="pencil" :size="19" />
           </button>
         </div>
-        <h3 :id="'stem-' + answer.questionId" class="practice-paper-question__stem">{{ answer.stemText }}</h3>
+        <div :id="'stem-' + answer.questionId" class="practice-paper-question__stem">
+          <QuestionRichText :text="answer.stemText" />
+        </div>
         <p v-if="isMultiQuestion(answer)" class="practice-paper-question__hint">
           请选择所有正确选项。全部选对得分，少选、多选或错选不得分。
         </p>
@@ -226,7 +228,7 @@
           </div>
           <div class="practice-paper-analysis">
             <strong>答案解析</strong>
-            <p>{{ answer.answerAnalysis || '这道题暂时没有解析。' }}</p>
+            <QuestionRichText :text="answer.answerAnalysis || '这道题暂时没有解析。'" />
           </div>
           <details v-if="isShortQuestion(answer) && answer.sourceSegments?.length" class="practice-paper-sources">
             <summary>查看资料依据</summary>
@@ -269,6 +271,7 @@ import { useRouter } from 'vue-router'
 import SourceSegmentList from '@/components/SourceSegmentList.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
+import QuestionRichText from '@/components/quiz/QuestionRichText.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { formatDateTime } from '@/utils/format'
 import { formatQuestionType } from '@/utils/labels'
