@@ -2,6 +2,7 @@ package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
 import com.aiassistant.learning.common.security.RateLimit;
+import com.aiassistant.learning.common.security.RequireAdmin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import com.aiassistant.learning.context.UserContext;
@@ -50,11 +51,12 @@ public class AiTaskController {
     }
 
     /**
-     * 创建一个通用 AI 任务。
+     * 创建一个通用 AI 任务（仅管理员用于调试/运维扩展）。
      *
      * @param request 通用任务创建请求
      * @return 任务详情
      */
+    @RequireAdmin
     @RateLimit(key = "ai:task-create", maxRequests = 12, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "AI 任务提交过于频繁，请稍后再试")
     @PostMapping
     public ApiResponse<AiTaskDetailVO> create(@Valid @RequestBody AiTaskCreateRequest request) {
@@ -160,16 +162,17 @@ public class AiTaskController {
     }
 
     /**
-     * 等待任务执行完成。
+     * 等待任务执行完成（有界短长轮询 + 限流，防止长时间阻塞 Servlet 线程）。
      *
      * @param taskId 任务 ID
-     * @param timeoutMs 最长等待毫秒数
+     * @param timeoutMs 最长等待毫秒数（服务端上限 20000ms）
      * @return 最新任务详情
      */
+    @RateLimit(key = "ai:task-wait", maxRequests = 60, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "任务状态等待请求过于频繁，请稍后再试")
     @GetMapping("/{taskId}/wait")
     public ApiResponse<AiTaskDetailVO> waitForTask(
             @PathVariable Long taskId,
-            @RequestParam(defaultValue = "120000") Long timeoutMs
+            @RequestParam(defaultValue = "20000") Long timeoutMs
     ) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success(aiTaskService.waitForTask(userId, taskId, timeoutMs));
@@ -199,6 +202,18 @@ public class AiTaskController {
     public ApiResponse<AiTaskDetailVO> retry(@PathVariable Long taskId) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success(aiTaskService.retryTask(userId, taskId));
+    }
+
+    /**
+     * 取消等待中或运行中的任务（保留任务记录并标记为 CANCELLED）。
+     *
+     * @param taskId 任务 ID
+     * @return 最新任务详情
+     */
+    @PostMapping("/{taskId}/cancel")
+    public ApiResponse<AiTaskDetailVO> cancel(@PathVariable Long taskId) {
+        Long userId = UserContext.getCurrentUserId();
+        return ApiResponse.success("任务已取消", aiTaskService.cancelTask(userId, taskId));
     }
 
     /**

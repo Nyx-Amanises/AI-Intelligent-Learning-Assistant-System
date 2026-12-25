@@ -223,4 +223,28 @@ class AiTaskServiceImplTest {
         verify(executor).executeTask(32L);
         verify(executor, never()).executeTask(31L);
     }
+
+    @Test
+    void cancelTaskMarksRunningTaskAsCancelledAndRejectsTerminalTasks() {
+        AiTask running = new AiTask();
+        running.setId(45L);
+        running.setUserId(USER_ID);
+        running.setTaskType("EMBEDDING");
+        running.setStatus("RUNNING");
+        when(tasks.selectOne(any())).thenReturn(running);
+
+        AiTaskDetailVO cancelled = service.cancelTask(USER_ID, 45L);
+        assertEquals("CANCELLED", cancelled.getStatus());
+        verify(tasks).update(isNull(), any());
+
+        AiTask done = new AiTask();
+        done.setId(46L);
+        done.setUserId(USER_ID);
+        done.setTaskType("EMBEDDING");
+        done.setStatus("SUCCESS");
+        when(tasks.selectOne(any())).thenReturn(done);
+
+        assertThrows(com.aiassistant.learning.common.exception.BusinessException.class,
+                () -> service.cancelTask(USER_ID, 46L));
+    }
 }

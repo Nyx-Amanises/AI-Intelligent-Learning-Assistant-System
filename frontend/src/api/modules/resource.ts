@@ -133,6 +133,9 @@ export const updateAdminResourceApi = (id: number, data: AdminResourceUpdatePayl
 export const deleteAdminResourceApi = (id: number) =>
   http.delete<ResourceResponse<null>>(`/resources/admin/${id}`)
 
+export const clearAdminResourceQuestionTemplatesApi = (id: number) =>
+  http.delete<ResourceResponse<{ cleared: number }>>(`/resources/admin/${id}/question-templates`)
+
 export interface AdminResourceAutofillRequest {
   fileName?: string
   fileType?: 'PDF' | 'TXT' | 'MD'

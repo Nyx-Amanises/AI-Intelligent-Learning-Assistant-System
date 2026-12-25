@@ -131,6 +131,7 @@
     </template>
     <template #footer>
       <el-button @click="visible = false">关闭</el-button>
+      <el-button v-if="detail && detail.questions?.length" @click="exportQuestionSetMarkdown">导出 Markdown</el-button>
       <el-button
         v-if="detail && canPreviewQuestionSet(detail.status)"
         :disabled="generating"
@@ -158,6 +159,7 @@ import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import SourceSegmentList from '@/components/SourceSegmentList.vue'
 import QuestionRichText from './QuestionRichText.vue'
 import { formatAnswer, isMultiQuestion } from '@/components/practice/practiceHelpers'
+import { downloadMarkdownFile } from '@/utils/exportMarkdown'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatQuestionSetStatus, formatQuestionType } from '@/utils/labels'
 import {
@@ -257,6 +259,40 @@ const saveEditQuestion = async (q: QuestionSetQuestion) => {
   } finally {
     savingQuestion.value = false
   }
+}
+
+const exportQuestionSetMarkdown = () => {
+  const current = props.detail
+  if (!current?.questions?.length) return
+  const lines: string[] = [
+    `# ${current.title || '题集'}`,
+    '',
+    `> 共 ${current.questionCount} 道题 · 满分 ${current.totalScore} 分`,
+    ''
+  ]
+  current.questions.forEach((q, idx) => {
+    const no = q.sortNo || idx + 1
+    lines.push(`## ${no}. [${formatQuestionType(q.questionType, '练习题')} · ${q.score}分]`)
+    lines.push('')
+    lines.push(q.stemText || '')
+    lines.push('')
+    if (q.optionA) lines.push(`- A. ${q.optionA}`)
+    if (q.optionB) lines.push(`- B. ${q.optionB}`)
+    if (q.optionC) lines.push(`- C. ${q.optionC}`)
+    if (q.optionD) lines.push(`- D. ${q.optionD}`)
+    if (q.optionA || q.optionB) lines.push('')
+    lines.push(`**参考答案**：${q.correctAnswer ? formatAnswer(q, q.correctAnswer) : '未记录'}`)
+    if (q.knowledgePoint) lines.push(`**知识点**：${q.knowledgePoint}`)
+    if (q.answerAnalysis) {
+      lines.push('')
+      lines.push(`**答案解析**：${q.answerAnalysis}`)
+    }
+    lines.push('')
+    lines.push('---')
+    lines.push('')
+  })
+  downloadMarkdownFile(current.title || `question-set-${current.id}`, lines.join('\n'))
+  ElMessage.success('已导出题集 Markdown')
 }
 
 watch(

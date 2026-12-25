@@ -419,7 +419,7 @@ public class PracticeServiceImpl implements PracticeService {
             throw new BusinessException(404, "练习记录不存在");
         }
 
-        long waitTimeoutMs = Math.max(1000L, Math.min(timeoutMs == null ? 60000L : timeoutMs, 120000L));
+        long waitTimeoutMs = Math.max(1000L, Math.min(timeoutMs == null ? 20000L : timeoutMs, 20000L));
         long deadline = System.currentTimeMillis() + waitTimeoutMs;
         boolean pending = hasPendingAiReview(sessionId);
         while (pending && System.currentTimeMillis() < deadline) {

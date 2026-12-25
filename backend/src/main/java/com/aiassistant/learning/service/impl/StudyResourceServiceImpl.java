@@ -18,6 +18,7 @@ import com.aiassistant.learning.entity.StudyResource;
 import com.aiassistant.learning.entity.StudyResourceUser;
 import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.mapper.StudyResourceMapper;
+import com.aiassistant.learning.mapper.StudyResourceQuestionTemplateMapper;
 import com.aiassistant.learning.mapper.StudyResourceUserMapper;
 import com.aiassistant.learning.mapper.StudyResourceVectorIndexMapper;
 import com.aiassistant.learning.mapper.SysUserMapper;
@@ -104,6 +105,8 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     private final LocalPdfOcrService localPdfOcrService;
     private final StudyResourceVectorIndexMapper sharedVectorIndexMapper;
     private final AiTaskService aiTaskService;
+    @Autowired(required = false)
+    private StudyResourceQuestionTemplateMapper questionTemplateMapper;
 
     public StudyResourceServiceImpl(
             StudyResourceMapper resourceMapper,
@@ -861,6 +864,9 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         if (sharedVectorIndexMapper != null) {
             sharedVectorIndexMapper.deleteById(resourceId);
         }
+        if (questionTemplateMapper != null) {
+            questionTemplateMapper.deleteByResourceId(resourceId);
+        }
         if (resourceMapper.deleteById(resourceId) != 1) {
             throw new BusinessException(409, "资源已被其他操作修改或删除，请刷新后重试");
         }
@@ -883,6 +889,23 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             }
         }
         log.info("管理员删除公共资源成功 resourceId={} title={} operator={}", resourceId, resource.getTitle(), userId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int clearQuestionTemplateCache(Long userId, Long resourceId) {
+        requireAdmin(userId);
+        requireId(resourceId);
+        StudyResource resource = resourceMapper.findById(resourceId);
+        if (resource == null) {
+            throw new BusinessException(404, "资源不存在");
+        }
+        if (questionTemplateMapper == null) {
+            return 0;
+        }
+        int cleared = questionTemplateMapper.deleteByResourceId(resourceId);
+        log.info("管理员清除公共习题集共享缓存 resourceId={} cleared={} operator={}", resourceId, cleared, userId);
+        return cleared;
     }
 
     private static String extractHostedSlug(String url) {

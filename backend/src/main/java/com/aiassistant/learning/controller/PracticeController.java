@@ -1,6 +1,7 @@
 package com.aiassistant.learning.controller;
 
 import com.aiassistant.learning.common.result.ApiResponse;
+import com.aiassistant.learning.common.security.RateLimit;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import com.aiassistant.learning.context.UserContext;
@@ -120,18 +121,19 @@ public class PracticeController {
     }
 
     /**
-     * 等待简答题 AI 判分完成。
+     * 等待简答题 AI 判分完成（有界短长轮询 + 限流，避免长时间阻塞 Servlet 线程）。
      *
-     * <p>前端提交后可以调用这个接口轮询状态，最多等待 timeoutMs 指定的时间。</p>
+     * <p>前端提交后可以调用这个接口轮询状态，最多等待 timeoutMs 指定的时间（服务端上限 20000ms）。</p>
      *
      * @param sessionId 练习会话 ID
      * @param timeoutMs 最长等待毫秒数
      * @return AI 判分是否完成
      */
+    @RateLimit(key = "practice:review-wait", maxRequests = 60, windowSeconds = 60, scope = RateLimit.Scope.USER, message = "判分状态查询过于频繁，请稍后再试")
     @GetMapping("/{sessionId}/review-status")
     public ApiResponse<PracticeReviewStatusVO> waitForReview(
             @PathVariable Long sessionId,
-            @RequestParam(defaultValue = "60000") Long timeoutMs
+            @RequestParam(defaultValue = "20000") Long timeoutMs
     ) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success(practiceService.waitForAiReview(userId, sessionId, timeoutMs));

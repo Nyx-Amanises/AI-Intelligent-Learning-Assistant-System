@@ -15,7 +15,7 @@ export const parseAiTaskResult = <T>(task?: Pick<AiTaskDetail, 'resultJson'> | n
   return JSON.parse(task.resultJson) as T
 }
 
-export const waitForAiTask = async (taskId: number, timeoutMs = 120000) => {
+export const waitForAiTask = async (taskId: number, timeoutMs = 20000) => {
   const res = await waitAiTaskApi(taskId, timeoutMs)
   return res.data.data as AiTaskDetail
 }

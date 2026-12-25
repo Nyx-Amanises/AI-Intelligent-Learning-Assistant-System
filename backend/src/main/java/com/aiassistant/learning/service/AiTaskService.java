@@ -71,6 +71,12 @@ public interface AiTaskService {
     AiTaskDetailVO retryTask(Long userId, Long taskId);
 
     /**
+     * 取消等待中或执行中的任务：保留任务记录并将状态置为 CANCELLED，
+     * 同时把关联的生成中题集/总结标记为已取消，阻止晚到的 AI 结果落库。
+     */
+    AiTaskDetailVO cancelTask(Long userId, Long taskId);
+
+    /**
      * 删除当前用户自己的任务记录。
      */
     void deleteTask(Long userId, Long taskId);

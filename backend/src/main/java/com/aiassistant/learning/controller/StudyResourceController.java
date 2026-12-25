@@ -159,6 +159,14 @@ public class StudyResourceController {
     }
 
     @RequireAdmin
+    @DeleteMapping("/admin/{id}/question-templates")
+    public ApiResponse<java.util.Map<String, Integer>> clearQuestionTemplateCache(@PathVariable @Min(1) Long id) {
+        int cleared = resourceService.clearQuestionTemplateCache(UserContext.getCurrentUserId(), id);
+        String msg = cleared > 0 ? "已清除 " + cleared + " 条共享原题缓存，下次提取将重新生成" : "该资源当前没有共享原题缓存";
+        return ApiResponse.success(msg, java.util.Map.of("cleared", cleared));
+    }
+
+    @RequireAdmin
     @PostMapping("/admin/ai-autofill")
     public ApiResponse<AdminResourceAutofillVO> adminAutofill(
             @Valid @RequestBody AdminResourceAutofillRequest request) {

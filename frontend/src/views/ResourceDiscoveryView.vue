@@ -218,6 +218,7 @@
       @trigger-ocr="triggerResourceOcr"
       @edit="openAdminEdit"
       @delete="deleteResource"
+      @clear-question-cache="clearResourceQuestionCache"
     />
 
     <AdminResourceUploadDialog
@@ -269,6 +270,7 @@ import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { confirmDanger } from '@/utils/confirm'
 import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import {
+  clearAdminResourceQuestionTemplatesApi,
   deleteAdminResourceApi,
   getResourceAdminDetailApi,
   getResourceAdminPageApi,
@@ -951,6 +953,24 @@ const deleteResource = async (item: ResourceVO) => {
     ElMessage.error(e?.response?.data?.message || e?.message || '删除失败，请重试')
   } finally {
     deletePending.delete(item.id)
+  }
+}
+
+const clearResourceQuestionCache = async (item: ResourceVO) => {
+  if (!userStore.isAdmin || disposed) return
+  const confirmed = await confirmDanger(
+    `确认清除《${item.title}》的共享原题提取缓存吗？不影响用户已生成的个人题集，后续用户提取原题时将重新调用模型生成。`,
+    { title: '清除共享原题缓存', confirmText: '确认清除' }
+  )
+  if (!confirmed || !userStore.isAdmin || disposed) return
+  try {
+    const resp = await clearAdminResourceQuestionTemplatesApi(item.id)
+    if (disposed) return
+    ElMessage.success(resp.data.message || '已清除共享原题缓存')
+  } catch (err: unknown) {
+    if (disposed) return
+    const e = err as { response?: { data?: { message?: string } }; message?: string }
+    ElMessage.error(e?.response?.data?.message || e?.message || '清除缓存失败，请重试')
   }
 }
 

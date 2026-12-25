@@ -303,13 +303,16 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .orElseGet(() -> cacheTaskDetail(getOwnedTask(userId, taskId)));
     }
 
+    /** 单次长轮询上限（毫秒），避免长时间阻塞 Tomcat 工作线程。 */
+    private static final long MAX_WAIT_TIMEOUT_MS = 20000L;
+
     /**
      * 短时间等待任务完成，避免前端刚提交任务就立刻拿不到结果。
      */
     @Override
     public AiTaskDetailVO waitForTask(Long userId, Long taskId, Long timeoutMs) {
         AiTaskDetailVO taskDetail = getTaskDetail(userId, taskId);
-        long waitTimeoutMs = Math.max(1000L, Math.min(timeoutMs == null ? 120000L : timeoutMs, 150000L));
+        long waitTimeoutMs = Math.max(1000L, Math.min(timeoutMs == null ? MAX_WAIT_TIMEOUT_MS : timeoutMs, MAX_WAIT_TIMEOUT_MS));
         long deadline = System.currentTimeMillis() + waitTimeoutMs;
         while (!isTerminalStatus(taskDetail.getStatus()) && System.currentTimeMillis() < deadline) {
             try {
@@ -377,6 +380,36 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .set(AiTask::getUpdatedAt, LocalDateTime.now()));
 
         scheduleExecuteAfterCommit(task.getId());
+        return cacheTaskDetail(task);
+    }
+
+    /**
+     * 取消等待中或运行中的任务：保留任务记录以便回看，并将关联的生成中题集/总结置为 CANCELLED。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AiTaskDetailVO cancelTask(Long userId, Long taskId) {
+        AiTask task = getOwnedTaskForUpdate(userId, taskId);
+        if (!STATUS_PENDING.equals(task.getStatus()) && !STATUS_RUNNING.equals(task.getStatus())) {
+            throw new BusinessException("只有等待中或执行中的任务可以取消");
+        }
+        if ("QUESTION_GENERATE".equals(task.getTaskType())) {
+            markGeneratingQuestionSet(task, "CANCELLED");
+        }
+        markGeneratingSummary(task, "CANCELLED", "用户主动取消任务");
+
+        LocalDateTime now = LocalDateTime.now();
+        task.setStatus(STATUS_CANCELLED);
+        task.setErrorMessage("用户主动取消任务");
+        task.setFinishedAt(now);
+        task.setUpdatedAt(now);
+        aiTaskMapper.update(null, new LambdaUpdateWrapper<AiTask>()
+                .eq(AiTask::getId, task.getId())
+                .in(AiTask::getStatus, java.util.List.of(STATUS_PENDING, STATUS_RUNNING))
+                .set(AiTask::getStatus, STATUS_CANCELLED)
+                .set(AiTask::getErrorMessage, task.getErrorMessage())
+                .set(AiTask::getFinishedAt, now)
+                .set(AiTask::getUpdatedAt, now));
         return cacheTaskDetail(task);
     }
 

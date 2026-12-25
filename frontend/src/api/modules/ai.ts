@@ -217,7 +217,7 @@ export const getAiTaskPageApi = (params: Record<string, unknown>) => http.get('/
 
 export const getAiTaskDetailApi = (taskId: number) => http.get(`/ai/tasks/${taskId}`)
 
-export const waitAiTaskApi = (taskId: number, timeoutMs = 120000) =>
+export const waitAiTaskApi = (taskId: number, timeoutMs = 20000) =>
   http.get(`/ai/tasks/${taskId}/wait`, {
     params: { timeoutMs }
   })
@@ -225,6 +225,8 @@ export const waitAiTaskApi = (taskId: number, timeoutMs = 120000) =>
 export const dispatchAiTaskApi = (taskId: number) => http.post(`/ai/tasks/${taskId}/dispatch`)
 
 export const retryAiTaskApi = (taskId: number) => http.post(`/ai/tasks/${taskId}/retry`)
+
+export const cancelAiTaskApi = (taskId: number) => http.post(`/ai/tasks/${taskId}/cancel`)
 
 export const deleteAiTaskApi = (taskId: number) => http.delete(`/ai/tasks/${taskId}`)
 

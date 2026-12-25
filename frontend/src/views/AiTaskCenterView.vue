@@ -120,6 +120,16 @@
                 重新派发
               </el-button>
               <el-button
+                v-if="['PENDING', 'RUNNING'].includes(item.status) && item.taskType !== 'PDF_OCR'"
+                link
+                type="warning"
+                :loading="cancellingTaskId === item.id"
+                :disabled="taskActionBusy"
+                @click="cancelTask(item.id, item.taskType)"
+              >
+                取消任务
+              </el-button>
+              <el-button
                 v-if="item.status === 'FAILED' && item.taskType !== 'PDF_OCR'"
                 link
                 type="danger"
@@ -218,7 +228,7 @@
         <div class="task-detail-actions">
           <el-button v-if="canOpenBizPage(taskDetail)" @click="openBizPage(taskDetail)">打开对应页面</el-button>
           <el-button
-            v-if="taskDetail.status === 'PENDING'"
+            v-if="taskDetail.status === 'PENDING' && taskDetail.taskType !== 'PDF_OCR'"
             type="warning"
             plain
             :loading="dispatchingTaskId === taskDetail.id"
@@ -228,7 +238,17 @@
             重新派发
           </el-button>
           <el-button
-            v-if="taskDetail.status === 'FAILED'"
+            v-if="['PENDING', 'RUNNING'].includes(taskDetail.status) && taskDetail.taskType !== 'PDF_OCR'"
+            type="warning"
+            plain
+            :loading="cancellingTaskId === taskDetail.id"
+            :disabled="taskActionBusy"
+            @click="cancelTask(taskDetail.id, taskDetail.taskType)"
+          >
+            取消任务
+          </el-button>
+          <el-button
+            v-if="taskDetail.status === 'FAILED' && taskDetail.taskType !== 'PDF_OCR'"
             type="danger"
             plain
             :loading="retryingTaskId === taskDetail.id"
@@ -268,7 +288,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -276,6 +296,7 @@ import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  cancelAiTaskApi,
   deleteAiTaskApi,
   dispatchAiTaskApi,
   getAiTaskDetailApi,
@@ -286,6 +307,7 @@ import {
   type AiTaskPagePayload
 } from '@/api/modules/ai'
 import { useAutoListQuery } from '@/composables/useAutoListQuery'
+import { usePolling } from '@/composables/usePolling'
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { useLatestRequest } from '@/composables/useLatestRequest'
@@ -303,9 +325,14 @@ const detailLoading = ref(false)
 const drawerVisible = ref(false)
 const retryingTaskId = ref<number | null>(null)
 const dispatchingTaskId = ref<number | null>(null)
+const cancellingTaskId = ref<number | null>(null)
 const deletingTaskId = ref<number | null>(null)
 const taskActionBusy = computed(
-  () => retryingTaskId.value !== null || dispatchingTaskId.value !== null || deletingTaskId.value !== null
+  () =>
+    retryingTaskId.value !== null ||
+    dispatchingTaskId.value !== null ||
+    cancellingTaskId.value !== null ||
+    deletingTaskId.value !== null
 )
 const tasks = ref<AiTaskPageItem[]>([])
 const total = ref(0)
@@ -335,7 +362,6 @@ const failedCount = computed(() => tasks.value.filter((item) => String(item.stat
 const hasActiveTasks = computed(() =>
   tasks.value.some((item) => ['PENDING', 'RUNNING'].includes(String(item.status).toUpperCase()))
 )
-let autoRefreshTimer: number | null = null
 
 const formatStatus = (value?: string) => formatTaskStatus(value)
 
@@ -557,6 +583,45 @@ const recoverTask = async (taskId: number, action: 'dispatch' | 'retry') => {
 const retryTask = (taskId: number) => recoverTask(taskId, 'retry')
 const dispatchTask = (taskId: number) => recoverTask(taskId, 'dispatch')
 
+const cancelTask = async (taskId: number, taskType?: string) => {
+  if (taskActionBusy.value) return
+  const generationLabel = taskType === 'QUESTION_GENERATE' ? '题集' : taskType === 'SUMMARY' ? '总结' : '任务'
+  try {
+    await ElMessageBox.confirm(
+      `取消后将保留任务记录并标记为“已取消”，关联的生成中${generationLabel}也会停止保存。确定取消吗？`,
+      '取消任务确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认取消',
+        cancelButtonText: '返回'
+      }
+    )
+  } catch {
+    return
+  }
+
+  if (taskActionBusy.value) return
+  cancellingTaskId.value = taskId
+  if (detailTaskId.value === taskId) taskDetailRequest.invalidate()
+  try {
+    const res = await cancelAiTaskApi(taskId)
+    if (drawerVisible.value && detailTaskId.value === taskId) {
+      taskDetailRequest.invalidate()
+      taskDetail.value = res.data.data as AiTaskDetail
+      detailLoading.value = false
+    }
+    ElMessage.success('任务已取消')
+  } catch (error) {
+    ElMessage.error(getErrorMessage(error, '取消任务失败'))
+  } finally {
+    await Promise.all([
+      loadTasks(true),
+      drawerVisible.value && detailTaskId.value === taskId ? openTaskDetail(taskId, true) : Promise.resolve()
+    ])
+    cancellingTaskId.value = null
+  }
+}
+
 const removeTask = async (taskId: number, closeDetail = false, status?: string, taskType?: string) => {
   if (taskActionBusy.value) return
   const normalizedStatus = String(status || '').toUpperCase()
@@ -597,35 +662,22 @@ const removeTask = async (taskId: number, closeDetail = false, status?: string, 
   }
 }
 
-const stopAutoRefresh = () => {
-  if (autoRefreshTimer !== null) {
-    window.clearInterval(autoRefreshTimer)
-    autoRefreshTimer = null
-  }
-}
-
-const startAutoRefresh = () => {
-  stopAutoRefresh()
-  autoRefreshTimer = window.setInterval(() => {
+usePolling(
+  hasActiveTasks,
+  async () => {
     if (taskActionBusy.value) return
-    void loadTasks(true)
+    const jobs: Promise<unknown>[] = [loadTasks(true)]
     if (
       drawerVisible.value &&
       taskDetail.value &&
       ['PENDING', 'RUNNING'].includes(String(taskDetail.value.status).toUpperCase())
     ) {
-      void openTaskDetail(taskDetail.value.id, true)
+      jobs.push(openTaskDetail(taskDetail.value.id, true))
     }
-  }, 3000)
-}
-
-watch(hasActiveTasks, (active) => {
-  if (active) {
-    startAutoRefresh()
-    return
-  }
-  stopAutoRefresh()
-})
+    await Promise.all(jobs)
+  },
+  3000
+)
 
 watch(
   () => route.query.taskId,
@@ -648,10 +700,6 @@ watch(drawerVisible, (visible) => {
 })
 
 onMounted(() => loadTasks())
-
-onUnmounted(() => {
-  stopAutoRefresh()
-})
 </script>
 
 <style scoped>

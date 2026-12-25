@@ -54,6 +54,15 @@ public interface StudyResourceService {
     void deleteAdminResource(Long userId, Long resourceId);
 
     /**
+     * 管理员清除指定公共资源的共享习题集提取缓存模板（下次用户提取原题时将重新调用模型提取）。
+     *
+     * @return 被清除的缓存模板数量
+     */
+    default int clearQuestionTemplateCache(Long userId, Long resourceId) {
+        return 0;
+    }
+
+    /**
      * 应用启动时回收上次进程遗留的 PENDING / PROCESSING OCR 任务状态。
      */
     int recoverInterruptedOcrTasks();

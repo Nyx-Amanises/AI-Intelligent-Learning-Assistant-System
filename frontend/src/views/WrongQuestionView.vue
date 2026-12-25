@@ -9,6 +9,7 @@
         </div>
       </div>
       <div class="toolbar toolbar--flush">
+        <el-button v-if="wrongQuestions.length" @click="exportWrongQuestionsMarkdown">导出当前页</el-button>
         <el-button type="primary" @click="router.push('/quiz')"><AppIcon name="plus" :size="16" />选择题集</el-button>
       </div>
     </header>
@@ -358,6 +359,7 @@ import { useAutoListQuery } from '@/composables/useAutoListQuery'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useParsedMaterials } from '@/composables/useParsedMaterials'
 import { confirmDanger } from '@/utils/confirm'
+import { downloadMarkdownFile } from '@/utils/exportMarkdown'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime, formatRelativeDay } from '@/utils/format'
 import { formatDifficulty, formatQuestionType, formatReviewMode } from '@/utils/labels'
@@ -393,6 +395,40 @@ const listRequest = useLatestRequest()
 const knowledgePointsRequest = useLatestRequest()
 const questionTypeAliases: Record<string, string> = { SHORT: 'SHORT_ANSWER', MULTI: 'MULTIPLE' }
 const { materials, loading: materialsLoading, error: materialsError, load: loadMaterials } = useParsedMaterials()
+
+const exportWrongQuestionsMarkdown = () => {
+  if (!wrongQuestions.value.length) return
+  const lines: string[] = [
+    '# 错题复盘清单',
+    '',
+    `> 共导出当前页 ${wrongQuestions.value.length} 道错题（筛选命中总计 ${total.value} 道）`,
+    ''
+  ]
+  wrongQuestions.value.forEach((item, idx) => {
+    lines.push(`## ${idx + 1}. [${formatQuestionType(item.questionType, '练习题')}] ${item.materialTitle || '未关联资料'}`)
+    if (item.knowledgePoint) lines.push(`- **知识点**：${item.knowledgePoint}`)
+    lines.push('')
+    lines.push(item.stemText || '')
+    lines.push('')
+    const opts = buildOptions(item)
+    opts.forEach((opt) => lines.push(`- ${opt.key}. ${opt.text}`))
+    if (opts.length) lines.push('')
+    lines.push(`**我的作答**：${item.userAnswer ? formatAnswer(item, item.userAnswer) : '未作答'}`)
+    lines.push(`**参考答案**：${item.correctAnswer ? formatAnswer(item, item.correctAnswer) : '未记录'}`)
+    if (item.answerAnalysis) {
+      lines.push('')
+      lines.push(`**答案解析**：${item.answerAnalysis}`)
+    }
+    if (item.reviewComment) {
+      lines.push(`**评分反馈**：${item.reviewComment}`)
+    }
+    lines.push('')
+    lines.push('---')
+    lines.push('')
+  })
+  downloadMarkdownFile('错题本导出', lines.join('\n'))
+  ElMessage.success('已导出当前页错题 Markdown')
+}
 
 const filters = reactive({
   keyword: typeof route.query.keyword === 'string' ? route.query.keyword : '',

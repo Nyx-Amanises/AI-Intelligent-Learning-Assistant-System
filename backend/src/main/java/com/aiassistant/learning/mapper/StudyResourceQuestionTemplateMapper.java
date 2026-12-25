@@ -23,4 +23,22 @@ public interface StudyResourceQuestionTemplateMapper extends BaseMapper<StudyRes
             ORDER BY id ASC LIMIT 1
             """)
     Long findLinkedResourceId(@Param("userId") Long userId, @Param("materialId") Long materialId);
+
+    @Select("""
+            SELECT questions_json FROM study_resource_question_template
+            WHERE questions_json LIKE '%/api/question-images/%'
+            """)
+    java.util.List<String> selectTemplateJsonsReferencingQuestionImages();
+
+    @org.apache.ibatis.annotations.Delete("""
+            DELETE FROM study_resource_question_template
+            WHERE resource_id = #{resourceId}
+            """)
+    int deleteByResourceId(@Param("resourceId") Long resourceId);
+
+    @Select("""
+            SELECT COUNT(1) FROM study_resource_question_template
+            WHERE resource_id = #{resourceId}
+            """)
+    long countByResourceId(@Param("resourceId") Long resourceId);
 }

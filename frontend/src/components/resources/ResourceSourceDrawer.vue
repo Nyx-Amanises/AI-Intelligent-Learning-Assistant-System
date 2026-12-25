@@ -550,6 +550,13 @@
           >{{ detail.status === 'PUBLISHED' ? '下架' : '上架' }}</el-button
         >
         <el-button
+          v-if="isAdmin && detail.resourceKind === 'EXERCISE_SET'"
+          class="resource-soft-button"
+          :disabled="statusLoading || deleteLoading || ocrLoading"
+          @click="emit('clear-question-cache', detail)"
+          >清除共享原题缓存</el-button
+        >
+        <el-button
           v-if="isAdmin"
           type="danger"
           plain
@@ -702,6 +709,7 @@ const emit = defineEmits<{
   'trigger-ocr': [item: ResourceVO]
   edit: [item: ResourceVO]
   delete: [item: ResourceVO]
+  'clear-question-cache': [item: ResourceVO]
 }>()
 
 const canRunHostedPdfOcr = computed(() =>
