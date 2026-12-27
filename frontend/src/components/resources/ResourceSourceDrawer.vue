@@ -67,9 +67,9 @@
           "
           type="button"
           class="reader-quick-study-btn"
-          :disabled="importingId !== null"
+          :disabled="importingId !== null || !readerPage || !readerTotalPages"
           aria-label="将习题集转为可在线作答的题集"
-          title="忠实提取原题为在线题集，支持按页码或章节提取"
+          title="默认提取当前页，可在下一步调整页码或改选章节"
           @click="emit('quick-study', detail, 'extract', readerPage)"
         >
           <AppIcon name="quiz" :size="15" />
@@ -95,7 +95,11 @@
           </button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="detail.resourceKind === 'EXERCISE_SET'" command="extract">
+              <el-dropdown-item
+                v-if="detail.resourceKind === 'EXERCISE_SET'"
+                command="extract"
+                :disabled="!readerPage || !readerTotalPages"
+              >
                 <AppIcon name="quiz" :size="15" />
                 <span style="margin-left: 6px">提取原题为在线题集</span>
               </el-dropdown-item>
@@ -146,8 +150,8 @@
           type="button"
           class="reader-action-btn resource-bookmark"
           :class="{ 'is-active': detail.bookmarked }"
-          :aria-label="detail.bookmarked ? '取消收藏' : '收藏并加入资料库'"
-          :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏并加入资料库'"
+          :aria-label="detail.bookmarked ? '取消收藏' : '收藏'"
+          :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏'"
           :aria-pressed="detail.bookmarked"
           :aria-busy="bookmarkLoading"
           :disabled="bookmarkLoading"
@@ -304,8 +308,8 @@
             type="button"
             class="reader-action-btn resource-bookmark"
             :class="{ 'is-active': detail.bookmarked }"
-            :aria-label="detail.bookmarked ? '取消收藏' : '收藏并加入资料库'"
-            :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏并加入资料库'"
+            :aria-label="detail.bookmarked ? '取消收藏' : '收藏'"
+            :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏'"
             :aria-pressed="detail.bookmarked"
             :aria-busy="bookmarkLoading"
             :disabled="bookmarkLoading"
@@ -575,7 +579,7 @@
           type="primary"
           :loading="importingId === detail.id"
           :disabled="importingId !== null"
-          @click="emit('quick-study', detail, 'extract')"
+          @click="emit('quick-study', detail, 'extract', readerPage)"
           >转为在线题集</el-button
         >
         <template v-if="!isAdminTab && detail.resourceType !== 'INTERNAL'">
@@ -624,8 +628,8 @@
           type="button"
           class="resource-icon-button resource-bookmark"
           :class="{ 'is-active': detail.bookmarked }"
-          :aria-label="detail.bookmarked ? '取消收藏' : '收藏并加入资料库'"
-          :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏并加入资料库'"
+          :aria-label="detail.bookmarked ? '取消收藏' : '收藏'"
+          :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏'"
           :aria-pressed="detail.bookmarked"
           :aria-busy="bookmarkLoading"
           :disabled="bookmarkLoading"
@@ -664,7 +668,7 @@ import ResourceCover from './ResourceCover.vue'
 import { foundationBookReading } from '@/config/foundationBookReading'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
-import { recordRecentReading } from '@/composables/useRecentReading'
+import { useRecentReading } from '@/composables/useRecentReading'
 import { useReaderAssistantContext } from '@/composables/useReaderAssistantContext'
 import { readStorage } from '@/utils/storage'
 import {
@@ -721,8 +725,7 @@ const isOcrInProgress = computed(
 const showOcrBanner = computed(() => {
   const status = props.detail?.ocrStatus
   if (!status || status === 'NOT_NEEDED') return false
-  if (status === 'PENDING' || status === 'PROCESSING') return true
-  return props.isAdmin && (status === 'FAILED' || status === 'COMPLETED')
+  return status !== 'COMPLETED' || props.isAdmin
 })
 const ocrStatusTitle = computed(() => {
   switch (props.detail?.ocrStatus) {
@@ -739,7 +742,8 @@ const ocrStatusTitle = computed(() => {
   }
 })
 const ocrStatusDetail = computed(() => {
-  if (props.detail?.ocrMessage) return props.detail.ocrMessage
+  if (props.isAdmin && props.detail?.ocrMessage) return props.detail.ocrMessage
+  if (props.detail?.ocrStatus === 'FAILED') return '仍可阅读和收藏，若无法导入，请待文字识别完成后重试。'
   if (isOcrInProgress.value) {
     return '后台正在将该扫描版 PDF 转为双层可搜索 PDF，完成后将自动解锁划词问 AI、全文搜索、总结与出题。'
   }
@@ -764,10 +768,13 @@ const textScrollRef = ref<HTMLElement>()
 const fullTextBody = ref('')
 const fullTextLoading = ref(false)
 const fullTextError = ref(false)
+const usingTextPreview = ref(false)
 const currentChapterIndex = ref(0)
 const tocOpen = ref(false)
 let fullTextAbort: AbortController | null = null
 const { createNote, visible: noteVisible } = useNoteWorkspace()
+const history = useRecentReading()
+let readingOwner = history.owner
 const { setContext: setReaderContext, clearContext: clearReaderContext } = useReaderAssistantContext()
 
 const allowNoteFocus = (event: Event) => {
@@ -827,6 +834,7 @@ const loadFullText = async () => {
   fullTextAbort = controller
   fullTextLoading.value = true
   fullTextError.value = false
+  usingTextPreview.value = false
   fullTextBody.value = ''
   currentChapterIndex.value = 0
   try {
@@ -834,10 +842,12 @@ const loadFullText = async () => {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
     const text = await resp.text()
     if (controller.signal.aborted) return
+    if (!text.trim()) throw new Error('全文为空')
     fullTextBody.value = text
   } catch {
     if (!controller.signal.aborted) {
       if (props.detail?.contentText?.trim()) {
+        usingTextPreview.value = true
         fullTextBody.value = props.detail.contentText
       } else {
         fullTextError.value = true
@@ -849,37 +859,10 @@ const loadFullText = async () => {
 }
 
 watch(
-  () => [props.modelValue, props.detail?.id, isReadingView.value, readerPage.value, readerTotalPages.value, readingProgress.value, currentChapterIndex.value, chapters.value.length] as const,
-  ([open, id, reading, page, totalPages, progress, chapterIdx, chapterCount]) => {
-    if (!open || !id || !reading || !props.detail || props.isAdminTab) return
-    if (documentUrl.value) {
-      recordRecentReading({
-        resourceId: props.detail.id,
-        title: props.detail.title,
-        subject: props.detail.subject,
-        coverUrl: props.detail.coverUrl ?? undefined,
-        resourceKind: props.detail.resourceKind,
-        currentPage: page && page > 0 ? page : 1,
-        totalPages: totalPages > 0 ? totalPages : undefined,
-        percent: progress
-      })
-    } else if (hasInlineText.value) {
-      const percent = chapterCount > 1 ? Math.round(((chapterIdx + 1) / chapterCount) * 100) : 0
-      recordRecentReading({
-        resourceId: props.detail.id,
-        title: props.detail.title,
-        subject: props.detail.subject,
-        coverUrl: props.detail.coverUrl ?? undefined,
-        resourceKind: props.detail.resourceKind,
-        percent
-      })
-    }
-  }
-)
-
-watch(
-  () => [props.modelValue, fullTextUrl.value, props.detail?.id] as const,
+  [() => props.modelValue, fullTextUrl, () => props.detail?.id],
   ([open, url]) => {
+    readingOwner = history.owner
+    usingTextPreview.value = false
     currentChapterIndex.value = 0
     readerTotalPages.value = 0
     tocOpen.value = false
@@ -893,6 +876,53 @@ watch(
     }
   },
   { immediate: true }
+)
+
+watch(() => history.owner, () => {
+  if (!visible.value) return
+  fullTextAbort?.abort()
+  readerPage.value = undefined
+  visible.value = false
+}, { flush: 'sync' })
+
+// 先等全文分章完成再恢复。取到的节选不代表原始全文，不能用它覆盖原进度。
+watch(
+  [visible, () => props.detail?.id, chapters, fullTextLoading, () => props.loading],
+  ([open, id, list, fetching, loading]) => {
+    if (!open || !id || !hasInlineText.value || fetching || loading || !list.length || usingTextPreview.value) return
+    const chapter = props.isAdminTab ? 1 : history.readPosition(id) ?? 1
+    selectChapter(Math.min(list.length, chapter) - 1)
+  },
+  { immediate: true }
+)
+
+watch(
+  [visible, () => props.detail?.id, isReadingView, readerPage, readerTotalPages, readingProgress,
+    currentChapterIndex, () => chapters.value.length, fullTextLoading, () => props.loading],
+  ([open, id, reading, page, totalPages, progress, chapterIdx, chapterCount, fetching, loading]) => {
+    const item = props.detail
+    if (!open || !id || !reading || !item || props.isAdminTab || loading || readingOwner !== history.owner) return
+    const info = {
+      resourceId: id, title: item.title, subject: item.subject,
+      coverUrl: item.coverUrl ?? undefined, resourceKind: item.resourceKind
+    }
+    if (documentUrl.value && totalPages > 0) {
+      history.recordRecentReading({
+        ...info,
+        currentPage: Math.min(totalPages, page || history.readPosition(documentUrl.value) || 1),
+        totalPages,
+        percent: progress
+      })
+    } else if (hasInlineText.value && !fetching && chapterCount && !usingTextPreview.value) {
+      history.recordRecentReading({
+        ...info,
+        currentChapter: chapterIdx + 1,
+        totalChapters: chapterCount,
+        percent: chapterCount > 1 ? ((chapterIdx + 1) / chapterCount) * 100 : 0
+      })
+    }
+  },
+  { immediate: true, flush: 'post' }
 )
 
 const { openLoginPrompt } = useLoginPrompt()
@@ -949,6 +979,8 @@ watch(
       props.isAdminTab,
       props.detail?.id,
       props.detail?.materialId,
+      props.detail?.ocrStatus,
+      props.detail?.documentUrl,
       props.detail?.title,
       props.detail?.subject,
       props.detail?.author,
@@ -967,7 +999,8 @@ watch(
     setReaderContext({
       source: 'resource',
       resourceId: props.detail.id,
-      materialId: props.detail.materialId ?? undefined,
+      // 旧 PDF 即使已有资料 ID 也需要经幂等导入确认 OCR 与页码，避免向助手绑定占位副本。
+      materialId: documentUrl.value ? undefined : props.detail.materialId ?? undefined,
       title: props.detail.title,
       subject: props.detail.subject,
       author: props.detail.author,

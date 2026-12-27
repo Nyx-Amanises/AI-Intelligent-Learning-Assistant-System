@@ -1,5 +1,8 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { defineStore } from 'pinia'
 import type { ResourceKind } from '@/api/modules/resource'
+import { useUserStore } from '@/stores/user'
+import { readStorage, writeStorage, writeStorageJson } from '@/utils/storage'
 
 export interface RecentReadingItem {
   resourceId: number
@@ -9,6 +12,8 @@ export interface RecentReadingItem {
   resourceKind?: ResourceKind
   currentPage?: number
   totalPages?: number
+  currentChapter?: number
+  totalChapters?: number
   percent: number
   updatedAt: number
 }
@@ -17,10 +22,11 @@ const STORAGE_KEY = 'xingyue-recent-reading'
 const COLLAPSED_KEY = 'xingyue-recent-reading-collapsed'
 const MAX_ITEMS = 6
 
-const readRecentItems = (): RecentReadingItem[] => {
-  if (typeof localStorage === 'undefined') return []
+const positiveInteger = (value?: number) => value && Number.isSafeInteger(value) && value > 0 ? value : undefined
+
+const readRecentItems = (owner: string): RecentReadingItem[] => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = readStorage(`${STORAGE_KEY}:${owner}`)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -40,14 +46,10 @@ const readRecentItems = (): RecentReadingItem[] => {
         subject: typeof item.subject === 'string' ? item.subject : undefined,
         coverUrl: typeof item.coverUrl === 'string' ? item.coverUrl : undefined,
         resourceKind: item.resourceKind,
-        currentPage:
-          typeof item.currentPage === 'number' && Number.isFinite(item.currentPage) && item.currentPage > 0
-            ? Math.floor(item.currentPage)
-            : undefined,
-        totalPages:
-          typeof item.totalPages === 'number' && Number.isFinite(item.totalPages) && item.totalPages > 0
-            ? Math.floor(item.totalPages)
-            : undefined,
+        currentPage: positiveInteger(item.currentPage),
+        totalPages: positiveInteger(item.totalPages),
+        currentChapter: positiveInteger(item.currentChapter),
+        totalChapters: positiveInteger(item.totalChapters),
         percent:
           typeof item.percent === 'number' && Number.isFinite(item.percent)
             ? Math.min(100, Math.max(0, Math.round(item.percent)))
@@ -61,86 +63,64 @@ const readRecentItems = (): RecentReadingItem[] => {
   }
 }
 
-const readCollapsed = (): boolean => {
-  if (typeof localStorage === 'undefined') return false
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) === '1'
-  } catch {
-    return false
-  }
-}
+export const useRecentReading = defineStore('recentReading', () => {
+  const user = useUserStore()
+  const owner = computed(() => {
+    if (!user.token) return 'guest'
+    const id = positiveInteger(user.profile?.id)
+    return id ? `user:${id}` : ''
+  })
+  const items = ref<RecentReadingItem[]>([])
+  const collapsed = ref(false)
 
-const items = ref<RecentReadingItem[]>(readRecentItems())
-const collapsed = ref<boolean>(readCollapsed())
+  // 旧版共用的历史和 PDF 页码无法确定所属账号，不自动转给访客或下一位登录者。
+  watch(owner, (scope) => {
+    items.value = scope ? readRecentItems(scope) : []
+    collapsed.value = Boolean(scope && readStorage(`${COLLAPSED_KEY}:${scope}`) === '1')
+  }, { immediate: true, flush: 'sync' })
 
-const persistItems = () => {
-  if (typeof localStorage === 'undefined') return
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items.value))
-  } catch {
-    // ignore quota errors
-  }
-}
-
-export const recordRecentReading = (
-  input: Omit<RecentReadingItem, 'updatedAt' | 'percent'> & { percent?: number }
-) => {
-  if (!Number.isSafeInteger(input.resourceId) || input.resourceId <= 0 || !input.title?.trim()) return
-  const existing = items.value.find((entry) => entry.resourceId === input.resourceId)
-  const currentPage =
-    input.currentPage && input.currentPage > 0 ? Math.floor(input.currentPage) : existing?.currentPage
-  const totalPages =
-    input.totalPages && input.totalPages > 0 ? Math.floor(input.totalPages) : existing?.totalPages
-  const computedPercent =
-    typeof input.percent === 'number' && Number.isFinite(input.percent)
-      ? Math.min(100, Math.max(0, Math.round(input.percent)))
-      : currentPage && totalPages
-        ? Math.min(100, Math.max(1, Math.round((currentPage / totalPages) * 100)))
-        : existing?.percent ?? 0
-
-  const next: RecentReadingItem = {
-    resourceId: input.resourceId,
-    title: input.title.trim(),
-    subject: input.subject ?? existing?.subject,
-    coverUrl: input.coverUrl ?? existing?.coverUrl,
-    resourceKind: input.resourceKind ?? existing?.resourceKind,
-    currentPage,
-    totalPages,
-    percent: computedPercent,
-    updatedAt: Date.now()
+  const persistItems = (next: RecentReadingItem[]) => {
+    if (!owner.value) return
+    items.value = next
+    writeStorageJson(`${STORAGE_KEY}:${owner.value}`, next)
   }
 
-  items.value = [next, ...items.value.filter((entry) => entry.resourceId !== input.resourceId)].slice(0, MAX_ITEMS)
-  persistItems()
-}
+  // 进度独立于最近阅读列表，书籍被挤出列表后再次从书架打开也能续读。
+  const positionKey = (book: number | string) => typeof book === 'number'
+    ? `book-chapter:${owner.value}:${book}`
+    : `book-page:${owner.value}:${book.split('?')[0]}`
+  const readPosition = (book: number | string) =>
+    owner.value ? positiveInteger(Number(readStorage(positionKey(book)))) : undefined
+  const savePosition = (book: number | string, position: number) => {
+    if (owner.value && positiveInteger(position)) writeStorage(positionKey(book), String(position))
+  }
 
-export const removeRecentReading = (resourceId: number) => {
-  items.value = items.value.filter((entry) => entry.resourceId !== resourceId)
-  persistItems()
-}
-
-export const clearRecentReadings = () => {
-  items.value = []
-  persistItems()
-}
-
-export const toggleRecentCollapsed = () => {
-  collapsed.value = !collapsed.value
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0')
-    } catch {
-      // ignore
+  const recordRecentReading = (input: Omit<RecentReadingItem, 'updatedAt'>) => {
+    if (!positiveInteger(input.resourceId) || !input.title?.trim() || !owner.value) return
+    const next: RecentReadingItem = {
+      ...input,
+      title: input.title.trim(),
+      percent: Number.isFinite(input.percent) ? Math.min(100, Math.max(0, Math.round(input.percent))) : 0,
+      updatedAt: Date.now()
     }
+    if (next.currentChapter) savePosition(next.resourceId, next.currentChapter)
+    persistItems([next, ...items.value.filter((entry) => entry.resourceId !== input.resourceId)].slice(0, MAX_ITEMS))
   }
-}
-
-export const useRecentReading = () => ({
-  recentReadings: computed(() => items.value),
-  visibleRecentReadings: computed(() => items.value.slice(0, 3)),
-  collapsed,
-  recordRecentReading,
-  removeRecentReading,
-  clearRecentReadings,
-  toggleRecentCollapsed
+  const toggleRecentCollapsed = () => {
+    if (!owner.value) return
+    collapsed.value = !collapsed.value
+    writeStorage(`${COLLAPSED_KEY}:${owner.value}`, collapsed.value ? '1' : '0')
+  }
+  return {
+    owner,
+    recentReadings: items,
+    visibleRecentReadings: computed(() => items.value.slice(0, 3)),
+    collapsed,
+    readPosition,
+    savePosition,
+    recordRecentReading,
+    removeRecentReading: (resourceId: number) => persistItems(items.value.filter(item => item.resourceId !== resourceId)),
+    clearRecentReadings: () => persistItems([]),
+    toggleRecentCollapsed
+  }
 })

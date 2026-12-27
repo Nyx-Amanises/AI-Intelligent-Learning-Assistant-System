@@ -1,7 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ResourceCard from '@/components/resources/ResourceCard.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
+import { useRecentReading } from '@/composables/useRecentReading'
+import { useUserStore } from '@/stores/user'
 import { formatResourceVolume, splitTextIntoChapters } from '@/components/resources/resourceHelpers'
 import type { ResourceVO } from '@/api/modules/resource'
 
@@ -29,7 +32,7 @@ const d2lResource: ResourceVO = {
   bookmarked: false
 }
 
-const mountDrawer = (detail: ResourceVO | null) =>
+const mountDrawer = (detail: ResourceVO | null, pinia = createPinia()) =>
   mount(ResourceSourceDrawer, {
     props: {
       modelValue: true,
@@ -44,6 +47,7 @@ const mountDrawer = (detail: ResourceVO | null) =>
       statusLoading: false
     },
     global: {
+      plugins: [pinia],
       stubs: {
         ElDialog: {
           template: '<div class="el-dialog"><slot name="header" :title-id="\'t\'" /><slot /><slot name="footer" /></div>'
@@ -52,7 +56,10 @@ const mountDrawer = (detail: ResourceVO | null) =>
         ElDropdown: { template: '<div class="el-dropdown-stub"><slot /><slot name="dropdown" /></div>' },
         ElDropdownMenu: { template: '<div class="el-dropdown-menu-stub"><slot /></div>' },
         ElDropdownItem: { template: '<div class="el-dropdown-item-stub"><slot /></div>' },
-        PdfBookReader: { template: '<div class="pdf-book-reader-stub" />' },
+        PdfBookReader: {
+          name: 'PdfBookReader',
+          template: '<div class="pdf-book-reader-stub"><slot name="toolbar-end" /></div>'
+        },
         ResourceCover: { template: '<span class="cover-stub" />' },
         EmptyState: { template: '<div class="empty-stub" />' }
       }
@@ -115,6 +122,26 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     const wrapper = mountDrawer(pdfResource)
     expect(wrapper.find('.pdf-book-reader-stub').exists()).toBe(true)
     expect(wrapper.find('.resource-text-reader').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('习题 PDF 加载后，工具栏和资料详情都带上当前页提取', async () => {
+    const pdf: ResourceVO = {
+      ...d2lResource,
+      resourceKind: 'EXERCISE_SET',
+      documentUrl: '/api/resources/files/exercises/book.pdf'
+    }
+    const wrapper = mountDrawer(pdf)
+    const action = wrapper.get('button[aria-label="将习题集转为可在线作答的题集"]')
+    expect(action.attributes('disabled')).toBeDefined()
+    wrapper.getComponent({ name: 'PdfBookReader' }).vm.$emit('totalPages', 27)
+    await wrapper.setProps({ startPage: 13 })
+    await action.trigger('click')
+    expect(wrapper.emitted('quick-study')?.[0]).toEqual([pdf, 'extract', 13])
+    await wrapper.get('button[aria-label="查看资料详情"]').trigger('click')
+    const extract = wrapper.findAll('button').find((btn) => btn.text() === '转为在线题集')
+    await extract?.trigger('click')
+    expect(wrapper.emitted('quick-study')?.[1]).toEqual([pdf, 'extract', 13])
     wrapper.unmount()
   })
 
@@ -188,7 +215,9 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
       contentText: undefined,
       contentLength: 730000
     }
-    const wrapper = mountDrawer(fullTextResource)
+    const pinia = createPinia()
+    const history = useRecentReading(pinia)
+    const wrapper = mountDrawer(fullTextResource, pinia)
     await flushPromises()
 
     expect(fetchSpy).toHaveBeenCalledWith('/open-books/classic-hongloumeng/full.txt', expect.any(Object))
@@ -199,9 +228,73 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     await wrapper.get('.resource-text-reader__pager button:last-child').trigger('click')
     expect(wrapper.get('.reader-toc-btn').text()).toContain('2/2')
     expect(wrapper.text()).toContain('贾夫人仙逝扬州城')
+    expect(history.recentReadings[0]).toMatchObject({ currentChapter: 2, totalChapters: 2, percent: 100 })
+
+    await wrapper.setProps({ modelValue: false })
+    fetchSpy.mockRejectedValueOnce(new Error('断网'))
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    expect(wrapper.find('.empty-stub').exists()).toBe(true)
+    expect(history.recentReadings[0].currentChapter).toBe(2)
+    await wrapper.setProps({ modelValue: false })
+    await wrapper.setProps({ modelValue: true })
+    expect(history.recentReadings[0].currentChapter).toBe(2)
+    await flushPromises()
+    expect(wrapper.get('.reader-toc-btn').text()).toContain('2/2')
 
     wrapper.unmount()
     fetchSpy.mockRestore()
+  })
+
+  it('本地全文按资源恢复章节，目录缩短后校正到最后一节，账号切换时关闭旧页面', async () => {
+    const contentText = ['第一章 开始', '第二章 正文', '第三章 练习'].map(title => title + '\n' + '内容'.repeat(4001)).join('\n')
+    const detail = { ...d2lResource, contentText }
+    const pinia = createPinia()
+    const user = useUserStore(pinia)
+    const history = useRecentReading(pinia)
+    user.setLogin('first', { id: 7 })
+    const wrapper = mountDrawer(detail, pinia)
+    await wrapper.get('.reader-toc-btn').trigger('click')
+    await wrapper.findAll('.resource-text-reader__toc-list button')[2].trigger('click')
+    expect(history.recentReadings[0].currentChapter).toBe(3)
+    await wrapper.setProps({ detail: { ...detail, id: 89 }, targetId: 89 })
+    expect(wrapper.get('.reader-toc-btn').text()).toContain('1/3')
+    await wrapper.setProps({ detail, targetId: detail.id })
+    expect(wrapper.get('.reader-toc-btn').text()).toContain('3/3')
+    await wrapper.setProps({ detail: { ...detail, contentText: contentText.split('第三章')[0] } })
+    expect(wrapper.get('.reader-toc-btn').text()).toContain('2/2')
+    expect(history.readPosition(detail.id)).toBe(2)
+    user.setLogin('second', { id: 8 })
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    await wrapper.setProps({ modelValue: false })
+    await wrapper.setProps({ modelValue: true })
+    expect(wrapper.get('.reader-toc-btn').text()).toContain('1/2')
+    wrapper.unmount()
+  })
+
+  it('仅能加载节选或在请求期间切换账号时，保留原完整教材的进度', async () => {
+    const pinia = createPinia()
+    const user = useUserStore(pinia)
+    const history = useRecentReading(pinia)
+    user.setLogin('first', { id: 7 })
+    history.recordRecentReading({ resourceId: 88, title: '教材', currentChapter: 3, totalChapters: 4, percent: 75 })
+    let resolve!: (response: Response) => void
+    const pending = new Promise<Response>(done => { resolve = done })
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('断网')).mockReturnValueOnce(pending)
+    const detail = { ...d2lResource, documentUrl: '/open-books/example/full.txt', contentText: '节选' }
+    const wrapper = mountDrawer(detail, pinia)
+    await flushPromises()
+    expect(wrapper.text()).toContain('节选')
+    expect(history.readPosition(88)).toBe(3)
+    await wrapper.setProps({ modelValue: false })
+    await wrapper.setProps({ modelValue: true })
+    user.setLogin('second', { id: 8 })
+    resolve({ ok: true, text: async () => '迟到的全文' } as Response)
+    await flushPromises()
+    expect(history.recentReadings).toEqual([])
+    expect(history.readPosition(88)).toBeUndefined()
+    expect(wrapper.text()).not.toContain('迟到的全文')
+    wrapper.unmount()
   })
 })
 

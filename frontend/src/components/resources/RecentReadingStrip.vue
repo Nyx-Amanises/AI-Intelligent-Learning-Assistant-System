@@ -45,7 +45,9 @@
                 第 {{ item.currentPage }} / {{ item.totalPages }} 页
               </span>
               <span v-else-if="item.currentPage">第 {{ item.currentPage }} 页</span>
-              <span v-else-if="item.percent > 0">已读 {{ item.percent }}%</span>
+              <span v-else-if="item.currentChapter && item.totalChapters">
+                第 {{ item.currentChapter }} / {{ item.totalChapters }} 节
+              </span>
               <span v-else>上次打开</span>
               <span v-if="item.percent > 0" class="recent-strip__percent">{{ item.percent }}%</span>
             </div>
@@ -70,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { storeToRefs } from 'pinia'
 import AppIcon from '@/components/AppIcon.vue'
 import ResourceCover from '@/components/resources/ResourceCover.vue'
 import { useRecentReading, type RecentReadingItem } from '@/composables/useRecentReading'
@@ -78,8 +81,9 @@ const emit = defineEmits<{
   open: [item: RecentReadingItem]
 }>()
 
-const { visibleRecentReadings, collapsed, toggleRecentCollapsed, removeRecentReading, clearRecentReadings } =
-  useRecentReading()
+const history = useRecentReading()
+const { visibleRecentReadings, collapsed } = storeToRefs(history)
+const { toggleRecentCollapsed, removeRecentReading, clearRecentReadings } = history
 </script>
 
 <style scoped>

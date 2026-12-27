@@ -203,6 +203,7 @@ import PdfTextLayer from './PdfTextLayer.vue'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { useReaderPrefs } from '@/composables/useReaderPrefs'
+import { useRecentReading } from '@/composables/useRecentReading'
 import { readStorage } from '@/utils/storage'
 import './pdf-book-reader.css'
 
@@ -224,6 +225,9 @@ const emit = defineEmits<{
 }>()
 
 const { createNote } = useNoteWorkspace()
+const history = useRecentReading()
+const readingOwner = history.owner
+watch(() => history.owner, () => emit('close'), { flush: 'sync' })
 const { openLoginPrompt } = useLoginPrompt()
 const { reflowFigureDefaultZoom, setReflowFigureDefaultZoom, syncReflowFigureDefaultZoom } = useReaderPrefs()
 const viewport = ref<HTMLElement>()
@@ -865,11 +869,7 @@ const handleViewportScroll = () => {
 const canonicalDocUrl = (url: string) => url.split('?')[0]
 
 const saveReadingPosition = (pageIdx: number) => {
-  try {
-    localStorage.setItem(`book-page:${canonicalDocUrl(props.url)}`, String(pageIdx))
-  } catch {
-    /* Optional reading position. */
-  }
+  if (!disposed && history.owner === readingOwner) history.savePosition(props.url, pageIdx)
 }
 
 const getFigurePage = (pageIndex: number) => pdfDoc?.getPage(pageIndex)
@@ -1065,16 +1065,12 @@ const loadBook = async (usePageIndex = true) => {
     readingSource = createPdfReadingSource(cleanUrl, book.numPages)
     totalPages.value = book.numPages
 
-    let remembered = 1
-    try {
-      remembered = Number(localStorage.getItem(`book-page:${cleanUrl}`)) || 1
-    } catch {
-      /* Optional reading position. */
-    }
+    const remembered = history.readPosition(cleanUrl) ?? 1
     const initialPage = props.initialPage
     const requestedPage = initialPage && Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : remembered
     pageNumber.value = Math.max(1, Math.min(book.numPages, Math.floor(requestedPage)))
     pageInput.value = String(pageNumber.value)
+    emit('pageChange', pageNumber.value)
 
     try {
       const firstPage = await book.getPage(pageNumber.value)
@@ -1112,8 +1108,8 @@ const loadBook = async (usePageIndex = true) => {
 
 watch(pageNumber, (value) => {
   pageInput.value = String(value)
+  if (!loading.value) emit('pageChange', value)
   if (!scrollMode.value) {
-    emit('pageChange', value)
     if (pdfDoc && !loading.value) saveReadingPosition(value)
     readingBlocks.value = []
     viewport.value?.scrollTo(0, 0)
@@ -1124,7 +1120,6 @@ watch(pageNumber, (value) => {
   pageSideEffectTimer = setTimeout(() => {
     pageSideEffectTimer = undefined
     if (disposed) return
-    emit('pageChange', pageNumber.value)
     if (pdfDoc && !loading.value) saveReadingPosition(pageNumber.value)
   }, 260)
 })
@@ -1213,6 +1208,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (pageSideEffectTimer && pdfDoc && !loading.value) saveReadingPosition(pageNumber.value)
   disposed = true
   ++chapterVersion
   ++loadVersion
