@@ -32,7 +32,7 @@ import org.springframework.web.client.RestClientResponseException;
 public class AiTextEmbeddingServiceImpl implements TextEmbeddingService {
 
     /** Mock 模式下生成的向量维度。 */
-    private static final int MOCK_VECTOR_SIZE = 1536;
+    static final int MOCK_VECTOR_SIZE = 1536;
     /** OpenAI 兼容 Embedding 接口。 */
     private static final String PROVIDER_OPENAI_COMPATIBLE = "OPENAI_COMPATIBLE";
     /** 火山 Ark 多模态文本 Embedding 接口。 */
@@ -305,9 +305,10 @@ public class AiTextEmbeddingServiceImpl implements TextEmbeddingService {
 
         List<Double> vector = new ArrayList<>(embeddingList.size());
         for (Object value : embeddingList) {
-            if (value instanceof Number number) {
-                vector.add(number.doubleValue());
+            if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())) {
+                throw new BusinessException("Embedding 向量中包含无效数值");
             }
+            vector.add(number.doubleValue());
         }
         return vector;
     }

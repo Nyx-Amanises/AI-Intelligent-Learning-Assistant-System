@@ -6,6 +6,7 @@
         <div class="global-policy__info">
           <h2 id="policy-title">全站 AI 运行模式</h2>
           <p>{{ modeDescription }}</p>
+          <p>已有向量集合时，启用或切换真实向量模型会发送一次简短测试请求。维度不匹配时保留原配置和索引。</p>
         </div>
         <div class="segmented-pills" role="radiogroup" aria-label="AI 运行模式">
           <button

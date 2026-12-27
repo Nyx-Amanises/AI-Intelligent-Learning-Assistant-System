@@ -51,6 +51,7 @@ public class AiModelProfileServiceImpl implements AiModelProfileService {
     private final OutboundUrlGuard outboundUrlGuard;
     private final ObjectMapper objectMapper;
     private final AiUsageRecorder usageRecorder;
+    private final EmbeddingDimensionGuard embeddingDimensionGuard;
     private final HttpClient httpClient;
 
     public AiModelProfileServiceImpl(
@@ -59,7 +60,8 @@ public class AiModelProfileServiceImpl implements AiModelProfileService {
             SecretCipher secretCipher,
             OutboundUrlGuard outboundUrlGuard,
             ObjectMapper objectMapper,
-            AiUsageRecorder usageRecorder
+            AiUsageRecorder usageRecorder,
+            EmbeddingDimensionGuard embeddingDimensionGuard
     ) {
         this.profileMapper = profileMapper;
         this.aiConfigService = aiConfigService;
@@ -67,6 +69,7 @@ public class AiModelProfileServiceImpl implements AiModelProfileService {
         this.outboundUrlGuard = outboundUrlGuard;
         this.objectMapper = objectMapper;
         this.usageRecorder = usageRecorder;
+        this.embeddingDimensionGuard = embeddingDimensionGuard;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -256,15 +259,18 @@ public class AiModelProfileServiceImpl implements AiModelProfileService {
             throw new BusinessException("该配置未保存有效 API Key");
         }
         URI target = OutboundUrlGuard.joinUrl(profile.getBaseUrl(), profile.getApiPath(), "模型服务地址");
+        long startedAt = System.currentTimeMillis();
+        if (TYPE_EMBEDDING.equals(profile.getProfileType())) {
+            int dimensions = embeddingDimensionGuard.testProfile(
+                    profile.getProviderType(), profile.getModelName(), target, rawKey);
+            return Map.of("profileId", profile.getId(), "profileName", profile.getName(),
+                    "profileType", profile.getProfileType(), "endpoint", target.toString(), "model", profile.getModelName(),
+                    "latencyMs", Math.max(1L, System.currentTimeMillis() - startedAt),
+                    "replyPreview", "返回向量维度 " + dimensions);
+        }
         outboundUrlGuard.checkRequestTarget(target, "模型服务地址");
-
-        return AiUsageContext.callWithScene(AiUsageContext.SCENE_CONNECTION_TEST, () -> {
-            long startedAt = System.currentTimeMillis();
-            if (TYPE_EMBEDDING.equals(profile.getProfileType())) {
-                return testEmbeddingProfile(profile, target, rawKey, startedAt);
-            }
-            return testChatProfile(profile, target, rawKey, startedAt);
-        });
+        return AiUsageContext.callWithScene(AiUsageContext.SCENE_CONNECTION_TEST,
+                () -> testChatProfile(profile, target, rawKey, startedAt));
     }
 
     private Map<String, Object> testChatProfile(AiModelProfile profile, URI target, String rawKey, long startedAt) {
@@ -319,53 +325,6 @@ public class AiModelProfileServiceImpl implements AiModelProfileService {
             usageRecorder.recordFailure(TYPE_CHAT, profile.getProviderType(), profile.getModelName(),
                     12, latencyMs, null, ex.getMessage());
             throw new BusinessException(500, "连通性测试失败: " + ex.getMessage());
-        }
-    }
-
-    private Map<String, Object> testEmbeddingProfile(AiModelProfile profile, URI target, String rawKey, long startedAt) {
-        try {
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("model", profile.getModelName());
-            if ("ARK_MULTIMODAL_TEXT".equalsIgnoreCase(profile.getProviderType())) {
-                body.put("input", List.of(Map.of("type", "text", "text", "connectivity ping")));
-            } else {
-                body.put("input", List.of("connectivity ping"));
-            }
-            HttpRequest req = HttpRequest.newBuilder(target)
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + rawKey)
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body), StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            long latencyMs = Math.max(1L, System.currentTimeMillis() - startedAt);
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                String msg = AiProviderErrorMessages.describe(resp.statusCode(), resp.body(), target);
-                usageRecorder.recordFailure(TYPE_EMBEDDING, profile.getProviderType(), profile.getModelName(),
-                        4, latencyMs, resp.statusCode(), msg);
-                throw new BusinessException(500, "向量接口测试失败: " + msg);
-            }
-            JsonNode root = objectMapper.readTree(resp.body());
-            int dimensions = extractVectorDimensions(root);
-            int inTok = extractInt(root, "usage", "prompt_tokens", "total_tokens", 4);
-            usageRecorder.recordSuccess(TYPE_EMBEDDING, profile.getProviderType(), profile.getModelName(),
-                    inTok, 0, 0, latencyMs, resp.statusCode());
-            Map<String, Object> res = new LinkedHashMap<>();
-            res.put("profileId", profile.getId());
-            res.put("profileName", profile.getName());
-            res.put("profileType", profile.getProfileType());
-            res.put("endpoint", target.toString());
-            res.put("model", profile.getModelName());
-            res.put("latencyMs", latencyMs);
-            res.put("replyPreview", dimensions > 0 ? "返回向量维度 " + dimensions : "向量接口响应正常");
-            return res;
-        } catch (BusinessException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            long latencyMs = Math.max(1L, System.currentTimeMillis() - startedAt);
-            usageRecorder.recordFailure(TYPE_EMBEDDING, profile.getProviderType(), profile.getModelName(),
-                    4, latencyMs, null, ex.getMessage());
-            throw new BusinessException(500, "向量接口测试失败: " + ex.getMessage());
         }
     }
 
@@ -525,19 +484,5 @@ public class AiModelProfileServiceImpl implements AiModelProfileService {
             return t.length() > 60 ? t.substring(0, 60) + "…" : t;
         }
         return "OK";
-    }
-
-    private static int extractVectorDimensions(JsonNode root) {
-        if (root == null) return 0;
-        JsonNode data = root.path("data");
-        JsonNode first = data.isArray() && !data.isEmpty() ? data.get(0) : data;
-        if (first != null) {
-            for (String key : List.of("embedding", "dense_embedding", "vector")) {
-                if (first.path(key).isArray()) {
-                    return first.path(key).size();
-                }
-            }
-        }
-        return 0;
     }
 }

@@ -1,5 +1,6 @@
 package com.aiassistant.learning.service;
 
+import com.aiassistant.learning.common.exception.BusinessException;
 import java.util.List;
 
 /**
@@ -14,14 +15,25 @@ public interface VectorStoreService {
      */
     void upsertMaterialSegments(List<MaterialSegmentVector> segmentVectors);
 
-    /**
-     * 确保目标向量集合存在且向量维度与当前 Embedding 一致。
-     *
-     * <p>若已有集合的向量维度与 {@code vectorSize} 不一致，实现类会自动删除旧集合并按新维度重建，
-     * 返回 {@code true} 通知调用方清理/失效依赖旧维度的历史索引元数据；其余情况返回 {@code false}。</p>
-     */
-    default boolean ensureCollectionCompatible(int vectorSize) {
-        return false;
+    /** 只读查询。未启用或尚未创建集合时返回 null，无法确认已有集合维度时抛出异常。 */
+    Integer existingCollectionVectorSize();
+
+    /** 仅允许初始化缺失的集合，已有集合的维度不匹配时必须拒绝写入。 */
+    void ensureCollectionCompatible(int vectorSize);
+
+    static void checkDimensions(int existingSize, int modelSize) {
+        if (existingSize != modelSize) {
+            throw new BusinessException(409, "向量维度不匹配，当前 Qdrant 集合为 " + existingSize
+                    + " 维，模型返回 " + modelSize + " 维。请切回原模型，或请管理员为新模型配置独立集合并迁移索引。");
+        }
+    }
+
+    /** 确定尚未发出点写入请求，失败补偿可保留本批原有索引。 */
+    final class WriteRejectedException extends BusinessException {
+        public WriteRejectedException(BusinessException cause) {
+            super(cause.getCode(), cause.getMessage());
+            initCause(cause);
+        }
     }
 
     /**

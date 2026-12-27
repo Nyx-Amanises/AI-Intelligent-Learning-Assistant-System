@@ -59,6 +59,7 @@ public class AiConfigServiceImpl implements AiConfigService {
     private final SecretCipher secretCipher;
     /** 校验用户填写的服务地址，防止 SSRF。 */
     private final OutboundUrlGuard outboundUrlGuard;
+    private final EmbeddingDimensionGuard embeddingDimensionGuard;
 
     public AiConfigServiceImpl(
             AiProperties aiProperties,
@@ -66,7 +67,8 @@ public class AiConfigServiceImpl implements AiConfigService {
             AiConfigMapper aiConfigMapper,
             SysUserMapper sysUserMapper,
             SecretCipher secretCipher,
-            OutboundUrlGuard outboundUrlGuard
+            OutboundUrlGuard outboundUrlGuard,
+            EmbeddingDimensionGuard embeddingDimensionGuard
     ) {
         this.aiProperties = aiProperties;
         this.objectMapper = objectMapper;
@@ -74,6 +76,7 @@ public class AiConfigServiceImpl implements AiConfigService {
         this.sysUserMapper = sysUserMapper;
         this.secretCipher = secretCipher;
         this.outboundUrlGuard = outboundUrlGuard;
+        this.embeddingDimensionGuard = embeddingDimensionGuard;
     }
 
     @Override
@@ -111,15 +114,27 @@ public class AiConfigServiceImpl implements AiConfigService {
         String updateScope = normalizeUpdateScope(request.getUpdateScope());
         AiConfig existing = findConfig(SCOPE_GLOBAL, GLOBAL_USER_ID);
         ConfigDraft legacyFallback = resolveLegacyFallback();
+        ConfigDraft previous = existing == null ? null : fromEntity(existing);
         ConfigDraft target = buildTargetConfig(
                 request,
-                existing == null ? null : fromEntity(existing),
+                previous,
                 legacyFallback,
                 true,
                 updateScope
         );
         validateEndpoints(target, updateScope);
         validateConfig(target, updateScope);
+        if (!UPDATE_SCOPE_CHAT.equals(updateScope) && Boolean.TRUE.equals(target.enabled)) {
+            ConfigDraft current = mergeDraft(previous, legacyFallback, true);
+            boolean mock = Boolean.TRUE.equals(target.mockMode);
+            boolean modeChanged = !Boolean.TRUE.equals(current.enabled) || mock != Boolean.TRUE.equals(current.mockMode);
+            ResolvedAiConfig next = toResolvedConfig(target);
+            // 常规开关及聊天配置独立保存。仅在启用或更换实际向量来源时校验，Mock 不会发出模型请求。
+            if ((modeChanged || (!mock && !usesSameEmbeddingEndpoint(current, target)))
+                    && (mock || (hasText(next.embeddingApiKey()) && hasText(next.defaultEmbeddingModel())))) {
+                embeddingDimensionGuard.validateSwitch(next);
+            }
+        }
         upsertConfig(existing, SCOPE_GLOBAL, GLOBAL_USER_ID, target);
         return getGlobalConfig(userId);
     }

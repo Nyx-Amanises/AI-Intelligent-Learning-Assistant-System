@@ -1,11 +1,13 @@
 package com.aiassistant.learning.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.config.QdrantProperties;
+import com.aiassistant.learning.service.VectorStoreService;
 import com.aiassistant.learning.service.VectorStoreService.MaterialSegmentVector;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -48,7 +50,9 @@ class QdrantVectorStoreServiceImplTest {
             int status = 200;
             if ("GET".equals(method) && "/collections/test-index".equals(path)) {
                 int size = collectionVectorSize.get();
-                if (size <= 0) {
+                if (size < 0) {
+                    response = "{\"result\":{}}".getBytes(StandardCharsets.UTF_8);
+                } else if (size == 0) {
                     status = 404;
                     response = "{\"status\":{\"error\":\"Not found\"}}".getBytes(StandardCharsets.UTF_8);
                 } else {
@@ -131,19 +135,51 @@ class QdrantVectorStoreServiceImplTest {
     }
 
     @Test
-    void dimensionMismatchAutomaticallyRecreatesCollectionAndSucceeds() {
+    void disabledVectorServiceNeedsNoConnectionForConfigurationChecks() {
+        QdrantProperties disabled = new QdrantProperties();
+        disabled.setEnabled(false);
+        assertNull(new QdrantVectorStoreServiceImpl(disabled).existingCollectionVectorSize());
+        assertTrue(httpOperations.isEmpty());
+    }
+
+    @Test
+    void dimensionMismatchRejectsUpsertWithoutDeletingOrCreatingAnyCollection() {
         collectionVectorSize.set(1536);
+        BusinessException failure = assertThrows(VectorStoreService.WriteRejectedException.class,
+                () -> service.upsertMaterialSegments(List.of(point(11L, List.of(0.1D, 0.2D, 0.3D)))));
+        assertEquals(409, failure.getCode());
+        assertTrue(failure.getMessage().contains("1536 维"));
+        assertTrue(failure.getMessage().contains("3 维"));
+        assertEquals(1536, collectionVectorSize.get());
+        assertEquals(List.of("GET /collections/test-index"), httpOperations);
+    }
 
-        boolean recreated = service.ensureCollectionCompatible(3);
-        assertTrue(recreated);
-        assertEquals(3, collectionVectorSize.get());
-        assertTrue(httpOperations.contains("DELETE /collections/test-index"));
-        assertTrue(httpOperations.contains("PUT /collections/test-index"));
+    @Test
+    void onlyMissingCollectionIsInitializedDuringWrite() {
+        collectionVectorSize.set(0);
+        service.upsertMaterialSegments(List.of(point(11L, List.of(0.1D, 0.2D))));
+        assertEquals(2, collectionVectorSize.get());
+        assertEquals(List.of("GET /collections/test-index", "PUT /collections/test-index",
+                "PUT /collections/test-index/points"), httpOperations);
+    }
 
-        service.upsertMaterialSegments(List.of(new MaterialSegmentVector(
-                11L, 7L, 42L, 1, 1, "标题", "正文", null, "doubao-emb", "attempt-two", List.of(0.1D, 0.2D, 0.3D))));
-        JsonNode upsertBody = requests.get(requests.size() - 1);
-        assertEquals(3, upsertBody.path("points").get(0).path("vector").size());
+    @Test
+    void unknownCollectionMetadataIsNeverTreatedAsMissing() {
+        collectionVectorSize.set(-1);
+        assertThrows(VectorStoreService.WriteRejectedException.class,
+                () -> service.upsertMaterialSegments(List.of(point(11L, List.of(0.1D)))));
+        assertEquals(List.of("GET /collections/test-index"), httpOperations);
+    }
+
+    @Test
+    void mixedDimensionsAreRejectedBeforeAnyRequest() {
+        assertThrows(VectorStoreService.WriteRejectedException.class, () -> service.upsertMaterialSegments(
+                List.of(point(11L, List.of(0.1D)), point(12L, List.of(0.1D, 0.2D)))));
+        assertTrue(httpOperations.isEmpty());
+    }
+
+    private MaterialSegmentVector point(Long id, List<Double> vector) {
+        return new MaterialSegmentVector(id, 7L, 42L, 1, 1, "标题", "正文", null, "emb", "attempt-two", vector);
     }
 
     private void assertPointIds(JsonNode actual, List<Long> expected) {

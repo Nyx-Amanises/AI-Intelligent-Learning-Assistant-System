@@ -20,9 +20,11 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -139,8 +141,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         Long sharedResourceId = plan.sharedResourceId();
         String resolvedModel = plan.resolvedModel();
         int batchSize = resolveBatchSize();
-        boolean collectionChecked = false;
-        boolean collectionRecreated = false;
+        int vectorSize = 0;
         List<EmbeddedSegmentResult> embeddedResults = new ArrayList<>(pendingSegments.size());
         String finalEmbeddingModel = resolvedModel;
         String finalEmbeddingMode = plan.targetMode();
@@ -156,12 +157,17 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                 TextEmbeddingService.EmbeddingBatchResult embeddingBatch =
                         textEmbeddingService.embedTexts(texts, resolvedModel);
                 List<List<Double>> vectors = embeddingBatch.vectors();
-                if (vectors.size() != batch.size()) {
+                if (vectors == null || vectors.size() != batch.size()) {
                     throw new BusinessException("Embedding 向量数量与资料分段数量不一致");
                 }
-                if (!collectionChecked && !vectors.isEmpty() && vectors.get(0) != null && !vectors.get(0).isEmpty()) {
-                    collectionChecked = true;
-                    collectionRecreated = vectorStoreService.ensureCollectionCompatible(vectors.get(0).size());
+                for (List<Double> vector : vectors) {
+                    if (vector == null || vector.isEmpty()) {
+                        throw new BusinessException("Embedding 返回空向量");
+                    }
+                    if (vectorSize != 0 && vectorSize != vector.size()) {
+                        throw new BusinessException(409, "同一任务内向量维度发生变化，请检查向量模型并重试");
+                    }
+                    vectorSize = vector.size();
                 }
                 finalEmbeddingModel = embeddingBatch.modelName();
                 finalEmbeddingMode = embeddingBatch.mock() ? "MOCK" : "LIVE";
@@ -190,7 +196,14 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                     ));
                 }
 
-                vectorStoreService.upsertMaterialSegments(vectorBatch);
+                // 超时也可能已经写入，只有明确的写入前拒绝才排除当前批次。
+                batch.forEach(segment -> attempt.possiblyWritten.add(segment.getId()));
+                try {
+                    vectorStoreService.upsertMaterialSegments(vectorBatch);
+                } catch (VectorStoreService.WriteRejectedException rejected) {
+                    batch.forEach(segment -> attempt.possiblyWritten.remove(segment.getId()));
+                    throw rejected;
+                }
 
                 LocalDateTime embeddedAt = LocalDateTime.now();
                 for (MaterialSegment segment : batch) {
@@ -212,12 +225,11 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         }
 
         // 阶段三：短事务核验 attemptId 并原子写回成功状态。
-        final boolean recreated = collectionRecreated;
         final String committedModel = finalEmbeddingModel;
         final String committedMode = finalEmbeddingMode;
         try {
             return transactionTemplate.execute(status -> commitEmbeddingSuccess(
-                    attempt, plan, embeddedResults, recreated, committedModel, committedMode));
+                    attempt, plan, embeddedResults, committedModel, committedMode));
         } catch (RuntimeException exception) {
             log.error("向量化结果落库失败 taskId={} attemptId={}: {}", taskId, attempt.id, exception.getMessage(), exception);
             throw compensateAfterEmbeddingFailure(attempt, exception, true);
@@ -300,7 +312,6 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
             pendingSegments.add(segment);
         }
 
-        attempt.started = true;
         for (MaterialSegment segment : pendingSegments) {
             segment.setEmbeddingStatus(EMBEDDING_STATUS_QUEUED);
             segment.setEmbeddingModel(resolvedModel);
@@ -320,7 +331,6 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
             EmbeddingAttempt attempt,
             EmbeddingPlan plan,
             List<EmbeddedSegmentResult> embeddedResults,
-            boolean collectionRecreated,
             String finalEmbeddingModel,
             String finalEmbeddingMode
     ) {
@@ -331,10 +341,6 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         if (!PARSE_STATUS_SUCCESS.equalsIgnoreCase(currentMaterial.getParseStatus())) {
             throw new BusinessException(409, "资料正在重新解析或状态已变化，本次向量化结果未保存");
         }
-        if (collectionRecreated) {
-            invalidateStaleIndexesAfterCollectionRebuild(attempt.materialId);
-        }
-
         int storedSegments = 0;
         for (EmbeddedSegmentResult item : embeddedResults) {
             MaterialSegment segment = item.segment();
@@ -410,11 +416,18 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         return modes.stream().anyMatch(mode -> mode == null || "UNKNOWN".equals(mode)) ? "UNKNOWN" : "MIXED";
     }
 
-    /**
-     * 一次执行整体失败时，已写入批次和未开始批次都失效，保留本次跳过的旧索引。
-     */
+    /** 写入前被拒的批次保留原有成功索引，实际尝试写入的批次标记失败。 */
     private void markPendingSegmentsFailed(List<MaterialSegment> pendingSegments, EmbeddingAttempt attempt) {
         for (MaterialSegment segment : pendingSegments) {
+            SegmentState before = attempt.before.get(segment.getId());
+            if (!attempt.possiblyWritten.contains(segment.getId())
+                    && EMBEDDING_STATUS_SUCCESS.equals(before.status()) && StringUtils.hasText(before.vectorId())) {
+                if (attempt.id.equals(segment.getEmbeddingAttemptId())) {
+                    before.restore(segment);
+                    persistIndexState(segment, attempt.id);
+                }
+                continue;
+            }
             segment.setEmbeddingStatus(EMBEDDING_STATUS_FAILED);
             segment.setEmbeddingModel(attempt.modelName);
             segment.setEmbeddingMode("UNKNOWN");
@@ -447,6 +460,8 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
             RuntimeException original,
             boolean commitStageFailure
     ) {
+        // 以 attemptId 为边界在事务外清理，既不删除旧索引，也不占用资料行锁。
+        String warning = cleanupVectors(attempt);
         try {
             return transactionTemplate.execute(status -> {
                 StudyMaterial material = lockOwnedMaterial(attempt.userId, attempt.materialId);
@@ -457,21 +472,12 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                         .filter(segment -> attempt.id.equals(segment.getEmbeddingAttemptId())
                                 || attempt.before.get(segment.getId()).equals(SegmentState.from(segment)))
                         .toList();
-                // 仅清理本次尝试仍拥有所有权的分段向量，避免并发新任务已被覆盖时误删新向量。
-                String warning = cleanupVectors(attempt, eligible.stream().map(MaterialSegment::getId).toList(), null);
-                // 若分段被并发重新解析或删除，按 attemptId 精准清理本次遗留的孤儿向量，不影响新尝试。
-                List<Long> ineligibleIds = attempt.pending.stream()
-                        .map(MaterialSegment::getId)
-                        .filter(id -> eligible.stream().noneMatch(e -> id.equals(e.getId())))
-                        .toList();
-                String orphanWarning = cleanupVectors(attempt, ineligibleIds, attempt.id);
                 markPendingSegmentsFailed(eligible, attempt);
                 String prefix = commitStageFailure ? "数据库提交未完成，请重试向量化" : null;
-                return processingFailure(original, joinWarnings(prefix, warning, orphanWarning));
+                return processingFailure(original, joinWarnings(prefix, warning));
             });
         } catch (RuntimeException compensationError) {
             log.error("向量化失败状态补偿未完成 attemptId={}", attempt.id, compensationError);
-            String warning = cleanupVectors(attempt, attempt.pending.stream().map(MaterialSegment::getId).toList(), attempt.id);
             return processingFailure(original, joinWarnings("失败状态保存未完成，请重试向量化；不能确认索引已清理", warning));
         }
     }
@@ -490,23 +496,6 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                         MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId, MaterialSegment::getEmbeddedAt,
                         MaterialSegment::getEmbeddingTaskId, MaterialSegment::getEmbeddingAttemptId)
                 .eq(MaterialSegment::getMaterialId, materialId).orderByAsc(MaterialSegment::getSegmentNo);
-    }
-
-    private void invalidateStaleIndexesAfterCollectionRebuild(Long currentMaterialId) {
-        log.warn("Qdrant 集合已按新向量维度重建，正在将历史旧维度向量索引状态重置为待重建（保留当前资料 materialId={}）",
-                currentMaterialId);
-        materialSegmentMapper.update(null, new LambdaUpdateWrapper<MaterialSegment>()
-                .ne(MaterialSegment::getMaterialId, currentMaterialId)
-                .eq(MaterialSegment::getEmbeddingStatus, EMBEDDING_STATUS_SUCCESS)
-                .set(MaterialSegment::getEmbeddingStatus, "PENDING")
-                .set(MaterialSegment::getVectorId, null)
-                .set(MaterialSegment::getEmbeddedAt, null));
-        if (sharedVectorIndexMapper != null) {
-            sharedVectorIndexMapper.update(null, new LambdaUpdateWrapper<StudyResourceVectorIndex>()
-                    .eq(StudyResourceVectorIndex::getEmbeddingStatus, EMBEDDING_STATUS_SUCCESS)
-                    .set(StudyResourceVectorIndex::getEmbeddingStatus, "STALE")
-                    .set(StudyResourceVectorIndex::getUpdatedAt, LocalDateTime.now()));
-        }
     }
 
     private void upsertSharedVectorIndexMetadata(
@@ -541,17 +530,18 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         }
     }
 
-    private String cleanupVectors(EmbeddingAttempt attempt, List<Long> ids, String onlyAttemptId) {
-        if (ids.isEmpty()) return null;
+    private String cleanupVectors(EmbeddingAttempt attempt) {
+        if (attempt.possiblyWritten.isEmpty()) return null;
         if (attempt.sharedResourceId != null) {
             // 共享公共向量由全局命名空间持有，单次尝试失败时不可按私有 ID 误删共享空间中的既有向量。
             return null;
         }
         try {
-            vectorStoreService.deleteSegmentVectors(attempt.userId, attempt.materialId, ids, onlyAttemptId);
+            vectorStoreService.deleteSegmentVectors(attempt.userId, attempt.materialId,
+                    List.copyOf(attempt.possiblyWritten), attempt.id);
             return null;
         } catch (RuntimeException exception) {
-            log.error("向量化补偿清理失败 attemptId={} segmentIds={}", attempt.id, ids, exception);
+            log.error("向量化补偿清理失败 attemptId={} segmentIds={}", attempt.id, attempt.possiblyWritten, exception);
             return "向量清理未完成，可能残留部分索引，请重试向量化";
         }
     }
@@ -578,8 +568,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         private final Map<Long, SegmentState> before = new LinkedHashMap<>();
         private String modelName;
         private Long sharedResourceId;
-        private boolean started;
-        private RuntimeException failure;
+        private final Set<Long> possiblyWritten = new LinkedHashSet<>();
 
         private EmbeddingAttempt(Long userId, Long materialId, Long taskId) {
             this.userId = userId;
@@ -593,6 +582,16 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         private static SegmentState from(MaterialSegment segment) {
             return new SegmentState(segment.getEmbeddingStatus(), segment.getEmbeddingModel(), segment.getEmbeddingMode(),
                     segment.getEmbeddingTaskId(), segment.getEmbeddingAttemptId(), segment.getVectorId(), segment.getEmbeddedAt());
+        }
+
+        private void restore(MaterialSegment segment) {
+            segment.setEmbeddingStatus(status);
+            segment.setEmbeddingModel(model);
+            segment.setEmbeddingMode(mode);
+            segment.setEmbeddingTaskId(taskId);
+            segment.setEmbeddingAttemptId(attemptId);
+            segment.setVectorId(vectorId);
+            segment.setEmbeddedAt(embeddedAt);
         }
     }
 

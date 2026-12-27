@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
@@ -186,7 +187,7 @@ class AiEmbeddingServiceImplTest {
     }
 
     @Test
-    void secondBatchFailureCommitsAllPendingAsFailedAndCleansEveryPendingPointButKeepsSkippedIndex() {
+    void secondBatchFailureMarksPendingAsFailedAndCleansOnlyAttemptedWrites() {
         MaterialSegment skipped = segment;
         skipped.setEmbeddingAttemptId("old-success");
         MaterialSegment first = pending(11L);
@@ -206,11 +207,60 @@ class AiEmbeddingServiceImplTest {
         assertFailedIndex(12L);
         assertEquals(Map.of(10L, "old-success"), indexedPoints);
         assertFalse(savedIndexes.containsKey(10L));
-        verify(vectors).deleteSegmentVectors(7L, 42L, List.of(11L, 12L), null);
+        verify(vectors).deleteSegmentVectors(7L, 42L, List.of(11L), first.getEmbeddingAttemptId());
         verify(vectors, never()).deleteMaterialSegments(any(), any());
         ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
         verify(transactionManager, times(2)).getTransaction(definition.capture());
         assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, definition.getValue().getPropagationBehavior());
+    }
+
+    @Test
+    void dimensionRejectionRestoresExistingIndexAndDoesNotCleanUpPriorVectors() {
+        segment.setEmbeddingAttemptId("old-success");
+        segment.setEmbeddingTaskId(31L);
+        segment.setEmbeddingModel("previous-model");
+        indexedPoints.put(10L, "old-success");
+        MaterialSegment fresh = pending(11L);
+        when(segments.selectList(any())).thenReturn(List.of(segment, fresh));
+        when(embeddings.embedTexts(anyList(), eq("emb"))).thenReturn(
+                new TextEmbeddingService.EmbeddingBatchResult("emb", List.of(List.of(0.1D), List.of(0.2D))));
+        doThrow(new VectorStoreService.WriteRejectedException(new BusinessException(409, "向量维度不匹配")))
+                .when(vectors).upsertMaterialSegments(anyList());
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.prepareMaterialEmbedding(7L, 42L, "emb", true, 100L));
+
+        assertEquals(409, error.getCode());
+        assertEquals(Map.of(10L, "old-success"), indexedPoints);
+        var saved = savedIndexes.get(10L);
+        assertEquals("SUCCESS", saved.get("embedding_status"));
+        assertEquals("previous-model", saved.get("embedding_model"));
+        assertEquals("LIVE", saved.get("embedding_mode"));
+        assertEquals(31L, saved.get("embedding_task_id"));
+        assertEquals("old-success", saved.get("embedding_attempt_id"));
+        assertEquals("10", saved.get("vector_id"));
+        assertEquals(LocalDateTime.of(2026, 11, 1, 10, 0), saved.get("embedded_at"));
+        assertFailedIndex(11L);
+        verify(vectors, never()).deleteSegmentVectors(any(), any(), anyList(), any());
+    }
+
+    @Test
+    void laterDimensionDriftOnlyInvalidatesEarlierWrittenBatches() {
+        properties.setUpsertBatchSize(1);
+        MaterialSegment first = pending(11L);
+        segment.setEmbeddingAttemptId("old-success");
+        indexedPoints.put(10L, "old-success");
+        when(segments.selectList(any())).thenReturn(List.of(first, segment));
+        when(embeddings.embedTexts(anyList(), eq("emb"))).thenReturn(batch())
+                .thenReturn(new TextEmbeddingService.EmbeddingBatchResult("emb", List.of(List.of(0.1D, 0.2D))));
+
+        assertThrows(BusinessException.class, () -> service.prepareMaterialEmbedding(7L, 42L, "emb", true, 100L));
+
+        verify(vectors).upsertMaterialSegments(anyList());
+        verify(vectors).deleteSegmentVectors(7L, 42L, List.of(11L), first.getEmbeddingAttemptId());
+        assertFailedIndex(11L);
+        assertEquals("SUCCESS", savedIndexes.get(10L).get("embedding_status"));
+        assertEquals(Map.of(10L, "old-success"), indexedPoints);
     }
 
     @Test
@@ -230,9 +280,9 @@ class AiEmbeddingServiceImplTest {
 
     @Test
     void cleanupFailureStillCommitsFailedStateAndReportsResidualVectorsToTheTask() {
-        when(embeddings.embedTexts(anyList(), eq("emb"))).thenThrow(new BusinessException("模型失败"));
+        doThrow(new BusinessException("写入响应超时")).when(vectors).upsertMaterialSegments(anyList());
         doThrow(new BusinessException("Qdrant 不可达")).when(vectors)
-                .deleteSegmentVectors(7L, 42L, List.of(10L), null);
+                .deleteSegmentVectors(eq(7L), eq(42L), eq(List.of(10L)), anyString());
 
         BusinessException failure = assertThrows(BusinessException.class,
                 () -> service.prepareMaterialEmbedding(7L, 42L, "emb", true, 100L));

@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
@@ -52,8 +54,9 @@ class AiConfigServiceImplTest {
     private final SysUserMapper users = mock(SysUserMapper.class);
     private final AiProperties properties = new AiProperties();
     private final SecretCipher cipher = SecretCipher.forPassphrase("unit-test-encryption-key-0123456789");
+    private final EmbeddingDimensionGuard dimensions = mock(EmbeddingDimensionGuard.class);
     private final AiConfigServiceImpl service = new AiConfigServiceImpl(
-            properties, new ObjectMapper(), configs, users, cipher, new OutboundUrlGuard(properties));
+            properties, new ObjectMapper(), configs, users, cipher, new OutboundUrlGuard(properties), dimensions);
 
     @TempDir
     Path temporaryDirectory;
@@ -152,7 +155,7 @@ class AiConfigServiceImplTest {
 
         assertNull("CHAT".equals(endpoint) ? global.getApiKey() : global.getEmbeddingApiKey());
         AiConfigServiceImpl reloaded = new AiConfigServiceImpl(
-                properties, new ObjectMapper(), configs, users, cipher, new OutboundUrlGuard(properties));
+                properties, new ObjectMapper(), configs, users, cipher, new OutboundUrlGuard(properties), dimensions);
         AiConfigUpdateRequest enable = new AiConfigUpdateRequest();
         enable.setEnabled(true);
         enable.setMockMode(false);
@@ -548,6 +551,42 @@ class AiConfigServiceImplTest {
         assertFalse(result.getAutoEmbedding());
         assertEquals("test-chat-model", result.getDefaultModel());
         assertEquals("test-embedding-model", result.getDefaultEmbeddingModel());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EMBEDDING", "ALL", "GENERAL"})
+    void incompatibleModelOrModeCannotReplaceGlobalConfiguration(String scope) {
+        actAsAdmin();
+        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
+        request.setUpdateScope(scope);
+        if ("GENERAL".equals(scope)) {
+            request.setMockMode(true);
+        } else {
+            request.setDefaultEmbeddingModel("incompatible-model");
+            request.setEmbeddingApiKey("different-test-key");
+        }
+        doThrow(new BusinessException(409, "向量维度不匹配")).when(dimensions).validateSwitch(any());
+
+        BusinessException failure = assertThrows(BusinessException.class,
+                () -> service.updateGlobalConfig(USER_ID, request));
+
+        assertEquals(409, failure.getCode());
+        assertEquals("test-embedding-model", global.getDefaultEmbeddingModel());
+        assertEquals(SHARED_EMBEDDING_KEY, global.getEmbeddingApiKey());
+        assertFalse(global.getMockMode());
+        verify(configs, never()).updateById(any(AiConfig.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CHAT", "GENERAL", "EMBEDDING", "ALL"})
+    void changingUnrelatedSettingsDoesNotProbeVectorServices(String scope) {
+        actAsAdmin();
+        AiConfigUpdateRequest request = new AiConfigUpdateRequest();
+        request.setUpdateScope(scope);
+        request.setDefaultModel("another-chat-model");
+        request.setAutoSummary(false);
+        service.updateGlobalConfig(USER_ID, request);
+        verifyNoInteractions(dimensions);
     }
 
     private AiConfig config(String scope, long userId) {

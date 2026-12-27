@@ -3,6 +3,9 @@ package com.aiassistant.learning.service.impl;
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.config.QdrantProperties;
 import com.aiassistant.learning.service.VectorStoreService;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -10,10 +13,12 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
@@ -26,14 +31,18 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
 
     private static final Logger log = LoggerFactory.getLogger(QdrantVectorStoreServiceImpl.class);
 
-    /** 保护集合维度检测与重建的互斥锁，防止并发向量化任务竞态删建同一集合。 */
+    /** 序列化本实例的首次建库，避免同一集合被并发初始化。 */
     private final Object collectionSyncLock = new Object();
+    private final JdkClientHttpRequestFactory metadataRequestFactory;
 
     /** Qdrant 连接配置。 */
     private final QdrantProperties qdrantProperties;
 
     public QdrantVectorStoreServiceImpl(QdrantProperties qdrantProperties) {
         this.qdrantProperties = qdrantProperties;
+        this.metadataRequestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5)).build());
+        this.metadataRequestFactory.setReadTimeout(Duration.ofSeconds(10));
     }
 
     /**
@@ -44,13 +53,21 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
         if (segmentVectors == null || segmentVectors.isEmpty()) {
             return;
         }
-        validateQdrantEnabled();
-        int vectorSize = segmentVectors.stream()
-                .findFirst()
-                .map(MaterialSegmentVector::vector)
-                .map(List::size)
-                .orElseThrow(() -> new BusinessException("向量数据不能为空"));
-        ensureCollectionCompatible(vectorSize);
+        try {
+            int vectorSize = 0;
+            for (MaterialSegmentVector point : segmentVectors) {
+                if (point == null || point.vector() == null || point.vector().isEmpty()) {
+                    throw new BusinessException("向量数据不能为空");
+                }
+                if (vectorSize != 0 && point.vector().size() != vectorSize) {
+                    throw new BusinessException("同批向量维度不一致，请检查向量模型");
+                }
+                vectorSize = point.vector().size();
+            }
+            ensureCollectionCompatible(vectorSize);
+        } catch (BusinessException exception) {
+            throw new WriteRejectedException(exception);
+        }
 
         // Qdrant 的 point 由 id、vector 和 payload 三部分组成。
         List<Map<String, Object>> points = new ArrayList<>(segmentVectors.size());
@@ -259,34 +276,19 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
-    /**
-     * 确保集合存在，并且向量维度与当前 Embedding 模型一致。
-     *
-     * <p>切换不同维度的 Embedding 模型（例如从 1536 维切换到 2048 维）后，旧集合中的向量
-     * 无法再被新模型检索；这里在锁内自动删除并按新维度重建集合，彻底避免全站向量化持续失败。</p>
-     */
     @Override
-    public boolean ensureCollectionCompatible(int vectorSize) {
+    public void ensureCollectionCompatible(int vectorSize) {
         if (vectorSize <= 0) {
             throw new BusinessException("向量维度必须大于 0");
         }
         validateQdrantEnabled();
         synchronized (collectionSyncLock) {
-            Integer existingSize = getExistingCollectionVectorSize();
+            Integer existingSize = existingCollectionVectorSize();
             if (existingSize == null) {
                 createCollection(vectorSize);
-                return false;
+            } else {
+                VectorStoreService.checkDimensions(existingSize, vectorSize);
             }
-            if (existingSize == vectorSize) {
-                return false;
-            }
-            String collectionName = resolveCollectionName();
-            log.warn("检测到 Qdrant 集合 {} 向量维度不匹配（现有 {} 维，当前 Embedding 为 {} 维），将自动重建集合以适配新模型",
-                    collectionName, existingSize, vectorSize);
-            deleteCollection();
-            createCollection(vectorSize);
-            log.info("已按 {} 维重建 Qdrant 集合 {}", vectorSize, collectionName);
-            return true;
         }
     }
 
@@ -296,60 +298,31 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
             return false;
         }
         try {
-            return getExistingCollectionVectorSize() != null;
+            return existingCollectionVectorSize() != null;
         } catch (RuntimeException exception) {
             log.warn("检查 Qdrant 集合状态失败: {}", exception.getMessage());
             return false;
         }
     }
 
-    /**
-     * 删除已有 Qdrant 集合（集合不存在时静默忽略）。
-     */
-    private void deleteCollection() {
+    @Override
+    public Integer existingCollectionVectorSize() {
+        if (!Boolean.TRUE.equals(qdrantProperties.getEnabled())) return null;
+        validateQdrantEnabled();
         try {
-            buildRestClient().delete()
+            JsonNode response = RestClient.builder()
+                    .baseUrl(qdrantProperties.getBaseUrl().trim())
+                    .requestFactory(metadataRequestFactory)
+                    .build().get()
                     .uri("/collections/{collectionName}", resolveCollectionName())
                     .headers(headers -> applyApiKey(headers))
                     .retrieve()
-                    .toBodilessEntity();
-        } catch (RestClientResponseException exception) {
-            if (exception.getStatusCode().value() == 404) {
-                return;
+                    .body(JsonNode.class);
+            JsonNode size = response == null ? null : response.at("/result/config/params/vectors/size");
+            if (size == null || !size.isIntegralNumber() || !size.canConvertToInt() || size.intValue() <= 0) {
+                throw new BusinessException(409, "无法确认 Qdrant 集合的向量维度，请检查集合配置");
             }
-            throw buildQdrantHttpException("删除旧维度 Qdrant 集合失败", exception);
-        } catch (ResourceAccessException exception) {
-            throw buildQdrantAccessException("删除旧维度 Qdrant 集合失败", exception);
-        }
-    }
-
-    /**
-     * 读取已有集合的向量维度；集合不存在时返回 null。
-     */
-    private Integer getExistingCollectionVectorSize() {
-        try {
-            Map<String, Object> response = buildRestClient().get()
-                    .uri("/collections/{collectionName}", resolveCollectionName())
-                    .headers(headers -> applyApiKey(headers))
-                    .retrieve()
-                    .body(Map.class);
-            Object resultObj = response == null ? null : response.get("result");
-            if (!(resultObj instanceof Map<?, ?> resultMap)) {
-                return null;
-            }
-            Object configObj = resultMap.get("config");
-            if (!(configObj instanceof Map<?, ?> configMap)) {
-                return null;
-            }
-            Object paramsObj = configMap.get("params");
-            if (!(paramsObj instanceof Map<?, ?> paramsMap)) {
-                return null;
-            }
-            Object vectorsObj = paramsMap.get("vectors");
-            if (vectorsObj instanceof Map<?, ?> vectorsMap) {
-                return toInteger(vectorsMap.get("size"));
-            }
-            return toInteger(vectorsObj);
+            return size.intValue();
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().value() == 404) {
                 return null;
@@ -357,6 +330,8 @@ public class QdrantVectorStoreServiceImpl implements VectorStoreService {
             throw buildQdrantHttpException("读取 Qdrant 集合信息失败", exception);
         } catch (ResourceAccessException exception) {
             throw buildQdrantAccessException("读取 Qdrant 集合信息失败", exception);
+        } catch (RestClientException exception) {
+            throw new BusinessException(502, "无法解析 Qdrant 集合信息，请检查集合配置");
         }
     }
 
