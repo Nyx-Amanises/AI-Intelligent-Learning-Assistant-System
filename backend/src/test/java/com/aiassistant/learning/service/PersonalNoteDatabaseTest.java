@@ -316,6 +316,53 @@ class PersonalNoteDatabaseTest {
     }
 
     @Test
+    void catalogFiltersBeforePagingAcrossOlderNotesWithoutExposingDocumentBodies() {
+        long book = notebook(7L, "旧笔记");
+        var first = create("只有正文含有 The_100% 短语");
+        first.setNotebookId(book);
+        var older = service.create(7L, first);
+        for (int n = 0; n < 50; n++) {
+            var newer = create("其他正文" + n);
+            newer.setNotebookId(book);
+            service.create(7L, newer);
+        }
+        var pinned = create("普通正文");
+        pinned.setTitle("The_100% 出现在标题");
+        pinned.setNotebookId(book);
+        pinned.setFavorite(true);
+        var newerPin = service.create(7L, pinned);
+        service.create(7L, create("其他笔记本 The_100%"));
+        service.create(8L, create("其他用户 The_100%"));
+        var deleted = create("已删除 The_100%");
+        deleted.setNotebookId(book);
+        service.delete(7L, service.create(7L, deleted).getId());
+
+        var query = new PersonalNotePageQuery();
+        query.setNotebookId(book);
+        query.setPageSize(50L);
+        query.setPageNum(2L);
+        var page = service.catalog(7L, query);
+        assertEquals(52L, page.getTotal());
+        assertEquals(2L, page.getPages());
+        assertEquals(older.getId(), page.getRecords().get(1).getId());
+        query.setPageNum(1L);
+        query.setKeyword("  the_100%  ");
+        var matches = service.catalog(7L, query);
+        assertEquals(2L, matches.getTotal());
+        var summary = matches.getRecords().get(0);
+        assertEquals(newerPin.getId(), summary.getId());
+        assertEquals("旧笔记", summary.getNotebookName());
+        assertEquals(older.getId(), matches.getRecords().get(1).getId());
+        query.setNotebookId(0L);
+        assertEquals(1L, service.catalog(7L, query).getTotal());
+        query.setNotebookId(null);
+        assertEquals(3L, service.catalog(7L, query).getTotal());
+        assertCode(401, () -> service.catalog(null, query));
+        query.setPageSize(101L);
+        assertCode(400, () -> service.catalog(7L, query));
+    }
+
+    @Test
     void pinnedNotesStayAheadOfNewerUnpinnedNotesAcrossPageBoundaries() {
         var oldPin = service.create(7L, create("较早置顶"));
         var sameTimePin = service.create(7L, create("同一时间置顶，以编号排序"));

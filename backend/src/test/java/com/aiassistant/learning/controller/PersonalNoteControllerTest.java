@@ -15,6 +15,7 @@ import com.aiassistant.learning.interceptor.AuthInterceptor;
 import com.aiassistant.learning.mapper.SysUserMapper;
 import com.aiassistant.learning.service.PersonalNoteService;
 import com.aiassistant.learning.util.JwtTokenUtil;
+import com.aiassistant.learning.vo.note.NoteCatalogItemVO;
 import com.aiassistant.learning.vo.note.PersonalNoteVO;
 import com.aiassistant.learning.vo.page.PageVO;
 import java.util.List;
@@ -52,6 +53,28 @@ class PersonalNoteControllerTest {
         verify(service).page(eq(7L), query.capture());
         assertEquals("READING", query.getValue().getSourceGroup());
         assertEquals(1L, query.getValue().getPageNum());
+    }
+
+    @Test
+    void catalogUsesAuthenticatedUserAndOmitsFullDocumentFields() throws Exception {
+        var item = new NoteCatalogItemVO();
+        item.setId(12L);
+        item.setTitle("标题");
+        when(service.catalog(eq(7L), any())).thenReturn(PageVO.<NoteCatalogItemVO>builder()
+                .current(2L).size(20L).total(21L).pages(2L).records(List.of(item)).build());
+        mvc.perform(get("/api/notes/catalog").param("userId", "999").param("keyword", "正文")
+                        .param("notebookId", "3").param("pageNum", "2"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.total").value(21))
+                .andExpect(jsonPath("$.data.records[0].id").value(12))
+                .andExpect(jsonPath("$.data.records[0].contentText").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.records[0].contentJson").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.records[0].clientKey").doesNotHaveJsonPath());
+        var query = ArgumentCaptor.forClass(PersonalNotePageQuery.class);
+        verify(service).catalog(eq(7L), query.capture());
+        assertEquals(2L, query.getValue().getPageNum());
+        assertEquals(3L, query.getValue().getNotebookId());
+        assertEquals("正文", query.getValue().getKeyword());
     }
 
     @Test

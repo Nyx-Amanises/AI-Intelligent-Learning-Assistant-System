@@ -412,12 +412,12 @@ import {
   deleteNotebookApi,
   deleteNoteApi,
   getNotebooksApi,
-  getNotesApi,
+  getNoteCatalogApi,
   updateNotebookApi,
   updateNoteApi,
   type NoteNotebook,
   type NotePageQuery,
-  type PersonalNote
+  type NoteCatalogItem
 } from '@/api/modules/note'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { confirmDanger } from '@/utils/confirm'
@@ -439,7 +439,7 @@ const notebookColor = (value?: string | null) =>
 
 const route = useRoute()
 const noteWorkspace = useNoteWorkspace()
-const notes = ref<PersonalNote[]>([])
+const notes = ref<NoteCatalogItem[]>([])
 const total = ref(0)
 const currentPage = ref(1)
 const notebooks = ref<NoteNotebook[]>([])
@@ -482,10 +482,10 @@ const orderedNotes = computed(() =>
     .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
 )
 
-const noteTitle = (note: PersonalNote) => note.title?.trim() || '无标题文档'
+const noteTitle = (note: NoteCatalogItem) => note.title?.trim() || '无标题文档'
 const notebookColorStyle = (color?: string | null) => ({ '--notebook-color': notebookColor(color).hex })
 
-const notebookDisplayName = (note: PersonalNote) => {
+const notebookDisplayName = (note: NoteCatalogItem) => {
   if (note.notebookId && notebookNameMap.value.has(note.notebookId)) {
     return notebookNameMap.value.get(note.notebookId)!
   }
@@ -510,7 +510,7 @@ async function loadNotes() {
   if (sourceGroup.value) params.sourceGroup = sourceGroup.value
   if (favoriteOnly.value) params.favorite = true
   try {
-    const response = await getNotesApi(params)
+    const response = await getNoteCatalogApi(params)
     if (!active || request !== notesRequest) return
     const result = response.data.data
     if (!result || !Array.isArray(result.records) || !Number.isFinite(result.total)) {
@@ -661,7 +661,7 @@ async function startNote() {
   }
 }
 
-async function handleNoteCommand(command: string, note: PersonalNote) {
+async function handleNoteCommand(command: string, note: NoteCatalogItem) {
   if (command === 'open') return openExistingNote(note.id)
   if (noteBusyIds.has(note.id)) return
   if (command === 'delete' && !(await confirmDanger(`删除“${noteTitle(note)}”？`, { title: '删除文档' }))) return
@@ -749,7 +749,13 @@ function openRouteNoteIfNeeded() {
   void openExistingNote(targetId)
 }
 
-watch(noteWorkspace.refreshVersion, refreshAll)
+// 全屏编辑期间合并保存通知，收起或关闭时再同步列表和各笔记本数量。
+let listedVersion = noteWorkspace.refreshVersion.value
+watch([noteWorkspace.visible, noteWorkspace.refreshVersion], ([editing, version]) => {
+  if (editing || listedVersion === version) return
+  listedVersion = version
+  void refreshAll()
+})
 watch(() => route.query.noteId, openRouteNoteIfNeeded)
 onMounted(() => {
   void refreshAll()

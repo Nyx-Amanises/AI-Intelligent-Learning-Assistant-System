@@ -3,6 +3,7 @@ package com.aiassistant.learning.mapper;
 import com.aiassistant.learning.dto.note.PersonalNotePageQuery;
 import com.aiassistant.learning.entity.PersonalNote;
 import com.aiassistant.learning.entity.PracticeSession;
+import com.aiassistant.learning.vo.note.NoteCatalogItemVO;
 import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
@@ -32,9 +33,15 @@ public interface PersonalNoteMapper {
     @Select("<script>SELECT COUNT(*) FROM personal_note n " + FILTER + "</script>")
     long countPage(@Param("userId") Long userId, @Param("q") PersonalNotePageQuery query);
 
-    @Select("<script>SELECT n.*, b.name AS notebook_name " + JOIN + FILTER
-            + " ORDER BY n.favorite DESC, n.updated_at DESC, n.id DESC LIMIT #{size} OFFSET #{offset}</script>")
+    String ORDER_PAGE = " ORDER BY n.favorite DESC, n.updated_at DESC, n.id DESC LIMIT #{size} OFFSET #{offset}";
+
+    @Select("<script>SELECT n.*, b.name AS notebook_name " + JOIN + FILTER + ORDER_PAGE + "</script>")
     List<PersonalNote> findPage(@Param("userId") Long userId, @Param("q") PersonalNotePageQuery query,
+            @Param("offset") long offset, @Param("size") long size);
+
+    @Select("<script>SELECT n.id, n.notebook_id, b.name AS notebook_name, n.title, n.source_title,"
+            + " n.favorite, n.version, n.updated_at " + JOIN + FILTER + ORDER_PAGE + "</script>")
+    List<NoteCatalogItemVO> findCatalog(@Param("userId") Long userId, @Param("q") PersonalNotePageQuery query,
             @Param("offset") long offset, @Param("size") long size);
 
     @Select("SELECT n.*, b.name AS notebook_name " + JOIN + " WHERE n.id = #{id} AND n.user_id = #{userId} AND n.deleted = 0")

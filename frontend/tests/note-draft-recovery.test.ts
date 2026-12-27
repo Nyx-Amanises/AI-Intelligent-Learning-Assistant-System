@@ -3,13 +3,15 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyNoteDocument, noteDocumentMarkdown, noteSourceRoute, readNoteDocument } from '@/utils/noteDocument'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
-import { syncPendingNoteDrafts } from '@/composables/usePwa'
+import { NOTE_DRAFT_CHANGED_EVENT, syncPendingNoteDrafts } from '@/composables/usePwa'
 import { useUserStore } from '@/stores/user'
 import NoteEditorDrawer from '@/components/notes/NoteEditorDrawer.vue'
+import NotesView from '@/views/NotesView.vue'
 import type { PersonalNote } from '@/api/modules/note'
 
 const {
   mockGetNoteApi,
+  mockGetNoteCatalogApi,
   mockCreateNoteApi,
   mockUpdateNoteApi,
   mockGetNotebooksApi,
@@ -18,6 +20,7 @@ const {
   mockElMessage
 } = vi.hoisted(() => ({
   mockGetNoteApi: vi.fn(),
+  mockGetNoteCatalogApi: vi.fn(),
   mockCreateNoteApi: vi.fn(),
   mockUpdateNoteApi: vi.fn(),
   mockGetNotebooksApi: vi.fn(),
@@ -49,7 +52,7 @@ vi.mock('@/api/modules/note', async (importOriginal) => {
   return {
     ...actual,
     getNoteApi: (...args: unknown[]) => mockGetNoteApi(...args),
-    getNotesApi: () => Promise.resolve({ data: { data: { records: [buildServerNote({ id: 77, title: '下一篇' })] } } }),
+    getNoteCatalogApi: mockGetNoteCatalogApi,
     createNoteApi: (...args: unknown[]) => mockCreateNoteApi(...args),
     updateNoteApi: (...args: unknown[]) => mockUpdateNoteApi(...args),
     getNotebooksApi: (...args: unknown[]) => mockGetNotebooksApi(...args),
@@ -80,6 +83,9 @@ const buildServerNote = (overrides: Partial<PersonalNote> = {}): PersonalNote =>
 })
 
 const noteResponse = (note: PersonalNote) => ({ data: { data: note } })
+const catalogResponse = (id: number, title: string, total = 1) => ({
+  data: { data: { total, records: [{ id, title, notebookId: null, favorite: false, updatedAt: '2026-11-01T10:00:00' }] } }
+})
 
 const pendingNoteResponse = () => {
   let resolve!: (value: ReturnType<typeof noteResponse>) => void
@@ -126,12 +132,153 @@ describe('笔记文档校验与本地草稿恢复', () => {
     workspace.request.value = null
 
     mockGetNotebooksApi.mockResolvedValue({ data: { data: [] } })
+    mockGetNoteCatalogApi.mockReset().mockResolvedValue(catalogResponse(77, '下一篇'))
     mockGetNoteApi.mockReset()
     mockCreateNoteApi.mockReset()
     mockUpdateNoteApi.mockReset()
     mockUploadNoteImageApi.mockReset()
     mockElMessage.warning.mockReset()
     mockElMessage.error.mockReset()
+  })
+
+  it('目录按笔记本分页、全量搜索并丢弃过期响应，筛选不改变原笔记归档', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('innerWidth', 1440)
+    mockGetNotebooksApi.mockResolvedValue({ data: { data: [{ id: 6, name: '高数' }] } })
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote({ notebookId: 6 })))
+    let complete!: (value: ReturnType<typeof catalogResponse>) => void
+    mockGetNoteCatalogApi
+      .mockResolvedValueOnce(catalogResponse(77, '第一页', 72))
+      .mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+      .mockResolvedValueOnce(catalogResponse(12, '第六十篇'))
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      expect(mockGetNoteCatalogApi.mock.calls[0][0]).toMatchObject({ notebookId: 6, pageNum: 1, pageSize: 30 })
+      expect(wrapper.get('.note-yuque-sidebar__footer').text()).toContain('72 篇文档')
+      await wrapper.get('.note-catalog-pager button:last-child').trigger('click')
+      expect(mockGetNoteCatalogApi.mock.calls[1][0]).toMatchObject({ notebookId: 6, pageNum: 2 })
+      const search = wrapper.get('[aria-label="筛选左侧目录文档"]')
+      await search.setValue('正文')
+      await search.setValue(' 正文关键词 ')
+      expect(mockGetNoteCatalogApi.mock.calls[1][1].aborted).toBe(true)
+      expect(mockGetNoteCatalogApi).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(mockGetNoteCatalogApi).toHaveBeenCalledTimes(3)
+      expect(mockGetNoteCatalogApi.mock.calls[2][0]).toMatchObject({ keyword: '正文关键词', notebookId: 6, pageNum: 1 })
+      complete(catalogResponse(90, '过期响应', 72))
+      await flushPromises()
+      expect(wrapper.find('[title="第六十篇"]').exists()).toBe(true)
+      expect(wrapper.text()).not.toContain('过期响应')
+      const book = wrapper.get('select[aria-label="筛选目录笔记本"]')
+      await book.setValue('0')
+      expect(mockGetNoteCatalogApi.mock.calls[3][0]).toMatchObject({ notebookId: 0, pageNum: 1 })
+      await book.setValue('')
+      expect(mockGetNoteCatalogApi.mock.calls[4][0].notebookId).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(800)
+      expect(wrapper.get<HTMLSelectElement>('[aria-label="归档到笔记本"]').element.value).toBe('6')
+      expect(mockUpdateNoteApi).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('目录加载失败只重试列表，普通自动保存原地更新标题，无需重复拉取笔记或目录', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('innerWidth', 1440)
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockGetNoteCatalogApi.mockRejectedValueOnce(new Error('目录网络中断'))
+      .mockResolvedValueOnce(catalogResponse(42, '旧标题'))
+    mockUpdateNoteApi.mockImplementation((_id, payload) =>
+      Promise.resolve(noteResponse(buildServerNote({ ...payload, version: payload.version + 1 })))
+    )
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      const alert = wrapper.get('.note-yuque-sidebar [role="alert"]')
+      expect(alert.text()).toContain('目录网络中断')
+      await alert.get('button').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.note-yuque-sidebar__title').text()).toBe('旧标题')
+      for (const title of ['第一次自动保存', '第二次自动保存']) {
+        await wrapper.get('input.note-title-input').setValue(title)
+        await vi.advanceTimersByTimeAsync(750)
+        expect(wrapper.get('.note-yuque-sidebar__title').text()).toBe(title)
+      }
+      expect(mockGetNoteApi).toHaveBeenCalledTimes(1)
+      expect(mockUpdateNoteApi).toHaveBeenCalledTimes(2)
+      expect(mockGetNoteCatalogApi).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('连续输入即时写草稿但不反复触发全库计数，关闭编辑器再合并刷新主列表', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('innerWidth', 1440)
+    const count = vi.fn()
+    window.addEventListener(NOTE_DRAFT_CHANGED_EVENT, count)
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockGetNoteCatalogApi.mockResolvedValue(catalogResponse(42, '初始标题'))
+    mockUpdateNoteApi.mockImplementation((_id, payload) =>
+      Promise.resolve(noteResponse(buildServerNote({ ...payload, version: payload.version + 1 })))
+    )
+    const view = mount(NotesView, {
+      global: {
+        stubs: {
+          AppIcon: true, PageBackButton: true, RouterLink: true, IconMenuButton: true, EmptyState: true,
+          ElButton: true, ElDialog: true, ElDropdown: true, ElDropdownItem: true, ElDropdownMenu: true,
+          ElForm: true, ElFormItem: true, ElInput: true, ElPagination: true
+        }
+      }
+    })
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      for (const text of ['正在', '正在输', '正在输入']) {
+        await wrapper.get('input.note-title-input').setValue(text)
+        expect(JSON.parse(localStorage.getItem('personal-note-draft:7:note-42')!).title).toBe(text)
+      }
+      expect(count).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(750)
+      expect(count).toHaveBeenCalledTimes(2)
+      await wrapper.get('input.note-title-input').setValue('第二次保存')
+      await vi.advanceTimersByTimeAsync(750)
+      expect(mockUpdateNoteApi).toHaveBeenCalledTimes(2)
+      expect(mockGetNoteCatalogApi).toHaveBeenCalledTimes(2)
+      expect(mockGetNotebooksApi).toHaveBeenCalledTimes(2)
+      mockGetNoteCatalogApi.mockResolvedValue(catalogResponse(42, '第二次保存'))
+      await wrapper.get('[aria-label="关闭笔记"]').trigger('click')
+      await flushPromises()
+      expect(mockGetNoteCatalogApi).toHaveBeenCalledTimes(3)
+      expect(mockGetNotebooksApi).toHaveBeenCalledTimes(3)
+      expect(view.find('[title="第二次保存"]').exists()).toBe(true)
+    } finally {
+      window.removeEventListener(NOTE_DRAFT_CHANGED_EVENT, count)
+      wrapper.unmount()
+      view.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('移动端不会为隐藏的侧栏请求目录', async () => {
+    vi.stubGlobal('innerWidth', 390)
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      expect(mockGetNoteCatalogApi).not.toHaveBeenCalled()
+      expect(wrapper.find('[aria-label="归档到笔记本"]').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('图片上传期间切换、侧栏新建和外部新建都保留当前笔记，上传后先保存图片再切换', async () => {

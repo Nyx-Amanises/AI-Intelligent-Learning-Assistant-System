@@ -4,6 +4,7 @@ import com.aiassistant.learning.common.result.ApiResponse;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.note.*;
 import com.aiassistant.learning.service.PersonalNoteService;
+import com.aiassistant.learning.vo.note.NoteCatalogItemVO;
 import com.aiassistant.learning.vo.note.NotebookVO;
 import com.aiassistant.learning.vo.note.PersonalNoteVO;
 import com.aiassistant.learning.vo.page.PageVO;
@@ -24,6 +25,10 @@ public class PersonalNoteController {
     @GetMapping("/page")
     public ApiResponse<PageVO<PersonalNoteVO>> page(@Valid PersonalNotePageQuery query) {
         return ApiResponse.success(service.page(UserContext.getCurrentUserId(), query));
+    }
+    @GetMapping("/catalog")
+    public ApiResponse<PageVO<NoteCatalogItemVO>> catalog(@Valid PersonalNotePageQuery query) {
+        return ApiResponse.success(service.catalog(UserContext.getCurrentUserId(), query));
     }
     @GetMapping("/{id}")
     public ApiResponse<PersonalNoteVO> detail(@PathVariable @Min(1) Long id) {

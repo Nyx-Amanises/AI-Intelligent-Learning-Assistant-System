@@ -81,7 +81,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
-import { getNotesApi, type PersonalNote } from '@/api/modules/note'
+import { getNoteCatalogApi, type NoteCatalogItem } from '@/api/modules/note'
 import { getResourcePageApi, type ResourceVO } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
 import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
@@ -157,7 +157,7 @@ const mapResourceItem = (item: ResourceVO): SearchResult => ({
   to: { path: '/resources', query: { resourceId: String(item.id) } }
 })
 
-const mapNoteItem = (item: PersonalNote): SearchResult => ({
+const mapNoteItem = (item: NoteCatalogItem): SearchResult => ({
   id: `note-${item.id}`,
   kind: 'note',
   icon: 'edit',
@@ -205,7 +205,7 @@ const fetchMaterialsAndResources = async (queryText: string) => {
         : Promise.resolve(null),
       getResourcePageApi({ current: 1, size: trimmed ? 4 : 6, keyword: trimmed || undefined }),
       loggedIn
-        ? getNotesApi({ pageNum: 1, pageSize: trimmed ? 3 : 2, keyword: trimmed || undefined })
+        ? getNoteCatalogApi({ pageNum: 1, pageSize: trimmed ? 3 : 2, keyword: trimmed || undefined })
         : Promise.resolve(null)
     ])
     if (seq !== requestSeq) return
@@ -218,7 +218,7 @@ const fetchMaterialsAndResources = async (queryText: string) => {
       resourceRes.status === 'fulfilled' && Array.isArray(resourceRes.value?.data?.data?.records)
         ? resourceRes.value.data.data.records
         : []
-    const myNotes: PersonalNote[] =
+    const myNotes: NoteCatalogItem[] =
       noteRes.status === 'fulfilled' && Array.isArray(noteRes.value?.data?.data?.records)
         ? noteRes.value.data.data.records
         : []

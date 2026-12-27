@@ -40,12 +40,14 @@ export interface NotePageQuery {
   pageNum?: number
   pageSize?: number
 }
-export interface NotePagePayload {
+export type NoteCatalogItem = Pick<PersonalNote,
+  'id' | 'notebookId' | 'notebookName' | 'title' | 'sourceTitle' | 'favorite' | 'version' | 'updatedAt'>
+export interface NotePagePayload<T = PersonalNote> {
   current: number
   size: number
   total: number
   pages: number
-  records: PersonalNote[]
+  records: T[]
 }
 export interface NoteWritePayload {
   title?: string
@@ -63,6 +65,8 @@ interface NoteResponse<T> {
 const requestOptions = { timeout: 15000 }
 export const getNotesApi = (params: NotePageQuery = {}) =>
   http.get<NoteResponse<NotePagePayload>>('/notes/page', { params, ...requestOptions })
+export const getNoteCatalogApi = (params: NotePageQuery, signal?: AbortSignal) =>
+  http.get<NoteResponse<NotePagePayload<NoteCatalogItem>>>('/notes/catalog', { params, signal, ...requestOptions })
 export const getNoteApi = (id: number) => http.get<NoteResponse<PersonalNote>>(`/notes/${id}`, requestOptions)
 export const createNoteApi = (data: NoteWritePayload & NoteContext & { clientKey: string }) =>
   http.post<NoteResponse<PersonalNote>>('/notes', data, requestOptions)

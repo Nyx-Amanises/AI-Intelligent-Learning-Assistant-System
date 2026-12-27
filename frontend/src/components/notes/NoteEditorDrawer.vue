@@ -37,13 +37,18 @@
       <!-- 左侧文档目录栏（桌面端展示，参照语雀知识库结构） -->
       <NoteEditorSidebar
         v-if="!compact"
-        v-model:notebook-id="form.notebookId"
-        v-model:keyword="sidebarKeyword"
+        v-model:notebook-id="catalog.notebook"
+        v-model:keyword="catalog.keyword"
+        v-model:page="catalog.page"
         :notebooks="notebooks"
-        :notes="filteredCatalogNotes"
+        :notes="catalog.notes"
+        :total="catalog.total"
+        :pages="catalog.pages"
+        :loading="catalog.loading"
+        :error="catalog.error"
         :active-note-id="noteId"
         :word-count="wordCount"
-        @notebook-changed="changed"
+        @retry="catalog.reload"
         @create-note="createSiblingNote"
         @select-note="switchToNote"
       />
@@ -56,9 +61,10 @@
           :data-ai-source-id="noteId ?? undefined"
           data-ai-source-type="note"
         >
-          <div v-if="compact" class="note-editor-meta">
+          <div class="note-editor-meta">
             <label class="note-notebook-picker">
               <MobileIcon name="book" :size="16" />
+              <span class="note-archive-label">归档到</span>
               <select v-model="form.notebookId" aria-label="归档到笔记本" @change="changed">
                 <option :value="null">随手记</option>
                 <option v-for="book in notebooks" :key="book.id" :value="book.id">{{ book.name }}</option>
@@ -180,7 +186,6 @@ import {
 import { prepareNoteImage, downloadNoteDocument } from '@/utils/noteImageFiles'
 import {
   getNoteApi,
-  getNotesApi,
   getNotebooksApi,
   uploadNoteImageApi,
   isNoteImageUrl,
@@ -189,6 +194,7 @@ import {
   type PersonalNote
 } from '@/api/modules/note'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { useNoteCatalog } from '@/composables/useNoteCatalog'
 import { notifyLocalNoteDraftsChanged } from '@/composables/usePwa'
 import { useUserStore } from '@/stores/user'
 import { emptyNoteDocument, noteSourceRoute, readNoteDocument } from '@/utils/noteDocument'
@@ -224,8 +230,10 @@ const saving = ref(false)
 const conflict = ref(false)
 const restored = ref(false)
 const notebooks = ref<NoteNotebook[]>([])
-const catalogNotes = ref<PersonalNote[]>([])
-const sidebarKeyword = ref('')
+const catalogInitialized = ref(false)
+const catalog = reactive(useNoteCatalog(computed(() =>
+  catalogInitialized.value && visible.value && !compact.value && Boolean(request.value && userStore.token)
+)))
 const noteId = ref<number | null>(null)
 const source = ref<NoteContext>({ sourceType: 'GENERAL' })
 const form = reactive({
@@ -237,6 +245,7 @@ const form = reactive({
 })
 const showOutline = ref(window.innerWidth >= 1100)
 const editorRevision = ref(0)
+const documentRevision = ref(0)
 const imageUploading = ref(0)
 const imageError = ref('')
 const exporting = ref(false)
@@ -247,7 +256,8 @@ let clientKey = ''
 let activeKey = 0
 let draftKey = ''
 let draftSnapshot: string | null = null
-let savedFingerprint = ''
+let draftCounted = false
+const savedFingerprint = ref('')
 let localDraftStored = true
 let timer: ReturnType<typeof setTimeout> | null = null
 let saveTask: { key: number; promise: Promise<boolean> } | null = null
@@ -283,6 +293,7 @@ const editor = useEditor({
   onUpdate({ editor: current }) {
     form.contentJson = JSON.stringify(current.getJSON())
     form.contentText = current.getText()
+    documentRevision.value++
     editorRevision.value++
     changed()
   },
@@ -290,11 +301,8 @@ const editor = useEditor({
     editorRevision.value++
   }
 })
-const fingerprint = () => fieldsFingerprint(form)
-const dirty = computed(() => {
-  void editorRevision.value
-  return fingerprint() !== savedFingerprint
-})
+const fingerprint = computed(() => fieldsFingerprint(form))
+const dirty = computed(() => fingerprint.value !== savedFingerprint.value)
 const meaningful = () =>
   Boolean(form.title.trim() || form.contentText.trim() || form.contentJson.includes('"type":"image"'))
 const saveable = () => noteId.value !== null || meaningful()
@@ -322,7 +330,7 @@ const canRedo = computed(() => {
   return Boolean(editor.value?.can().redo())
 })
 const outline = computed(() => {
-  void editorRevision.value
+  void documentRevision.value
   const headings: { pos: number; level: number; text: string }[] = []
   editor.value?.state.doc.descendants((node, pos) => {
     if (node.type.name === 'heading')
@@ -331,10 +339,7 @@ const outline = computed(() => {
   return headings
 })
 
-const wordCount = computed(() => {
-  void editorRevision.value
-  return (form.contentText || '').replace(/\s+/g, '').length
-})
+const wordCount = computed(() => form.contentText.replace(/\s+/g, '').length)
 
 const selectedExcerpt = computed(() => {
   void editorRevision.value
@@ -343,18 +348,6 @@ const selectedExcerpt = computed(() => {
   const { from, to } = ed.state.selection
   if (from === to) return ''
   return ed.state.doc.textBetween(from, to, '\n').trim().slice(0, 1200)
-})
-
-const filteredCatalogNotes = computed(() => {
-  const kw = sidebarKeyword.value.trim().toLowerCase()
-  return catalogNotes.value.filter((item) => {
-    if (form.notebookId !== null && item.notebookId !== form.notebookId) return false
-    if (!kw) return true
-    return (
-      (item.title || '').toLowerCase().includes(kw) ||
-      (item.contentText || '').toLowerCase().includes(kw)
-    )
-  })
 })
 
 function askAiOnNote(action: NoteAiAction) {
@@ -371,18 +364,6 @@ function askAiOnNote(action: NoteAiAction) {
     continue: `请基于我的笔记《${title}》已有内容，帮我补充容易遗漏的关键知识点或延伸结论：\n\n「${excerpt}」`
   }
   emit('ask-assistant', { prompt: instructions[action], fullscreen: false })
-}
-
-async function loadCatalogNotes() {
-  if (!userStore.token) return
-  const key = activeKey
-  try {
-    const res = await getNotesApi({ pageNum: 1, pageSize: 50 })
-    if (key !== activeKey) return
-    catalogNotes.value = res.data?.data?.records || []
-  } catch {
-    // 目录拉取失败不阻塞编辑
-  }
 }
 
 // 占位符和待重试的文件只存在于当前编辑器，保存正文无法恢复它们。
@@ -406,7 +387,8 @@ async function switchToNote(id: number) {
 
 async function createSiblingNote() {
   if (!imagesReady() || !(await save())) return
-  createNote({ sourceType: 'GENERAL' }, form.notebookId ?? undefined)
+  const book = catalog.notebook ?? form.notebookId
+  createNote({ sourceType: 'GENERAL' }, book || undefined)
 }
 
 function ownsDraftSnapshot() {
@@ -415,6 +397,7 @@ function ownsDraftSnapshot() {
 function trackDraft(storageKey: string) {
   draftKey = storageKey
   draftSnapshot = draftKey ? readStorage(draftKey) : null
+  draftCounted = false
   // 保存期间也可能开始上传，切换请求真正生效前需再次检查，包括阅读器等外部入口。
   activeDraft.value = { storageKey, save, canReplace: imagesReady }
 }
@@ -423,6 +406,7 @@ function removeDraft() {
     if (draftKey && draftSnapshot !== null && ownsDraftSnapshot()) {
       localStorage.removeItem(draftKey)
       draftSnapshot = null
+      draftCounted = false
       notifyLocalNoteDraftsChanged()
     }
   } catch {
@@ -431,7 +415,7 @@ function removeDraft() {
 }
 function persistDraft() {
   if (loading.value || loadError.value) return
-  if (!saving.value && (!saveable() || fingerprint() === savedFingerprint)) {
+  if (!saving.value && (!saveable() || !dirty.value)) {
     removeDraft()
     return
   }
@@ -441,10 +425,14 @@ function persistDraft() {
   }
   try {
     const raw = JSON.stringify({ ...form, id: noteId.value, version, clientKey, source: source.value })
-    localStorage.setItem(draftKey, raw)
+    if (raw !== draftSnapshot) localStorage.setItem(draftKey, raw)
     draftSnapshot = raw
     localDraftStored = true
-    notifyLocalNoteDraftsChanged()
+    // PWA 状态栏只需知道草稿数量变化，不必每次输入都扫描、解析全部本机草稿。
+    if (!draftCounted) {
+      draftCounted = true
+      notifyLocalNoteDraftsChanged()
+    }
   } catch {
     localDraftStored = false
   }
@@ -526,13 +514,13 @@ async function initialize() {
       : `new-${source.value.sourceType}-${source.value.sourceId || 0}-${source.value.practiceSessionId || 0}-${source.value.pageNumber || 0}-${current.notebookId || 0}`
     trackDraft(prefix ? prefix + target : '')
     void loadNotebooks()
-    void loadCatalogNotes()
     let draft: NoteDraft | null = null
     try {
       if (draftSnapshot) {
         const parsed = parseNoteDraft(draftSnapshot)
         readNoteDocument(parsed.contentJson)
         draft = parsed
+        draftCounted = true
         localDraftStored = true
       }
     } catch {
@@ -553,7 +541,7 @@ async function initialize() {
         saveError.value = '暂时无法同步，已打开本机草稿'
       }
     }
-    savedFingerprint = saveError.value ? '' : fingerprint()
+    savedFingerprint.value = saveError.value ? '' : fingerprint.value
     if (draft) {
       const sameNote = serverNote && serverNote.id === draft.id && serverNote.clientKey === draft.clientKey
       if (serverNote && sameNote && matchesSavedFields(serverNote, draft)) {
@@ -570,7 +558,7 @@ async function initialize() {
             notebookId: current.notebookId ?? null,
             favorite: false
           })
-          savedFingerprint = fingerprint()
+          savedFingerprint.value = fingerprint.value
         }
       } else {
         Object.assign(form, {
@@ -591,6 +579,10 @@ async function initialize() {
         }
       }
     }
+    if (!catalogInitialized.value) {
+      catalog.notebook = form.notebookId
+      catalogInitialized.value = true
+    }
     await nextTick()
     if (key !== activeKey) return
     const currentEditor = editor.value
@@ -604,6 +596,7 @@ async function initialize() {
         })
       )
     }
+    documentRevision.value++
     editorRevision.value++
   } catch (error) {
     if (key === activeKey) loadError.value = getErrorMessage(error, '笔记无法打开')
@@ -621,7 +614,7 @@ async function performSave(): Promise<boolean> {
   saving.value = true
   saveError.value = ''
   try {
-    while (key === activeKey && saveable() && fingerprint() !== savedFingerprint) {
+    while (key === activeKey && saveable() && dirty.value) {
       const submitted = { ...form, title: form.title.trim() }
       if (submitted.contentJson.length > 200000 || submitted.contentText.length > 100000)
         throw new Error('这篇笔记较长，请导出后拆成两篇保存')
@@ -635,11 +628,11 @@ async function performSave(): Promise<boolean> {
       if (!submitted.title && !form.title.trim() && result.title) {
         form.title = result.title
       }
-      savedFingerprint = fieldsFingerprint(result)
+      savedFingerprint.value = fieldsFingerprint(result)
       conflict.value = false
       restored.value = false
       editorRevision.value++
-      if (fingerprint() === savedFingerprint) {
+      if (!dirty.value) {
         removeDraft()
         // 新笔记和副本确认成功后，后续编辑从新笔记本身恢复。
         const prefix = currentDraftPrefix()
@@ -647,13 +640,13 @@ async function performSave(): Promise<boolean> {
         if (savedKey && draftKey !== savedKey && !readStorage(savedKey)) trackDraft(savedKey)
       } else persistDraft()
       notifySaved()
-      void loadCatalogNotes()
+      catalog.saved(result)
     }
     return key === activeKey
   } catch (error) {
     if (key === activeKey) {
       // 请求超时后服务端可能已经写入，即使用户撤销到旧内容也必须再次确认。
-      savedFingerprint = ''
+      savedFingerprint.value = ''
       editorRevision.value++
       saveError.value = getErrorMessage(error, '暂时未能保存，请重试')
       conflict.value = /版本|冲突|其他|更新|删除/.test(saveError.value)
@@ -719,7 +712,7 @@ async function saveCopy() {
     trackDraft(prefix ? `${prefix}copy-${clientKey}` : '')
   }
   form.title = (form.title || '笔记') + '（副本）'
-  savedFingerprint = ''
+  savedFingerprint.value = ''
   persistDraft()
   await save()
 }
@@ -851,7 +844,9 @@ watch(
     if (timer) clearTimeout(timer)
     collapsed.value = visible.value = false
     request.value = activeDraft.value = null
-    catalogNotes.value = []
+    catalogInitialized.value = false
+    catalog.keyword = ''
+    catalog.notebook = null
     notebooks.value = []
     draftKey = ''
     draftSnapshot = null

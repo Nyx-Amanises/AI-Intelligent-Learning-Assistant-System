@@ -8,6 +8,7 @@ import com.aiassistant.learning.entity.PracticeSession;
 import com.aiassistant.learning.mapper.NoteNotebookMapper;
 import com.aiassistant.learning.mapper.PersonalNoteMapper;
 import com.aiassistant.learning.service.PersonalNoteService;
+import com.aiassistant.learning.vo.note.NoteCatalogItemVO;
 import com.aiassistant.learning.vo.note.NotebookVO;
 import com.aiassistant.learning.vo.note.PersonalNoteVO;
 import com.aiassistant.learning.vo.page.PageVO;
@@ -20,6 +21,7 @@ import jakarta.validation.Validator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
@@ -37,15 +39,25 @@ public class PersonalNoteServiceImpl implements PersonalNoteService {
 
     @Override
     public PageVO<PersonalNoteVO> page(Long userId, PersonalNotePageQuery query) {
+        return listPage(userId, query, (offset, size) -> notes.findPage(userId, query, offset, size)
+                .stream().map(PersonalNoteServiceImpl::toVO).toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageVO<NoteCatalogItemVO> catalog(Long userId, PersonalNotePageQuery query) {
+        return listPage(userId, query, (offset, size) -> notes.findCatalog(userId, query, offset, size));
+    }
+
+    private <T> PageVO<T> listPage(Long userId, PersonalNotePageQuery query, BiFunction<Long, Long, List<T>> load) {
         requireUser(userId);
         validate(query);
         if (query.getKeyword() != null) query.setKeyword(query.getKeyword().strip());
         long total = notes.countPage(userId, query);
         long size = query.getPageSize();
-        return PageVO.<PersonalNoteVO>builder().current(query.getPageNum()).size(size).total(total)
+        return PageVO.<T>builder().current(query.getPageNum()).size(size).total(total)
                 .pages((total + size - 1) / size)
-                .records(notes.findPage(userId, query, (query.getPageNum() - 1) * size, size)
-                        .stream().map(PersonalNoteServiceImpl::toVO).toList()).build();
+                .records(load.apply((query.getPageNum() - 1) * size, size)).build();
     }
 
     @Override
