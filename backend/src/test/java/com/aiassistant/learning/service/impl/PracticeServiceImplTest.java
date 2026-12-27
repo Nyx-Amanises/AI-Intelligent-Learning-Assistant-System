@@ -80,6 +80,7 @@ class PracticeServiceImplTest {
     private final AiChatService aiChatService = mock(AiChatService.class);
     private final RetrievalService retrievalService = mock(RetrievalService.class);
     private final AiTaskService tasks = mock(AiTaskService.class);
+    private final PracticeAssistantCleanup assistantCleanup = mock(PracticeAssistantCleanup.class);
     private final PracticeServiceImpl service = new PracticeServiceImpl(
             sessions,
             answers,
@@ -90,7 +91,8 @@ class PracticeServiceImplTest {
             retrievalService,
             new ObjectMapper(),
             tasks,
-            new TransactionTemplate(mock(PlatformTransactionManager.class))
+            new TransactionTemplate(mock(PlatformTransactionManager.class)),
+            assistantCleanup
     );
 
     /** 模拟数据库中已保存的答案行。 */
@@ -547,6 +549,7 @@ class PracticeServiceImplTest {
 
         service.deletePracticeSession(USER_ID, 501L);
 
+        verify(assistantCleanup).detach(USER_ID, null, List.of(501L));
         verify(answers).delete(any());
         verify(sessions).deleteById(501L);
     }
@@ -557,6 +560,7 @@ class PracticeServiceImplTest {
 
         assertThrows(BusinessException.class, () -> service.getPracticeDetail(USER_ID, 501L));
         assertThrows(BusinessException.class, () -> service.deletePracticeSession(USER_ID, 501L));
+        verify(assistantCleanup, never()).detach(any(), any(), any());
         assertThrows(BusinessException.class, () -> service.waitForAiReview(USER_ID, 501L, 1000L));
         verify(answers, never()).delete(any());
     }

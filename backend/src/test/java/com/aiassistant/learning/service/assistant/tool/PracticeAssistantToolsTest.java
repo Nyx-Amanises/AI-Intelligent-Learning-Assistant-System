@@ -93,7 +93,9 @@ class PracticeAssistantToolsTest {
     void pendingGradingIsNotDescribedAsWrongAndAnswersReachTheModelSummary() {
         String summary = PracticeDetailAssistantTool.buildSummary(detail(25L, "SUBMITTED",
                 List.of(answer(1, "AI_PENDING", 0), answer(2, "RULE", 0))), "第1题为什么错");
-        assertTrue(summary.contains("等待 AI 评分，当前分数和正确率为暂时结果"));
+        assertTrue(summary.contains("1 道题待评分，等待 AI 评分，整卷成绩尚未确定"));
+        assertFalse(summary.contains("得分：0/100"));
+        assertFalse(summary.contains("正确率：0"));
         assertTrue(summary.contains("等待 AI 评分（非错题）"));
         assertTrue(summary.contains("用户答案：AC"));
         assertTrue(summary.contains("参考答案：AB"));
@@ -128,13 +130,14 @@ class PracticeAssistantToolsTest {
     @Test
     void listUsesOwnedSubmittedPageAndKeepsPotentiallyPendingRecords() throws Exception {
         var record = PracticeSessionPageVO.builder().id(25L).sessionName("待评分练习").sessionStatus("SUBMITTED")
-                .totalQuestions(5).obtainedScore(0).accuracyRate(BigDecimal.ZERO).build();
+                .totalQuestions(5).pendingReviewCount(1).reviewTaskStatus("PENDING")
+                .obtainedScore(0).accuracyRate(BigDecimal.ZERO).build();
         var page = PageVO.<PracticeSessionPageVO>builder().current(2L).size(10L).total(11L).pages(2L).records(List.of(record)).build();
         when(service.pagePracticeSessions(7L, 2L, 10L)).thenReturn(page);
         var result = listTool.execute(context(null, "查看练习记录第2页", AssistantStructuredIntent.builder().practicePage(3).build()));
         assertEquals("SUCCESS", result.status());
         verify(service).pagePracticeSessions(7L, 2L, 10L);
-        assertTrue(result.summaryText().contains("包含等待 AI 评分"));
+        assertTrue(result.summaryText().contains("1 道题待评分，等待 AI 评分"));
         assertTrue(result.summaryText().contains("练习 #25"));
         assertEquals(1, json.readTree(result.toolResultJson()).path("records").size());
     }
@@ -147,6 +150,50 @@ class PracticeAssistantToolsTest {
                 .current(1L).size(10L).total(0L).pages(0L).records(List.of()).build());
         assertTrue(listTool.execute(context(null, "练习列表", AssistantStructuredIntent.empty())).summaryText()
                 .contains("尚未提交的练习不会出现在历史列表"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RUNNING,false,AI 评分中", "PENDING,false,等待 AI 评分", "CANCELLED,true,评分已取消",
+            "FAILED,true,评分失败", ",true,评分中断"})
+    void bothModelInputsHideTemporaryScoresAndKeepRealZeros(String task, boolean retry, String label) throws Exception {
+        var waiting = PracticeSessionPageVO.builder().id(25L).sessionName("待评卷").sessionStatus("SUBMITTED")
+                .totalQuestions(1).obtainedScore(0).correctCount(0).accuracyRate(BigDecimal.ZERO)
+                .pendingReviewCount(1).reviewTaskStatus(task).reviewRetryable(retry).build();
+        var graded = PracticeSessionPageVO.builder().id(26L).sessionName("已评卷").sessionStatus("SUBMITTED")
+                .totalQuestions(1).obtainedScore(0).correctCount(0).accuracyRate(BigDecimal.ZERO).build();
+        when(service.pagePracticeSessions(7L, 1L, 10L)).thenReturn(PageVO.<PracticeSessionPageVO>builder()
+                .current(1L).total(2L).records(List.of(waiting, graded)).build());
+        var list = listTool.execute(context(null, "查看练习记录", AssistantStructuredIntent.empty()));
+        String pendingRow = list.summaryText().lines().filter(row -> row.contains("#25")).findFirst().orElseThrow();
+        assertTrue(pendingRow.contains(label));
+        assertEquals(retry, pendingRow.contains("重新申请评分"));
+        assertFalse(pendingRow.contains("得分"));
+        assertFalse(pendingRow.contains("正确率"));
+        assertTrue(list.summaryText().contains("评分已完成；得分 0；正确率 0%"));
+        var records = json.readTree(list.toolResultJson()).path("records");
+        assertFalse(records.get(0).has("obtainedScore"));
+        assertFalse(records.get(0).has("correctCount"));
+        assertEquals(0, records.get(1).get("obtainedScore").intValue());
+
+        var question = answer(1, "AI_PENDING", 0);
+        question.setReviewComment("旧的评分提示");
+        question.setAiScore(0);
+        var detail = detail(25L, "SUBMITTED", List.of(question));
+        detail.setReviewTaskStatus(task);
+        detail.setReviewRetryable(retry);
+        when(service.getPracticeDetail(7L, 25L)).thenReturn(detail);
+        var reply = detailTool.execute(context(null, "查看练习 #25", AssistantStructuredIntent.empty()));
+        assertTrue(reply.summaryText().contains(label + "（非错题）"));
+        assertEquals(retry, reply.summaryText().contains("重新申请评分"));
+        assertFalse(reply.summaryText().contains("旧的评分提示"));
+        assertFalse(reply.summaryText().contains("正确率：0"));
+        var result = json.readTree(reply.toolResultJson());
+        assertFalse(result.has("obtainedScore"));
+        assertFalse(result.has("accuracyRate"));
+        var row = result.path("answers").get(0);
+        assertEquals(label, row.path("reviewLabel").asText());
+        assertFalse(row.has("isCorrect") || row.has("aiScore") || row.has("obtainedScore") || row.has("reviewComment"));
+        assertEquals(0, question.getIsCorrect());
     }
 
     private ToolContext context(AssistantSession session, String text, AssistantStructuredIntent intent) {

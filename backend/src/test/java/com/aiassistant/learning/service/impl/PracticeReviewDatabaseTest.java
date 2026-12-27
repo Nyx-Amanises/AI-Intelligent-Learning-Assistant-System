@@ -90,7 +90,7 @@ class PracticeReviewDatabaseTest {
         var config = mock(AiConfigService.class);
         var chat = mock(AiChatService.class);
         var practice = new PracticeServiceImpl(sessions, sql.getMapper(PracticeAnswerMapper.class), null, null,
-                config, chat, retrieval, mapper, tasks, transaction);
+                config, chat, retrieval, mapper, tasks, transaction, mock(PracticeAssistantCleanup.class));
         var question = new QuestionItem();
         question.setId(41L);
         question.setQuestionSetId(31L);

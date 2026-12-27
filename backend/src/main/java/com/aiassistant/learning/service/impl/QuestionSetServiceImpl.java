@@ -41,6 +41,7 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
     private final PracticeSessionMapper practiceSessionMapper;
     private final PracticeAnswerMapper practiceAnswerMapper;
     private final ObjectMapper objectMapper;
+    private final PracticeAssistantCleanup assistantCleanup;
 
     /**
      * 构造方法注入依赖。
@@ -49,13 +50,16 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
      * @param practiceSessionMapper 练习会话 Mapper
      * @param practiceAnswerMapper 练习答案 Mapper
      * @param objectMapper 读取生成时保存的资料快照
+     * @param assistantCleanup 清除题集及其下属练习的助手会话引用
      */
     public QuestionSetServiceImpl(
             QuestionItemMapper questionItemMapper,
             PracticeSessionMapper practiceSessionMapper,
             PracticeAnswerMapper practiceAnswerMapper,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            PracticeAssistantCleanup assistantCleanup
     ) {
+        this.assistantCleanup = assistantCleanup;
         this.questionItemMapper = questionItemMapper;
         this.practiceSessionMapper = practiceSessionMapper;
         this.practiceAnswerMapper = practiceAnswerMapper;
@@ -381,6 +385,7 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
     @Transactional(rollbackFor = Exception.class)
     public void deleteQuestionSet(Long userId, Long questionSetId) {
         QuestionSet questionSet = this.getOne(new LambdaQueryWrapper<QuestionSet>()
+                .select(QuestionSet::getId, QuestionSet::getStatus)
                 .eq(QuestionSet::getId, questionSetId)
                 .eq(QuestionSet::getUserId, userId)
                 .last("limit 1 for update"));
@@ -393,11 +398,15 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
 
         List<Long> sessionIds = practiceSessionMapper.selectList(new LambdaQueryWrapper<PracticeSession>()
                         .eq(PracticeSession::getQuestionSetId, questionSetId)
-                        .select(PracticeSession::getId))
+                        .eq(PracticeSession::getUserId, userId)
+                        .select(PracticeSession::getId)
+                        .orderByAsc(PracticeSession::getId)
+                        .last("for update"))
                 .stream()
                 .map(PracticeSession::getId)
                 .toList();
 
+        assistantCleanup.detach(userId, questionSetId, sessionIds);
         if (!sessionIds.isEmpty()) {
             practiceAnswerMapper.delete(new LambdaQueryWrapper<PracticeAnswer>()
                     .in(PracticeAnswer::getSessionId, sessionIds));

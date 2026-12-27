@@ -32,7 +32,7 @@ class QuestionSetServiceImplTest {
     private final PracticeSessionMapper practiceSessionMapper = mock(PracticeSessionMapper.class);
     private final PracticeAnswerMapper practiceAnswerMapper = mock(PracticeAnswerMapper.class);
     private final QuestionSetServiceImpl service = new QuestionSetServiceImpl(
-            itemMapper, practiceSessionMapper, practiceAnswerMapper, new ObjectMapper());
+            itemMapper, practiceSessionMapper, practiceAnswerMapper, new ObjectMapper(), mock(PracticeAssistantCleanup.class));
 
     @BeforeAll
     static void initMetadata() {

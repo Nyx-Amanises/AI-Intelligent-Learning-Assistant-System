@@ -29,7 +29,7 @@ class QuestionSetSourceSnapshotTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final QuestionItemMapper questions = mock(QuestionItemMapper.class);
     private final QuestionSetServiceImpl service = spy(new QuestionSetServiceImpl(
-            questions, mock(PracticeSessionMapper.class), mock(PracticeAnswerMapper.class), mapper));
+            questions, mock(PracticeSessionMapper.class), mock(PracticeAnswerMapper.class), mapper, mock(PracticeAssistantCleanup.class)));
 
     @BeforeAll
     static void metadata() {

@@ -39,7 +39,7 @@ class QuestionSetAvailabilityTest {
         PracticeServiceImpl service = new PracticeServiceImpl(
                 sessions, mock(PracticeAnswerMapper.class), questionSets, questions, mock(AiConfigService.class),
                 mock(AiChatService.class), mock(RetrievalService.class), new ObjectMapper(), mock(AiTaskService.class),
-                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                new TransactionTemplate(mock(PlatformTransactionManager.class)), mock(PracticeAssistantCleanup.class));
         QuestionSet questionSet = new QuestionSet();
         questionSet.setId(91L);
         questionSet.setStatus(status);
@@ -58,7 +58,7 @@ class QuestionSetAvailabilityTest {
         PracticeAnswerMapper answers = mock(PracticeAnswerMapper.class);
         QuestionItemMapper questions = mock(QuestionItemMapper.class);
         QuestionSetServiceImpl service = spy(new QuestionSetServiceImpl(
-                questions, sessions, answers, new ObjectMapper()));
+                questions, sessions, answers, new ObjectMapper(), mock(PracticeAssistantCleanup.class)));
         QuestionSet questionSet = new QuestionSet();
         questionSet.setId(91L);
         questionSet.setStatus("GENERATING");

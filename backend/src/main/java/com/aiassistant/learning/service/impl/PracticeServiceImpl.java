@@ -133,6 +133,7 @@ public class PracticeServiceImpl implements PracticeService {
     private final RetrievalService retrievalService;
     private final ObjectMapper objectMapper;
     private final AiTaskService aiTaskService;
+    private final PracticeAssistantCleanup assistantCleanup;
     /** 编程式事务模板：AI 判分完成后，只用一个短事务写回分数。 */
     private final TransactionTemplate transactionTemplate;
 
@@ -149,6 +150,7 @@ public class PracticeServiceImpl implements PracticeService {
      * @param objectMapper JSON 解析器
      * @param aiTaskService 简答题评分任务服务，延迟注入避免与任务处理器循环依赖
      * @param transactionTemplate 编程式事务模板
+     * @param assistantCleanup 删除练习时解除关联的助手会话引用
      */
     public PracticeServiceImpl(
             PracticeSessionMapper practiceSessionMapper,
@@ -160,8 +162,10 @@ public class PracticeServiceImpl implements PracticeService {
             RetrievalService retrievalService,
             ObjectMapper objectMapper,
             @Lazy AiTaskService aiTaskService,
-            TransactionTemplate transactionTemplate
+            TransactionTemplate transactionTemplate,
+            PracticeAssistantCleanup assistantCleanup
     ) {
+        this.assistantCleanup = assistantCleanup;
         this.transactionTemplate = transactionTemplate;
         this.practiceSessionMapper = practiceSessionMapper;
         this.practiceAnswerMapper = practiceAnswerMapper;
@@ -607,7 +611,7 @@ public class PracticeServiceImpl implements PracticeService {
     /**
      * 删除练习记录。
      *
-     * <p>先删除该练习下的所有答案，再删除练习会话本身。</p>
+     * <p>先解除助手会话引用，再删除该练习下的所有答案和练习会话。</p>
      *
      * @param userId 当前登录用户 ID
      * @param sessionId 练习会话 ID
@@ -616,13 +620,15 @@ public class PracticeServiceImpl implements PracticeService {
     @Transactional(rollbackFor = Exception.class)
     public void deletePracticeSession(Long userId, Long sessionId) {
         PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
+                .select(PracticeSession::getId)
                 .eq(PracticeSession::getId, sessionId)
                 .eq(PracticeSession::getUserId, userId)
-                .last("limit 1"));
+                .last("limit 1 for update"));
         if (session == null) {
             throw new BusinessException(404, "练习记录不存在");
         }
 
+        assistantCleanup.detach(userId, null, List.of(sessionId));
         practiceAnswerMapper.delete(new LambdaQueryWrapper<PracticeAnswer>()
                 .eq(PracticeAnswer::getSessionId, sessionId));
         practiceSessionMapper.deleteById(sessionId);
@@ -681,7 +687,7 @@ public class PracticeServiceImpl implements PracticeService {
         QuestionSet questionSet = questionSetMapper.selectOne(new LambdaQueryWrapper<QuestionSet>()
                 .eq(QuestionSet::getId, questionSetId)
                 .eq(QuestionSet::getUserId, userId)
-                .last("limit 1"));
+                .last("limit 1 for update"));
         if (questionSet == null) {
             throw new BusinessException(404, "题集不存在");
         }

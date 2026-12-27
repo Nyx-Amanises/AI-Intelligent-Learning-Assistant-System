@@ -7,6 +7,7 @@ import com.aiassistant.learning.service.assistant.AssistantToolSupport;
 import com.aiassistant.learning.vo.practice.PracticeAnswerVO;
 import com.aiassistant.learning.vo.practice.PracticeDetailVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,10 +27,12 @@ public class PracticeDetailAssistantTool extends AbstractAssistantTool {
 
     /** 练习服务。 */
     private final PracticeService practiceService;
+    private final ObjectMapper json;
 
     public PracticeDetailAssistantTool(PracticeService practiceService, ObjectMapper objectMapper) {
         super(objectMapper);
         this.practiceService = practiceService;
+        this.json = objectMapper;
     }
 
     /**
@@ -73,13 +76,30 @@ public class PracticeDetailAssistantTool extends AbstractAssistantTool {
                 context.session().setCurrentQuestionSetId(detail.getQuestionSetId());
                 context.session().setCurrentMaterialId(detail.getMaterialId());
             }
-            return success(name(), args, detail, buildSummary(detail, context.userMessage()), startedAt);
+            return success(name(), args, modelResult(detail), buildSummary(detail, context.userMessage()), startedAt);
         } catch (Exception exception) {
             return failure(name(), args, exception.getMessage(), startedAt);
         }
     }
 
-    /** 给模型有限但可核对的作答证据；完整结构化详情仍供界面使用。 */
+    private ObjectNode modelResult(PracticeDetailVO detail) {
+        ObjectNode result = json.valueToTree(detail);
+        boolean submitted = "SUBMITTED".equalsIgnoreCase(detail.getSessionStatus());
+        long pending = 0;
+        for (var item : result.path("answers")) {
+            if (!(item instanceof ObjectNode answer)) continue;
+            if ("AI_PENDING".equalsIgnoreCase(answer.path("reviewMode").asText())) {
+                pending++;
+                answer.put("reviewLabel", PracticeReviewPresentation.status(detail.getReviewTaskStatus(), detail.isReviewRetryable()));
+                answer.remove(List.of("isCorrect", "obtainedScore", "aiScore", "reviewComment"));
+            }
+        }
+        result.put("pendingReviewCount", pending);
+        if (!submitted || pending > 0) PracticeReviewPresentation.hideScore(result);
+        return result;
+    }
+
+    /** 给模型有限但可核对的作答证据。 */
     static String buildSummary(PracticeDetailVO detail, String userMessage) {
         List<PracticeAnswerVO> answers = detail.getAnswers() == null ? List.of() : detail.getAnswers().stream()
                 .filter(java.util.Objects::nonNull).toList();
@@ -90,8 +110,11 @@ public class PracticeDetailAssistantTool extends AbstractAssistantTool {
         text.append("题目来源：").append(GenerationModes.describe(detail.getGenerationMode())).append('\n');
         if (!submitted) {
             text.append("状态：尚未提交，没有最终得分或正确率；页面上的未提交答案可能尚未保存。\n");
+        } else if (pending > 0) {
+            text.append("状态：已提交，").append(PracticeReviewPresentation.pending(pending,
+                    detail.getReviewTaskStatus(), detail.isReviewRetryable())).append("。\n");
         } else {
-            text.append("状态：已提交").append(pending > 0 ? "，还有 " + pending + " 道题等待 AI 评分，当前分数和正确率为暂时结果。" : "，评分已完成。")
+            text.append("状态：已提交，评分已完成。")
                     .append("\n得分：").append(detail.getObtainedScore()).append('/').append(detail.getTotalScore())
                     .append("，正确题数：").append(detail.getCorrectCount()).append('/').append(detail.getTotalQuestions())
                     .append("，正确率：").append(detail.getAccuracyRate()).append("%。\n");
@@ -112,7 +135,8 @@ public class PracticeDetailAssistantTool extends AbstractAssistantTool {
         for (int index = 0; index < answers.size() && selected.size() < 8; index++) selected.add(index);
         for (int index : selected) {
             PracticeAnswerVO answer = answers.get(index);
-            String state = !submitted ? "未提交" : isPending(answer) ? "等待 AI 评分（非错题）"
+            String state = !submitted ? "未提交" : isPending(answer)
+                    ? PracticeReviewPresentation.status(detail.getReviewTaskStatus(), detail.isReviewRetryable()) + "（非错题）"
                     : answer.getIsCorrect() == null ? "未评分" : answer.getIsCorrect() == 1 ? "正确" : "错误";
             text.append("\n第 ").append(index + 1).append(" 题（题目 ID ").append(answer.getQuestionId())
                     .append("，").append(answer.getQuestionType()).append("）：").append(bounded(answer.getStemText(), 240)).append('\n');
@@ -125,7 +149,7 @@ public class PracticeDetailAssistantTool extends AbstractAssistantTool {
                             ? answer.getReferenceAnswer() : answer.getCorrectAnswer(), 140)).append('\n')
                     .append("判分状态：").append(state).append("；得分：")
                     .append(!submitted || isPending(answer) ? "待定" : answer.getObtainedScore()).append('\n')
-                    .append("判分说明：").append(bounded(answer.getReviewComment(), 120)).append('\n')
+                    .append("判分说明：").append(isPending(answer) ? "尚未完成" : bounded(answer.getReviewComment(), 120)).append('\n')
                     .append("答案解析：").append(bounded(answer.getAnswerAnalysis(), 230)).append('\n');
         }
         if (answers.size() > selected.size()) text.append("\n其余 ").append(answers.size() - selected.size())
