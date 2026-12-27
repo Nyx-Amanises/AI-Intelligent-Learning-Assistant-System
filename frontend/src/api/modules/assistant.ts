@@ -13,6 +13,7 @@ export interface AssistantSessionCreatePayload {
 
 export interface AssistantMessageSendPayload {
   contentText: string
+  materialIds?: number[]
   modelName?: string
   contextType?: string
   contextId?: number
@@ -87,6 +88,8 @@ export interface AssistantRelevantMemory {
 /** rag.retrieve 工具返回的一条引用片段，index 与回答中的 [n] 对应。 */
 export interface AssistantCitation {
   index: number
+  materialId?: number
+  materialTitle?: string
   segmentId?: number
   segmentNo?: number
   pageNo?: number
@@ -142,6 +145,7 @@ export interface AssistantSessionDetail {
   currentContextType?: string
   currentContextId?: number
   currentMaterialId?: number
+  currentMaterialIds?: number[]
   currentQuestionSetId?: number
   currentPracticeSessionId?: number
   lastMessageAt?: string
@@ -204,6 +208,10 @@ export type AssistantStreamEvent =
   | {
       type: 'session'
       sessionId: number
+      currentContextType?: string
+      currentContextId?: number
+      currentMaterialId?: number
+      currentMaterialIds?: number[]
       sessionTitle?: string
       userMessage?: AssistantMessage
     }
@@ -289,6 +297,7 @@ export const decideAssistantActionApi = (
 
 export const streamAssistantMessageApi = async (options: AssistantStreamOptions) => {
   const userStore = useUserStore()
+  const token = userStore.token
   const idleTimeoutMs = options.idleTimeoutMs ?? ASSISTANT_STREAM_IDLE_TIMEOUT_MS
   const controller = new AbortController()
   let timedOut = false
@@ -317,13 +326,13 @@ export const streamAssistantMessageApi = async (options: AssistantStreamOptions)
       headers: {
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
-        ...(userStore.token ? { Authorization: `Bearer ${userStore.token}` } : {})
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
       },
       body: JSON.stringify(options.data),
       signal: controller.signal
     })
 
-    if (!response.ok && response.status === 401) {
+    if (!response.ok || response.headers.get('content-type')?.includes('application/json')) {
       const rawText = await response.text()
       let message = '流式请求失败'
 
@@ -334,17 +343,8 @@ export const streamAssistantMessageApi = async (options: AssistantStreamOptions)
         message = rawText || message
       }
 
-      throw handleAuthExpired(message)
-    }
-
-    if (!response.ok) {
-      const rawText = await response.text()
-      try {
-        const parsed = JSON.parse(rawText)
-        throw new Error(parsed.message || '流式请求失败')
-      } catch {
-        throw new Error(rawText || '流式请求失败')
-      }
+      if (response.status === 401 && userStore.token === token) throw handleAuthExpired(message)
+      throw new Error(message)
     }
 
     if (!response.body) {
@@ -354,8 +354,10 @@ export const streamAssistantMessageApi = async (options: AssistantStreamOptions)
     const reader = response.body.getReader()
     const decoder = new TextDecoder('utf-8')
     let buffer = ''
+    let terminal = false
 
     const processEventBlock = (block: string) => {
+      if (terminal) return
       const dataLines = block
         .split('\n')
         .map((line) => line.trimEnd())
@@ -378,6 +380,7 @@ export const streamAssistantMessageApi = async (options: AssistantStreamOptions)
         // 跳过无法解析的事件块，避免一条坏数据中断整个回复。
         return
       }
+      terminal = payload.type === 'done' || payload.type === 'error'
       options.onEvent(payload)
     }
 
@@ -395,7 +398,7 @@ export const streamAssistantMessageApi = async (options: AssistantStreamOptions)
     }
 
     try {
-      while (true) {
+      while (!terminal) {
         armIdleTimer()
         const { value, done } = await reader.read()
         if (done) {

@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -28,8 +29,11 @@ import com.aiassistant.learning.service.TextEmbeddingService.EmbeddingBatchResul
 import com.aiassistant.learning.service.VectorStoreService;
 import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 class RetrievalServiceImplTest {
 
@@ -275,6 +280,141 @@ class RetrievalServiceImplTest {
         assertFalse(result.degraded());
         assertEquals(2L, result.hits().get(0).segment().segmentId(), "BM25+RRF 应综合向量与词面排名把精确匹配段排第一");
         assertTrue(result.hits().get(0).relevanceScore() > 0D && result.hits().get(0).relevanceScore() <= 1D);
+    }
+
+    @Test
+    void invalidOrEmptyAttachmentScopesNeverDefaultToTheEntireLibrary() {
+        assertThrows(BusinessException.class, () -> service.retrieveAttachments(USER_ID, null, "对照", 5));
+        for (List<Long> ids : List.of(List.<Long>of(), List.of(42L), List.of(42L, 42L),
+                List.of(42L, -1L), Arrays.asList(42L, null), List.of(1L, 2L, 3L, 4L, 5L, 6L))) {
+            assertThrows(BusinessException.class, () -> service.retrieveAttachments(USER_ID, ids, "对照", 5));
+        }
+        assertThrows(BusinessException.class, () -> service.retrieveAttachments(USER_ID, List.of(42L, 43L), " ", 5));
+        verifyNoInteractions(materials, segments, embeddings, vectorStore);
+    }
+
+    @Test
+    void anUnavailableAttachmentCannotBeSilentlyOmitted() {
+        when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(attachment(42L, "细胞")));
+
+        assertThrows(BusinessException.class, () ->
+                service.retrieveAttachments(USER_ID, List.of(42L, 43L), "对照", 5));
+
+        verifyNoInteractions(segments, embeddings, vectorStore);
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void attachmentSearchScopesEveryQueryAndFetchesOnlyMissingOpeningsInOneBatch() {
+        qdrant.setEnabled(false);
+        when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                attachment(42L, "细胞"), attachment(43L, "遗传"), attachment(44L, "代谢")));
+        MaterialSegment cell = segment(10L, 1, "细胞膜由磷脂双分子层构成。");
+        MaterialSegment dna = segment(20L, 2, "DNA 双螺旋结构由沃森和克里克提出。");
+        dna.setMaterialId(43L);
+        MaterialSegment enzyme = segment(30L, 1, "酶的催化作用。");
+        enzyme.setMaterialId(44L);
+        when(segments.selectList(any())).thenReturn(List.of(cell, dna, enzyme)).thenReturn(List.of(cell, enzyme));
+
+        RetrievalResult result = service.retrieveAttachments(USER_ID, List.of(44L, 43L, 42L, 43L), "DNA 双螺旋结构", 1);
+
+        assertNull(result.materialId());
+        assertTrue(result.degraded());
+        assertEquals(List.of(44L, 43L, 42L), result.segments().stream().map(RetrievedSegment::materialId).toList());
+        assertEquals(List.of(30L, 20L, 10L), result.segments().stream().map(RetrievedSegment::segmentId).toList());
+        assertEquals(List.of("代谢", "遗传", "细胞"), result.hits().stream()
+                .map(RetrievalService.RetrievalHit::materialTitle).toList());
+        assertTrue(result.hits().get(1).relevanceScore() > 0D);
+        for (int index : List.of(0, 2)) {
+            assertEquals(0D, result.hits().get(index).relevanceScore());
+            assertNull(result.hits().get(index).semanticScore());
+        }
+        ArgumentCaptor<LambdaQueryWrapper<StudyMaterial>> materialQuery = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(materials).list(materialQuery.capture());
+        var visible = materialQuery.getValue();
+        assertTrue(visible.getSqlSegment().contains("user_id"));
+        assertTrue(visible.getSqlSegment().contains("parse_status"));
+        assertTrue(visible.getSqlSegment().contains("id IN"));
+        assertEquals(Set.of(USER_ID, "SUCCESS", 42L, 43L, 44L), Set.copyOf(visible.getParamNameValuePairs().values()));
+        ArgumentCaptor<LambdaQueryWrapper<MaterialSegment>> segmentQueries = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(segments, times(2)).selectList(segmentQueries.capture());
+        var scoped = segmentQueries.getAllValues().get(0);
+        assertTrue(scoped.getSqlSegment().contains("material_id IN"));
+        assertEquals(Set.of(42L, 43L, 44L), Set.copyOf(scoped.getParamNameValuePairs().values()));
+        var openings = segmentQueries.getAllValues().get(1);
+        assertTrue(openings.getSqlSegment().contains("segment_no"));
+        assertEquals(Set.of(42L, 44L, 1), Set.copyOf(openings.getParamNameValuePairs().values()));
+        verifyNoInteractions(embeddings, vectorStore);
+    }
+
+    @Test
+    void noReadableOpeningFailsInsteadOfPresentingPartialResults() {
+        qdrant.setEnabled(false);
+        when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                attachment(42L, "细胞"), attachment(43L, "遗传")));
+        when(segments.selectList(any())).thenReturn(List.of());
+        assertThrows(BusinessException.class, () ->
+                service.retrieveAttachments(USER_ID, List.of(42L, 43L), "比较差异", 5));
+    }
+
+    @Test
+    void aBlankOpeningCannotStandInForAnUnreadableAttachment() {
+        qdrant.setEnabled(false);
+        when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                attachment(42L, "细胞"), attachment(43L, "遗传")));
+        MaterialSegment empty = segment(20L, 1, " \n\t ");
+        empty.setMaterialId(43L);
+        when(segments.selectList(any())).thenReturn(List.of(storedSegments.get(0), empty)).thenReturn(List.of(empty));
+
+        assertThrows(BusinessException.class, () ->
+                service.retrieveAttachments(USER_ID, List.of(42L, 43L), "细胞膜", 5));
+    }
+
+    @Test
+    void attachmentResultsDropOutOfScopeSnippetsIncludingAdditionalRankedHits() {
+        qdrant.setEnabled(false);
+        when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                attachment(42L, "细胞"), attachment(43L, "遗传")));
+        MaterialSegment visible = segment(20L, 1, "DNA 双螺旋");
+        visible.setMaterialId(43L);
+        MaterialSegment outside = segment(30L, 1, "DNA 双螺旋");
+        outside.setMaterialId(99L);
+        when(segments.selectList(any())).thenReturn(List.of(visible, outside))
+                .thenReturn(List.of(storedSegments.get(0), outside));
+
+        var result = service.retrieveAttachments(USER_ID, List.of(42L, 43L), "DNA 双螺旋", 5);
+        assertEquals(List.of(42L, 43L), result.segments().stream().map(RetrievedSegment::materialId).toList());
+    }
+
+    @Test
+    void vectorSearchUsesBoundAttachmentsOnlyAndDoesNotDuplicateLeadingHits() {
+        when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                attachment(42L, "细胞"), attachment(43L, "遗传")));
+        MaterialSegment dna = segment(20L, 1, "遗传物质");
+        dna.setMaterialId(43L);
+        when(segments.selectList(any())).thenReturn(List.of(storedSegments.get(0), storedSegments.get(1), dna));
+        when(embeddings.embedTexts(anyList(), isNull())).thenReturn(new EmbeddingBatchResult("emb", List.of(List.of(0.1))));
+        when(vectorStore.searchAcrossMaterials(eq(USER_ID), eq(List.of(42L, 43L)), anyList(), anyInt())).thenReturn(List.of(
+                new RetrievedSegment(1L, 42L, 1, 1, "第一节", "细胞膜", null, 0.91),
+                new RetrievedSegment(2L, 42L, 2, 1, "第二节", "叶绿体", null, 0.88),
+                new RetrievedSegment(20L, 43L, 1, 1, "第一节", "遗传物质", null, 0.84)));
+
+        RetrievalResult result = service.retrieveAttachments(USER_ID, List.of(43L, 42L), "比较差异", 3);
+
+        assertEquals(RetrievalService.MODE_VECTOR, result.mode());
+        assertEquals(List.of(43L, 42L, 42L), result.segments().stream().map(RetrievedSegment::materialId).toList());
+        assertEquals(Set.of(1L, 2L, 20L), Set.copyOf(result.segments().stream().map(RetrievedSegment::segmentId).toList()));
+        verify(segments).selectList(any());
+        verify(vectorStore).searchAcrossMaterials(eq(USER_ID), eq(List.of(42L, 43L)), anyList(), anyInt());
+    }
+
+    private StudyMaterial attachment(long id, String title) {
+        StudyMaterial item = new StudyMaterial();
+        item.setId(id);
+        item.setUserId(USER_ID);
+        item.setTitle(title);
+        item.setParseStatus("SUCCESS");
+        return item;
     }
 
     @Test

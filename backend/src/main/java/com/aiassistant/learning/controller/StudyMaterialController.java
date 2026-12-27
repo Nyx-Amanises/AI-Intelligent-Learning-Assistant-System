@@ -65,8 +65,7 @@ public class StudyMaterialController {
     /**
      * 上传文件资料。
      *
-     * <p>当前支持 PDF、DOCX、TXT。上传后只保存文件和资料记录，
-     * 真正解析内容需要调用 parse 接口。</p>
+     * <p>上传时自动解析，扫描版 PDF 可转入后台 OCR。通过解析状态接口确认结果。</p>
      *
      * @param file 前端 multipart/form-data 表单中的文件
      * @return 新创建资料的 ID
@@ -75,6 +74,11 @@ public class StudyMaterialController {
     public ApiResponse<Long> uploadMaterial(MultipartFile file) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success("上传资料成功", studyMaterialService.uploadMaterial(userId, file));
+    }
+
+    @GetMapping("/{id}/parse-status")
+    public ApiResponse<StudyMaterialService.ParseStatus> parseStatus(@PathVariable Long id) {
+        return ApiResponse.success(studyMaterialService.getParseStatus(UserContext.getCurrentUserId(), id));
     }
 
     /**

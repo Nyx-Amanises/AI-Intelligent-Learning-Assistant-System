@@ -61,6 +61,12 @@ export const getMaterialPageApi = (params: Record<string, unknown>) => http.get(
 
 export const getMaterialDetailApi = (id: number) => http.get(`/material/${id}`)
 
+export const getMaterialParseStatusApi = (id: number, signal?: AbortSignal) =>
+  http.get<{ data: Pick<MaterialPageItem, 'parseStatus' | 'parseErrorMessage'> }>(`/material/${id}/parse-status`, {
+    signal,
+    timeout: 15000
+  })
+
 export const getMaterialReaderApi = (id: number) => http.get(`/material/${id}/reader`)
 
 export const getMaterialCoverApi = (id: number, signal?: AbortSignal) =>
@@ -86,7 +92,7 @@ export const deleteMaterialApi = (id: number) => http.delete(`/material/${id}`)
 
 export const uploadMaterialApi = (
   file: File,
-  options?: { onUploadProgress?: (percent: number) => void }
+  options?: { onUploadProgress?: (percent: number) => void; signal?: AbortSignal }
 ) => {
   const formData = new FormData()
   formData.append('file', file)
@@ -95,6 +101,7 @@ export const uploadMaterialApi = (
       'Content-Type': 'multipart/form-data'
     },
     timeout: 300000,
+    signal: options?.signal,
     onUploadProgress: (evt) => {
       if (!options?.onUploadProgress || !evt.total) return
       const pct = Math.min(100, Math.max(0, Math.round((evt.loaded * 100) / evt.total)))

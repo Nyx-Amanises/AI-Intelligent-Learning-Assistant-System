@@ -1,5 +1,6 @@
 package com.aiassistant.learning.service.assistant;
 
+import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.entity.AssistantSession;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiChatService.ChatMessage;
@@ -124,6 +125,23 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "RUNNING", "正在分析问题与规划步骤…", 0);
         List<MemorySnippet> memories = assistantMemoryService.findRelevantMemories(
                 userId, session == null ? null : session.getId(), userMessage, 3);
+        List<MemoryUsage> usedMemories = memories.stream()
+                .map(memory -> new MemoryUsage(memory.id(), memory.memoryScope(), memory.memoryType(),
+                        memory.topicName(), memory.summaryText())).toList();
+        // 多附件会话固定检索用户选择的范围，避免规划器按文件名重新搜索或替换为其中一份。
+        if (session != null && "MATERIALS".equals(session.getCurrentContextType())) {
+            AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "SUCCESS", "联合检索本组附件", 0);
+            AssistantTool.ToolExecutionResult result = toolExecution.executeToolByName("rag.retrieve", userId, session,
+                    userMessage, modelName, AssistantStructuredIntent.empty(), stepListener, 1, "r1-rag.retrieve");
+            if (result == null || !"SUCCESS".equals(result.status())) {
+                // 进入流式 ERROR 终态，保留用户草稿，不再转到全库或联网问答。
+                throw new BusinessException("无法检索本组附件，请在资料页检查解析状态，或重新选择附件。");
+            }
+            var resolution = new AssistantWorkflowResolution(true, modelPolicy.shouldUseAiModel(), List.of(result), null,
+                    List.of(Map.of("toolName", "rag.retrieve", "materialIds", session.boundMaterialIds())));
+            return buildPreparedResult(session, userMessage, memories, usedMemories, resolution, AssistantToolPlan.empty(),
+                    resolution.planSnapshot(), AssistantInteractionMode.STUDY_QA, modelName, historySnapshot, 1, false);
+        }
         AssistantToolPlan toolPlan = historySnapshot.isEmpty()
                 ? toolPlanner.plan(session, userMessage, modelName, null)
                 : toolPlanner.plan(session, userMessage, modelName, null, historySnapshot);
@@ -143,15 +161,6 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         AssistantInteractionMode interactionMode = modeResolver.resolve(session, userMessage, structuredIntent, toolPlan, pendingDecision);
         AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "SUCCESS",
                 "已识别为：" + interactionModeLabel(interactionMode), 0);
-        List<MemoryUsage> usedMemories = memories.stream()
-                .map(memory -> new MemoryUsage(
-                        memory.id(),
-                        memory.memoryScope(),
-                        memory.memoryType(),
-                        memory.topicName(),
-                        memory.summaryText()
-                ))
-                .toList();
 
         // 1. 先看会话上是否挂着待确认动作。
         boolean practiceRequest = interactionMode == AssistantInteractionMode.PRACTICE_QA

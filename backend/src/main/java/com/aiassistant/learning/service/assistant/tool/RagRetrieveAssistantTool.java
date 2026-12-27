@@ -66,7 +66,8 @@ public class RagRetrieveAssistantTool extends AbstractAssistantTool {
      */
     @Override
     public boolean supports(ToolContext context) {
-        return AssistantToolSupport.resolveMaterialId(context.session()) != null
+        return (AssistantToolSupport.resolveMaterialId(context.session()) != null
+                || (context.session() != null && context.session().boundMaterialIds().size() >= 2))
                 && StringUtils.hasText(context.userMessage());
     }
 
@@ -77,18 +78,17 @@ public class RagRetrieveAssistantTool extends AbstractAssistantTool {
     public ToolExecutionResult execute(ToolContext context) {
         LocalDateTime startedAt = LocalDateTime.now();
         Long materialId = AssistantToolSupport.resolveMaterialId(context.session());
+        List<Long> ids = context.session().boundMaterialIds();
+        boolean multiple = !ids.isEmpty();
         Map<String, Object> args = Map.of(
-                "materialId", materialId,
+                multiple ? "materialIds" : "materialId", multiple ? ids : materialId,
                 "queryText", context.userMessage(),
                 "limit", DEFAULT_LIMIT
         );
         try {
-            RetrievalResult retrieval = retrievalService.retrieve(
-                    context.userId(),
-                    materialId,
-                    context.userMessage(),
-                    DEFAULT_LIMIT
-            );
+            RetrievalResult retrieval = multiple
+                    ? retrievalService.retrieveAttachments(context.userId(), ids, context.userMessage(), DEFAULT_LIMIT)
+                    : retrievalService.retrieve(context.userId(), materialId, context.userMessage(), DEFAULT_LIMIT);
             AssistantRagEvidenceVO evidence = buildEvidence(retrieval, context.userMessage());
             return success(name(), args, evidence, buildSummary(evidence), startedAt);
         } catch (Exception exception) {
@@ -104,14 +104,21 @@ public class RagRetrieveAssistantTool extends AbstractAssistantTool {
         for (int index = 0; index < retrieval.hits().size(); index++) {
             RetrievalHit hit = retrieval.hits().get(index);
             RetrievedSegment segment = hit.segment();
+            String title = StringUtils.hasText(hit.materialTitle()) ? hit.materialTitle() : retrieval.materialTitle();
+            String location = formatLocation(segment, title);
+            if (retrieval.materialId() == null) {
+                location = "《" + title + "》 · " + location;
+                if (hit.semanticScore() == null && hit.relevanceScore() == 0D) location += "（首段，仅供概览）";
+            }
             citations.add(AssistantRagEvidenceVO.Citation.builder()
                     .index(index + 1)
+                    .materialId(segment.materialId())
+                    .materialTitle(title)
                     .segmentId(segment.segmentId())
                     .segmentNo(segment.segmentNo())
                     .pageNo(segment.pageNo())
                     .sectionTitle(segment.sectionTitle())
-                    .locationText(formatLocation(segment,
-                            StringUtils.hasText(hit.materialTitle()) ? hit.materialTitle() : retrieval.materialTitle()))
+                    .locationText(location)
                     .contentText(segment.contentText())
                     .score(hit.relevanceScore())
                     .semanticScore(hit.semanticScore())

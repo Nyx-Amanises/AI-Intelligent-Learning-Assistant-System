@@ -130,6 +130,7 @@
               @dragenter.prevent="handlePanelDragEnter"
               @dragover.prevent
               @dragleave.prevent="handlePanelDragLeave"
+              @drop.capture="resetPanelDrag"
               @drop.prevent="handlePanelDrop"
             >
               <Transition name="fade-drop">
@@ -182,6 +183,17 @@
                 <span v-else>当前处于演示模式，如需连接真实模型请联系管理员在后台配置。</span>
               </div>
 
+              <div v-if="savedDrafts.length" class="assistant-draft-notice" role="status">
+                <span>另存了 {{ savedDrafts.length }} 条草稿，切换对话后清除。</span>
+                <el-button text type="primary" :disabled="sendingMessage || hasPendingAttachments" @click="swapSavedDraft">
+                  {{ draftMessage || attachments.length ? '交换草稿' : '恢复草稿' }}
+                </el-button>
+                <el-button text @click="discardSavedDraft">丢弃一条</el-button>
+              </div>
+              <div v-if="sessionDetail?.currentContextType === 'MATERIALS'" class="assistant-draft-notice">
+                <span>正在对 {{ sessionDetail.currentMaterialIds?.length }} 份附件提问。上传新附件可替换本组。</span>
+                <el-button text type="primary" :disabled="sendingMessage" @click="createSession(false)">新建普通对话</el-button>
+              </div>
               <AssistantHome
                 v-if="!sessionDetail || !sessionDetail.messages.length"
                 v-model:draft="draftMessage"
@@ -623,6 +635,7 @@ const {
         const matchesCurrentBook =
           Boolean(ctx.materialId) && sessionDetail.value?.currentMaterialId === ctx.materialId
         if (!matchesCurrentBook) {
+          resetStreamState()
           resetSessionState()
         }
       }
@@ -692,6 +705,7 @@ const {
   sessionDetail,
   sessionActionBusy,
   resetSessionState,
+  resetAccountSessions,
   loadSessionPage,
   loadSessionDetail,
   selectSession,
@@ -709,6 +723,9 @@ const {
 
 const {
   draftMessage,
+  savedDrafts,
+  swapSavedDraft,
+  discardSavedDraft,
   deepThinking,
   thinkingEffort,
   webSearch,
@@ -737,7 +754,7 @@ const {
   createSession,
   shouldBindCurrentPage: () => currentBinding.value.bindable,
   resolveMessageContext: () => {
-    if (!readerHost.value || !currentBinding.value.bindable) return null
+    if (!readerHost.value || !currentBinding.value.bindable || sessionDetail.value?.currentContextType === 'MATERIALS') return null
     const payload = currentBinding.value.payload
     const boundMaterialId = sessionDetail.value?.currentMaterialId
     if (payload.materialId && boundMaterialId === payload.materialId) return null
@@ -745,6 +762,11 @@ const {
   },
   requestScroll: (force) => conversationRef.value?.scrollToBottom(force)
 })
+
+watch(() => userStore.token, () => {
+  resetStreamState()
+  resetAccountSessions()
+}, { flush: 'sync' })
 
 const actionSessionId = computed(() => (visible.value ? sessionDetail.value?.id || null : null))
 const {
@@ -763,6 +785,9 @@ const quickPrompts = computed(() => {
   const bindingContextType = String(currentBinding.value.payload.contextType || '').toUpperCase()
   const contextType = sessionDetail.value?.messages?.length ? sessionContextType : bindingContextType || sessionContextType
 
+  if (contextType === 'MATERIALS') {
+    return ['逐份概括这些附件的核心内容', '比较它们的共同点和差异', '按资料来源整理复习提纲']
+  }
   if (contextType === 'MATERIAL' || contextType === 'RESOURCE') {
     return ['这本书主要讲什么？', '帮我梳理核心知识点与章节脉络', '给我一份循序渐进的阅读与复习建议']
   }
@@ -982,9 +1007,12 @@ const handlePanelDragLeave = () => {
   if (fileDragDepth === 0) fileDragActive.value = false
 }
 
-const handlePanelDrop = (event: DragEvent) => {
+const resetPanelDrag = () => {
   fileDragDepth = 0
   fileDragActive.value = false
+}
+
+const handlePanelDrop = (event: DragEvent) => {
   const files = event.dataTransfer?.files
   if (files && files.length > 0) {
     addAttachmentFiles(files)
@@ -1270,6 +1298,18 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
 .fade-drop-enter-from,
 .fade-drop-leave-to {
   opacity: 0;
+}
+
+.assistant-draft-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  padding: 2px 12px;
+  background: var(--bg-secondary);
 }
 
 .assistant-mock-notice {

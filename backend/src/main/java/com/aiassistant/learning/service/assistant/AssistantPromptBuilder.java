@@ -101,6 +101,10 @@ public class AssistantPromptBuilder {
             String interactionMode
     ) {
         StringBuilder builder = new StringBuilder();
+        if (session != null && !session.boundMaterialIds().isEmpty()) {
+            builder.append("请区分各份附件并逐一注明来源。仅供概览的首段不能视为直接依据，缺少证据时明确说明。")
+                    .append(System.lineSeparator());
+        }
         builder.append("当前会话上下文：").append(System.lineSeparator())
                 .append("contextType=").append(session == null ? null : session.getCurrentContextType()).append(System.lineSeparator())
                 .append("contextId=").append(session == null ? null : session.getCurrentContextId()).append(System.lineSeparator())

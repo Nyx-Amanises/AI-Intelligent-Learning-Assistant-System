@@ -437,6 +437,7 @@ public class AssistantServiceImpl implements AssistantService {
                     locked.getCurrentContextType(),
                     locked.getCurrentContextId(),
                     locked.getCurrentMaterialId(),
+                    locked.getCurrentMaterialIds(),
                     locked.getCurrentQuestionSetId(),
                     locked.getCurrentPracticeSessionId()
             );
@@ -468,19 +469,21 @@ public class AssistantServiceImpl implements AssistantService {
             if (fresh != session) {
                 boolean pendingUnchanged = java.util.Objects.equals(fresh.getPendingActionType(), bootstrap.pendingType())
                         && java.util.Objects.equals(fresh.getPendingActionPayloadJson(), bootstrap.pendingPayload());
-                if (pendingUnchanged) {
-                    fresh.setPendingActionType(session.getPendingActionType());
-                    fresh.setPendingActionPayloadJson(session.getPendingActionPayloadJson());
-                }
                 boolean contextUnchanged = java.util.Objects.equals(fresh.getCurrentContextType(), bootstrap.contextType())
                         && java.util.Objects.equals(fresh.getCurrentContextId(), bootstrap.contextId())
                         && java.util.Objects.equals(fresh.getCurrentMaterialId(), bootstrap.materialId())
+                        && java.util.Objects.equals(fresh.getCurrentMaterialIds(), bootstrap.materialIds())
                         && java.util.Objects.equals(fresh.getCurrentQuestionSetId(), bootstrap.questionSetId())
                         && java.util.Objects.equals(fresh.getCurrentPracticeSessionId(), bootstrap.practiceSessionId());
                 if (contextUnchanged) {
+                    if (pendingUnchanged) {
+                        fresh.setPendingActionType(session.getPendingActionType());
+                        fresh.setPendingActionPayloadJson(session.getPendingActionPayloadJson());
+                    }
                     fresh.setCurrentContextType(session.getCurrentContextType());
                     fresh.setCurrentContextId(session.getCurrentContextId());
                     fresh.setCurrentMaterialId(session.getCurrentMaterialId());
+                    fresh.setCurrentMaterialIds(session.getCurrentMaterialIds());
                     fresh.setCurrentQuestionSetId(session.getCurrentQuestionSetId());
                     fresh.setCurrentPracticeSessionId(session.getCurrentPracticeSessionId());
                 }
@@ -507,6 +510,7 @@ public class AssistantServiceImpl implements AssistantService {
             String contextType,
             Long contextId,
             Long materialId,
+            String materialIds,
             Long questionSetId,
             Long practiceSessionId
     ) {}
@@ -529,16 +533,22 @@ public class AssistantServiceImpl implements AssistantService {
      * 保存用户消息，并同步本轮消息传入的上下文。
      */
     private AssistantMessage persistUserMessage(Long userId, AssistantSession session, AssistantMessageSendRequest request) {
-        applyContext(session, request.getContextType(), request.getContextId(), request.getMaterialId(),
-                request.getQuestionSetId(), request.getPracticeSessionId(), request.getResourceId());
-
         String contentText = request.getContentText().trim();
+        String displayText = contentText;
+        if (request.getMaterialIds() != null) {
+            List<String> titles = contextBinder.bindAttachments(session, request);
+            displayText = "[附件：《" + String.join("》、《", titles) + "》]\n" + contentText;
+        } else {
+            applyContext(session, request.getContextType(), request.getContextId(), request.getMaterialId(),
+                    request.getQuestionSetId(), request.getPracticeSessionId(), request.getResourceId());
+        }
+
         AssistantMessage userMessage = new AssistantMessage();
         userMessage.setSessionId(session.getId());
         userMessage.setUserId(userId);
         userMessage.setRole("USER");
         userMessage.setMessageType("TEXT");
-        userMessage.setContentText(contentText);
+        userMessage.setContentText(displayText);
         userMessage.setTokenInput(estimateTokens(contentText));
         assistantMessageMapper.insert(userMessage);
 
@@ -1185,6 +1195,10 @@ public class AssistantServiceImpl implements AssistantService {
         payload.put("type", "session");
         payload.put("sessionId", session.getId());
         payload.put("sessionTitle", session.getTitle());
+        payload.put("currentContextType", session.getCurrentContextType());
+        payload.put("currentContextId", session.getCurrentContextId());
+        payload.put("currentMaterialId", session.getCurrentMaterialId());
+        payload.put("currentMaterialIds", session.boundMaterialIds());
         payload.put("userMessage", toMessageVO(userMessage));
         return payload;
     }
@@ -1398,6 +1412,7 @@ public class AssistantServiceImpl implements AssistantService {
                 .currentContextType(session.getCurrentContextType())
                 .currentContextId(session.getCurrentContextId())
                 .currentMaterialId(session.getCurrentMaterialId())
+                .currentMaterialIds(session.boundMaterialIds())
                 .currentQuestionSetId(session.getCurrentQuestionSetId())
                 .currentPracticeSessionId(session.getCurrentPracticeSessionId())
                 .lastMessageAt(session.getLastMessageAt())

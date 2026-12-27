@@ -1,8 +1,11 @@
 package com.aiassistant.learning.dto.assistant;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Data;
 
 /**
@@ -29,6 +32,10 @@ public class AssistantMessageSendRequest {
 
     /** 关联的学习资料 ID。 */
     private Long materialId;
+
+    /** 本轮上传的资料，按用户选择的顺序排列。 */
+    @Size(min = 1, max = 5, message = "每条消息可附带 1 至 5 份资料")
+    private List<@NotNull @Positive Long> materialIds;
 
     /** 关联的公共学习资源 ID（从阅读器发起伴读时自动幂等导入并绑定）。 */
     private Long resourceId;

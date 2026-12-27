@@ -1,13 +1,18 @@
 package com.aiassistant.learning.service.assistant.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.entity.AssistantSession;
 import com.aiassistant.learning.service.RetrievalService;
 import com.aiassistant.learning.service.RetrievalService.RetrievalHit;
@@ -31,15 +36,75 @@ class RagRetrieveAssistantToolTest {
     private final RagRetrieveAssistantTool tool = new RagRetrieveAssistantTool(retrieval, json);
 
     @Test
+    void multipleAttachmentsCarryTheirOwnNumberedSourcesAndMarkUnrankedOpenings() throws Exception {
+        ToolContext request = context("比较两份资料");
+        request.session().setCurrentContextType("MATERIALS");
+        request.session().setCurrentMaterialId(null);
+        request.session().setCurrentMaterialIds("43,42");
+        var genetics = new RetrievedSegment(81L, 43L, 2, 3, "遗传规律", "孟德尔实验", null, 0.8);
+        var cells = new RetrievedSegment(82L, 42L, 1, 3, "细胞膜", "细胞的边界", null, 0D);
+        when(retrieval.retrieveAttachments(USER_ID, List.of(43L, 42L), request.userMessage(), 5))
+                .thenReturn(new RetrievalResult(null, "本次附件（2 份）", RetrievalService.MODE_VECTOR, false,
+                        null, false, List.of(new RetrievalHit(genetics, 0.8, 0.5, 0.7, "遗传学"),
+                        new RetrievalHit(cells, null, 0D, 0D, "细胞学"))));
+
+        assertTrue(tool.supports(request));
+        ToolExecutionResult result = tool.execute(request);
+
+        assertEquals("SUCCESS", result.status());
+        JsonNode args = json.readTree(result.toolArgsJson());
+        assertEquals(json.readTree("[43,42]"), args.path("materialIds"));
+        assertFalse(args.has("materialId"));
+        JsonNode citations = json.readTree(result.toolResultJson()).path("citations");
+        assertEquals(2, citations.size());
+        assertEquals(1, citations.get(0).path("index").asInt());
+        assertEquals(43L, citations.get(0).path("materialId").asLong());
+        assertEquals("遗传学", citations.get(0).path("materialTitle").asText());
+        assertEquals(81L, citations.get(0).path("segmentId").asLong());
+        assertTrue(citations.get(0).path("locationText").asText().contains("《遗传学》"));
+        assertEquals(2, citations.get(1).path("index").asInt());
+        assertEquals(42L, citations.get(1).path("materialId").asLong());
+        assertEquals("细胞学", citations.get(1).path("materialTitle").asText());
+        assertEquals("细胞的边界", citations.get(1).path("contentText").asText());
+        assertTrue(citations.get(1).path("locationText").asText().contains("仅供概览"));
+        assertTrue(result.summaryText().contains("[1] 《遗传学》"));
+        assertTrue(result.summaryText().contains("[2] 《细胞学》"));
+        verify(retrieval).retrieveAttachments(USER_ID, List.of(43L, 42L), request.userMessage(), 5);
+        verifyNoMoreInteractions(retrieval);
+    }
+
+    @Test
+    void attachmentFailureDoesNotRetryAgainstOneMaterialOrTheWholeLibrary() {
+        ToolContext request = context("比较两份资料");
+        request.session().setCurrentContextType("MATERIALS");
+        request.session().setCurrentMaterialIds("42,43");
+        when(retrieval.retrieveAttachments(USER_ID, List.of(42L, 43L), request.userMessage(), 5))
+                .thenThrow(new BusinessException("部分附件已不可用"));
+
+        ToolExecutionResult result = tool.execute(request);
+
+        assertEquals("FAILED", result.status());
+        assertEquals("部分附件已不可用", result.errorMessage());
+        assertNull(result.toolResultJson());
+        verify(retrieval).retrieveAttachments(USER_ID, List.of(42L, 43L), request.userMessage(), 5);
+        verifyNoMoreInteractions(retrieval);
+    }
+
+    @Test
     void returnsNumberedCitationsWhoseSourcesComeFromRetrievalNotTheModel() throws Exception {
         when(retrieval.retrieve(eq(USER_ID), eq(MATERIAL_ID), anyString(), anyInt())).thenReturn(result(
                 RetrievalService.MODE_VECTOR, false, null, false,
                 hit(11L, 3, 2, "第3页·第2段·光合作用", "光合作用的场所是叶绿体。", 0.58, 0.6),
                 hit(12L, 4, 1, "第4页·第1段·呼吸作用", "细胞呼吸主要在线粒体中进行。", 0.31, 0.05)));
 
-        ToolExecutionResult result = tool.execute(context("光合作用在哪里进行？"));
+        ToolContext single = context("光合作用在哪里进行？");
+        single.session().setCurrentContextType("MATERIAL");
+        single.session().setCurrentMaterialIds("42,43");
+        ToolExecutionResult result = tool.execute(single);
 
         assertEquals("SUCCESS", result.status());
+        verify(retrieval).retrieve(USER_ID, MATERIAL_ID, single.userMessage(), 5);
+        verifyNoMoreInteractions(retrieval);
         JsonNode evidence = json.readTree(result.toolResultJson());
         assertEquals("生物必修1", evidence.path("materialTitle").asText());
         assertEquals("SUFFICIENT", evidence.path("evidenceLevel").asText());

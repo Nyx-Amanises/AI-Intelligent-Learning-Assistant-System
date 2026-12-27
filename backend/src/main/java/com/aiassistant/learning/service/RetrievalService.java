@@ -54,6 +54,9 @@ public interface RetrievalService {
         throw new UnsupportedOperationException("跨资料联合检索尚未实现");
     }
 
+    /** 仅检索助手显式绑定的多份附件，缺失相关命中时按资料补充概览。 */
+    RetrievalResult retrieveAttachments(Long userId, List<Long> materialIds, String queryText, int limit);
+
     /**
      * 在指定资料范围内检索与问题最相关的分段。
      *

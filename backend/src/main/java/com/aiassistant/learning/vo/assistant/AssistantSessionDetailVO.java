@@ -33,6 +33,8 @@ public class AssistantSessionDetailVO {
     /** 当前关联的学习资料 ID。 */
     private Long currentMaterialId;
 
+    private List<Long> currentMaterialIds;
+
     /** 当前关联的题集 ID。 */
     private Long currentQuestionSetId;
 

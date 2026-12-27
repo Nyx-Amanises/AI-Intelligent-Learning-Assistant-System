@@ -26,6 +26,9 @@ export const formatContextLabel = (
   detail?: Partial<AssistantSessionDetail>
 ) => {
   const type = String(contextType || '').toUpperCase()
+  if (type === 'MATERIALS') {
+    return detail?.currentMaterialIds?.length ? `${detail.currentMaterialIds.length} 份附件` : '多附件问答'
+  }
   if (type === 'MATERIAL') {
     return `资料 #${detail?.currentMaterialId || contextId || '--'}`
   }

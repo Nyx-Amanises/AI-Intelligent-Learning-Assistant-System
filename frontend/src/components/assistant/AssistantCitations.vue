@@ -33,6 +33,11 @@
             <span class="assistant-citations__location">{{ citation.locationText }}</span>
           </summary>
           <p class="assistant-citations__excerpt">{{ citation.contentText || '（该片段没有正文）' }}</p>
+          <RouterLink
+            v-if="!evidence.materialId && citation.materialId"
+            class="assistant-citations__open"
+            :to="{ path: '/materials', query: { materialId: String(citation.materialId) } }"
+          >打开原资料<AppIcon name="arrow-up-right" :size="13" /></RouterLink>
         </details>
       </li>
     </ol>

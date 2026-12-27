@@ -99,6 +99,34 @@ class AssistantAgentOrchestratorImplTest {
         ));
     }
 
+    @Test
+    void unavailableGroupRetrievalFailsTheTurnWithoutFallback() {
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of()), Mockito.mock(MaterialSearchAssistantTool.class));
+        AssistantSession session = new AssistantSession();
+        session.setCurrentContextType("MATERIALS");
+        session.setCurrentMaterialIds("7,12");
+        org.junit.jupiter.api.Assertions.assertThrows(com.aiassistant.learning.common.exception.BusinessException.class,
+                () -> orchestrator.prepare(1L, session, "请比较", "gpt-test"));
+        verifyNoInteractions(structuredIntentExtractor);
+    }
+
+    @Test
+    void multiAttachmentQuestionsStayInScopeAndRunOneRetrieval() {
+        var search = Mockito.mock(MaterialSearchAssistantTool.class);
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of(fakeRagTool())), search);
+        AssistantSession session = new AssistantSession();
+        session.setCurrentContextType("MATERIALS");
+        session.setCurrentMaterialIds("7,12");
+        for (String question : List.of("请比较上传的两本书", "它们的差异是什么？")) {
+            var prepared = orchestrator.prepare(1L, session, question, "gpt-test");
+            assertTrue(prepared.useModel());
+            assertEquals(1, prepared.toolExecutions().size());
+            assertEquals("rag.retrieve", prepared.toolExecutions().get(0).toolName());
+            assertEquals(List.of(7L, 12L), session.boundMaterialIds());
+        }
+        verifyNoInteractions(search, structuredIntentExtractor);
+    }
+
     /**
      * 验证“带我学习资料”应被当成资料问答，而不是误创建总结任务。
      */
@@ -929,7 +957,8 @@ class AssistantAgentOrchestratorImplTest {
              */
             @Override
             public boolean supports(ToolContext context) {
-                return context.session() != null && context.session().getCurrentMaterialId() != null;
+                return context.session() != null && (context.session().getCurrentMaterialId() != null
+                        || !context.session().boundMaterialIds().isEmpty());
             }
 
             /**

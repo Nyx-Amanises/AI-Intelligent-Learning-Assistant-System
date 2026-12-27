@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.dto.assistant.AssistantMessageSendRequest;
 import com.aiassistant.learning.entity.AssistantSession;
 import com.aiassistant.learning.entity.PracticeSession;
 import com.aiassistant.learning.entity.QuestionSet;
@@ -17,9 +18,12 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import java.util.List;
+import java.util.Set;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 class AssistantContextBinderTest {
@@ -127,6 +131,129 @@ class AssistantContextBinderTest {
         assertEquals(88L, session.getCurrentMaterialId());
         assertNull(session.getCurrentPracticeSessionId());
         assertNull(session.getCurrentQuestionSetId());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void validatesAttachmentsInOneOwnerScopedQueryAndKeepsSelectionOrder() {
+        var session = oldSession();
+        var request = attachments(83L, 42L, 83L);
+        request.setContextType("MATERIALS");
+        when(materials.selectList(any())).thenReturn(List.of(material(42L, "SUCCESS"), material(83L, "SUCCESS")));
+
+        binder.bindAttachments(session, request);
+
+        ArgumentCaptor<LambdaQueryWrapper<StudyMaterial>> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(materials).selectList(query.capture());
+        verifyNoMoreInteractions(materials);
+        String where = query.getValue().getSqlSegment();
+        assertTrue(where.contains("user_id =") && where.contains("id IN"));
+        var values = query.getValue().getParamNameValuePairs().values();
+        assertEquals(3, values.size());
+        assertEquals(Set.of(7L, 42L, 83L), Set.copyOf(values));
+        assertEquals("MATERIALS", session.getCurrentContextType());
+        assertEquals(List.of(83L, 42L), session.boundMaterialIds());
+        assertNull(session.getCurrentContextId());
+        assertNull(session.getCurrentMaterialId());
+        assertNull(session.getCurrentPracticeSessionId());
+        assertNull(session.getCurrentQuestionSetId());
+        assertNull(session.getPendingActionType());
+        assertNull(session.getPendingActionPayloadJson());
+
+        binder.bind(session, null, null, null, null, null);
+        assertEquals(List.of(83L, 42L), session.boundMaterialIds());
+        var set = new QuestionSet();
+        set.setId(99L);
+        set.setMaterialId(30L);
+        when(sets.selectOne(any())).thenReturn(set);
+        binder.bind(session, "QUESTION_SET", 99L, null, null, null);
+        assertEquals(99L, session.getCurrentQuestionSetId());
+        assertEquals(30L, session.getCurrentMaterialId());
+        assertNull(session.getCurrentMaterialIds());
+        assertTrue(session.boundMaterialIds().isEmpty());
+    }
+
+    @Test
+    void aSingleDistinctAttachmentUsesTheExistingSingleMaterialContext() {
+        var session = oldSession();
+        session.setCurrentMaterialIds("83,42");
+        var request = attachments(30L, 30L);
+        request.setMaterialId(30L);
+        request.setContextId(30L);
+        when(materials.selectList(any())).thenReturn(List.of(material(30L, "SUCCESS")));
+        binder.bindAttachments(session, request);
+        assertEquals("MATERIAL", session.getCurrentContextType());
+        assertEquals(30L, session.getCurrentContextId());
+        assertEquals(30L, session.getCurrentMaterialId());
+        assertNull(session.getCurrentMaterialIds());
+        assertNull(session.getCurrentPracticeSessionId());
+        assertNull(session.getCurrentQuestionSetId());
+    }
+
+    @Test
+    void missingOrUnownedAttachmentRejectsTheWholeGroupWithoutChangingContext() {
+        var session = oldSession();
+        when(materials.selectList(any())).thenReturn(List.of(material(42L, "SUCCESS")));
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> binder.bindAttachments(session, attachments(42L, 83L))).getCode());
+        assertEquals(oldSession(), session);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PENDING", "PROCESSING", "FAILED"})
+    void everyAttachmentMustHaveFinishedParsing(String state) {
+        var session = oldSession();
+        when(materials.selectList(any())).thenReturn(List.of(material(42L, "SUCCESS"), material(83L, state)));
+        assertThrows(BusinessException.class, () -> binder.bindAttachments(session, attachments(42L, 83L)));
+        assertEquals(oldSession(), session);
+    }
+
+    @Test
+    void rejectsMixedContextsAndConflictingIdsBeforeReadingMaterials() {
+        var session = oldSession();
+        var request = attachments(42L, 83L);
+        request.setPracticeSessionId(11L);
+        assertThrows(BusinessException.class, () -> binder.bindAttachments(session, request));
+        request.setPracticeSessionId(null);
+        request.setQuestionSetId(80L);
+        assertThrows(BusinessException.class, () -> binder.bindAttachments(session, request));
+        request.setQuestionSetId(null);
+        request.setResourceId(501L);
+        assertThrows(BusinessException.class, () -> binder.bindAttachments(session, request));
+        request.setResourceId(null);
+        request.setContextType("PRACTICE_SESSION");
+        assertThrows(BusinessException.class, () -> binder.bindAttachments(session, request));
+        request.setContextType(null);
+        request.setMaterialId(99L);
+        assertThrows(BusinessException.class, () -> binder.bindAttachments(session, request));
+        request.setMaterialId(null);
+        request.setContextId(99L);
+        assertThrows(BusinessException.class, () -> binder.bindAttachments(session, request));
+        assertEquals(oldSession(), session);
+        verifyNoInteractions(materials, practices, sets);
+    }
+
+    @Test
+    void invalidOrUnboundedAttachmentListsNeverReachTheDatabase() {
+        var session = oldSession();
+        for (var request : List.of(attachments(), attachments(0L), attachments(42L, null),
+                attachments(1L, 2L, 3L, 4L, 5L, 6L))) {
+            assertThrows(BusinessException.class, () -> binder.bindAttachments(session, request));
+        }
+        verifyNoInteractions(materials);
+    }
+
+    private AssistantMessageSendRequest attachments(Long... ids) {
+        var request = new AssistantMessageSendRequest();
+        request.setMaterialIds(java.util.Arrays.asList(ids));
+        return request;
+    }
+
+    private StudyMaterial material(long id, String parseStatus) {
+        var material = new StudyMaterial();
+        material.setId(id);
+        material.setParseStatus(parseStatus);
+        return material;
     }
 
     private AssistantSession oldSession() {

@@ -237,6 +237,58 @@ public class RetrievalServiceImpl implements RetrievalService {
         String scopeTitle = requestedIds.isEmpty()
                 ? "全部个人资料（" + targetMaterials.size() + " 份）"
                 : "跨资料联合检索（" + targetMaterials.size() + " 份）";
+        return retrieveSelected(userId, queryText, resolvedLimit, resolvedStrategy, targetMaterials, targetIds, titleMap, scopeTitle);
+    }
+
+    @Override
+    public RetrievalResult retrieveAttachments(Long userId, List<Long> materialIds, String queryText, int limit) {
+        if (!StringUtils.hasText(queryText) || materialIds == null || materialIds.size() > 5
+                || materialIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new BusinessException("附件或问题无效");
+        }
+        List<Long> ids = materialIds.stream().distinct().toList();
+        if (ids.size() < 2) throw new BusinessException("缺少多附件检索范围");
+        List<StudyMaterial> materials = studyMaterialService.list(new LambdaQueryWrapper<StudyMaterial>()
+                .select(StudyMaterial::getId, StudyMaterial::getTitle, StudyMaterial::getSharedVectorResourceId)
+                .eq(StudyMaterial::getUserId, userId).eq(StudyMaterial::getParseStatus, "SUCCESS")
+                .in(StudyMaterial::getId, ids));
+        if (materials.size() != ids.size()) throw new BusinessException("部分附件已不可用，请重新选择资料");
+        Map<Long, String> titles = new LinkedHashMap<>();
+        materials.forEach(item -> titles.put(item.getId(), item.getTitle()));
+        int size = Math.max(ids.size(), resolveLimit(limit));
+        RetrievalResult result = retrieveSelected(userId, queryText, size, STRATEGY_VECTOR_RERANK,
+                materials, ids, titles, "本次附件（" + ids.size() + " 份）");
+        // 总结/比较类问题可能没有词面重叠。每份至少留一个位置，补充首段时不赋予相关度。
+        Map<Long, RetrievalHit> first = new LinkedHashMap<>();
+        List<RetrievalHit> usable = result.hits().stream()
+                .filter(hit -> titles.containsKey(hit.segment().materialId()) && StringUtils.hasText(hit.segment().contentText()))
+                .toList();
+        for (RetrievalHit hit : usable) first.putIfAbsent(hit.segment().materialId(), hit);
+        List<Long> missing = ids.stream().filter(id -> !first.containsKey(id)).toList();
+        if (!missing.isEmpty()) {
+            List<MaterialSegment> openings = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                    .in(MaterialSegment::getMaterialId, missing).eq(MaterialSegment::getSegmentNo, 1));
+            for (MaterialSegment item : openings) {
+                Long id = item.getMaterialId();
+                if (!missing.contains(id) || !StringUtils.hasText(item.getContentText())) continue;
+                RetrievedSegment segment = new RetrievedSegment(item.getId(), id, item.getSegmentNo(), item.getPageNo(),
+                        item.getSectionTitle(), item.getContentText(), item.getKeywords(), 0D);
+                first.putIfAbsent(id, new RetrievalHit(segment, null, 0D, 0D, titles.get(id)));
+            }
+        }
+        if (!first.keySet().containsAll(ids)) throw new BusinessException("部分附件没有可读片段，请检查资料解析结果");
+        List<RetrievalHit> hits = new ArrayList<>();
+        ids.forEach(id -> hits.add(first.get(id)));
+        for (RetrievalHit hit : usable) {
+            if (hits.size() == size) break;
+            if (!hits.contains(hit)) hits.add(hit);
+        }
+        return new RetrievalResult(null, result.materialTitle(), result.mode(), result.degraded(), result.degradeReason(),
+                result.mockEmbedding(), hits, result.strategy(), result.embeddingModel());
+    }
+
+    private RetrievalResult retrieveSelected(Long userId, String queryText, int resolvedLimit, String resolvedStrategy,
+            List<StudyMaterial> targetMaterials, List<Long> targetIds, Map<Long, String> titleMap, String scopeTitle) {
 
         if (STRATEGY_TEXT.equals(resolvedStrategy)) {
             return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit, false, null, false, null);

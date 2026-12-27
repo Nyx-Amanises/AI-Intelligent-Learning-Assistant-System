@@ -28,8 +28,12 @@
         <span class="composer-attachment__meta">
           <strong :title="item.name">{{ item.name }}</strong>
           <small v-if="item.status === 'uploading'">上传中…</small>
-          <small v-else-if="item.status === 'parsing'">解析中…</small>
-          <small v-else-if="item.status === 'error'">{{ item.error || '上传失败' }}</small>
+          <small v-else-if="item.status === 'parsing'" :title="item.progress" role="status">
+            {{ item.progress || '解析中…' }}
+          </small>
+          <small v-else-if="item.status === 'error'" :title="item.error" role="alert">
+            {{ item.error || '附件处理失败' }}
+          </small>
           <small v-else>已就绪</small>
         </span>
         <button
@@ -50,7 +54,7 @@
         class="composer-plus-btn"
         aria-label="上传文件或图片"
         title="上传文件或图片（支持 PDF、Word、PPT、TXT、图片，可直接拖拽或粘贴）"
-        :disabled="disabled || sending"
+        :disabled="disabled"
         @click="triggerFilePicker"
       >
         <svg
@@ -221,7 +225,7 @@
           class="assistant-circle-btn assistant-circle-btn--send"
           :disabled="!canSend"
           aria-label="发送消息"
-          title="发送（Enter）"
+          :title="sendHint"
           @click="triggerSend"
         >
           <svg
@@ -354,10 +358,17 @@ const effortTriggerLabel = computed(() => {
   return THINKING_EFFORT_OPTIONS.find((item) => item.value === props.thinkingEffort)?.shortLabel || '高'
 })
 
-const hasReadyAttachment = computed(() => props.attachments.some((item) => item.status === 'ready'))
+const attachmentBlockReason = computed(() => {
+  if (props.attachments.some((item) => item.status === 'error')) return '请先移除失败的附件'
+  if (props.hasPendingAttachments || props.attachments.some((item) => item.status !== 'ready')) {
+    return '请等待附件解析完成'
+  }
+  return ''
+})
+const sendHint = computed(() => attachmentBlockReason.value || '发送（Enter）')
 const canSend = computed(
   () =>
-    !props.disabled && !props.hasPendingAttachments && (Boolean(props.modelValue.trim()) || hasReadyAttachment.value)
+    !props.disabled && !attachmentBlockReason.value && (Boolean(props.modelValue.trim()) || props.attachments.length > 0)
 )
 const isExpanded = computed(() => isMultiline.value || props.attachments.length > 0)
 
@@ -446,7 +457,7 @@ watch(
 )
 
 const triggerFilePicker = () => {
-  if (props.disabled || props.sending) return
+  if (props.disabled) return
   fileInputRef.value?.click()
 }
 
@@ -655,6 +666,9 @@ defineExpose({
 }
 
 .composer-attachment__meta small {
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow-y: auto;
   color: var(--muted);
   font-size: 11px;
 }

@@ -58,6 +58,9 @@ public class AssistantRagEvidenceVO {
         /** 引用编号，从 1 开始。 */
         private Integer index;
 
+        private Long materialId;
+        private String materialTitle;
+
         /** 资料分段 ID。 */
         private Long segmentId;
 

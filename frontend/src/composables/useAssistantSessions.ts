@@ -112,6 +112,17 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     sessionDetail.value = null
   }
 
+  const resetAccountSessions = () => {
+    resetSessionState()
+    sessionPageRequest.invalidate()
+    sessionPageLoading.value = false
+    Object.assign(sessionPage, { current: 1, total: 0, pages: 0, records: [] })
+    pendingDeleteIds.value = []
+    selectedSessionIds.value = []
+    deletedSessionIds.clear()
+    selectionMode.value = false
+  }
+
   const loadSessionDetail = async (sessionId: number) => {
     if (deletedSessionIds.has(sessionId) || (deleting.value && pendingDeleteIds.value.includes(sessionId))) return
     const requestId = sessionDetailRequest.begin()
@@ -196,22 +207,27 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
       options.beforeSwitch()
     }
     const boundPayload = bindCurrentPage ? options.resolveBoundPayload() : null
+    const requestId = sessionDetailRequest.begin()
     if (!bindCurrentPage) {
       creatingBlank.value = true
     }
     try {
       const res = await createAssistantSessionApi(boundPayload || {})
+      if (!sessionDetailRequest.isLatest(requestId)) return null
       const detail = normalizeSessionDetail(res.data.data as AssistantSessionDetail)
       activeSessionId.value = detail.id
       sessionDetail.value = detail
       sessionPage.current = 1
       await loadSessionPage(false)
+      if (!sessionDetailRequest.isLatest(requestId)) return null
       options.afterSelect()
       if (!silent) {
         ElMessage.success(boundPayload ? '已按当前页面创建会话' : '新会话已创建')
       }
       return detail
     } catch (error) {
+      if (!sessionDetailRequest.isLatest(requestId)) return null
+      if (allowWhileSending) throw error
       ElMessage.error(getErrorMessage(error, '创建助手会话失败'))
       return null
     } finally {
@@ -384,6 +400,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     sessionActionBusy,
     syncSessionDetail,
     resetSessionState,
+    resetAccountSessions,
     loadSessionPage,
     loadSessionDetail,
     selectSession,

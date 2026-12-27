@@ -8,6 +8,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import java.io.Serial;
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.List;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -51,6 +53,15 @@ public class AssistantSession extends BaseEntity {
     /** 当前资料 ID。 */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Long currentMaterialId;
+
+    /** 多资料上下文的有序 ID，单资料上下文留空。 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String currentMaterialIds;
+
+    public List<Long> boundMaterialIds() {
+        if (!"MATERIALS".equals(currentContextType) || currentMaterialIds == null) return List.of();
+        return Arrays.stream(currentMaterialIds.split(",")).map(Long::valueOf).toList();
+    }
 
     /** 当前题集 ID。 */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)

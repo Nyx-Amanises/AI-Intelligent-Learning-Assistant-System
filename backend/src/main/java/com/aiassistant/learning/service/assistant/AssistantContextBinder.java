@@ -1,6 +1,7 @@
 package com.aiassistant.learning.service.assistant;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.dto.assistant.AssistantMessageSendRequest;
 import com.aiassistant.learning.entity.AssistantSession;
 import com.aiassistant.learning.entity.PracticeSession;
 import com.aiassistant.learning.entity.QuestionSet;
@@ -10,8 +11,10 @@ import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.mapper.StudyMaterialMapper;
 import com.aiassistant.learning.service.StudyResourceService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
@@ -40,6 +43,44 @@ public class AssistantContextBinder {
         this.questionSets = questionSets;
         this.materials = materials;
         this.studyResourceService = studyResourceService;
+    }
+
+    /** 同时返回本轮附件的真实名称，供历史消息保留当时选择的资料。 */
+    public List<String> bindAttachments(AssistantSession session, AssistantMessageSendRequest request) {
+        List<Long> requested = request.getMaterialIds();
+        if (requested == null || requested.isEmpty() || requested.size() > 5
+                || requested.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new BusinessException("每条消息可附带 1 至 5 份有效资料");
+        }
+        List<Long> ids = requested.stream().distinct().toList();
+        String type = ids.size() == 1 ? "MATERIAL" : "MATERIALS";
+        if ((StringUtils.hasText(request.getContextType()) && !type.equalsIgnoreCase(request.getContextType()))
+                || request.getPracticeSessionId() != null || request.getQuestionSetId() != null
+                || request.getResourceId() != null) {
+            throw new BusinessException("附件与会话上下文不一致");
+        }
+        reconcile(request.getMaterialId(), ids.get(0));
+        reconcile(request.getContextId(), ids.get(0));
+        List<StudyMaterial> owned = materials.selectList(new LambdaQueryWrapper<StudyMaterial>()
+                .select(StudyMaterial::getId, StudyMaterial::getParseStatus, StudyMaterial::getTitle)
+                .eq(StudyMaterial::getUserId, session.getUserId()).in(StudyMaterial::getId, ids));
+        if (owned.size() != ids.size()) throw new BusinessException(404, "部分附件不存在或无权访问");
+        if (owned.stream().anyMatch(item -> !"SUCCESS".equals(item.getParseStatus()))) {
+            throw new BusinessException("部分附件尚未解析成功，请在资料页检查后重试");
+        }
+        var titles = owned.stream().collect(Collectors.toMap(StudyMaterial::getId,
+                item -> StringUtils.hasText(item.getTitle()) ? item.getTitle() : "资料 #" + item.getId()));
+        if (!titles.keySet().containsAll(ids)) throw new BusinessException(404, "部分附件不存在或无权访问");
+        Long single = ids.size() == 1 ? ids.get(0) : null;
+        session.setCurrentContextType(type);
+        session.setCurrentContextId(single);
+        session.setCurrentMaterialId(single);
+        session.setCurrentMaterialIds(single == null ? ids.stream().map(String::valueOf).collect(Collectors.joining(",")) : null);
+        session.setCurrentPracticeSessionId(null);
+        session.setCurrentQuestionSetId(null);
+        session.setPendingActionType(null);
+        session.setPendingActionPayloadJson(null);
+        return ids.stream().map(titles::get).toList();
     }
 
     public void bind(AssistantSession session, String contextType, Long contextId, Long materialId,
@@ -123,6 +164,7 @@ public class AssistantContextBinder {
         session.setCurrentPracticeSessionId(resolvedPractice);
         session.setCurrentQuestionSetId(resolvedQuestionSet);
         session.setCurrentMaterialId(resolvedMaterial);
+        session.setCurrentMaterialIds(null);
         session.setPendingActionType(null);
         session.setPendingActionPayloadJson(null);
     }
