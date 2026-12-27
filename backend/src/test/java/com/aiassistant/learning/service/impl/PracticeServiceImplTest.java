@@ -53,6 +53,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.BeanUtils;
@@ -280,6 +281,37 @@ class PracticeServiceImplTest {
         assertEquals(1, session.getCorrectCount());
         assertEquals(new BigDecimal("100.00"), session.getAccuracyRate());
         verifyNoInteractions(aiChatService);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "光合作用的产物包括氧气和有机物, 的, 10, 0",
+            "光合作用的产物包括氧气和有机物, 氧气。, 10, 0",
+            "哈哈哈哈哈哈, 哈, 10, 0",
+            "光合作用, 光合, 10, 4",
+            "光合作用, 光合, 1, 0",
+            "光合作用, 光合, 2, 0",
+            "光能转化为化学能, 转化为化学能, 10, 7",
+            "氧, 氧。, 10, 10",
+            "42, 42, 10, 10",
+            "E=mc², E = mc², 10, 10"
+    })
+    void ruleReviewScoresFragmentsByTheirShareOfTheReference(
+            String reference, String response, int fullScore, int expectedScore
+    ) {
+        PracticeSession session = submittedSessionWithPendingShortAnswer(reference, response);
+        when(questionItems.selectList(any())).thenReturn(List.of(shortAnswer(3L, reference, fullScore)));
+        when(aiConfigService.getResolvedConfig()).thenReturn(config(true, true, "test-key"));
+
+        service.reviewPendingShortAnswersNow(session.getId());
+
+        PracticeAnswer reviewed = storedAnswers.get(0);
+        assertEquals("RULE", reviewed.getReviewMode());
+        assertEquals(expectedScore, reviewed.getObtainedScore());
+        boolean passed = expectedScore >= fullScore * 0.6;
+        assertEquals(passed ? 1 : 0, reviewed.getIsCorrect());
+        assertEquals(passed ? 0 : 1, reviewed.getMarkedWrong());
+        assertEquals(expectedScore, session.getObtainedScore());
     }
 
     @Test

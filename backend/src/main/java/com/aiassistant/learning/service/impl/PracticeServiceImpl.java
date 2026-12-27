@@ -869,10 +869,14 @@ public class PracticeServiceImpl implements PracticeService {
         double lengthRatio = calculateLengthRatio(normalizedReference, normalizedUser);
         double keywordCoverage = calculateKeywordCoverage(referenceAnswer, userAnswer);
         double similarity = Math.min(1.0, coverage * 0.45 + lengthRatio * 0.2 + keywordCoverage * 0.35);
-        if (normalizedUser.contains(normalizedReference) || normalizedReference.contains(normalizedUser)) {
+        if (normalizedUser.contains(normalizedReference)) {
             similarity = Math.max(similarity, 0.82);
+        } else if (normalizedReference.contains(normalizedUser)) {
+            // 单纯摘录片段按实际长度占比计，最多给部分分，避免重复字被算成多个要点。
+            similarity = Math.min(lengthRatio, 0.82);
         }
 
+        int passingScore = Math.max(1, Math.round(fullScore * 0.6f));
         int awardedScore;
         String feedback;
         if (similarity >= 0.85) {
@@ -882,14 +886,15 @@ public class PracticeServiceImpl implements PracticeService {
             awardedScore = Math.max(1, Math.round(fullScore * 0.7f));
             feedback = "答案命中了主要知识点，但仍有个别关键表述不完整。";
         } else if (similarity >= 0.4) {
-            awardedScore = Math.max(1, Math.round(fullScore * 0.4f));
+            // 1、2 分题也不能因取整让部分命中直接及格。
+            awardedScore = Math.min(passingScore - 1, Math.round(fullScore * 0.4f));
             feedback = "答案只覆盖了部分知识点，建议对照参考答案补全关键概念。";
         } else {
             awardedScore = 0;
             feedback = "答案与参考答案重合较少，核心知识点覆盖不足。";
         }
 
-        boolean correct = awardedScore >= Math.max(1, Math.round(fullScore * 0.6f));
+        boolean correct = awardedScore >= passingScore;
         return new AnswerReview(
                 correct,
                 awardedScore,
