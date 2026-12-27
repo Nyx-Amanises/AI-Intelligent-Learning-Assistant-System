@@ -16,7 +16,7 @@ public class RagEvalRunRequest {
     @Size(max = 80, message = "方案名称最多80字")
     private String name;
 
-    @Pattern(regexp = "TEXT|VECTOR_ONLY|VECTOR_RERANK", message = "不支持的检索方案")
+    @Pattern(regexp = "TEXT|VECTOR_ONLY|VECTOR_RERANK|HYBRID_RRF", message = "不支持的检索方案")
     private String strategy = "VECTOR_RERANK";
 
     /** 每个问题最多取回的检索结果数量。 */
