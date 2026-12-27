@@ -3,6 +3,7 @@ package com.aiassistant.learning.common.util;
 import com.aiassistant.learning.common.exception.BusinessException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -159,31 +160,54 @@ public final class MaterialFileParser {
         }
     }
 
-    private static ParsedFile parsePdf(Path path, OcrExtractor ocrExtractor) throws IOException {
+    /** 一次遍历页树。PDFBox 会跳过没有内容流的页面，按物理页编号回填，保留空页。 */
+    public static ParsedFile readPdfPages(Path path) throws IOException {
         try (PDDocument document = Loader.loadPDF(path.toFile())) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            List<ParsedPage> pages = new ArrayList<>();
-            List<String> textPages = new ArrayList<>();
-            for (int pageNo = 1; pageNo <= document.getNumberOfPages(); pageNo++) {
-                stripper.setStartPage(pageNo);
-                stripper.setEndPage(pageNo);
-                String pageText = MaterialTextChunker.normalize(stripper.getText(document));
-                // 空白、格式控制字符不能作为分块内容，仍保留这页的物理页码。
-                if (!hasVisibleText(pageText)) pageText = "";
-                pages.add(new ParsedPage(pageNo, pageText));
-                if (!pageText.isEmpty()) textPages.add(pageText);
-            }
-            if (textPages.isEmpty()) {
-                if (ocrExtractor != null) {
-                    ParsedFile ocrResult = ocrExtractor.extract(path, "PDF");
-                    if (ocrResult != null && hasVisibleText(ocrResult.text())) {
-                        return ocrResult;
-                    }
+            int count = document.getNumberOfPages();
+            List<ParsedPage> pages = new ArrayList<>(count);
+            for (int n = 1; n <= count; n++) pages.add(new ParsedPage(n, ""));
+            StringWriter buffer = new StringWriter();
+            new PDFTextStripper() {
+                @Override
+                protected void writePage() throws IOException {
+                    buffer.getBuffer().setLength(0);
+                    super.writePage();
+                    String text = MaterialTextChunker.normalize(buffer.toString().replace('\f', '\n'));
+                    int n = getCurrentPageNo();
+                    if (hasVisibleText(text)) pages.set(n - 1, new ParsedPage(n, text));
                 }
-                throw new BusinessException("PDF 未提取到文字层，可能是扫描件或图片 PDF。系统在 Docker 环境下会自动启用本地 OCR（OCRmyPDF），也可配置视觉多模态 AI 模型或先转换为可搜索 PDF 后重新上传");
-            }
-            return new ParsedFile(String.join("\n", textPages), document.getNumberOfPages(), pages);
+            }.writeText(document, buffer);
+            return fromPdfPages(pages);
         }
+    }
+
+    public static ParsedFile fromPdfPages(List<ParsedPage> pages) {
+        String text = pages.stream().map(ParsedPage::text).filter(value -> !value.isEmpty())
+                .collect(java.util.stream.Collectors.joining("\n"));
+        return new ParsedFile(text, pages.size(), pages);
+    }
+
+    /** 仅接受页数可核对的原文，保留首尾和连续空页。 */
+    public static ParsedFile fromPdfSource(String source, int pageCount) {
+        String[] texts = source.split("\f", -1);
+        if (texts.length != pageCount) return null;
+        List<ParsedPage> pages = new ArrayList<>(texts.length);
+        for (int i = 0; i < texts.length; i++) {
+            pages.add(new ParsedPage(i + 1, MaterialTextChunker.normalize(texts[i])));
+        }
+        return fromPdfPages(pages);
+    }
+
+    private static ParsedFile parsePdf(Path path, OcrExtractor ocrExtractor) throws IOException {
+        ParsedFile pdf = readPdfPages(path);
+        if (!pdf.text().isEmpty()) return pdf;
+        if (ocrExtractor != null) {
+            ParsedFile ocrResult = ocrExtractor.extract(path, "PDF");
+            if (ocrResult != null && hasVisibleText(ocrResult.text())) {
+                return ocrResult;
+            }
+        }
+        throw new BusinessException("PDF 未提取到文字层，可能是扫描件或图片 PDF。系统在 Docker 环境下会自动启用本地 OCR（OCRmyPDF），也可配置视觉多模态 AI 模型或先转换为可搜索 PDF 后重新上传");
     }
 
     private static ParsedFile parseDocx(Path path) throws IOException {

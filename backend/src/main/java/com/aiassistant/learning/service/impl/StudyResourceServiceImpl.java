@@ -3,6 +3,7 @@ package com.aiassistant.learning.service.impl;
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.security.UserRoles;
 import com.aiassistant.learning.common.util.MaterialFileParser;
+import com.aiassistant.learning.common.util.MaterialFileParser.ParsedFile;
 import com.aiassistant.learning.common.util.MaterialTextChunker;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.dto.mastery.KnowledgeMasteryQuery;
@@ -51,6 +52,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -67,6 +69,8 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
@@ -91,6 +95,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     private static final String OCR_COMPLETED = "COMPLETED";
     private static final String OCR_FAILED = "FAILED";
     private static final Pattern HOSTED_BOOK_PDF_URL = Pattern.compile("^/api/resources/files/([a-z0-9-]+)/book\\.pdf$");
+    private static final Pattern STATIC_BOOK_PDF_URL = Pattern.compile("^/open-books/([a-z0-9-]+)/book\\.pdf$");
     private static final Pattern HOSTED_RESOURCE_FILE_URL = Pattern.compile("^/api/resources/files/([a-z0-9-]+)/.+$");
     // INTERNAL describes hosting; the licence separately records the actual rights in the work.
     private static final Set<String> HOSTED_LICENSES = Set.of("INTERNAL", "CC-BY-4.0", "CC-BY-SA-4.0",
@@ -107,6 +112,8 @@ public class StudyResourceServiceImpl implements StudyResourceService {
     private final AiTaskService aiTaskService;
     @Autowired(required = false)
     private StudyResourceQuestionTemplateMapper questionTemplateMapper;
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
 
     public StudyResourceServiceImpl(
             StudyResourceMapper resourceMapper,
@@ -221,22 +228,23 @@ public class StudyResourceServiceImpl implements StudyResourceService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void bookmark(Long userId, Long resourceId, boolean bookmarked) {
+    public Long bookmark(Long userId, Long resourceId, boolean bookmarked) {
         requireUser(userId);
         requireId(resourceId);
+        Long materialId = null;
         if (bookmarked) {
             // Saving a hosted resource also adds its readable copy to the user's material library.
             // Both writes share the transaction and resource lock, so retries cannot create duplicate copies.
             StudyResource resource = requirePublished(resourceMapper.lockById(resourceId));
             if ("INTERNAL".equals(resource.getResourceType())) {
-                importPublishedMaterial(userId, resource);
+                materialId = importPublishedMaterial(userId, resource, true);
             } else {
-                // External resources remain links in the library's saved collection, never fabricated lesson text.
                 userResourceMapper.ensureLink(userId, resourceId);
             }
         }
         // Removing a bookmark must not delete the user's imported copy, notes, or generated exercises.
         userResourceMapper.setBookmarked(userId, resourceId, bookmarked);
+        return materialId;
     }
 
     @Override
@@ -245,13 +253,27 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         requireUser(userId);
         requireId(resourceId);
         StudyResource resource = requirePublished(resourceMapper.lockById(resourceId));
-        return importPublishedMaterial(userId, resource);
+        return importPublishedMaterial(userId, resource, false);
     }
 
-    private Long importPublishedMaterial(Long userId, StudyResource resource) {
+    private Long importPublishedMaterial(Long userId, StudyResource resource, boolean bookmark) {
         Long resourceId = resource.getId();
         if (!isImportable(resource)) {
             throw new BusinessException("该资源仅支持前往原站学习，不能导入");
+        }
+        String status = resource.getOcrStatus();
+        boolean unfinished = "PDF".equals(resolveImportedMaterialType(resource))
+                && (OCR_PENDING.equals(status) || OCR_PROCESSING.equals(status) || OCR_FAILED.equals(status));
+        // 有文字层的教材也可由管理员重试 OCR。标题或简介可能已编辑，需要核对可读正文。
+        ParsedFile readable = unfinished && resource.getContentText() != null
+                && !isScannedPlaceholderText(resource, resource.getContentText()) ? readBookPdf(resource) : null;
+        if (unfinished && readable == null) {
+            if (bookmark) {
+                userResourceMapper.ensureLink(userId, resourceId);
+                return null;
+            }
+            throw new BusinessException(409, OCR_FAILED.equals(resource.getOcrStatus())
+                    ? "教材 OCR 识别失败，暂时无法导入，请联系管理员重试" : "教材正在等待或进行 OCR 识别，请在识别完成后再导入");
         }
         validatePublication(resource);
         // The transaction, row locks and unique (user_id, resource_id) key make concurrent retries idempotent.
@@ -263,9 +285,65 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         if (link.getMaterialId() != null) {
             StudyMaterial existing = materialService.getById(link.getMaterialId());
             if (existing != null && userId.equals(existing.getUserId()) && Integer.valueOf(0).equals(existing.getDeleted())) {
+                if (existing.getTotalPages() == null && resourceId.equals(existing.getSharedVectorResourceId())) {
+                    ParsedFile pdf = readable != null ? readable : readBookPdf(resource);
+                    if (pdf != null) refreshCopy(resource, existing, pdf);
+                }
                 return existing.getId();
             }
         }
+        return createCopy(userId, resource, readable != null ? readable : readBookPdf(resource));
+    }
+
+    private ParsedFile readBookPdf(StudyResource resource) {
+        String url = resource.getDocumentUrl();
+        if (url == null) return null;
+        Matcher uploaded = HOSTED_BOOK_PDF_URL.matcher(url);
+        Matcher bundled = STATIC_BOOK_PDF_URL.matcher(url);
+        Path path;
+        if (uploaded.matches()) {
+            path = Path.of(fileStorageProperties.getUploadDir(), "resources", uploaded.group(1), "book.pdf");
+        } else if (bundled.matches()) {
+            String body = resource.getContentText();
+            if (body != null && body.contains("\f") && resource.getPageCount() != null) {
+                ParsedFile stored = MaterialFileParser.fromPdfSource(body, resource.getPageCount());
+                if (stored != null && !stored.text().isBlank()) return stored;
+            }
+            String configured = fileStorageProperties.getOpenBooksDir();
+            List<Path> roots = configured == null || configured.isBlank()
+                    ? List.of(Path.of("../frontend/public/open-books"), Path.of("frontend/public/open-books"),
+                            Path.of("/opt/ai-learning-assistant/frontend/open-books"))
+                    : List.of(Path.of(configured));
+            path = roots.stream().map(root -> root.resolve(bundled.group(1)).resolve("book.pdf"))
+                    .filter(Files::isRegularFile).findFirst().orElse(null);
+        } else {
+            return null;
+        }
+        if (path == null || !Files.isRegularFile(path)) return null;
+        try {
+            ParsedFile pdf = MaterialFileParser.readPdfPages(path);
+            return pdf.text().isBlank() ? null : pdf;
+        } catch (IOException | RuntimeException ex) {
+            log.warn("无法读取公共教材 PDF，保留可用正文，不推测页码 resourceId={}", resource.getId(), ex);
+            return null;
+        }
+    }
+
+    private void refreshCopy(StudyResource previous, StudyMaterial existing, ParsedFile pdf) {
+        String hash = existing.getContentHash();
+        if (hash == null || !previous.getId().equals(existing.getSharedVectorResourceId())) return;
+        // 允许旧版纯文本快照、历史扫描占位以及再次 OCR 的分页副本。重分块会解除 shared 关联。
+        if (existing.getTotalPages() == null && !hash.equals(MaterialTextChunker.contentHash(previous.getContentText()))) {
+            String prefix = previous.getTitle() + "\n";
+            if (!hash.equals(MaterialTextChunker.contentHash(prefix + previous.getSummary()))
+                    && !hash.equals(MaterialTextChunker.contentHash(prefix + "本站托管 PDF 教材（共 "
+                            + previous.getPageCount() + " 页），支持直接在线阅读。"))) return;
+        }
+        materialService.refreshImportedPdf(existing.getUserId(), existing.getId(), previous.getId(), hash, pdf);
+    }
+
+    private Long createCopy(Long userId, StudyResource resource, ParsedFile pdf) {
+        Long resourceId = resource.getId();
         String attribution = attribution(resource);
         MaterialCreateRequest request = new MaterialCreateRequest();
         request.setTitle(resource.getTitle());
@@ -277,6 +355,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                 + (resource.getSourceUrl() == null ? "" : "；原文：" + resource.getSourceUrl()), 500));
         // Keep attribution out of teaching chunks: RAG, summaries and quizzes should only use the lesson body.
         request.setContentText(resource.getContentText());
+        request.setParsedPdf(pdf);
         request.setSharedVectorResourceId(resourceId);
         Long materialId = materialService.createTextMaterial(userId, request);
         if (userResourceMapper.saveAttribution(userId, materialId, attribution) != 1) {
@@ -968,43 +1047,36 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                         updateTrackedOcrTaskQuietly(ocrTaskId, "RUNNING", percent, progressMsg, null);
                     }
             );
-            if (!result.success() || result.parsedFile() == null) {
+            if (!result.success() || result.parsedFile() == null || result.parsedFile().text().isBlank()) {
                 String failMsg = truncate(result.message(), 500);
                 resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, OCR_FAILED, failMsg);
                 updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, failMsg);
                 return;
             }
-            String fullText = result.parsedFile().text();
-            String storedText = truncate(fullText, MAX_STORED_TEXT_CHARS);
-            StudyResource current = resourceMapper.findById(resourceId);
-            String refreshedSummary = null;
-            if (current != null && (current.getSummary() == null || current.getSummary().contains("本站托管 PDF 教材"))) {
-                refreshedSummary = buildDefaultSummary(
-                        current.getTitle(), current.getSubject(), current.getAuthor(),
-                        result.parsedFile().totalPages(), storedText);
-            }
             String doneMsg = truncate(result.message(), 500);
-            int saved = resourceMapper.applyOcrResult(
-                    resourceId,
-                    storedText,
-                    fullText.length(),
-                    refreshedSummary,
-                    OCR_COMPLETED,
-                    doneMsg
-            );
-            if (saved != 1) {
+            ParsedFile pdf = result.parsedFile();
+            String storedText = truncate(pdf.text(), MAX_STORED_TEXT_CHARS);
+            StudyResource previous = inOcrTransaction(() -> {
+                StudyResource current = resourceMapper.lockById(resourceId);
+                if (current == null || !OCR_PROCESSING.equals(current.getOcrStatus())) return null;
+                String refreshedSummary = null;
+                if (current.getSummary() == null || current.getSummary().contains("本站托管 PDF 教材")) {
+                    refreshedSummary = buildDefaultSummary(current.getTitle(), current.getSubject(), current.getAuthor(),
+                            pdf.totalPages(), storedText);
+                }
+                if (resourceMapper.applyOcrResult(resourceId, storedText, pdf.text().length(), refreshedSummary,
+                        OCR_COMPLETED, doneMsg) != 1) return null;
+                if (sharedVectorIndexMapper != null) sharedVectorIndexMapper.deleteById(resourceId);
+                if (questionTemplateMapper != null) questionTemplateMapper.deleteByResourceId(resourceId);
+                return current;
+            });
+            if (previous == null) {
                 updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, "教材已删除或本次 OCR 已失效，未写入结果");
                 return;
             }
-            updateTrackedOcrTaskQuietly(ocrTaskId, "SUCCESS", 100, doneMsg, null);
-            // 清除此前可能基于占位文案建立的共享向量索引元数据，确保后续导入使用真实 OCR 全文重建向量。
-            if (sharedVectorIndexMapper != null) {
-                try {
-                    sharedVectorIndexMapper.deleteById(resourceId);
-                } catch (Exception cleanupEx) {
-                    log.debug("清理公共教材旧共享向量索引记录失败 resourceId={}: {}", resourceId, cleanupEx.getMessage());
-                }
-            }
+            boolean synced = syncOcrCopies(previous, pdf, storedText);
+            updateTrackedOcrTaskQuietly(ocrTaskId, "SUCCESS", 100,
+                    synced ? doneMsg : "OCR 已完成，部分个人资料未同步，可重新导入", null);
         } catch (Exception ex) {
             log.error("公共教材后台 OCR 失败 resourceId={}: {}", resourceId, ex.getMessage(), ex);
             String errMsg = truncate("后台 OCR 执行失败：" + ex.getMessage(), 500);
@@ -1034,6 +1106,48 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         } catch (Exception ex) {
             log.debug("更新 OCR 任务中心记录失败 taskId={}: {}", taskId, ex.getMessage());
         }
+    }
+
+    private <T> T inOcrTransaction(Supplier<T> work) {
+        return transactionManager == null ? work.get() : new TransactionTemplate(transactionManager).execute(s -> work.get());
+    }
+
+    // 后台线程中每份副本独立提交。重查绑定、收藏与版本，避免恢复已删除资料或覆盖新一轮 OCR。
+    private boolean syncOcrCopies(StudyResource previous, ParsedFile pdf, String storedText) {
+        Long id = previous.getId();
+        boolean allSynced = true;
+        List<StudyResourceUser> recipients;
+        try {
+            recipients = userResourceMapper.findOcrRecipients(id);
+        } catch (RuntimeException ex) {
+            log.warn("读取 OCR 待同步列表失败 resourceId={}", id, ex);
+            return false;
+        }
+        for (StudyResourceUser recipient : recipients) {
+            Long userId = recipient.getUserId();
+            try {
+                inOcrTransaction(() -> {
+                    StudyResource resource = resourceMapper.lockById(id);
+                    if (resource == null || !PUBLISHED.equals(resource.getStatus())
+                            || !OCR_COMPLETED.equals(resource.getOcrStatus()) || !isImportable(resource)
+                            || !storedText.equals(resource.getContentText())) return null;
+                    StudyResourceUser link = userResourceMapper.lockLink(userId, id);
+                    if (link == null || !Objects.equals(link.getMaterialId(), recipient.getMaterialId())) return null;
+                    if (link.getMaterialId() == null) {
+                        if (Boolean.TRUE.equals(link.getBookmarked())) createCopy(userId, resource, pdf);
+                    } else {
+                        StudyMaterial existing = materialService.getById(link.getMaterialId());
+                        if (existing != null && userId.equals(existing.getUserId())
+                                && Integer.valueOf(0).equals(existing.getDeleted())) refreshCopy(previous, existing, pdf);
+                    }
+                    return null;
+                });
+            } catch (RuntimeException ex) {
+                allSynced = false;
+                log.warn("OCR 副本同步失败，可重新导入 resourceId={} userId={}", id, userId, ex);
+            }
+        }
+        return allSynced;
     }
 
     private Path resolveResourcesRootDir() {
@@ -1092,7 +1206,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             String extractedText = null;
             try {
                 PDFTextStripper stripper = new PDFTextStripper();
-                // 超大教材仅提取前 200 页文本用于站内搜索与导入，避免上传接口超时。
+                // 搜索摘要仅读前 200 页，导入时按原始 PDF 逐页读取全文。
                 stripper.setStartPage(1);
                 stripper.setEndPage(Math.min(pageCount, 200));
                 String raw = MaterialTextChunker.normalize(stripper.getText(document));

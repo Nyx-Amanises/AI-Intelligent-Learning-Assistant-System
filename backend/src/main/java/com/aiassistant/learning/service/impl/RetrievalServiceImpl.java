@@ -135,7 +135,7 @@ public class RetrievalServiceImpl implements RetrievalService {
         int candidateLimit = STRATEGY_VECTOR_ONLY.equals(resolvedStrategy)
                 ? resolvedLimit : Math.max(resolvedLimit * OVERSAMPLE_FACTOR, MIN_OVERSAMPLE_LIMIT);
         List<RetrievedSegment> candidates;
-        Long sharedResourceId = material.getSharedVectorResourceId();
+        Long sharedResourceId = SharedVectorIndexSupport.vectorMaterialId(material);
         try {
             if (sharedResourceId != null) {
                 List<RetrievedSegment> sharedCandidates = vectorStoreService.searchMaterialSegments(
@@ -249,7 +249,8 @@ public class RetrievalServiceImpl implements RetrievalService {
         List<Long> ids = materialIds.stream().distinct().toList();
         if (ids.size() < 2) throw new BusinessException("缺少多附件检索范围");
         List<StudyMaterial> materials = studyMaterialService.list(new LambdaQueryWrapper<StudyMaterial>()
-                .select(StudyMaterial::getId, StudyMaterial::getTitle, StudyMaterial::getSharedVectorResourceId)
+                .select(StudyMaterial::getId, StudyMaterial::getTitle, StudyMaterial::getSharedVectorResourceId,
+                        StudyMaterial::getContentHash, StudyMaterial::getTotalPages)
                 .eq(StudyMaterial::getUserId, userId).eq(StudyMaterial::getParseStatus, "SUCCESS")
                 .in(StudyMaterial::getId, ids));
         if (materials.size() != ids.size()) throw new BusinessException("部分附件已不可用，请重新选择资料");
@@ -339,7 +340,7 @@ public class RetrievalServiceImpl implements RetrievalService {
             }
             if (!sharedMaterials.isEmpty()) {
                 List<Long> sharedResourceIds = sharedMaterials.stream()
-                        .map(StudyMaterial::getSharedVectorResourceId)
+                        .map(SharedVectorIndexSupport::vectorMaterialId)
                         .distinct()
                         .toList();
                 List<RetrievedSegment> sharedHits = vectorStoreService.searchAcrossMaterials(
@@ -353,7 +354,7 @@ public class RetrievalServiceImpl implements RetrievalService {
                     segmentsByMaterialId.computeIfAbsent(seg.getMaterialId(), k -> new ArrayList<>()).add(seg);
                 }
                 for (StudyMaterial sm : sharedMaterials) {
-                    Long resId = sm.getSharedVectorResourceId();
+                    Long resId = SharedVectorIndexSupport.vectorMaterialId(sm);
                     List<RetrievedSegment> forResource = sharedHits.stream()
                             .filter(hit -> resId.equals(hit.materialId()))
                             .toList();

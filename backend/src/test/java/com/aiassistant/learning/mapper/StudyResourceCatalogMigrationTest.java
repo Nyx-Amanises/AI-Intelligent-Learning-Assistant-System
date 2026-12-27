@@ -442,6 +442,10 @@ class StudyResourceCatalogMigrationTest {
                 StudyResource source = books.stream().filter(book -> book.getTitle().equals(request.getTitle())).findFirst().orElseThrow();
                 assertTrue(database.resources.findById(source.getId()).getContentText().equals(request.getContentText()),
                         "Import must keep every chapter, not a summary: " + request.getTitle());
+                assertNotNull(request.getParsedPdf(), request.getTitle());
+                assertEquals(source.getPageCount(), request.getParsedPdf().pages().size(), request.getTitle());
+                assertEquals(source.getPageCount(), request.getParsedPdf().totalPages(), request.getTitle());
+                assertFalse(request.getParsedPdf().text().isBlank(), request.getTitle());
             }
             assertEquals(4, database.jdbc.queryForObject("SELECT COUNT(*) FROM study_material", Integer.class));
             assertEquals(4, database.jdbc.queryForObject("SELECT COUNT(*) FROM study_resource_user WHERE user_id=7 AND material_id IS NOT NULL", Integer.class));

@@ -23,4 +23,7 @@ public class FileStorageProperties {
      */
     @NotBlank(message = "app.file.upload-dir 不能为空，请通过环境变量 APP_FILE_UPLOAD_DIR 配置")
     private String uploadDir;
+
+    /** 前端静态公共教材目录。 */
+    private String openBooksDir;
 }

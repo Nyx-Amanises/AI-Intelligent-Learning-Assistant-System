@@ -331,7 +331,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         // 公共习题集共享模板缓存复用：命中后 0 Token 秒级克隆为当前用户题集。
         Long linkedResourceId = extractMode ? extractTemplateCache.resolveLinkedResourceId(userId, material) : null;
         String templateScopeKey = extractMode
-                ? extractTemplateCache.buildScopeKey(request, chapterTitles, questionPlan.totalCount())
+                ? extractTemplateCache.buildScopeKey(request, chapterTitles, questionPlan.totalCount(), material.getContentHash())
                 : null;
         if (extractMode && linkedResourceId != null
                 && !Boolean.TRUE.equals(request.getForceReextract())

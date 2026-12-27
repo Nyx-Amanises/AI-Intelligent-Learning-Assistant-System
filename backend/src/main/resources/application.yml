@@ -101,6 +101,7 @@ app:
     retrieval-limit: ${APP_QDRANT_RETRIEVAL_LIMIT:6}
   file:
     upload-dir: ${APP_FILE_UPLOAD_DIR:./uploads}
+    open-books-dir: ${APP_FILE_OPEN_BOOKS_DIR:}
   ocr:
     enabled: ${APP_OCR_ENABLED:true}
     command: ${APP_OCR_COMMAND:ocrmypdf}

@@ -2,14 +2,22 @@ package com.aiassistant.learning.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.common.util.MaterialFileParser;
+import com.aiassistant.learning.common.util.MaterialTextChunker;
+import com.aiassistant.learning.dto.material.MaterialCreateRequest;
+import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.controller.StudyResourceController;
@@ -42,6 +50,9 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.h2.jdbcx.JdbcDataSource;
 import org.h2.tools.RunScript;
 import org.junit.jupiter.api.AfterEach;
@@ -65,6 +76,8 @@ class AdminResourceUploadAndStatsTest {
     private StudyResourceController controller;
     private SysUserMapper userMapper;
     private AdminResourceMetadataExtractor metadataExtractor;
+    private StudyMaterialService materialService;
+    private FileStorageProperties props;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -109,7 +122,7 @@ class AdminResourceUploadAndStatsTest {
 
         StudyResourceMapper resourceMapper = session.getMapper(StudyResourceMapper.class);
         StudyResourceUserMapper userResourceMapper = session.getMapper(StudyResourceUserMapper.class);
-        StudyMaterialService materialService = mock(StudyMaterialService.class);
+        materialService = mock(StudyMaterialService.class);
         when(materialService.createTextMaterial(anyLong(), any())).thenAnswer(inv -> {
             long id = 500L + (long) inv.getArgument(0);
             jdbc.update("MERGE INTO study_material (id, user_id, deleted, title) VALUES (?, ?, 0, 'imported')",
@@ -130,7 +143,7 @@ class AdminResourceUploadAndStatsTest {
         student.setStatus(1);
         when(userMapper.selectById(2L)).thenReturn(student);
 
-        FileStorageProperties props = new FileStorageProperties();
+        props = new FileStorageProperties();
         props.setUploadDir(tempDir.toString());
 
         metadataExtractor = mock(AdminResourceMetadataExtractor.class);
@@ -144,6 +157,106 @@ class AdminResourceUploadAndStatsTest {
     void tearDown() {
         UserContext.clear();
         if (session != null) session.close();
+    }
+
+    @Test
+    void scannedBookmarksWaitForRealPagesAndCompletionSkipsRemovedAndDeletedCopies() throws Exception {
+        StudyResourceMapper books = session.getMapper(StudyResourceMapper.class);
+        StudyResourceUserMapper links = session.getMapper(StudyResourceUserMapper.class);
+        AdminResourceUploadRequest request = new AdminResourceUploadRequest();
+        request.setTitle("扫描版习题");
+        request.setSummary("这是简介");
+        request.setSubject("操作系统");
+        request.setResourceKind("EXERCISE_SET");
+        request.setPublishNow(true);
+        ResourceVO result = service.adminUpload(1L, request, new MockMultipartFile(
+                "file", "习题.pdf", "application/pdf", createSamplePdf(3)), null);
+        Long id = result.getId();
+        assertEquals("FAILED", result.getOcrStatus());
+        assertNull(service.bookmark(1L, id, true));
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.importMaterial(1L, id)).getCode());
+        assertEquals(1, books.updateOcrStatus(id, "FAILED", "PENDING", "重试"));
+        assertNull(service.bookmark(2L, id, true));
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.importMaterial(2L, id)).getCode());
+        assertNull(links.lockLink(2L, id).getMaterialId());
+        service.bookmark(1L, id, false);
+        verify(materialService, never()).createTextMaterial(anyLong(), any());
+
+        links.ensureLink(3L, id);
+        links.setMaterialId(3L, id, 503L);
+        StudyMaterial legacy = new StudyMaterial();
+        legacy.setId(503L);
+        legacy.setUserId(3L);
+        legacy.setDeleted(0);
+        legacy.setSharedVectorResourceId(id);
+        legacy.setContentHash(MaterialTextChunker.contentHash(books.findById(id).getContentText()));
+        when(materialService.getById(503L)).thenReturn(legacy);
+        links.ensureLink(4L, id);
+        links.setBookmarked(4L, id, true);
+        links.setMaterialId(4L, id, 504L); // 已删除资料，不可自动重建。
+        var ocr = mock(LocalPdfOcrService.class);
+        var worker = new StudyResourceServiceImpl(books, links, materialService, mock(KnowledgeMasteryService.class),
+                userMapper, props, metadataExtractor, ocr, null);
+        Path pdf = tempDir.resolve("resources").resolve(result.getDocumentUrl().split("/")[4]).resolve("book.pdf");
+        var parsed = MaterialFileParser.fromPdfSource("正文第一页\f\f正文第三页", 3);
+        when(ocr.ocrPdfInPlace(eq(pdf), eq(3), any())).thenReturn(
+                new LocalPdfOcrService.OcrExecutionResult(true, "识别完成", parsed, 1L));
+        worker.runResourceOcrTask(id, pdf, 3, null);
+        assertEquals("COMPLETED", books.findById(id).getOcrStatus());
+        assertEquals(parsed.text(), books.findById(id).getContentText());
+        assertNull(links.lockLink(1L, id).getMaterialId());
+        assertEquals(502L, links.lockLink(2L, id).getMaterialId());
+        assertEquals(503L, links.lockLink(3L, id).getMaterialId());
+        assertEquals(504L, links.lockLink(4L, id).getMaterialId());
+        var captured = ArgumentCaptor.forClass(MaterialCreateRequest.class);
+        verify(materialService).createTextMaterial(anyLong(), captured.capture());
+        assertEquals(parsed, captured.getValue().getParsedPdf());
+        verify(materialService).refreshImportedPdf(3L, 503L, id, legacy.getContentHash(), parsed);
+    }
+
+    @Test
+    void hostedPdfUsesPhysicalPagesIncludingBlanksAndUpgradesLegacyImportInPlace() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            for (String text : List.of("", "First text page of the exercise set for operating systems.", "", "Exercise on page four.", "")) {
+                PDPage page = new PDPage();
+                doc.addPage(page);
+                if (text.isEmpty()) continue;
+                try (var out = new PDPageContentStream(doc, page)) {
+                    out.beginText();
+                    out.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 10);
+                    out.newLineAtOffset(60, 700);
+                    out.showText(text);
+                    out.endText();
+                }
+            }
+            doc.save(bytes);
+        }
+        var request = new AdminResourceUploadRequest();
+        request.setSubject("操作系统");
+        request.setResourceKind("EXERCISE_SET");
+        request.setPublishNow(true);
+        Long id = service.adminUpload(1L, request, new MockMultipartFile(
+                "file", "习题.pdf", "application/pdf", bytes.toByteArray()), null).getId();
+        assertEquals(502L, service.bookmark(2L, id, true));
+        var captured = ArgumentCaptor.forClass(MaterialCreateRequest.class);
+        verify(materialService).createTextMaterial(eq(2L), captured.capture());
+        var pdf = captured.getValue().getParsedPdf();
+        assertEquals(5, pdf.totalPages());
+        assertEquals(List.of(2, 4), pdf.pages().stream().filter(p -> !p.text().isEmpty())
+                .map(MaterialFileParser.ParsedPage::pageNo).toList());
+        var copy = new StudyMaterial();
+        copy.setId(502L);
+        copy.setUserId(2L);
+        copy.setDeleted(0);
+        copy.setSharedVectorResourceId(id);
+        copy.setContentHash(MaterialTextChunker.contentHash(captured.getValue().getContentText()));
+        when(materialService.getById(502L)).thenReturn(copy);
+        assertEquals(502L, service.importMaterial(2L, id));
+        verify(materialService).refreshImportedPdf(2L, 502L, id, copy.getContentHash(), pdf);
+        copy.setTotalPages(5);
+        assertEquals(502L, service.importMaterial(2L, id));
+        verify(materialService).refreshImportedPdf(anyLong(), anyLong(), anyLong(), any(), any());
     }
 
     @Test

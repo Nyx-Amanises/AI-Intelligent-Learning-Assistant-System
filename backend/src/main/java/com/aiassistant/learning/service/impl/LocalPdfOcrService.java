@@ -2,8 +2,6 @@ package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.common.util.MaterialFileParser;
 import com.aiassistant.learning.common.util.MaterialFileParser.ParsedFile;
-import com.aiassistant.learning.common.util.MaterialFileParser.ParsedPage;
-import com.aiassistant.learning.common.util.MaterialTextChunker;
 import com.aiassistant.learning.config.PdfOcrProperties;
 import jakarta.annotation.PreDestroy;
 import java.io.ByteArrayOutputStream;
@@ -30,7 +28,6 @@ import org.apache.pdfbox.io.ScratchFile;
 import org.apache.pdfbox.multipdf.PDFMergerUtility;
 import org.apache.pdfbox.multipdf.Splitter;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -400,25 +397,7 @@ public class LocalPdfOcrService {
      * 使用 PDFBox 逐页提取 PDF 文字层（用于判断是否为扫描版，或读取 OCR 后的双层 PDF）。
      */
     public ParsedFile extractTextPagesFromPdf(Path pdfPath) throws IOException {
-        try (PDDocument document = Loader.loadPDF(pdfPath.toFile())) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            int totalPages = document.getNumberOfPages();
-            List<ParsedPage> pages = new ArrayList<>(totalPages);
-            List<String> textPages = new ArrayList<>();
-            for (int pageNo = 1; pageNo <= totalPages; pageNo++) {
-                stripper.setStartPage(pageNo);
-                stripper.setEndPage(pageNo);
-                String pageText = MaterialTextChunker.normalize(stripper.getText(document));
-                if (!hasVisibleText(pageText)) {
-                    pageText = "";
-                }
-                pages.add(new ParsedPage(pageNo, pageText));
-                if (!pageText.isEmpty()) {
-                    textPages.add(pageText);
-                }
-            }
-            return new ParsedFile(String.join("\n", textPages), totalPages, pages);
-        }
+        return MaterialFileParser.readPdfPages(pdfPath);
     }
 
     private List<String> buildOcrCommand(Path inputPdf, Path outputPdf) {
@@ -623,10 +602,6 @@ public class LocalPdfOcrService {
         } catch (Exception ex) {
             return 0;
         }
-    }
-
-    private static boolean hasVisibleText(String text) {
-        return text != null && text.codePoints().anyMatch(cp -> !Character.isWhitespace(cp) && !Character.isISOControl(cp));
     }
 
     private static long elapsed(long startedAt) {

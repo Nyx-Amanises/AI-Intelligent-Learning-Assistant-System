@@ -248,7 +248,8 @@
     <QuizGenerateDialog
       ref="generateDialogRef"
       v-model="generateDialogVisible"
-      v-model:form="form"
+      :form="form"
+      @update:form="Object.assign(form, $event)"
       :generating="generating"
       :materials="materials"
       :materials-loading="materialsLoading"
@@ -338,13 +339,19 @@ import {
 } from '@/components/quiz/quizHelpers'
 
 const route = useRoute()
+const parsePage = (value: unknown) =>
+  typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined
+
 // 保存入口参数，异步加载期间助手上下文的路由更新不影响专项练习预填。
 const initialGenerateRequest = {
   materialId: Number(route.query.materialId),
   knowledgePoint: typeof route.query.knowledgePoint === 'string' ? route.query.knowledgePoint.trim() : '',
   open: route.query.generate === '1',
   extractMode: route.query.mode === 'extract',
-  startPage: Number(route.query.startPage) > 0 ? Number(route.query.startPage) : undefined
+  pageRange: route.query.scope === 'PAGE_RANGE' || 'startPage' in route.query || 'endPage' in route.query,
+  startPage: parsePage(route.query.startPage),
+  // 旧版阅读器只传当前页，按单页提取，显式传入的非法结束页则留空待填写。
+  endPage: parsePage('endPage' in route.query ? route.query.endPage : route.query.startPage)
 }
 const router = useRouter()
 const assistantContext = useAssistantContext()
@@ -741,9 +748,10 @@ onMounted(async () => {
   await nextTick()
   if (initialGenerateRequest.extractMode) {
     form.extractMode = true
-    if (initialGenerateRequest.startPage) {
+    if (initialGenerateRequest.pageRange) {
       form.scope = 'PAGE_RANGE'
       form.startPage = initialGenerateRequest.startPage
+      form.endPage = initialGenerateRequest.endPage
     }
   } else if (initialGenerateRequest.knowledgePoint) {
     form.scope = 'KNOWLEDGE'

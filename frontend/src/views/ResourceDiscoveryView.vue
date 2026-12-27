@@ -268,6 +268,7 @@ import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { confirmDanger } from '@/utils/confirm'
+import { getErrorMessage } from '@/utils/errorMessage'
 import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import {
   clearAdminResourceQuestionTemplatesApi,
@@ -426,8 +427,10 @@ const statusPending = reactive(new Set<number>())
 const ocrPending = reactive(new Set<number>())
 const deletePending = reactive(new Set<number>())
 let ocrPollTimer: number | null = null
+let ocrPollVersion = 0
 
 const stopOcrPolling = () => {
+  ocrPollVersion++
   if (ocrPollTimer !== null) {
     window.clearTimeout(ocrPollTimer)
     ocrPollTimer = null
@@ -637,11 +640,16 @@ const reloadAfterRemoval = async (id: number) => {
   else await loadResources()
 }
 
+const syncMaterialId = (id: number, materialId: number) => {
+  resources.value = resources.value.map((row) => (row.id === id ? { ...row, materialId } : row))
+  if (detail.value?.id === id) detail.value = { ...detail.value, materialId }
+}
+
 const toggleBookmark = async (item: ResourceVO) => {
   if (!userStore.token) {
     openLoginPrompt({
       title: '登录后收藏学习资料',
-      description: `登录后可将《${item.title}》加入个人收藏与资料库，随时继续阅读。`,
+      description: `登录后可将《${item.title}》加入个人收藏，随时继续阅读。`,
       redirect: route.fullPath
     })
     return
@@ -654,18 +662,24 @@ const toggleBookmark = async (item: ResourceVO) => {
   const requestPromise = setResourceBookmarkApi(item.id, !previous)
   inFlightBookmarkRequests.add(requestPromise)
   try {
-    await requestPromise
+    const response = await requestPromise
     if (disposed) return
     updateBookmark(item.id, !previous, false, 0)
-    ElMessage.success(
-      previous
-        ? item.resourceType === 'INTERNAL'
-          ? '已取消收藏，我的资料中已添加的资料仍会保留'
-          : '已取消收藏'
-        : item.resourceType === 'INTERNAL'
-          ? '已加入「我的资料」'
-          : '已收藏，可继续前往原站阅读'
-    )
+    const materialId = Number(response.data.data?.materialId)
+    if (previous) {
+      ElMessage.success(item.materialId ? '已取消收藏，已导入的资料仍会保留' : '已取消收藏')
+    } else if (Number.isSafeInteger(materialId) && materialId > 0) {
+      syncMaterialId(item.id, materialId)
+      ElMessage.success('已收藏并加入「我的资料」')
+    } else if (item.resourceType === 'EXTERNAL') {
+      ElMessage.success('已收藏，可继续前往原站阅读')
+    } else if (item.ocrStatus === 'FAILED') {
+      ElMessage.success('已收藏，文字识别失败，暂未导入「我的资料」')
+    } else if (item.ocrStatus === 'PENDING' || item.ocrStatus === 'PROCESSING') {
+      ElMessage.success('已收藏，文字识别完成后将自动导入「我的资料」')
+    } else {
+      ElMessage.success('已收藏')
+    }
   } catch {
     if (disposed) return
     updateBookmark(item.id, previous, false, -delta)
@@ -711,8 +725,8 @@ const startLearning = async (item: ResourceVO) => {
     const materialId = Number(response.data.data?.materialId)
     if (!Number.isSafeInteger(materialId) || materialId <= 0) throw new Error('invalid material')
     await router.push({ path: '/materials', query: { ...returnContext, materialId: String(materialId) } })
-  } catch {
-    if (!disposed) ElMessage.error('暂时无法开始学习，请重试')
+  } catch (error) {
+    if (!disposed) ElMessage.error(getErrorMessage(error, '暂时无法开始学习，请重试'))
   } finally {
     if (!disposed) importingId.value = null
   }
@@ -741,28 +755,32 @@ const quickStudyResource = async (item: ResourceVO, target: 'summary' | 'quiz' |
   importingId.value = item.id
   try {
     let materialId = item.materialId
-    if (!materialId) {
+    const isPdf = Boolean(resolveOpenBookPdfUrl(item.documentUrl))
+    // PDF 可能在收藏后才完成 OCR，重新导入能补齐旧资料的页码分段。
+    if (!materialId || isPdf) {
       const response = await importResourceApi(item.id)
       if (disposed) return
       materialId = Number(response.data.data?.materialId)
       if (!Number.isSafeInteger(materialId) || materialId <= 0) throw new Error('invalid material')
-      resources.value = resources.value.map((row) => (row.id === item.id ? { ...row, materialId } : row))
-      if (detail.value?.id === item.id) detail.value = { ...detail.value, materialId }
+      syncMaterialId(item.id, materialId)
     }
     sourceVisible.value = false
     const query: Record<string, string> = { materialId: String(materialId), generate: '1' }
     if (target === 'extract') {
       query.mode = 'extract'
-      if (currentPage && currentPage > 0) {
+      if (currentPage && Number.isSafeInteger(currentPage) && currentPage > 0) {
         query.startPage = String(currentPage)
+        query.endPage = String(currentPage)
+      } else if (isPdf) {
+        query.scope = 'PAGE_RANGE'
       }
     }
     await router.push({
       path: target === 'summary' ? '/summary' : '/quiz',
       query
     })
-  } catch {
-    if (!disposed) ElMessage.error('自动导入资料失败，请稍后重试')
+  } catch (error) {
+    if (!disposed) ElMessage.error(getErrorMessage(error, '自动导入资料失败，请稍后重试'))
   } finally {
     if (!disposed) importingId.value = null
   }
@@ -897,9 +915,10 @@ const triggerResourceOcr = async (item: ResourceVO) => {
   }
 }
 
-const scheduleOcrPoll = (id: number) => {
-  stopOcrPolling()
+const scheduleOcrPoll = (id: number, failures = 0) => {
   if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
+  stopOcrPolling()
+  const pollVersion = ocrPollVersion
   ocrPollTimer = window.setTimeout(async () => {
     ocrPollTimer = null
     if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
@@ -907,13 +926,14 @@ const scheduleOcrPoll = (id: number) => {
       const resp = userStore.isAdmin
         ? await getResourceAdminDetailApi(id)
         : await getResourceMetadataApi(id, { recordView: false })
-      if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
+      if (pollVersion !== ocrPollVersion || disposed || !sourceVisible.value || detailTargetId.value !== id) return
       const latest = resp.data.data
-      if (latest) {
+      if (latest?.id === id) {
         detail.value = { ...(detail.value || latest), ...latest }
         resources.value = resources.value.map((row) =>
           row.id === id
-            ? { ...row, ocrStatus: latest.ocrStatus, ocrMessage: latest.ocrMessage, contentLength: latest.contentLength }
+            ? { ...row, ocrStatus: latest.ocrStatus, ocrMessage: latest.ocrMessage, contentLength: latest.contentLength,
+                materialId: latest.materialId ?? row.materialId }
             : row
         )
         if (latest.ocrStatus === 'PENDING' || latest.ocrStatus === 'PROCESSING') {
@@ -923,9 +943,11 @@ const scheduleOcrPoll = (id: number) => {
         }
       }
     } catch {
-      // 忽略单次轮询失败
+      if (pollVersion !== ocrPollVersion || disposed || !sourceVisible.value || detailTargetId.value !== id) return
+      if (failures < 3) scheduleOcrPoll(id, failures + 1)
+      else ElMessage.error('暂时无法更新文字识别进度，请稍后重新打开教材查看')
     }
-  }, 5000)
+  }, Math.min(30000, 5000 * 2 ** failures))
 }
 
 const deleteResource = async (item: ResourceVO) => {

@@ -46,6 +46,12 @@ public interface StudyResourceUserMapper {
             """)
     StudyResourceUser lockLink(@Param("userId") Long userId, @Param("resourceId") Long resourceId);
 
+    @Select("""
+            SELECT user_id, resource_id, material_id, bookmarked FROM study_resource_user
+            WHERE resource_id = #{resourceId} AND (bookmarked = TRUE OR material_id IS NOT NULL)
+            """)
+    List<StudyResourceUser> findOcrRecipients(@Param("resourceId") Long resourceId);
+
     @Update("""
             UPDATE study_resource_user SET bookmarked = #{bookmarked}, updated_at = CURRENT_TIMESTAMP
             WHERE user_id = #{userId} AND resource_id = #{resourceId}

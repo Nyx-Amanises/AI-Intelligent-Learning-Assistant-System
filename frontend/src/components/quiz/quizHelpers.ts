@@ -142,7 +142,9 @@ export const validateKnowledgeScope = (
     chapterTitles?: string[]
     startPage?: number
     endPage?: number
+    extractMode?: boolean
     hasPageNumbers?: boolean
+    minPageNo?: number | null
     maxPageNo?: number | null
   }
 ) => {
@@ -153,16 +155,18 @@ export const validateKnowledgeScope = (
     return ''
   }
   if (scope === 'PAGE_RANGE') {
-    if (options?.hasPageNumbers === false) return '当前资料没有页码信息，请改用整份资料、章节或知识点出题。'
+    if (options?.hasPageNumbers === false) return '当前资料没有可用的页码信息，请手动改选「按章节」或「整份资料」。'
     const start = options?.startPage
     const end = options?.endPage
-    if (!start && !end) return '请设置起始页码或结束页码。'
-    if (start !== undefined && start < 1) return '起始页码不能小于 1。'
-    if (end !== undefined && end < 1) return '结束页码不能小于 1。'
-    if (start !== undefined && end !== undefined && start > end) return '起始页码不能大于结束页码。'
-    if (options?.maxPageNo && start !== undefined && start > options.maxPageNo) {
-      return `起始页码不能超过资料总页数（${options.maxPageNo} 页）。`
+    if (options?.extractMode && (start == null || end == null)) return '请填写起始页和结束页，提取单页时填写相同页码。'
+    if (start == null && end == null) return '请设置起始页码或结束页码。'
+    for (const page of [start, end]) {
+      if (page == null) continue
+      if (!Number.isSafeInteger(page) || page < 1) return '页码必须为正整数。'
+      if (options?.minPageNo && page < options.minPageNo) return `页码不能小于首个可用页码（第 ${options.minPageNo} 页）。`
+      if (options?.maxPageNo && page > options.maxPageNo) return `页码不能超过最后一个可用页码（第 ${options.maxPageNo} 页）。`
     }
+    if (start != null && end != null && start > end) return '起始页码不能大于结束页码。'
     return ''
   }
   if (scope !== 'KNOWLEDGE') return ''
@@ -192,7 +196,8 @@ export const buildDefaultQuestionSetTitle = (
   } else if (scope === 'PAGE_RANGE') {
     const start = options?.startPage ?? 1
     const end = options?.endPage
-    suffix = end ? `第${start}-${end}页${options?.extractMode ? '原题' : '练习'}` : `第${start}页起${options?.extractMode ? '原题' : '练习'}`
+    const pages = end ? (end === start ? `第${start}页` : `第${start}-${end}页`) : `第${start}页起`
+    suffix = `${pages}${options?.extractMode ? '原题' : '练习'}`
   }
   return (materialTitle ? `${materialTitle} - ${suffix}` : suffix).slice(0, 200)
 }

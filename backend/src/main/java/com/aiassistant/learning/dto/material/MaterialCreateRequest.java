@@ -1,5 +1,6 @@
 package com.aiassistant.learning.dto.material;
 
+import com.aiassistant.learning.common.util.MaterialFileParser.ParsedFile;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -60,4 +61,8 @@ public class MaterialCreateRequest {
      */
     @JsonIgnore
     private Long sharedVectorResourceId;
+
+    /** 仅由本站 PDF 导入流程提供，不接收客户端指定的页码。 */
+    @JsonIgnore
+    private ParsedFile parsedPdf;
 }

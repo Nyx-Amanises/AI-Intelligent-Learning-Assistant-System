@@ -89,7 +89,7 @@ export const getResourceMetadataApi = (id: number, params?: { recordView?: boole
   http.get<ResourceResponse<ResourceVO>>(`/resources/${id}/metadata`, { params })
 
 export const setResourceBookmarkApi = (id: number, bookmarked: boolean) =>
-  http.put(`/resources/${id}/bookmark`, { bookmarked })
+  http.put<ResourceResponse<{ materialId: number | null }>>(`/resources/${id}/bookmark`, { bookmarked })
 
 export const importResourceApi = (id: number) =>
   http.post<ResourceResponse<{ materialId: number }>>(`/resources/${id}/import`)

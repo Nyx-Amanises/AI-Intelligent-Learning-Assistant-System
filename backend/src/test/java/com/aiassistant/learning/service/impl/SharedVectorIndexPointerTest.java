@@ -46,6 +46,8 @@ import javax.sql.DataSource;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
@@ -64,9 +66,10 @@ class SharedVectorIndexPointerTest {
         TableInfoHelper.initTableInfo(assistant, StudyResourceVectorIndex.class);
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     @SuppressWarnings("unchecked")
-    void firstSharedResourceEmbeddingWritesToSharedNamespaceAndSecondUserReusesWithoutCallingEmbeddingApi() throws Exception {
+    void firstSharedResourceEmbeddingWritesToSharedNamespaceAndSecondUserReusesWithoutCallingEmbeddingApi(boolean paged) throws Exception {
         StudyMaterialMapper materials = mock(StudyMaterialMapper.class);
         MaterialSegmentMapper segments = mock(MaterialSegmentMapper.class);
         AiConfigService aiConfig = mock(AiConfigService.class);
@@ -100,6 +103,7 @@ class SharedVectorIndexPointerTest {
         user1Copy.setChunkSize(900);
         user1Copy.setChunkOverlap(120);
         user1Copy.setSharedVectorResourceId(55L);
+        if (paged) user1Copy.setTotalPages(142);
 
         MaterialSegment user1Seg = new MaterialSegment();
         user1Seg.setId(1001L);
@@ -128,8 +132,11 @@ class SharedVectorIndexPointerTest {
         verify(vectorStore).upsertMaterialSegments(vectorCaptor.capture());
         MaterialSegmentVector uploaded = vectorCaptor.getValue().get(0);
         assertEquals(SharedVectorIndexSupport.SHARED_NAMESPACE_USER_ID, uploaded.userId());
-        assertEquals(55L, uploaded.materialId());
-        assertEquals(SharedVectorIndexSupport.sharedPointId(55L, 1), uploaded.pointId());
+        Long vectorKey = SharedVectorIndexSupport.vectorMaterialId(user1Copy);
+        if (paged) assertTrue(vectorKey < 0);
+        else assertEquals(55L, vectorKey);
+        assertEquals(vectorKey, uploaded.materialId());
+        assertEquals(SharedVectorIndexSupport.sharedPointId(vectorKey, 1), uploaded.pointId());
 
         ArgumentCaptor<StudyResourceVectorIndex> indexCaptor = ArgumentCaptor.forClass(StudyResourceVectorIndex.class);
         verify(sharedIndexMapper).insert(indexCaptor.capture());
@@ -149,6 +156,7 @@ class SharedVectorIndexPointerTest {
         user2Copy.setChunkSize(900);
         user2Copy.setChunkOverlap(120);
         user2Copy.setSharedVectorResourceId(55L);
+        if (paged) user2Copy.setTotalPages(142);
 
         MaterialSegment user2Seg = new MaterialSegment();
         user2Seg.setId(2001L);
@@ -171,12 +179,13 @@ class SharedVectorIndexPointerTest {
         EmbeddingTaskResultVO reusedResult = secondService.prepareMaterialEmbedding(2L, 202L, null, false, 11L);
         assertEquals(0, reusedResult.getStoredSegments());
         assertEquals(1, reusedResult.getSkippedSegments());
-        assertEquals(SharedVectorIndexSupport.sharedVectorIdLabel(55L, 1), user2Seg.getVectorId());
+        assertEquals(SharedVectorIndexSupport.sharedVectorIdLabel(vectorKey, 1), user2Seg.getVectorId());
         verifyNoInteractions(secondUserTextEmbeddings, secondUserVectorStore);
     }
 
-    @Test
-    void retrievalQueriesSharedNamespaceAndRemapsToCurrentUsersLocalSegmentId() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void retrievalQueriesSharedNamespaceAndRemapsToCurrentUsersLocalSegmentId(boolean paged) {
         StudyMaterialService materialService = mock(StudyMaterialService.class);
         MaterialSegmentMapper segmentMapper = mock(MaterialSegmentMapper.class);
         TextEmbeddingService textEmbeddings = mock(TextEmbeddingService.class);
@@ -190,6 +199,9 @@ class SharedVectorIndexPointerTest {
         user2Copy.setUserId(2L);
         user2Copy.setTitle("Hello 算法");
         user2Copy.setSharedVectorResourceId(55L);
+        if (paged) user2Copy.setTotalPages(142);
+        user2Copy.setContentHash("hash-hello-algo");
+        Long vectorKey = SharedVectorIndexSupport.vectorMaterialId(user2Copy);
         when(materialService.getOne(any())).thenReturn(user2Copy);
 
         MaterialSegment localSeg = new MaterialSegment();
@@ -199,14 +211,14 @@ class SharedVectorIndexPointerTest {
         localSeg.setEmbeddingStatus("SUCCESS");
         localSeg.setEmbeddingModel("text-embedding-3-small");
         localSeg.setEmbeddingMode("LIVE");
-        localSeg.setVectorId("shared:55:1");
+        localSeg.setVectorId(SharedVectorIndexSupport.sharedVectorIdLabel(vectorKey, 1));
         when(segmentMapper.selectList(any())).thenReturn(List.of(localSeg));
 
         when(textEmbeddings.embedTexts(anyList(), isNull()))
                 .thenReturn(new TextEmbeddingService.EmbeddingBatchResult("text-embedding-3-small", List.of(List.of(0.3, 0.4)), false));
-        // Qdrant 公共命名空间 (0L, 55L) 返回的原始 segmentId 是用户 1 的 1001L，但 segmentNo = 1
-        when(vectorStore.searchMaterialSegments(eq(0L), eq(55L), anyList(), anyInt()))
-                .thenReturn(List.of(new RetrievedSegment(1001L, 55L, 1, 142, "7.5 红黑树", "红黑树是一种自平衡二叉搜索树。", null, 0.91)));
+        // 公共命名空间返回的原始 segmentId 是用户 1 的 1001L，但 segmentNo = 1
+        when(vectorStore.searchMaterialSegments(eq(0L), eq(vectorKey), anyList(), anyInt()))
+                .thenReturn(List.of(new RetrievedSegment(1001L, vectorKey, 1, 142, "7.5 红黑树", "红黑树是一种自平衡二叉搜索树。", null, 0.91)));
 
         RetrievalServiceImpl retrievalService = new RetrievalServiceImpl(
                 materialService, segmentMapper, textEmbeddings, vectorStore, qdrantProps
@@ -220,7 +232,7 @@ class SharedVectorIndexPointerTest {
         // 映射回用户 2 自己的本地 segmentId=2001L 和 materialId=202L，对下游引用与评测完全透明
         assertEquals(2001L, result.hits().get(0).segment().segmentId());
         assertEquals(202L, result.hits().get(0).segment().materialId());
-        verify(vectorStore).searchMaterialSegments(eq(0L), eq(55L), anyList(), anyInt());
+        verify(vectorStore).searchMaterialSegments(eq(0L), eq(vectorKey), anyList(), anyInt());
     }
 
     @Test

@@ -75,6 +75,7 @@ final class MaterialAutoPipelineHelper {
             LocalDateTime embeddedAt = sharedIndex.getVectorUpdatedAt() != null
                     ? sharedIndex.getVectorUpdatedAt()
                     : LocalDateTime.now();
+            Long vectorKey = SharedVectorIndexSupport.vectorMaterialId(material);
             for (MaterialSegment segment : savedSegments) {
                 materialSegmentMapper.update(null, new LambdaUpdateWrapper<MaterialSegment>()
                         .eq(MaterialSegment::getId, segment.getId())
@@ -83,7 +84,7 @@ final class MaterialAutoPipelineHelper {
                         .set(MaterialSegment::getEmbeddingModel, sharedIndex.getEmbeddingModel())
                         .set(MaterialSegment::getEmbeddingMode, sharedIndex.getEmbeddingMode())
                         .set(MaterialSegment::getVectorId,
-                                SharedVectorIndexSupport.sharedVectorIdLabel(resourceId, segment.getSegmentNo()))
+                                SharedVectorIndexSupport.sharedVectorIdLabel(vectorKey, segment.getSegmentNo()))
                         .set(MaterialSegment::getEmbeddedAt, embeddedAt));
             }
             log.info("公共资源 [{}] 命中共享向量索引，资料 [{}] 秒级复用 {} 个分段向量（0 次 Embedding 调用）",

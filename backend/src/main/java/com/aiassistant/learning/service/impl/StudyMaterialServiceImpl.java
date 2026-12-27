@@ -154,7 +154,9 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
     @Transactional(rollbackFor = Exception.class)
     public Long createTextMaterial(Long userId, MaterialCreateRequest request) {
         Options options = MaterialTextChunker.options(null, null);
-        ParsedContent parsedContent = buildParsedContent(request.getContentText(), null, options);
+        MaterialFileParser.ParsedFile pdf = request.getParsedPdf();
+        ParsedContent parsedContent = pdf == null ? buildParsedContent(request.getContentText(), null, options)
+                : buildParsedContentFromFile(pdf, options);
         StudyMaterial material = new StudyMaterial();
         material.setUserId(userId);
         material.setTitle(request.getTitle());
@@ -166,19 +168,75 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
         material.setTags(normalizeTags(request.getTags()));
         material.setDescription(trimToNull(request.getDescription()));
         material.setTotalCharacters(parsedContent.text().length());
-        material.setSourceText(parsedContent.text());
+        material.setTotalPages(parsedContent.totalPages());
+        material.setSourceText(pdf == null ? parsedContent.text() : pdfSource(pdf));
         applyChunkMetadata(material, parsedContent, options);
+        if (pdf != null) material.setContentHash(pdfHash(material.getSourceText()));
         material.setSharedVectorResourceId(request.getSharedVectorResourceId());
         material.setDeleted(0);
         this.save(material);
 
         saveSegments(material.getId(), parsedContent.segments());
-        boolean reusedSharedVectors = autoPipelineHelper.tryBindExistingSharedVectors(
-                userId, material, parsedContent.segments().size());
-        boolean allowAutoSummary = request.getSharedVectorResourceId() == null;
-        autoPipelineHelper.dispatchAutoTasksAfterReady(
-                userId, material.getId(), allowAutoSummary, !reusedSharedVectors);
+        dispatchImportTasks(userId, material, parsedContent.segments().size());
         return material.getId();
+    }
+
+    private void dispatchImportTasks(Long userId, StudyMaterial material, int count) {
+        boolean reused = autoPipelineHelper.tryBindExistingSharedVectors(userId, material, count);
+        autoPipelineHelper.dispatchAutoTasksAfterReady(userId, material.getId(),
+                material.getSharedVectorResourceId() == null, !reused);
+    }
+
+    // 原始文本按物理页用换页符分隔。不可 trim，否则首尾空白页会丢失。
+    private static String pdfSource(MaterialFileParser.ParsedFile pdf) {
+        return pdf.pages().stream().map(page -> page.text().replace('\f', '\n'))
+                .collect(java.util.stream.Collectors.joining("\f"));
+    }
+
+    private static String pdfHash(String source) {
+        return MaterialTextChunker.contentHash("PDF[" + source + "]");
+    }
+
+    private ParsedContent parseSnapshot(StudyMaterial material, String source, Options options) {
+        if (!"PDF".equals(material.getMaterialType()) || material.getTotalPages() == null) {
+            return buildParsedContent(source, null, options);
+        }
+        MaterialFileParser.ParsedFile pdf = MaterialFileParser.fromPdfSource(source, material.getTotalPages());
+        if (pdf == null) {
+            throw new BusinessException("PDF 原文页数与资料记录不一致，请重新导入");
+        }
+        return buildParsedContentFromFile(pdf, options);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void refreshImportedPdf(Long userId, Long materialId, Long resourceId, String expectedHash,
+            MaterialFileParser.ParsedFile pdf) {
+        StudyMaterial material = getOne(new LambdaQueryWrapper<StudyMaterial>()
+                .select(StudyMaterial.class, field -> true)
+                .eq(StudyMaterial::getId, materialId).eq(StudyMaterial::getUserId, userId)
+                .eq(StudyMaterial::getSharedVectorResourceId, resourceId).last("limit 1 for update"));
+        if (material == null || !"MANUAL".equals(material.getSourceType())
+                || !"SUCCESS".equals(material.getParseStatus()) || !StringUtils.hasText(expectedHash)
+                || !expectedHash.equals(material.getContentHash()) || !StringUtils.hasText(material.getSourceText())) return;
+        String actualHash = material.getTotalPages() == null ? MaterialTextChunker.contentHash(material.getSourceText())
+                : pdfHash(material.getSourceText());
+        if (!expectedHash.equals(actualHash)) return;
+        String source = pdfSource(pdf);
+        if (actualHash.equals(pdfHash(source))) return;
+        Options options = MaterialTextChunker.options(null, null);
+        ParsedContent parsed = buildParsedContentFromFile(pdf, options);
+        applyChunkMetadata(material, parsed, options);
+        material.setMaterialType("PDF");
+        material.setSourceText(source);
+        material.setContentHash(pdfHash(source));
+        material.setTotalPages(pdf.totalPages());
+        material.setTotalCharacters(parsed.text().length());
+        material.setSummaryStatus("PENDING");
+        material.setParseAttemptId(UUID.randomUUID().toString());
+        if (!updateById(material)) throw new BusinessException(409, "资料已变化，请重新导入");
+        saveSegments(materialId, parsed.segments());
+        dispatchImportTasks(userId, material, parsed.segments().size());
     }
 
     /**
@@ -451,6 +509,9 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 ? queryAssembler.buildSourceResourceMetaMap(getBaseMapper(), List.of(materialId)).get(materialId)
                 : new MaterialQueryAssembler.SourceResourceMeta(sourceDocument.getCoverUrl(), sourceDocument.getDocumentUrl());
         String contentText = sourceDocument == null ? getBaseMapper().findOwnedSourceText(userId, materialId) : null;
+        if (contentText != null && material.getTotalPages() != null && "PDF".equals(material.getMaterialType())) {
+            contentText = contentText.replace('\f', '\n');
+        }
         String resolvedCoverUrl = queryAssembler.resolveEffectiveCoverUrl(
                 material, sourceMeta == null ? null : sourceMeta.coverUrl());
         String resolvedMaterialType = queryAssembler.resolveEffectiveMaterialType(
@@ -663,8 +724,11 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             material.setParseAttemptId(attempt.id);
             if (!this.updateById(material)) throw new BusinessException(409, "资料状态已变化，请刷新后重试");
             ParsedContent parsedContent = sourceText == null ? parseFile(material, options)
-                    : buildParsedContent(sourceText, null, options);
+                    : parseSnapshot(material, sourceText, options);
             applyChunkMetadata(material, parsedContent, options);
+            if (sourceText != null && parsedContent.totalPages() != null) {
+                material.setContentHash(pdfHash(sourceText));
+            }
             previousSegmentIds = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
                     .select(MaterialSegment::getId).eq(MaterialSegment::getMaterialId, materialId))
                     .stream().map(MaterialSegment::getId).toList();

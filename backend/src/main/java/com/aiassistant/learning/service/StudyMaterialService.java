@@ -1,5 +1,6 @@
 package com.aiassistant.learning.service;
 
+import com.aiassistant.learning.common.util.MaterialFileParser.ParsedFile;
 import com.aiassistant.learning.dto.material.MaterialCreateRequest;
 import com.aiassistant.learning.dto.material.MaterialPageQuery;
 import com.aiassistant.learning.dto.material.MaterialParseRequest;
@@ -29,6 +30,9 @@ public interface StudyMaterialService extends IService<StudyMaterial> {
      * @return 新资料 ID
      */
     Long createTextMaterial(Long userId, MaterialCreateRequest request);
+
+    /** 仅更新仍绑定原资源、未被重新分块的历史副本，保持资料 ID 和用户元数据。 */
+    void refreshImportedPdf(Long userId, Long materialId, Long resourceId, String expectedHash, ParsedFile pdf);
 
     /**
      * 上传文件资料。

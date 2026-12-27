@@ -2,7 +2,8 @@ import { ref } from 'vue'
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
 import { getErrorMessage } from '@/utils/errorMessage'
 
-const PAGE_SIZE = 100
+// 与 MaterialPageQuery.size 的校验上限一致。
+const PAGE_SIZE = 50
 
 /**
  * 拉取当前用户"已解析"的全部资料，供总结、出题、错题、统计等页面的资料下拉使用。

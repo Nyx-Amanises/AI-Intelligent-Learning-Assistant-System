@@ -50,11 +50,11 @@ final class QuestionExtractTemplateCache {
         }
     }
 
-    String buildScopeKey(QuestionGenerateRequest request, List<String> chapterTitles, int targetCount) {
+    String buildScopeKey(QuestionGenerateRequest request, List<String> chapterTitles, int targetCount, String contentHash) {
         String raw = "extract|p=" + (request.getStartPage() == null ? "*" : request.getStartPage())
                 + "-" + (request.getEndPage() == null ? "*" : request.getEndPage())
                 + "|c=" + (chapterTitles == null ? "" : String.join(",", chapterTitles))
-                + "|n=" + targetCount;
+                + "|n=" + targetCount + (contentHash == null ? "" : "|source=" + contentHash);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest).substring(0, 32);

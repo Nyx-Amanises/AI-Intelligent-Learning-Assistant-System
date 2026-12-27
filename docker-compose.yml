@@ -68,6 +68,7 @@ services:
       SPRING_REDIS_HOST: redis
       SPRING_REDIS_PORT: 6379
       APP_FILE_UPLOAD_DIR: /app/uploads
+      APP_FILE_OPEN_BOOKS_DIR: /app/open-books
       APP_OCR_ENABLED: ${APP_OCR_ENABLED:-true}
       APP_OCR_LANGUAGES: ${APP_OCR_LANGUAGES:-chi_sim+eng}
       APP_OCR_JOBS: ${APP_OCR_JOBS:-1}
@@ -105,6 +106,7 @@ services:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${BACKEND_HOST_PORT:-8083}:8083"
     volumes:
       - backend_uploads:/app/uploads
+      - ./frontend/public/open-books:/app/open-books:ro
       - ./runtime:/app/runtime
 
   frontend:

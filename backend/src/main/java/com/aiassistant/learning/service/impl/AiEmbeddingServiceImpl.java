@@ -138,7 +138,7 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
         // 阶段二：在事务外分批调用 Embedding API 并写入 Qdrant，期间不占用数据库连接与行锁。
         List<MaterialSegment> pendingSegments = plan.pendingSegments();
         boolean useSharedNamespace = plan.useSharedNamespace();
-        Long sharedResourceId = plan.sharedResourceId();
+        Long sharedResourceId = SharedVectorIndexSupport.vectorMaterialId(plan.material());
         String resolvedModel = plan.resolvedModel();
         int batchSize = resolveBatchSize();
         int vectorSize = 0;
@@ -267,13 +267,14 @@ public class AiEmbeddingServiceImpl implements AiEmbeddingService {
                 LocalDateTime reusedAt = existingShared.getVectorUpdatedAt() != null
                         ? existingShared.getVectorUpdatedAt()
                         : LocalDateTime.now();
+                Long vectorKey = SharedVectorIndexSupport.vectorMaterialId(material);
                 for (MaterialSegment segment : segments) {
                     segment.setEmbeddingStatus(EMBEDDING_STATUS_SUCCESS);
                     segment.setEmbeddingModel(existingShared.getEmbeddingModel());
                     segment.setEmbeddingMode(existingShared.getEmbeddingMode());
                     segment.setEmbeddingTaskId(taskId);
                     segment.setEmbeddingAttemptId(attempt.id);
-                    segment.setVectorId(SharedVectorIndexSupport.sharedVectorIdLabel(sharedResourceId, segment.getSegmentNo()));
+                    segment.setVectorId(SharedVectorIndexSupport.sharedVectorIdLabel(vectorKey, segment.getSegmentNo()));
                     segment.setEmbeddedAt(reusedAt);
                     persistIndexState(segment, null);
                 }

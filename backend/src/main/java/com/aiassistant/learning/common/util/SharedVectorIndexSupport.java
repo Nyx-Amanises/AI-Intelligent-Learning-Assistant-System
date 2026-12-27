@@ -10,8 +10,8 @@ import org.springframework.util.StringUtils;
 /**
  * 公共学习资源共享向量索引约定工具。
  *
- * <p>公共资源在 Qdrant 中统一写入保留命名空间 {@code userId = 0L, materialId = resourceId}，
- * 点位 ID 采用由 {@code (resourceId, segmentNo)} 派生的确定性 UUID，既不会与任意私有用户分段的自增 ID 冲突，
+ * <p>公共资源在 Qdrant 中写入保留命名空间 {@code userId = 0L}，按资源及分页版本区分。
+ * 点位 ID 采用由 {@code (vectorMaterialId, segmentNo)} 派生的确定性 UUID，既不会与任意私有用户分段的自增 ID 冲突，
  * 也能在单用户删除个人资料副本时保障其他用户的共享检索不受影响。</p>
  */
 public final class SharedVectorIndexSupport {
@@ -22,6 +22,16 @@ public final class SharedVectorIndexSupport {
     public static final String STATUS_SUCCESS = "SUCCESS";
 
     private SharedVectorIndexSupport() {
+    }
+
+    /** 分页副本可能和旧纯文本副本并存。用负数区分分页版本，数据库关联仍使用真实资源 ID。 */
+    public static Long vectorMaterialId(StudyMaterial material) {
+        Long id = material.getSharedVectorResourceId();
+        if (id == null || material.getTotalPages() == null || !StringUtils.hasText(material.getContentHash())) {
+            return id;
+        }
+        String version = id + ":pdf:" + material.getContentHash();
+        return UUID.nameUUIDFromBytes(version.getBytes(StandardCharsets.UTF_8)).getMostSignificantBits() | Long.MIN_VALUE;
     }
 
     /**

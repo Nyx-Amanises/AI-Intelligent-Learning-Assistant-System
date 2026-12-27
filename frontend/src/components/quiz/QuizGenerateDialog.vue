@@ -122,8 +122,7 @@
           <el-form-item label="起始页">
             <el-input-number
               v-model="form.startPage"
-              :min="scopeMetadata?.minPageNo || 1"
-              :max="scopeMetadata?.maxPageNo || 99999"
+              :min="1"
               :disabled="!form.materialId || !hasPageNumbers"
               placeholder="如 1"
               aria-label="起始页码"
@@ -133,8 +132,7 @@
           <el-form-item label="结束页">
             <el-input-number
               v-model="form.endPage"
-              :min="form.startPage || scopeMetadata?.minPageNo || 1"
-              :max="scopeMetadata?.maxPageNo || 99999"
+              :min="1"
               :disabled="!form.materialId || !hasPageNumbers"
               placeholder="如 30"
               aria-label="结束页码"
@@ -144,11 +142,10 @@
         <p v-if="hasPageNumbers" class="quiz-scope-help">
           当前资料页码范围：第 {{ scopeMetadata?.minPageNo ?? 1 }} 页 ~ 第 {{ scopeMetadata?.maxPageNo ?? scopeMetadata?.totalPages }} 页。
         </p>
-        <p v-else-if="form.materialId && !scopeMetaLoading" class="quiz-scope-help">
-          该资料不含物理页码信息，建议使用「整份资料」「按章节」或「指定知识点」。
-        </p>
-        <p v-if="knowledgeScopeError" class="quiz-scope-help quiz-inline-note--error" role="alert">
+        <p v-if="scopeMetaLoading" class="quiz-scope-help" role="status">正在读取资料页码…</p>
+        <p v-else-if="knowledgeScopeError" class="quiz-scope-help quiz-inline-note--error" role="alert">
           {{ knowledgeScopeError }}
+          <el-button v-if="scopeMetaError" link type="primary" @click="loadScopeMetadata">重新加载</el-button>
         </p>
       </div>
       <div v-if="form.scope === 'KNOWLEDGE'" class="quiz-knowledge-scope">
@@ -464,15 +461,22 @@ const practiceEntryNotice = computed(() => {
   return ''
 })
 
-const knowledgeScopeError = computed(() =>
-  validateKnowledgeScope(form.value.scope, form.value.knowledgePoints, totalQuestionCount.value, {
+const knowledgeScopeError = computed(() => {
+  if (form.value.scope === 'PAGE_RANGE') {
+    if (!form.value.materialId) return '请先选择一份资料。'
+    if (scopeMetaLoading.value) return '正在读取资料页码…'
+    if (scopeMetaError.value) return scopeMetaError.value
+  }
+  return validateKnowledgeScope(form.value.scope, form.value.knowledgePoints, totalQuestionCount.value, {
     chapterTitles: form.value.chapterTitles,
     startPage: form.value.startPage,
     endPage: form.value.endPage,
-    hasPageNumbers: scopeMetaLoading.value ? true : hasPageNumbers.value,
+    extractMode: form.value.extractMode,
+    hasPageNumbers: hasPageNumbers.value,
+    minPageNo: scopeMetadata.value?.minPageNo,
     maxPageNo: scopeMetadata.value?.maxPageNo
   })
-)
+})
 
 const formatChapterOption = (chapter: QuestionChapterScope) => {
   if (chapter.startPage && chapter.endPage) {
@@ -513,7 +517,8 @@ const loadScopeMetadata = async () => {
   try {
     const response = await getQuestionScopeMetadataApi(materialId)
     if (disposed || requestId !== scopeMetaRequestId) return
-    scopeMetadata.value = response.data.data || null
+    if (response.data.data?.materialId !== materialId) throw new Error('章节目录和页码信息没有加载出来')
+    scopeMetadata.value = response.data.data
   } catch (error) {
     if (!disposed && requestId === scopeMetaRequestId)
       scopeMetaError.value = getErrorMessage(error, '章节目录和页码信息没有加载出来')
@@ -553,15 +558,18 @@ const loadKnowledgePoints = async () => {
 
 watch(
   () => form.value.materialId,
-  () => {
-    form.value.knowledgePoints = []
-    form.value.chapterTitles = []
-    form.value.startPage = undefined
-    form.value.endPage = undefined
+  (id, previousId) => {
+    if (previousId !== undefined) {
+      form.value.knowledgePoints = []
+      form.value.chapterTitles = []
+      form.value.startPage = undefined
+      form.value.endPage = undefined
+    }
     void loadKnowledgePoints()
     void loadScopeMetadata()
-    syncDefaultQuestionSetTitle()
-  }
+    if (id || previousId) syncDefaultQuestionSetTitle()
+  },
+  { immediate: true }
 )
 
 watch(
