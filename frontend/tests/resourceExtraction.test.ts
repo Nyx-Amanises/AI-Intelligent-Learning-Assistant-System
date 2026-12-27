@@ -148,6 +148,9 @@ describe('收藏与按页提取习题', () => {
     expect(api.materials).toHaveBeenNthCalledWith(2, { current: 2, size: 50, parseStatus: 'SUCCESS' })
     const dialog = quiz.getComponent(QuizGenerateDialog)
     expect(dialog.props('form')).toMatchObject({ scope: 'PAGE_RANGE', startPage: 7, endPage: 7 })
+    expect(dialog.findComponent({ name: 'ElSlider' }).exists()).toBe(false)
+    expect(dialog.text()).toContain('改为 AI 出题')
+    expect(dialog.findComponent({ name: 'ElRadioGroup' }).attributes('aria-label')).toBe('出题范围')
     const endInput = dialog.findAllComponents({ name: 'ElInputNumber' })[1]
     endInput.vm.$emit('update:modelValue', 10)
     await flushPromises()

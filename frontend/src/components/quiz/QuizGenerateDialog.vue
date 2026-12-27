@@ -62,13 +62,19 @@
         </el-select>
       </el-form-item>
       <el-form-item v-if="!regenerationSourceId" label="生成方式">
-        <el-radio-group v-model="form.extractMode" aria-label="生成方式">
-          <el-radio-button :value="false">AI 智能出题</el-radio-button>
-          <el-radio-button :value="true">原题提取（习题集 PDF）</el-radio-button>
-        </el-radio-group>
-        <p v-if="form.extractMode" class="quiz-scope-help">
-          忠实提取资料中的原题题干、选项与答案；若原卷未附答案则由 AI 补全解析，提取后可直接在线作答并自动归入错题本。
-        </p>
+        <div v-if="initialGenerateRequest.extractMode && form.extractMode" class="quiz-extract-entry-note">
+          <span>原题提取（习题集 PDF）：忠实提取题干、选项与答案，无答案时由 AI 补全解析。</span>
+          <el-button link type="primary" @click="form.extractMode = false">改为 AI 出题</el-button>
+        </div>
+        <template v-else>
+          <el-radio-group v-model="form.extractMode" aria-label="生成方式">
+            <el-radio-button :value="false">AI 智能出题</el-radio-button>
+            <el-radio-button :value="true">原题提取（习题集 PDF）</el-radio-button>
+          </el-radio-group>
+          <p v-if="form.extractMode" class="quiz-scope-help">
+            忠实提取资料中的原题题干、选项与答案；若原卷未附答案则由 AI 补全解析，提取后可直接在线作答并自动归入错题本。
+          </p>
+        </template>
       </el-form-item>
       <el-form-item label="出题范围">
         <el-radio-group v-model="form.scope" aria-label="出题范围">
@@ -255,7 +261,7 @@
         show-icon
         class="quiz-notice"
       />
-      <el-form-item label="难度" class="quiz-difficulty-field">
+      <el-form-item v-if="!form.extractMode" label="难度" class="quiz-difficulty-field">
         <el-slider
           v-model="form.difficultyLevel"
           :min="1"
@@ -382,6 +388,7 @@ const props = defineProps<{
     materialId: number
     knowledgePoint: string
     open: boolean
+    extractMode?: boolean
   }
 }>()
 
@@ -744,6 +751,21 @@ onUnmounted(() => {
 }
 .quiz-generate-dialog .el-alert {
   margin-bottom: 16px;
+}
+.quiz-extract-entry-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--line));
+  border-radius: var(--radius-sm);
+  background: var(--brand-light);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .quiz-difficulty-field {
   margin-top: 8px;

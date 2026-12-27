@@ -32,11 +32,15 @@ import org.springframework.util.StringUtils;
  */
 final class QuestionExtractHelper {
 
-    private static final int QUESTION_LARGE_SEGMENT_LIMIT = 24;
+    private static final int EXTRACT_SEGMENT_CAP = 120;
+    private static final int EXTRACT_FORWARD_ANSWER_SCAN_LIMIT = 40;
+    private static final int EXTRACT_ANSWER_MAX_SEGMENTS = 6;
     private static final int MAP_REDUCE_MIN_QUESTIONS = 20;
     private static final int MAP_REDUCE_MIN_SEGMENTS = 6;
     private static final Pattern DENSE_ANSWER_PATTERN =
             Pattern.compile("(?:^|\\s)\\d{1,3}[.、．]\\s*[A-D√×对错]{1,4}(?=\\s|$)");
+    private static final Pattern NEW_EXAM_PAPER_PATTERN =
+            Pattern.compile("20\\d{2}\\s*年.*(?:真题|试题|试卷)");
 
     private final AiConfigService aiConfigService;
     private final AiChatService aiChatService;
@@ -56,7 +60,7 @@ final class QuestionExtractHelper {
     }
 
     /**
-     * 汇总参考答案对照区：支持「单独答案资料」以及「主资料文末集中答案区」自动识别配对。
+     * 汇总参考答案对照区：支持「单独答案资料」、「所选范围紧随其后的答案页（合订本）」以及「主资料文末集中答案区」。
      */
     List<MaterialSegment> resolveAnswerKeySegments(
             Long userId,
@@ -90,6 +94,13 @@ final class QuestionExtractHelper {
         for (MaterialSegment s : scopedPool) {
             if (s != null && s.getId() != null) scopedIds.add(s.getId());
         }
+
+        // 合订本/多年真题卷通常每套题后紧跟答案页：优先从所选范围末尾向后扫描。
+        List<MaterialSegment> forwardMatches = collectForwardAnswerSegments(orderedAll, scopedIds, charBudget);
+        if (!forwardMatches.isEmpty()) {
+            return List.copyOf(forwardMatches);
+        }
+
         List<MaterialSegment> tailCandidates = new ArrayList<>();
         int scanFloor = Math.max(0, orderedAll.size() - 25);
         for (int i = orderedAll.size() - 1; i >= scanFloor && tailCandidates.size() < 4; i--) {
@@ -105,12 +116,67 @@ final class QuestionExtractHelper {
                     continue;
                 }
                 int len = seg.getContentText().length();
-                if (!collected.isEmpty() && usedChars + len > 4500) break;
+                if (!collected.isEmpty() && usedChars + len > charBudget) break;
                 collected.add(seg);
                 usedChars += len;
             }
         }
         return List.copyOf(collected);
+    }
+
+    private List<MaterialSegment> collectForwardAnswerSegments(
+            List<MaterialSegment> orderedAll,
+            Set<Long> scopedIds,
+            int charBudget
+    ) {
+        if (orderedAll.isEmpty() || scopedIds.isEmpty()) {
+            return List.of();
+        }
+        int lastScopedIndex = -1;
+        for (int i = 0; i < orderedAll.size(); i++) {
+            MaterialSegment seg = orderedAll.get(i);
+            if (seg != null && seg.getId() != null && scopedIds.contains(seg.getId())) {
+                lastScopedIndex = i;
+            }
+        }
+        if (lastScopedIndex < 0 || lastScopedIndex >= orderedAll.size() - 1) {
+            return List.of();
+        }
+        int scanCeiling = Math.min(orderedAll.size(), lastScopedIndex + 1 + EXTRACT_FORWARD_ANSWER_SCAN_LIMIT);
+        List<MaterialSegment> collected = new ArrayList<>();
+        int usedChars = 0;
+        boolean started = false;
+        for (int i = lastScopedIndex + 1; i < scanCeiling && collected.size() < EXTRACT_ANSWER_MAX_SEGMENTS; i++) {
+            MaterialSegment seg = orderedAll.get(i);
+            if (seg == null || !StringUtils.hasText(seg.getContentText())) continue;
+            if (!started) {
+                if (looksLikeNewExamPaperHeader(seg)) {
+                    break;
+                }
+                if (looksLikeAnswerKeySegment(seg)) {
+                    started = true;
+                } else {
+                    continue;
+                }
+            } else if (looksLikeNewExamPaperHeader(seg)) {
+                break;
+            }
+            int len = seg.getContentText().length();
+            if (!collected.isEmpty() && usedChars + len > charBudget) break;
+            collected.add(seg);
+            usedChars += len;
+        }
+        return collected;
+    }
+
+    private boolean looksLikeNewExamPaperHeader(MaterialSegment seg) {
+        String title = seg.getSectionTitle() == null ? "" : seg.getSectionTitle();
+        String text = seg.getContentText() == null ? "" : seg.getContentText();
+        String head = title + "\n" + text.substring(0, Math.min(120, text.length()));
+        if (head.contains("答案") || head.contains("解析") || head.contains("解答")) {
+            return false;
+        }
+        return NEW_EXAM_PAPER_PATTERN.matcher(head).find();
     }
 
     private boolean looksLikeAnswerKeySegment(MaterialSegment seg) {
@@ -134,7 +200,7 @@ final class QuestionExtractHelper {
         return false;
     }
 
-    /** 原题提取模式：按原文顺序保留完整连续片段，避免截断题干/选项。 */
+    /** 原题提取模式：按原文顺序保留完整连续片段，以字符预算为主避免短题分段过早截断后续页。 */
     List<MaterialSegment> resolveExtractContextSegments(
             List<MaterialSegment> scopedPool,
             int targetCount,
@@ -143,8 +209,8 @@ final class QuestionExtractHelper {
         if (scopedPool == null || scopedPool.isEmpty()) {
             return List.of();
         }
-        int segmentCap = Math.min(QUESTION_LARGE_SEGMENT_LIMIT, Math.max(10, targetCount));
-        int charBudget = targetCount >= MAP_REDUCE_MIN_QUESTIONS ? 24000 : 14000;
+        int segmentCap = Math.max(EXTRACT_SEGMENT_CAP, targetCount * 3);
+        int charBudget = targetCount >= MAP_REDUCE_MIN_QUESTIONS ? 32000 : 16000;
         List<MaterialSegment> ordered = segmentSorter.apply(scopedPool);
         List<MaterialSegment> selected = new ArrayList<>();
         int totalChars = 0;
@@ -260,7 +326,7 @@ final class QuestionExtractHelper {
                 你是一个精准的中文习题结构化提取助手。
                 你会收到一份 PDF 习题集/试卷的文本摘录（可能附带已抽取的 [可用配图] Markdown 链接），请从中忠实提取原题并转换为标准 JSON，不要输出 Markdown 代码块，不要输出任何额外解释。
                 提取原则：
-                1. 忠实保留原题的题干、选项、公式（可用 LaTeX 如 $x^2$ 表示）与数值，不要擅自编造资料中不存在的题目。
+                1. 忠实保留原题的题干、选项、公式（可用 LaTeX 如 $x^2$ 表示）与数值，不要擅自编造资料中不存在的题目；stemText 不要保留开头的原题题号（如“23. ”）。
                 2. 题型自动映射：单选题 -> SINGLE，多选题/不定项 -> MULTIPLE，判断题 -> JUDGE，填空题/计算题/证明题/简答题 -> SHORT_ANSWER。
                 3. 若摘录中已包含原卷答案与解析，严格以原卷为准；若原卷未附答案，请准确求解补全 correctAnswer 与 answerAnalysis，并在解析末尾注明“（参考答案由 AI 补全）”。
                 4. 如果某道题题干依赖同页的 [可用配图]（如出现“如图/下图/图1”），请直接把对应的 Markdown 图片 `![配图说明](/api/question-images/...)` 换行附加在 `stemText` 中；不要捏造不存在的图片链接。

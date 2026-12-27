@@ -865,6 +865,47 @@ class AiQuestionServiceImplTest {
     }
 
     @Test
+    void extractModeKeepsAllThirtyShortSegmentsAcrossPagesAndFindsForwardAnswerKey() {
+        configureGeneration(false);
+        List<MaterialSegment> allSegments = new ArrayList<>();
+        // 第 1–4 页共 24 个短题段，第 5 页再加 6 个题段（合计 30 段，总字数远低于 32,000）
+        for (int i = 1; i <= 24; i++) {
+            int page = ((i - 1) / 6) + 1;
+            allSegments.add(scopedSegmentWithPage((long) i, page, "2009年真题", i + ". 题目内容第" + i + "题 A.1 B.2 C.3 D.4"));
+        }
+        for (int i = 25; i <= 30; i++) {
+            allSegments.add(scopedSegmentWithPage((long) i, 5, "2009年真题", i + ". 第五页综合题" + i + "内容说明。"));
+        }
+        // 紧跟第 5 页后的 2009 参考答案（第 7 页），中间夹一个新试卷分隔（第 18 页），末尾另有 2022 答案（第 220 页）
+        allSegments.add(scopedSegmentWithPage(31L, 7, "参考答案", "参考答案 1. B 2. C 3. D 4. B 5. C 2009答案标记"));
+        allSegments.add(scopedSegmentWithPage(32L, 18, "2010年真题", "2010年全国硕士研究生入学统一考试试题"));
+        allSegments.add(scopedSegmentWithPage(33L, 220, "参考答案", "参考答案 1. A 2. A 3. A 4. A 2022答案标记"));
+        when(segments.selectList(any())).thenReturn(allSegments);
+        when(chat.chat(anyString(), anyString(), anyString(), anyDouble())).thenReturn(questionBatch(
+                typedQuestion("SINGLE", "23. 单处理机系统中，可并行的是______。"),
+                typedQuestion("SINGLE", "1.5 倍速率下传输时间为多少？"),
+                typedQuestion("SHORT_ANSWER", "（10 分）带权图最短路径问题。")));
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setExtractMode(true);
+        request.setStartPage(1);
+        request.setEndPage(5);
+        request.setQuestionCount(50);
+
+        QuestionSetDetailVO detail = service.generateQuestionSet(7L, 42L, request);
+
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(chat, org.mockito.Mockito.atLeastOnce()).chat(anyString(), userPrompt.capture(), anyString(), anyDouble());
+        String combinedPrompts = String.join("\n", userPrompt.getAllValues());
+        assertTrue(combinedPrompts.contains("第五页综合题30"));
+        assertTrue(combinedPrompts.contains("2009答案标记"));
+        assertFalse(combinedPrompts.contains("2022答案标记"));
+        assertEquals("单处理机系统中，可并行的是______。", detail.getQuestions().get(0).getStemText());
+        assertEquals("1.5 倍速率下传输时间为多少？", detail.getQuestions().get(1).getStemText());
+        assertEquals("（10 分）带权图最短路径问题。", detail.getQuestions().get(2).getStemText());
+    }
+
+    @Test
     void sharedTemplateCacheSkipsLlmAndClonesQuestionsInZeroTokens() {
         var templateMapper = mock(com.aiassistant.learning.mapper.StudyResourceQuestionTemplateMapper.class);
         AiQuestionServiceImpl cachedService = new AiQuestionServiceImpl(

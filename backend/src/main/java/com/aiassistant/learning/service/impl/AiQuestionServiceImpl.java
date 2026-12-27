@@ -1983,6 +1983,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
 
         String original = sanitized;
         sanitized = sanitized.replaceFirst("^第\\s*\\d+\\s*题[：:]\\s*", "").trim();
+        sanitized = sanitized.replaceFirst("^\\d{1,3}\\s*[.、．]\\s*(?=[^\\d.\\s])", "").trim();
         sanitized = sanitized.replaceFirst("^(请)?(?:根据|依据|结合)(?:学习)?(?:资料|材料|本文|文档)(?:内容)?[，,：: ]*", "").trim();
         sanitized = sanitized.replaceFirst("^(?:资料|材料)(?:中)?(?:提到|指出|写明|说明|提及|显示)[，,：: ]*", "").trim();
         for (String prefix : STEM_FILLER_PREFIXES) {
