@@ -2,7 +2,7 @@
   <section
     class="mobile-study-calendar"
     :class="{ 'mobile-study-calendar--compact': compact }"
-    :aria-busy="loading"
+    :aria-busy="loading || checkinLoading"
     :aria-label="compact ? '本周学习日历' : '学习日历'"
   >
     <RouterLink
@@ -29,10 +29,10 @@
         type="button"
         class="mobile-study-calendar__checkin-btn"
         :class="{ 'is-done': checkedInToday }"
-        :disabled="checkinSubmitting || checkedInToday"
+        :disabled="checkinSubmitting || checkedInToday || !hasTodayStatus"
         @click="handleDailyCheckin"
       >
-        {{ checkinSubmitting ? '打卡中…' : checkedInToday ? '已打卡' : '打卡' }}
+        {{ checkinLabel }}
       </button>
     </div>
     <StudyCalendarDates
@@ -43,6 +43,9 @@
       :disabled="loading || error"
       @select="selectDate"
     />
+    <div v-if="checkinError" class="mobile-study-calendar__error" role="alert">
+      <span>打卡记录暂时无法同步</span><button type="button" @click="loadCheckins">重试</button>
+    </div>
     <div v-if="error" class="mobile-study-calendar__error" role="alert">
       <span>学习日历暂时无法加载</span><button type="button" @click="loadCalendar">重试</button>
     </div>
@@ -72,52 +75,43 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { RouterLink, useRouter } from 'vue-router'
 import MobileIcon from '@/components/MobileIcon.vue'
 import StudyCalendarDates from '@/components/StudyCalendarDates.vue'
-import { calendarWeekDates } from '@/utils/studyCalendar'
+import { calendarMonthDates, calendarWeekDates } from '@/utils/studyCalendar'
 import { getDailyCheckinOverviewApi, submitDailyCheckinApi, type DailyCheckinOverview } from '@/api/modules/checkin'
 import { getLearningAnalyticsOverviewApi, type PracticeCountTrend } from '@/api/modules/learningAnalytics'
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const router = useRouter()
-const dateParts = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit'
-}).formatToParts(new Date())
-const part = (name: string) => dateParts.find((item) => item.type === name)?.value || ''
-const today = `${part('year')}-${part('month')}-${part('day')}`
-const month = ref(today.slice(0, 7))
-const selectedDate = ref(today)
+// 和服务端一样按北京时间零点换日，避免停留在日历页时昨天的打卡状态锁住今天。
+const shanghaiDate = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
+const today = ref(shanghaiDate())
+const month = ref(today.value.slice(0, 7))
+const selectedDate = ref(today.value)
 const loading = ref(false)
 const error = ref(false)
 const trend = ref<PracticeCountTrend | null>(null)
 const checkinOverview = ref<DailyCheckinOverview | null>(null)
 const checkinSubmitting = ref(false)
+const checkinLoading = ref(false)
+const checkinError = ref(false)
 let requestId = 0
+let checkinRequestId = 0
+let disposed = false
 const dateFromIso = (value: string) => new Date(`${value}T00:00:00Z`)
 const isoFromDate = (value: Date) => value.toISOString().slice(0, 10)
 const monthLabel = computed(() => `${Number(month.value.slice(0, 4))}年${Number(month.value.slice(5, 7))}月`)
-const displayedDates = computed(() => {
-  if (props.compact) return calendarWeekDates(today)
-  const firstDate = `${month.value}-01`
-  const daysInMonth = new Date(
-    Date.UTC(Number(month.value.slice(0, 4)), Number(month.value.slice(5, 7)), 0)
-  ).getUTCDate()
-  return [
-    ...Array<string>((dateFromIso(firstDate).getUTCDay() + 6) % 7).fill(''),
-    ...Array.from({ length: daysInMonth }, (_, index) => `${month.value}-${String(index + 1).padStart(2, '0')}`)
-  ]
-})
+const displayedDates = computed(() =>
+  props.compact ? calendarWeekDates(today.value) : calendarMonthDates(month.value)
+)
 const counts = computed(
   () =>
     new Map(
       (trend.value?.granularity === 'DAY' ? trend.value.points : [])
-        .filter((point) => point.startDate <= today && displayedDates.value.includes(point.startDate))
+        .filter((point) => point.startDate <= today.value && displayedDates.value.includes(point.startDate))
         .map((point) => [point.startDate, point.count])
     )
 )
@@ -131,11 +125,18 @@ const manualCheckinSet = computed(() => {
     if (day.checkedIn) set.add(day.date)
   }
   if (checkinOverview.value?.checkedInToday) {
-    set.add(checkinOverview.value.today || today)
+    set.add(checkinOverview.value.today)
   }
   return set
 })
-const checkedInToday = computed(() => Boolean(checkinOverview.value?.checkedInToday))
+const hasTodayStatus = computed(() => checkinOverview.value?.today === today.value)
+const checkedInToday = computed(() => hasTodayStatus.value && Boolean(checkinOverview.value?.checkedInToday))
+const checkinLabel = computed(() => {
+  if (checkinSubmitting.value) return '打卡中…'
+  if (checkedInToday.value) return '已打卡'
+  if (!hasTodayStatus.value) return checkinLoading.value ? '读取中…' : '未同步'
+  return '打卡'
+})
 const isManualCheckedIn = (date: string) => manualCheckinSet.value.has(date)
 const calendarCells = computed(() =>
   displayedDates.value.map((date) => {
@@ -145,7 +146,7 @@ const calendarCells = computed(() =>
       loading.value || error.value ? '' : `，${checked ? '已打卡，' : ''}${count} 次练习`
     return {
       date,
-      label: `${date}${date === today ? '，今天' : ''}${summary}`,
+      label: `${date}${date === today.value ? '，今天' : ''}${summary}`,
       marked: checked || count > 0
     }
   })
@@ -153,35 +154,45 @@ const calendarCells = computed(() =>
 const activeDays = computed(
   () =>
     displayedDates.value.filter(
-      (date) => Boolean(date) && date <= today && (isManualCheckedIn(date) || countForDate(date) > 0)
+      (date) => Boolean(date) && date <= today.value && (isManualCheckedIn(date) || countForDate(date) > 0)
     ).length
 )
 const totalCount = computed(() => [...counts.value.values()].reduce((sum, count) => sum + count, 0))
+// 练习统计和打卡分别回写，避免慢统计延迟应用一份已经过期的打卡结果。
+const loadCheckins = async () => {
+  const currentRequest = ++checkinRequestId
+  checkinLoading.value = true
+  checkinError.value = false
+  try {
+    const { data } = await getDailyCheckinOverviewApi()
+    if (currentRequest !== checkinRequestId) return
+    const overview = data?.data
+    if (overview?.today !== today.value || typeof overview.checkedInToday !== 'boolean') {
+      throw new Error('打卡日期或状态异常')
+    }
+    if (!checkedInToday.value || overview.checkedInToday) checkinOverview.value = overview
+  } catch {
+    if (currentRequest === checkinRequestId) checkinError.value = true
+  } finally {
+    if (currentRequest === checkinRequestId) checkinLoading.value = false
+  }
+}
 const loadCalendar = async () => {
   const currentRequest = ++requestId
+  void loadCheckins()
   loading.value = true
   error.value = false
   trend.value = null
   const dates = displayedDates.value.filter(Boolean)
   const startDate = dates[0]
   const lastDate = dates[dates.length - 1]
-  const endDate = lastDate > today ? today : lastDate
+  const endDate = lastDate > today.value ? today.value : lastDate
   try {
-    const [response, checkinResponse] = await Promise.all([
-      getLearningAnalyticsOverviewApi({
-        startDate,
-        endDate,
-        trendLimit: 5
-      }),
-      getDailyCheckinOverviewApi().catch(() => null)
-    ])
+    const response = await getLearningAnalyticsOverviewApi({ startDate, endDate, trendLimit: 5 })
     if (currentRequest !== requestId) return
     const result = response.data.data.practiceCountTrend as PracticeCountTrend | null
     if (!result || result.granularity !== 'DAY') throw new Error('Daily practice data unavailable')
     trend.value = result
-    if (checkinResponse?.data?.data) {
-      checkinOverview.value = checkinResponse.data.data
-    }
   } catch {
     if (currentRequest === requestId) error.value = true
   } finally {
@@ -189,16 +200,26 @@ const loadCalendar = async () => {
   }
 }
 const handleDailyCheckin = async () => {
-  if (checkinSubmitting.value || checkedInToday.value) return
+  if (checkinSubmitting.value || checkedInToday.value || !hasTodayStatus.value) return
   checkinSubmitting.value = true
   try {
     const res = await submitDailyCheckinApi({})
-    if (res.data?.data) {
-      checkinOverview.value = res.data.data
+    if (disposed) return
+    const overview = res.data?.data
+    if (overview?.today !== today.value || overview.checkedInToday !== true) {
+      throw new Error('打卡结果未确认')
     }
+    // 使所有在提交成功之前启动的查询失效，包括提交过程中切月发起的请求。
+    checkinRequestId++
+    checkinLoading.value = false
+    checkinError.value = false
+    checkinOverview.value = overview
     ElMessage.success('今日打卡成功')
   } catch {
-    ElMessage.error('打卡失败，请稍后重试')
+    if (!disposed) {
+      ElMessage.error('暂未确认打卡结果，正在重新同步')
+      await loadCheckins()
+    }
   } finally {
     checkinSubmitting.value = false
   }
@@ -207,9 +228,9 @@ const changeMonth = (delta: number) => {
   const date = dateFromIso(`${month.value}-01`)
   date.setUTCMonth(date.getUTCMonth() + delta)
   const nextMonth = isoFromDate(date).slice(0, 7)
-  if (nextMonth > today.slice(0, 7) || nextMonth < '1000-01') return
+  if (nextMonth > today.value.slice(0, 7) || nextMonth < '1000-01') return
   month.value = nextMonth
-  selectedDate.value = month.value === today.slice(0, 7) ? today : `${month.value}-01`
+  selectedDate.value = month.value === today.value.slice(0, 7) ? today.value : `${month.value}-01`
 }
 const selectDate = (date: string) => {
   if (props.compact) {
@@ -218,15 +239,33 @@ const selectDate = (date: string) => {
   }
   selectedDate.value = date
 }
-watch(
-  month,
-  () => {
-    void loadCalendar()
-  },
-  { immediate: true }
-)
+watch([month, today], () => void loadCalendar(), { immediate: true })
+let midnightTimer: number | undefined
+const syncDay = () => {
+  const date = shanghaiDate()
+  if (today.value !== date) {
+    if (selectedDate.value === today.value) {
+      selectedDate.value = date
+      month.value = date.slice(0, 7)
+    }
+    today.value = date
+  }
+  window.clearTimeout(midnightTimer)
+  const midnight = Date.parse(`${date}T00:00:00+08:00`) + 86400000
+  midnightTimer = window.setTimeout(syncDay, Math.max(1, midnight - Date.now()))
+}
+onMounted(() => {
+  syncDay()
+  document.addEventListener('visibilitychange', syncDay)
+  window.addEventListener('pageshow', syncDay)
+})
 onUnmounted(() => {
+  disposed = true
   requestId++
+  checkinRequestId++
+  window.clearTimeout(midnightTimer)
+  document.removeEventListener('visibilitychange', syncDay)
+  window.removeEventListener('pageshow', syncDay)
 })
 </script>
 
