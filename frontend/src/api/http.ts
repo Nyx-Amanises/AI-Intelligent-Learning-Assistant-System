@@ -50,19 +50,28 @@ export const handleAuthExpired = (message = AUTH_EXPIRED_MESSAGE) => {
   return new Error(message)
 }
 
-http.interceptors.request.use((config) => {
-  const userStore = useUserStore()
-  if (userStore.token) {
-    config.headers.Authorization = `Bearer ${userStore.token}`
-  }
-  return config
-})
+// 发起请求时立即绑定当前会话，避免异步拦截器在切换账号后给旧草稿附上新令牌。
+http.interceptors.request.use(
+  (config) => {
+    const { token } = useUserStore()
+    if (token) config.headers.Authorization = `Bearer ${token}`
+    return config
+  },
+  undefined,
+  { synchronous: true }
+)
+
+// 旧请求迟到的 401 只能结束它自己的会话。
+const isCurrentSession = (authorization: unknown) => {
+  const { token } = useUserStore()
+  return token ? authorization === `Bearer ${token}` : !authorization
+}
 
 http.interceptors.response.use(
   (response) => {
     const result = response.data
     if (result && typeof result.code === 'number' && result.code !== 200) {
-      if (result.code === 401 && !isAuthEndpoint(response.config.url)) {
+      if (result.code === 401 && !isAuthEndpoint(response.config.url) && isCurrentSession(response.config.headers.Authorization)) {
         return Promise.reject(handleAuthExpired(result.message || AUTH_EXPIRED_MESSAGE))
       }
       return Promise.reject(new Error(result.message || DEFAULT_REQUEST_ERROR))
@@ -82,7 +91,7 @@ http.interceptors.response.use(
       }
     }
 
-    if (status === 401 && !isAuthEndpoint(url)) {
+    if (status === 401 && !isAuthEndpoint(url) && isCurrentSession(error?.config?.headers?.Authorization)) {
       return Promise.reject(handleAuthExpired(message || AUTH_EXPIRED_MESSAGE))
     }
 

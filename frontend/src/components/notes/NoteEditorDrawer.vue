@@ -179,11 +179,9 @@ import {
 } from '@/components/notes/noteImageExtension'
 import { prepareNoteImage, downloadNoteDocument } from '@/utils/noteImageFiles'
 import {
-  createNoteApi,
   getNoteApi,
   getNotesApi,
   getNotebooksApi,
-  updateNoteApi,
   uploadNoteImageApi,
   isNoteImageUrl,
   type NoteContext,
@@ -194,6 +192,15 @@ import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { notifyLocalNoteDraftsChanged } from '@/composables/usePwa'
 import { useUserStore } from '@/stores/user'
 import { emptyNoteDocument, noteSourceRoute, readNoteDocument } from '@/utils/noteDocument'
+import {
+  currentDraftPrefix,
+  fieldsFingerprint,
+  matchesSavedFields,
+  parseNoteDraft,
+  saveNoteDraft,
+  type NoteDraft
+} from '@/utils/notePersistence'
+import { readStorage } from '@/utils/storage'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { safeRandomUuid } from '@/utils/uuid'
 import './note-editor.css'
@@ -205,7 +212,7 @@ const emit = defineEmits<{
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
-const { visible, request, openNote, createNote, notifySaved } = useNoteWorkspace()
+const { visible, request, activeDraft, openNote, createNote, notifySaved } = useNoteWorkspace()
 const headerRef = ref<InstanceType<typeof NoteEditorHeader> | null>(null)
 const collapsed = ref(false)
 const compact = ref(window.innerWidth < 1100)
@@ -238,8 +245,8 @@ let imageUploadController: AbortController | null = null
 let version = 0
 let clientKey = ''
 let activeKey = 0
-let ownerToken = ''
 let draftKey = ''
+let draftSnapshot: string | null = null
 let savedFingerprint = ''
 let localDraftStored = true
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -283,14 +290,6 @@ const editor = useEditor({
     editorRevision.value++
   }
 })
-const fieldsFingerprint = (value: typeof form) =>
-  JSON.stringify({
-    title: value.title.trim(),
-    contentJson: value.contentJson,
-    contentText: value.contentText,
-    notebookId: value.notebookId ?? null,
-    favorite: Boolean(value.favorite)
-  })
 const fingerprint = () => fieldsFingerprint(form)
 const dirty = computed(() => {
   void editorRevision.value
@@ -385,8 +384,10 @@ function askAiOnNote(action: NoteAiAction) {
 
 async function loadCatalogNotes() {
   if (!userStore.token) return
+  const key = activeKey
   try {
     const res = await getNotesApi({ pageNum: 1, pageSize: 50 })
+    if (key !== activeKey) return
     catalogNotes.value = res.data?.data?.records || []
   } catch {
     // 目录拉取失败不阻塞编辑
@@ -395,23 +396,28 @@ async function loadCatalogNotes() {
 
 async function switchToNote(id: number) {
   if (id === noteId.value) return
-  if (dirty.value && saveable()) {
-    await save()
-  }
+  if (!(await save())) return
   openNote(id)
 }
 
 async function createSiblingNote() {
-  if (dirty.value && saveable()) {
-    await save()
-  }
+  if (!(await save())) return
   createNote({ sourceType: 'GENERAL' }, form.notebookId ?? undefined)
 }
 
+function ownsDraftSnapshot() {
+  return !draftKey || readStorage(draftKey) === draftSnapshot
+}
+function trackDraft(storageKey: string) {
+  draftKey = storageKey
+  draftSnapshot = draftKey ? readStorage(draftKey) : null
+  activeDraft.value = { storageKey, save }
+}
 function removeDraft() {
   try {
-    if (draftKey) {
+    if (draftKey && draftSnapshot !== null && ownsDraftSnapshot()) {
       localStorage.removeItem(draftKey)
+      draftSnapshot = null
       notifyLocalNoteDraftsChanged()
     }
   } catch {
@@ -419,16 +425,19 @@ function removeDraft() {
   }
 }
 function persistDraft() {
-  if (!draftKey || loading.value || !saveable()) return
-  if (fingerprint() === savedFingerprint) {
+  if (loading.value || loadError.value) return
+  if (!saving.value && (!saveable() || fingerprint() === savedFingerprint)) {
     removeDraft()
     return
   }
+  if (!draftKey || !ownsDraftSnapshot()) {
+    localDraftStored = false
+    return
+  }
   try {
-    localStorage.setItem(
-      draftKey,
-      JSON.stringify({ ...form, id: noteId.value, version, clientKey, source: source.value })
-    )
+    const raw = JSON.stringify({ ...form, id: noteId.value, version, clientKey, source: source.value })
+    localStorage.setItem(draftKey, raw)
+    draftSnapshot = raw
     localDraftStored = true
     notifyLocalNoteDraftsChanged()
   } catch {
@@ -447,14 +456,14 @@ function toggleFavorite() {
   changed()
 }
 async function loadNotebooks() {
-  const token = userStore.token
+  const key = activeKey
   try {
     const result = await getNotebooksApi()
-    if (token !== userStore.token) return
+    if (key !== activeKey) return
     notebooks.value = result.data.data
     notebookError.value = ''
   } catch (error) {
-    if (token === userStore.token) notebookError.value = getErrorMessage(error, '笔记本暂未加载')
+    if (key === activeKey) notebookError.value = getErrorMessage(error, '笔记本暂未加载')
   }
 }
 function applyNote(note: PersonalNote) {
@@ -487,8 +496,8 @@ async function initialize() {
   imageError.value = ''
   failedImages = []
   if (timer) clearTimeout(timer)
-  const key = (activeKey = current.key)
-  ownerToken = userStore.token
+  const key = ++activeKey
+  localDraftStored = false
   loading.value = true
   saving.value = false
   loadError.value = saveError.value = ''
@@ -506,49 +515,43 @@ async function initialize() {
       notebookId: current.notebookId ?? null,
       favorite: false
     })
-    const owner = userStore.profile?.id || userStore.profile?.username
+    const prefix = currentDraftPrefix()
     const target = current.id
       ? `note-${current.id}`
       : `new-${source.value.sourceType}-${source.value.sourceId || 0}-${source.value.practiceSessionId || 0}-${source.value.pageNumber || 0}-${current.notebookId || 0}`
-    draftKey = owner ? `personal-note-draft:${owner}:${target}` : ''
+    trackDraft(prefix ? prefix + target : '')
     void loadNotebooks()
     void loadCatalogNotes()
-    let draft: (typeof form & { id: number | null; version: number; clientKey: string; source: NoteContext }) | null =
-      null
+    let draft: NoteDraft | null = null
     try {
-      const stored = draftKey ? localStorage.getItem(draftKey) : null
-      if (stored) {
-        const parsed = JSON.parse(stored)
+      if (draftSnapshot) {
+        const parsed = parseNoteDraft(draftSnapshot)
         readNoteDocument(parsed.contentJson)
-        if (
-          typeof parsed.title !== 'string' ||
-          typeof parsed.contentText !== 'string' ||
-          typeof parsed.clientKey !== 'string' ||
-          !Number.isInteger(parsed.version)
-        )
-          throw new Error('Invalid draft')
         draft = parsed
+        localDraftStored = true
       }
     } catch {
       ElMessage.warning('本机草稿无法读取，将尝试打开服务器版本')
     }
     let serverNote: PersonalNote | null = null
-    const existingId = current.id || draft?.id
+    // 另存副本尚未成功时，草稿仍位于原笔记入口，不能把它按原笔记更新。
+    const existingId = draft ? draft.id : current.id
     if (existingId) {
       try {
         const result = await getNoteApi(existingId)
-        if (key !== activeKey || ownerToken !== userStore.token) return
+        if (key !== activeKey) return
         serverNote = result.data.data
         applyNote(serverNote)
       } catch (error) {
-        if (key !== activeKey || ownerToken !== userStore.token) return
+        if (key !== activeKey) return
         if (!draft) throw error
         saveError.value = '暂时无法同步，已打开本机草稿'
       }
     }
     savedFingerprint = saveError.value ? '' : fingerprint()
     if (draft) {
-      if (serverNote && fieldsFingerprint(draft) === savedFingerprint) {
+      const sameNote = serverNote && serverNote.id === draft.id && serverNote.clientKey === draft.clientKey
+      if (serverNote && sameNote && matchesSavedFields(serverNote, draft)) {
         removeDraft()
         if (!current.id) {
           noteId.value = null
@@ -577,7 +580,7 @@ async function initialize() {
         clientKey = draft.clientKey
         if (!serverNote && draft.source) source.value = draft.source
         restored.value = true
-        if (serverNote && draft.version !== serverNote.version) {
+        if (serverNote && (!sameNote || draft.version !== serverNote.version)) {
           conflict.value = true
           saveError.value = '笔记已在其他窗口更新，本机草稿已保留，可另存一份'
         }
@@ -613,34 +616,40 @@ async function performSave(): Promise<boolean> {
   saving.value = true
   saveError.value = ''
   try {
-    while (key === activeKey && ownerToken === userStore.token && saveable() && fingerprint() !== savedFingerprint) {
+    while (key === activeKey && saveable() && fingerprint() !== savedFingerprint) {
       const submitted = { ...form, title: form.title.trim() }
-      const submittedFingerprint = fieldsFingerprint(submitted)
       if (submitted.contentJson.length > 200000 || submitted.contentText.length > 100000)
         throw new Error('这篇笔记较长，请导出后拆成两篇保存')
-      const response = noteId.value
-        ? await updateNoteApi(noteId.value, { ...submitted, version })
-        : await createNoteApi({ ...submitted, ...source.value, clientKey })
-      if (key !== activeKey || ownerToken !== userStore.token) return false
-      const result = response.data.data
+      const result = await saveNoteDraft(
+        { ...submitted, id: noteId.value, version, clientKey, source: source.value },
+        () => key === activeKey && ownsDraftSnapshot()
+      )
+      if (key !== activeKey) return false
       noteId.value = result.id
       version = result.version
-      const unchangedDuringRequest = fingerprint() === submittedFingerprint
       if (!submitted.title && !form.title.trim() && result.title) {
         form.title = result.title
       }
-      savedFingerprint = unchangedDuringRequest ? fingerprint() : submittedFingerprint
+      savedFingerprint = fieldsFingerprint(result)
       conflict.value = false
       restored.value = false
       editorRevision.value++
-      if (fingerprint() === savedFingerprint) removeDraft()
-      else persistDraft()
+      if (fingerprint() === savedFingerprint) {
+        removeDraft()
+        // 新笔记和副本确认成功后，后续编辑从新笔记本身恢复。
+        const prefix = currentDraftPrefix()
+        const savedKey = prefix && `${prefix}note-${result.id}`
+        if (savedKey && draftKey !== savedKey && !readStorage(savedKey)) trackDraft(savedKey)
+      } else persistDraft()
       notifySaved()
       void loadCatalogNotes()
     }
-    return true
+    return key === activeKey
   } catch (error) {
     if (key === activeKey) {
+      // 请求超时后服务端可能已经写入，即使用户撤销到旧内容也必须再次确认。
+      savedFingerprint = ''
+      editorRevision.value++
       saveError.value = getErrorMessage(error, '暂时未能保存，请重试')
       conflict.value = /版本|冲突|其他|更新|删除/.test(saveError.value)
       persistDraft()
@@ -706,6 +715,10 @@ async function saveCopy() {
   noteId.value = null
   version = 0
   clientKey = safeRandomUuid()
+  if (!ownsDraftSnapshot()) {
+    const prefix = currentDraftPrefix()
+    trackDraft(prefix ? `${prefix}copy-${clientKey}` : '')
+  }
   form.title = (form.title || '笔记') + '（副本）'
   savedFingerprint = ''
   persistDraft()
@@ -772,6 +785,7 @@ async function insertImages(files: File[], position?: number) {
       if (controller.signal.aborted || key !== activeKey || token !== userStore.token) return
       try {
         const imageFile = await prepareNoteImage(file)
+        if (controller.signal.aborted || key !== activeKey || token !== userStore.token) return
         const response = await uploadNoteImageApi(imageFile, controller.signal)
         if (controller.signal.aborted || key !== activeKey || token !== userStore.token) return
         const data = response.data.data
@@ -831,16 +845,19 @@ watch(
   }
 )
 watch(
-  () => userStore.token,
-  (value) => {
-    if (value !== ownerToken) {
-      imageUploadController?.abort()
-      activeKey++
-      collapsed.value = false
-      visible.value = false
-      if (timer) clearTimeout(timer)
-    }
-  }
+  [() => userStore.token, () => userStore.profile?.id],
+  () => {
+    imageUploadController?.abort()
+    activeKey++
+    if (timer) clearTimeout(timer)
+    collapsed.value = visible.value = false
+    request.value = activeDraft.value = null
+    catalogNotes.value = []
+    notebooks.value = []
+    draftKey = ''
+    draftSnapshot = null
+  },
+  { flush: 'sync' }
 )
 function handleOnlineReconnect() {
   if ((visible.value || collapsed.value) && !loading.value && !loadError.value && dirty.value && !conflict.value) {
@@ -856,6 +873,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   imageUploadController?.abort()
   if (visible.value || collapsed.value) persistDraft()
+  if (activeDraft.value?.save === save) activeDraft.value = null
   activeKey++
   if (timer) clearTimeout(timer)
   media?.removeEventListener('change', syncLayout)

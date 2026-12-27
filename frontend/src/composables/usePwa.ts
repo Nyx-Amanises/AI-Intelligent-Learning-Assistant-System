@@ -1,7 +1,15 @@
-import { computed, ref } from 'vue'
-import { createNoteApi, updateNoteApi, type NoteContext } from '@/api/modules/note'
+import { computed, ref, watch } from 'vue'
+import { useUserStore } from '@/stores/user'
+import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import {
+  NOTE_DRAFT_KEY_PREFIX,
+  currentDraftPrefix,
+  parseNoteDraft,
+  saveNoteDraft,
+  type NoteDraft
+} from '@/utils/notePersistence'
 
-export const NOTE_DRAFT_KEY_PREFIX = 'personal-note-draft:'
+export { NOTE_DRAFT_KEY_PREFIX }
 export const NOTE_DRAFT_CHANGED_EVENT = 'xingyue:note-drafts-changed'
 const INSTALL_DISMISS_STORAGE_KEY = 'xingyue-pwa-install-dismissed-at'
 const LEGACY_INSTALL_DISMISS_STORAGE_KEY = 'zhixu-pwa-install-dismissed-at'
@@ -13,17 +21,9 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
-export interface StoredLocalNoteDraft {
+export interface StoredLocalNoteDraft extends NoteDraft {
   storageKey: string
-  id: number | null
-  title: string
-  contentJson: string
-  contentText: string
-  notebookId: number | null
-  favorite: boolean
-  version: number
-  clientKey: string
-  source: NoteContext
+  raw: string
 }
 
 export const notifyLocalNoteDraftsChanged = () => {
@@ -34,30 +34,18 @@ export const notifyLocalNoteDraftsChanged = () => {
 export const listLocalNoteDrafts = (
   storage: Pick<Storage, 'length' | 'key' | 'getItem'> | null = null
 ): StoredLocalNoteDraft[] => {
-  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null)
-  if (!target) return []
+  const prefix = currentDraftPrefix()
+  if (!prefix) return []
   const drafts: StoredLocalNoteDraft[] = []
   try {
+    const target = storage ?? window.localStorage
     for (let i = 0; i < target.length; i++) {
       const key = target.key(i)
-      if (!key || !key.startsWith(NOTE_DRAFT_KEY_PREFIX)) continue
+      if (!key || !key.startsWith(prefix)) continue
       const raw = target.getItem(key)
       if (!raw) continue
       try {
-        const parsed = JSON.parse(raw) as Partial<StoredLocalNoteDraft>
-        if (typeof parsed.contentJson !== 'string' || typeof parsed.clientKey !== 'string') continue
-        drafts.push({
-          storageKey: key,
-          id: typeof parsed.id === 'number' && parsed.id > 0 ? parsed.id : null,
-          title: typeof parsed.title === 'string' ? parsed.title : '',
-          contentJson: parsed.contentJson,
-          contentText: typeof parsed.contentText === 'string' ? parsed.contentText : '',
-          notebookId: typeof parsed.notebookId === 'number' ? parsed.notebookId : null,
-          favorite: Boolean(parsed.favorite),
-          version: typeof parsed.version === 'number' ? parsed.version : 0,
-          clientKey: parsed.clientKey,
-          source: parsed.source || { sourceType: 'GENERAL' }
-        })
+        drafts.push({ ...parseNoteDraft(raw), storageKey: key, raw })
       } catch {
         // Ignore malformed local drafts.
       }
@@ -112,11 +100,12 @@ const isIosSafari = ref(isIosSafariBrowser())
 const installDismissed = ref(isInstallPromptDismissed())
 const updateReady = ref(false)
 const updateDismissed = ref(false)
-const pendingDraftCount = ref(countLocalNoteDrafts())
+const pendingDraftCount = ref(0)
 const syncingDrafts = ref(false)
 const lastSyncMessage = ref('')
 let swRegistration: ServiceWorkerRegistration | null = null
 let initialized = false
+let sessionGeneration = 0
 
 export const refreshPendingDraftCount = () => {
   pendingDraftCount.value = countLocalNoteDrafts()
@@ -127,59 +116,54 @@ export const syncPendingNoteDrafts = async (): Promise<{ synced: number; failed:
   if (!isOnline.value || syncingDrafts.value) {
     return { synced: 0, failed: 0 }
   }
+  const user = useUserStore()
+  const token = user.token
+  const prefix = currentDraftPrefix()
+  const generation = sessionGeneration
+  const sameSession = () => generation === sessionGeneration && user.token === token && currentDraftPrefix() === prefix
+  const { activeDraft } = useNoteWorkspace()
   const drafts = listLocalNoteDrafts()
   if (!drafts.length) {
     pendingDraftCount.value = 0
     return { synced: 0, failed: 0 }
   }
   syncingDrafts.value = true
+  lastSyncMessage.value = ''
   let synced = 0
   let failed = 0
   try {
     for (const draft of drafts) {
+      if (!sameSession()) break
       try {
-        if (draft.id) {
-          await updateNoteApi(draft.id, {
-            title: draft.title.trim(),
-            contentJson: draft.contentJson,
-            contentText: draft.contentText,
-            notebookId: draft.notebookId,
-            favorite: draft.favorite,
-            version: draft.version
-          })
-        } else {
-          await createNoteApi({
-            title: draft.title.trim(),
-            contentJson: draft.contentJson,
-            contentText: draft.contentText,
-            notebookId: draft.notebookId,
-            favorite: draft.favorite,
-            clientKey: draft.clientKey,
-            ...draft.source
-          })
+        const unchanged = () => localStorage.getItem(draft.storageKey) === draft.raw
+        if (!unchanged()) continue
+        if (activeDraft.value?.storageKey === draft.storageKey) {
+          const saved = await activeDraft.value.save()
+          if (saved && sameSession() && localStorage.getItem(draft.storageKey) === null) synced++
+          else failed++
+          continue
         }
-        try {
-          localStorage.removeItem(draft.storageKey)
-        } catch {
-          // ignore storage cleanup errors
-        }
+        const isCurrent = () => sameSession() && activeDraft.value?.storageKey !== draft.storageKey && unchanged()
+        await saveNoteDraft(draft, isCurrent)
+        if (!isCurrent()) continue
+        localStorage.removeItem(draft.storageKey)
         synced++
       } catch {
         failed++
       }
     }
   } finally {
-    syncingDrafts.value = false
+    if (generation === sessionGeneration) syncingDrafts.value = false
     refreshPendingDraftCount()
-    if (synced > 0) {
+    if (sameSession() && synced > 0) {
       lastSyncMessage.value =
         failed > 0
           ? `已同步 ${synced} 份笔记草稿，另有 ${failed} 份需在笔记内确认。`
-          : `已自动同步 ${synced} 份本地笔记草稿。`
+          : `已同步 ${synced} 份本地笔记草稿。`
       notifyLocalNoteDraftsChanged()
     }
   }
-  return { synced, failed }
+  return sameSession() ? { synced, failed } : { synced: 0, failed: 0 }
 }
 
 export const initPwa = () => {
@@ -189,6 +173,22 @@ export const initPwa = () => {
   isOnline.value = navigator.onLine !== false
   isStandalone.value = isStandaloneDisplayMode()
   isIosSafari.value = isIosSafariBrowser()
+  const user = useUserStore()
+  const workspace = useNoteWorkspace()
+  watch(
+    [() => user.token, () => user.profile?.id],
+    () => {
+      sessionGeneration++
+      // 编辑器可能仍在懒加载或已随页面卸载，不能把上一账号的打开请求带入新会话。
+      workspace.visible.value = false
+      workspace.request.value = null
+      workspace.activeDraft.value = null
+      syncingDrafts.value = false
+      lastSyncMessage.value = ''
+      refreshPendingDraftCount()
+    },
+    { flush: 'sync' }
+  )
   refreshPendingDraftCount()
 
   window.addEventListener('online', () => {

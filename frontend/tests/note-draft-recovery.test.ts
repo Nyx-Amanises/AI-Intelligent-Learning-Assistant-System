@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyNoteDocument, noteDocumentMarkdown, noteSourceRoute, readNoteDocument } from '@/utils/noteDocument'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { syncPendingNoteDrafts } from '@/composables/usePwa'
 import { useUserStore } from '@/stores/user'
 import NoteEditorDrawer from '@/components/notes/NoteEditorDrawer.vue'
 import type { PersonalNote } from '@/api/modules/note'
@@ -77,6 +78,16 @@ const buildServerNote = (overrides: Partial<PersonalNote> = {}): PersonalNote =>
   ...overrides
 })
 
+const noteResponse = (note: PersonalNote) => ({ data: { data: note } })
+
+const pendingNoteResponse = () => {
+  let resolve!: (value: ReturnType<typeof noteResponse>) => void
+  const promise = new Promise<ReturnType<typeof noteResponse>>((done) => {
+    resolve = done
+  })
+  return { promise, respond: (note: PersonalNote) => resolve(noteResponse(note)) }
+}
+
 const mountNoteDrawer = () =>
   mount(NoteEditorDrawer, {
     global: {
@@ -150,6 +161,242 @@ describe('笔记文档校验与本地草稿恢复', () => {
     expect(workspace.request.value?.id).toBe(42)
     expect(wrapper.text()).toContain('网络暂时不可用')
     expect(JSON.parse(localStorage.getItem('personal-note-draft:7:note-42')!).title).toBe('不能丢失的修改')
+    wrapper.unmount()
+  })
+
+  it('首次创建已落库但响应超时，重试收到旧首版后必须按版本补写最新内容再清草稿', async () => {
+    vi.useFakeTimers()
+    const draftKey = 'personal-note-draft:7:new-GENERAL-0-0-0-0'
+    const update = pendingNoteResponse()
+    mockCreateNoteApi.mockRejectedValueOnce(new Error('请求超时'))
+    mockUpdateNoteApi.mockReturnValueOnce(update.promise)
+    useNoteWorkspace().createNote()
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    const title = wrapper.get('input.note-title-input')
+    await title.setValue('初稿')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    await flushPromises()
+    const first = buildServerNote({ ...mockCreateNoteApi.mock.calls[0][0], version: 1 })
+    expect(first.clientKey).toBeTruthy()
+    expect(first.title).toBe('初稿')
+    expect(JSON.parse(localStorage.getItem(draftKey)!)).toMatchObject({ clientKey: first.clientKey, title: '初稿' })
+
+    mockCreateNoteApi.mockResolvedValueOnce(noteResponse(first))
+    await title.setValue('超时后继续写的内容')
+    await vi.advanceTimersByTimeAsync(750)
+    await flushPromises()
+    expect(mockCreateNoteApi).toHaveBeenCalledTimes(2)
+    expect(mockCreateNoteApi).toHaveBeenLastCalledWith(
+      expect.objectContaining({ clientKey: first.clientKey, title: '超时后继续写的内容' })
+    )
+    expect(mockUpdateNoteApi).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ title: '超时后继续写的内容', version: 1 })
+    )
+    expect(JSON.parse(localStorage.getItem(draftKey)!).title).toBe('超时后继续写的内容')
+    expect(wrapper.get('.note-save-state').text()).not.toBe('已保存')
+
+    update.respond({ ...first, title: '超时后继续写的内容', version: 2 })
+    await flushPromises()
+    expect(mockUpdateNoteApi).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(draftKey)).toBeNull()
+    expect(wrapper.get('.note-save-state').text()).toBe('已保存')
+    wrapper.unmount()
+  })
+
+  it('创建返回已被其他窗口改过的版本时保留草稿，不能自动覆盖', async () => {
+    mockCreateNoteApi.mockImplementationOnce((payload) =>
+      Promise.resolve(noteResponse(buildServerNote({ ...payload, title: '另一窗口修改', version: 2 })))
+    )
+    useNoteWorkspace().createNote()
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    await wrapper.get('input.note-title-input').setValue('本机未同步')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    await flushPromises()
+    expect(mockUpdateNoteApi).not.toHaveBeenCalled()
+    expect(mockElMessage.success).not.toHaveBeenCalled()
+    expect(wrapper.get('.note-save-state').text()).not.toBe('已保存')
+    expect(JSON.parse(localStorage.getItem('personal-note-draft:7:new-GENERAL-0-0-0-0')!).title).toBe('本机未同步')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['版本未递增', { version: 3 }],
+    ['笔记编号不符', { id: 99 }],
+    ['创建标识不符', { clientKey: 'another-client-key' }],
+    ['正文不符', { contentText: '未确认的正文' }],
+    ['富文本不符', { contentJson: buildDocJson('不同的富文本') }]
+  ] as const)('更新回包%s时不报保存成功，也不删除草稿', async (_reason, mismatch) => {
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockUpdateNoteApi.mockResolvedValueOnce(noteResponse(buildServerNote({ title: '待确认', version: 4, ...mismatch })))
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    await wrapper.get('input.note-title-input').setValue('待确认')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    await flushPromises()
+    expect(mockUpdateNoteApi).toHaveBeenCalledTimes(1)
+    expect(mockElMessage.success).not.toHaveBeenCalled()
+    expect(wrapper.get('.note-save-state').text()).not.toBe('已保存')
+    expect(JSON.parse(localStorage.getItem('personal-note-draft:7:note-42')!)).toMatchObject({
+      id: 42,
+      title: '待确认',
+      version: 3,
+      clientKey: 'client-key-42'
+    })
+    wrapper.unmount()
+  })
+
+  it('保存期间继续输入时串行提交，第一份回包不能清掉第二份草稿', async () => {
+    vi.useFakeTimers()
+    const first = pendingNoteResponse()
+    const second = pendingNoteResponse()
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockUpdateNoteApi.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    const title = wrapper.get('input.note-title-input')
+    await title.setValue('第一份修改')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    await title.setValue('第二份修改')
+    await vi.advanceTimersByTimeAsync(750)
+    expect(mockUpdateNoteApi).toHaveBeenCalledTimes(1)
+    first.respond(buildServerNote({ title: '第一份修改', version: 4 }))
+    await flushPromises()
+    expect(mockUpdateNoteApi).toHaveBeenLastCalledWith(42, expect.objectContaining({ title: '第二份修改', version: 4 }))
+    expect(JSON.parse(localStorage.getItem('personal-note-draft:7:note-42')!)).toMatchObject({
+      title: '第二份修改',
+      version: 4
+    })
+    expect(mockElMessage.success).not.toHaveBeenCalled()
+    second.respond(buildServerNote({ title: '第二份修改', version: 5 }))
+    await flushPromises()
+    expect(mockUpdateNoteApi).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem('personal-note-draft:7:note-42')).toBeNull()
+    expect(wrapper.get('.note-save-state').text()).toBe('已保存')
+    wrapper.unmount()
+  })
+
+  it('点击立即同步与编辑器共用同一保存任务，只发送一次更新', async () => {
+    const update = pendingNoteResponse()
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockUpdateNoteApi.mockReturnValueOnce(update.promise)
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    await wrapper.get('input.note-title-input').setValue('合并保存')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    const job = syncPendingNoteDrafts()
+    update.respond(buildServerNote({ title: '合并保存', version: 4 }))
+    expect(await job).toEqual({ synced: 1, failed: 0 })
+    expect(mockUpdateNoteApi).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('personal-note-draft:7:note-42')).toBeNull()
+    expect(wrapper.get('.note-save-state').text()).toBe('已保存')
+    wrapper.unmount()
+  })
+
+  it('在途撤销到原文后请求超时，必须重新确认才能关闭编辑器', async () => {
+    const note = buildServerNote()
+    mockGetNoteApi.mockResolvedValue(noteResponse(note))
+    let reject!: (reason: Error) => void
+    mockUpdateNoteApi.mockReturnValueOnce(
+      new Promise((_resolve, fail) => {
+        reject = fail
+      })
+    )
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    const title = wrapper.get('input.note-title-input')
+    await title.setValue('可能已落库的修改')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    await title.setValue(note.title)
+    reject(new Error('请求超时'))
+    await flushPromises()
+    mockUpdateNoteApi.mockRejectedValueOnce(new Error('版本冲突'))
+    await wrapper.get('[aria-label="关闭笔记"]').trigger('click')
+    await flushPromises()
+    expect(mockUpdateNoteApi).toHaveBeenCalledTimes(2)
+    expect(workspace.visible.value).toBe(true)
+    expect(mockElMessage.success).not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem('personal-note-draft:7:note-42')!).title).toBe(note.title)
+    wrapper.unmount()
+  })
+
+  it('新建成功后继续离线编辑，从已保存笔记的入口可以恢复修改', async () => {
+    mockCreateNoteApi.mockImplementationOnce((payload) =>
+      Promise.resolve(noteResponse(buildServerNote({ ...payload, version: 1 })))
+    )
+    const workspace = useNoteWorkspace()
+    workspace.createNote()
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    await wrapper.get('input.note-title-input').setValue('已保存')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('input.note-title-input').setValue('离线编辑')
+    wrapper.unmount()
+    expect(localStorage.getItem('personal-note-draft:7:new-GENERAL-0-0-0-0')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('personal-note-draft:7:note-42')!)).toMatchObject({
+      id: 42,
+      version: 1,
+      title: '离线编辑'
+    })
+    workspace.openNote(42)
+    mockGetNoteApi.mockRejectedValueOnce(new Error('Network Error'))
+    const reopened = mountNoteDrawer()
+    await flushPromises()
+    expect(reopened.get<HTMLInputElement>('input.note-title-input').element.value).toBe('离线编辑')
+    reopened.unmount()
+  })
+
+  it('编辑器保存期间其他窗口改写同一个草稿，先前的回包与卸载都不删除新内容', async () => {
+    const update = pendingNoteResponse()
+    const key = 'personal-note-draft:7:note-42'
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockUpdateNoteApi.mockReturnValueOnce(update.promise)
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    await wrapper.get('input.note-title-input').setValue('当前窗口')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    const newer = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), title: '另一窗口' })
+    localStorage.setItem(key, newer)
+    update.respond(buildServerNote({ title: '当前窗口', version: 4 }))
+    await flushPromises()
+    expect(localStorage.getItem(key)).toBe(newer)
+    wrapper.unmount()
+    expect(localStorage.getItem(key)).toBe(newer)
+  })
+
+  it('切换账号时关闭旧编辑请求，迟到的保存响应不能清除原账号草稿或继续提交', async () => {
+    vi.useFakeTimers()
+    const update = pendingNoteResponse()
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockUpdateNoteApi.mockReturnValueOnce(update.promise)
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    const wrapper = mountNoteDrawer()
+    await flushPromises()
+    const title = wrapper.get('input.note-title-input')
+    await title.setValue('原账号修改')
+    await wrapper.get('[aria-label="保存笔记"]').trigger('click')
+    await title.setValue('原账号继续输入的内容')
+    useUserStore().setLogin('token-user-8', { id: 8, username: 'other' })
+    await flushPromises()
+    expect(workspace.visible.value).toBe(false)
+    expect(workspace.request.value).toBeNull()
+    update.respond(buildServerNote({ title: '原账号修改', version: 4 }))
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    expect(mockUpdateNoteApi).toHaveBeenCalledTimes(1)
+    expect(mockElMessage.success).not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem('personal-note-draft:7:note-42')!).title).toBe('原账号继续输入的内容')
+    expect(localStorage.getItem('personal-note-draft:8:note-42')).toBeNull()
     wrapper.unmount()
   })
 
@@ -277,17 +524,9 @@ describe('笔记文档校验与本地草稿恢复', () => {
     mockGetNoteApi.mockResolvedValue({
       data: { data: buildServerNote({ version: 5, title: '另一窗口已更新' }) }
     })
-    mockCreateNoteApi.mockResolvedValue({
-      data: {
-        data: buildServerNote({
-          id: 99,
-          title: '我的草稿标题（副本）',
-          contentJson: draftJson,
-          contentText: '本地冲突草稿',
-          version: 1
-        })
-      }
-    })
+    mockCreateNoteApi.mockImplementationOnce((payload) =>
+      Promise.resolve(noteResponse(buildServerNote({ ...payload, id: 99, version: 1 })))
+    )
 
     const workspace = useNoteWorkspace()
     workspace.openNote(42)
@@ -315,6 +554,8 @@ describe('笔记文档校验与本地草稿恢复', () => {
         contentText: '本地冲突草稿'
       })
     )
+    expect(mockCreateNoteApi.mock.calls[0][0].clientKey).not.toBe('client-key-42')
+    expect(wrapper.get('.note-save-state').text()).toBe('已保存')
     wrapper.unmount()
   })
 

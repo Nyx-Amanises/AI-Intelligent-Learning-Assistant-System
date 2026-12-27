@@ -74,13 +74,16 @@ onMounted(async () => {
     return
   }
 
-  userStore.setToken(token)
+  // 新令牌对应的用户资料尚未返回，期间不能沿用上一账号的草稿归属。
+  userStore.setLogin(token, null)
   try {
     const profileRes = await getProfileApi()
+    if (userStore.token !== token) return
     userStore.setLogin(token, profileRes.data.data || null)
     ElMessage.success(`已通过 ${providerLabel} 登录`)
     void router.replace(sanitizeTarget(redirect, '/resources'))
   } catch {
+    if (userStore.token && userStore.token !== token) return
     userStore.logout()
     errorMessage.value = '账号信息同步失败，请重新登录。'
   }

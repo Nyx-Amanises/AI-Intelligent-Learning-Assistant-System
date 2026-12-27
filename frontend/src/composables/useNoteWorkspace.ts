@@ -10,12 +10,15 @@ interface NoteRequest {
 }
 const visible = ref(false)
 const request = shallowRef<NoteRequest | null>(null)
+// 同一窗口只有编辑器持有最新的正文和版本，手动同步不能与其并行发送相同草稿。
+const activeDraft = shallowRef<{ storageKey: string; save: () => Promise<boolean> } | null>(null)
 const refreshVersion = ref(0)
 let sequence = 0
 
 export const useNoteWorkspace = () => ({
   visible,
   request,
+  activeDraft,
   refreshVersion,
   openNote(id: number) {
     request.value = { key: ++sequence, id }
