@@ -122,7 +122,7 @@
       <div v-if="imageError" class="note-save-error" role="alert">
         <span>{{ imageError }}</span>
         <button type="button" :disabled="imageUploading > 0" @click="retryImages">重试插入</button>
-        <button type="button" @click="dismissImageError">关闭提示</button>
+        <button type="button" :disabled="imageUploading > 0" @click="dismissImageError">放弃失败的图片</button>
       </div>
       <div v-if="saveError" class="note-save-error" role="alert">
         <span>{{ saveError }}</span>
@@ -299,25 +299,16 @@ const meaningful = () =>
   Boolean(form.title.trim() || form.contentText.trim() || form.contentJson.includes('"type":"image"'))
 const saveable = () => noteId.value !== null || meaningful()
 const sourceRoute = computed(() => noteSourceRoute(source.value))
-const saveStatus = computed(() =>
-  loading.value
-    ? '打开中'
-    : imageUploading.value > 0
-      ? '正在插入图片…'
-      : saving.value
-        ? '保存中…'
-        : saveError.value
-          ? localDraftStored
-            ? '已暂存本机'
-            : '尚未保存'
-          : restored.value && dirty.value
-            ? '已恢复草稿'
-            : dirty.value && saveable()
-              ? '待保存'
-              : noteId.value
-                ? '已保存'
-                : '随手记'
-)
+const saveStatus = computed(() => {
+  if (loading.value) return '打开中'
+  if (imageUploading.value > 0) return '正在插入图片…'
+  if (imageError.value) return '有图片未插入'
+  if (saving.value) return '保存中…'
+  if (saveError.value) return localDraftStored ? '已暂存本机' : '尚未保存'
+  if (restored.value && dirty.value) return '已恢复草稿'
+  if (dirty.value && saveable()) return '待保存'
+  return noteId.value ? '已保存' : '随手记'
+})
 const headingLevel = computed(() => {
   void editorRevision.value
   return editor.value?.isActive('heading') ? String(editor.value.getAttributes('heading').level) : '0'
@@ -394,14 +385,27 @@ async function loadCatalogNotes() {
   }
 }
 
+// 占位符和待重试的文件只存在于当前编辑器，保存正文无法恢复它们。
+function imagesReady() {
+  if (imageUploading.value > 0) {
+    ElMessage.info('图片正在上传，请稍候再试')
+    return false
+  }
+  if (imageError.value) {
+    ElMessage.warning('有图片未插入，请先重试或放弃失败的图片')
+    return false
+  }
+  return true
+}
+
 async function switchToNote(id: number) {
-  if (id === noteId.value) return
+  if (id === noteId.value || !imagesReady()) return
   if (!(await save())) return
   openNote(id)
 }
 
 async function createSiblingNote() {
-  if (!(await save())) return
+  if (!imagesReady() || !(await save())) return
   createNote({ sourceType: 'GENERAL' }, form.notebookId ?? undefined)
 }
 
@@ -411,7 +415,8 @@ function ownsDraftSnapshot() {
 function trackDraft(storageKey: string) {
   draftKey = storageKey
   draftSnapshot = draftKey ? readStorage(draftKey) : null
-  activeDraft.value = { storageKey, save }
+  // 保存期间也可能开始上传，切换请求真正生效前需再次检查，包括阅读器等外部入口。
+  activeDraft.value = { storageKey, save, canReplace: imagesReady }
 }
 function removeDraft() {
   try {
@@ -677,13 +682,10 @@ async function manualSave() {
     ElMessage.info('先写下标题或内容，再保存笔记')
     return
   }
-  if (await save()) ElMessage.success('笔记已保存')
+  if (await save() && imagesReady()) ElMessage.success('笔记已保存')
 }
 function collapseEditor() {
-  if (imageUploading.value > 0) {
-    ElMessage.info('图片正在上传，完成后即可收起')
-    return
-  }
+  if (!imagesReady()) return
   persistDraft()
   void save()
   collapsed.value = true
@@ -694,17 +696,14 @@ function resumeEditor() {
   visible.value = true
 }
 async function closeEditor(done?: () => void) {
-  if (imageUploading.value > 0) {
-    ElMessage.info('图片正在上传，完成后即可关闭')
-    return
-  }
+  if (!imagesReady()) return
   const closingKey = activeKey
   persistDraft()
   if (!(await save())) {
     if (closingKey === activeKey) resumeEditor()
     return
   }
-  if (closingKey !== activeKey) return
+  if (closingKey !== activeKey || !imagesReady()) return
   collapsed.value = false
   visible.value = false
   request.value = null
@@ -751,7 +750,9 @@ async function exportNote() {
   }
 }
 function retryImages() {
-  void insertImages([...failedImages])
+  const files = failedImages
+  dismissImageError()
+  void insertImages(files)
 }
 function dismissImageError() {
   imageError.value = ''
@@ -760,10 +761,7 @@ function dismissImageError() {
 async function insertImages(files: File[], position?: number) {
   const currentEditor = editor.value
   if (!currentEditor || loading.value || !visible.value || !files.length) return
-  if (imageUploading.value) {
-    ElMessage.info('请等当前图片插入完成')
-    return
-  }
+  if (!imagesReady()) return
   if (files.length > 6) {
     ElMessage.warning('一次最多插入 6 张图片')
     return
@@ -791,12 +789,13 @@ async function insertImages(files: File[], position?: number) {
         const data = response.data.data
         if (!isNoteImageUrl(data.url)) throw new Error('图片地址无效')
         const target = imagePlaceholderPosition(currentEditor, placeholders[index])
-        if (target !== undefined)
-          currentEditor.commands.insertContentAt(
-            target,
-            { type: 'image', attrs: { src: data.url, width: data.width, height: data.height, alt: '' } },
-            { updateSelection: false }
-          )
+        if (target === undefined) throw new Error('图片插入位置已改变，请重新选择位置后重试')
+        const inserted = currentEditor.commands.insertContentAt(
+          target,
+          { type: 'image', attrs: { src: data.url, width: data.width, height: data.height, alt: '' } },
+          { updateSelection: false }
+        )
+        if (!inserted) throw new Error('图片未能插入，请重试')
       } catch (error) {
         if (controller.signal.aborted || key !== activeKey || token !== userStore.token) return
         failedImages.push(file)
@@ -816,7 +815,7 @@ function syncLayout() {
   compact.value = window.innerWidth < 1100
 }
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (imageUploading.value) {
+  if (imageUploading.value || imageError.value) {
     event.preventDefault()
     event.returnValue = ''
   }

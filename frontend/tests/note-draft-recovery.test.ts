@@ -49,11 +49,12 @@ vi.mock('@/api/modules/note', async (importOriginal) => {
   return {
     ...actual,
     getNoteApi: (...args: unknown[]) => mockGetNoteApi(...args),
-    getNotesApi: () => Promise.resolve({ data: { data: { records: [], total: 0, current: 1, size: 50, pages: 0 } } }),
+    getNotesApi: () => Promise.resolve({ data: { data: { records: [buildServerNote({ id: 77, title: '下一篇' })] } } }),
     createNoteApi: (...args: unknown[]) => mockCreateNoteApi(...args),
     updateNoteApi: (...args: unknown[]) => mockUpdateNoteApi(...args),
     getNotebooksApi: (...args: unknown[]) => mockGetNotebooksApi(...args),
-    uploadNoteImageApi: (...args: unknown[]) => mockUploadNoteImageApi(...args)
+    uploadNoteImageApi: (...args: unknown[]) => mockUploadNoteImageApi(...args),
+    getNoteImageApi: async () => new Blob(['image'], { type: 'image/png' })
   }
 })
 
@@ -103,6 +104,17 @@ const mountNoteDrawer = () =>
     }
   })
 
+const imageUrl = '/api/notes/images/12345678-1234-1234-1234-123456789abc.png'
+const uploadedImage = { data: { data: { url: imageUrl, width: 320, height: 240 } } }
+const pickImage = async (wrapper: ReturnType<typeof mountNoteDrawer>) => {
+  const file = new File(['image'], '课堂笔记.png', { type: 'image/png' })
+  const input = wrapper.get<HTMLInputElement>('[aria-label="选择笔记图片"]')
+  Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+  await input.trigger('change')
+  await flushPromises()
+  return file
+}
+
 describe('笔记文档校验与本地草稿恢复', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -117,8 +129,103 @@ describe('笔记文档校验与本地草稿恢复', () => {
     mockGetNoteApi.mockReset()
     mockCreateNoteApi.mockReset()
     mockUpdateNoteApi.mockReset()
+    mockUploadNoteImageApi.mockReset()
     mockElMessage.warning.mockReset()
     mockElMessage.error.mockReset()
+  })
+
+  it('图片上传期间切换、侧栏新建和外部新建都保留当前笔记，上传后先保存图片再切换', async () => {
+    vi.stubGlobal('innerWidth', 1440)
+    let complete!: (value: typeof uploadedImage) => void
+    mockUploadNoteImageApi.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    mockGetNoteApi.mockImplementation((id) => Promise.resolve(noteResponse(buildServerNote({ id }))))
+    mockUpdateNoteApi.mockImplementation((_id, payload) => Promise.resolve(noteResponse(buildServerNote({ ...payload, version: 4 }))))
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await pickImage(wrapper)
+      const next = wrapper.get('[title="下一篇"]')
+      await next.trigger('click')
+      await wrapper.get('[aria-label="新建一篇笔记"]').trigger('click')
+      await wrapper.get('[aria-label="关闭笔记"]').trigger('click')
+      workspace.createNote({ sourceType: 'RESOURCE', sourceId: 9 })
+      workspace.openNote(77)
+      await flushPromises()
+      expect(workspace.request.value?.id).toBe(42)
+      expect(mockElMessage.info).toHaveBeenCalledWith(expect.stringContaining('图片正在上传'))
+      expect(mockUploadNoteImageApi.mock.calls[0][1].aborted).toBe(false)
+      complete(uploadedImage)
+      await flushPromises()
+      await next.trigger('click')
+      await flushPromises()
+      expect(mockUpdateNoteApi).toHaveBeenCalledWith(42, expect.objectContaining({ contentJson: expect.stringContaining(imageUrl) }))
+      expect(workspace.request.value?.id).toBe(77)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('等待保存切换时又开始上传，图片失败后可重试并在新建前写入原笔记', async () => {
+    vi.stubGlobal('innerWidth', 1440)
+    const update = pendingNoteResponse()
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockUpdateNoteApi.mockReturnValueOnce(update.promise)
+      .mockImplementation((_id, payload) => Promise.resolve(noteResponse(buildServerNote({ ...payload, version: 5 }))))
+    let fail!: (error: Error) => void
+    mockUploadNoteImageApi.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+      .mockResolvedValueOnce(uploadedImage)
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await wrapper.get('input.note-title-input').setValue('正在保存')
+      await wrapper.get('[title="下一篇"]').trigger('click')
+      const file = await pickImage(wrapper)
+      update.respond(buildServerNote({ title: '正在保存', version: 4 }))
+      await flushPromises()
+      expect(workspace.request.value?.id).toBe(42)
+      fail(new Error('图片上传失败'))
+      await flushPromises()
+      await wrapper.get('[aria-label="新建一篇笔记"]').trigger('click')
+      expect(workspace.request.value?.id).toBe(42)
+      expect(wrapper.get('[role="alert"]').text()).toContain('图片上传失败')
+      expect(wrapper.get('.note-save-state').text()).toContain('未插入')
+      await wrapper.get('.note-save-error button').trigger('click')
+      await flushPromises()
+      expect(mockUploadNoteImageApi).toHaveBeenLastCalledWith(file, expect.any(AbortSignal))
+      expect(wrapper.find('.note-save-error').exists()).toBe(false)
+      await wrapper.get('[aria-label="新建一篇笔记"]').trigger('click')
+      await flushPromises()
+      expect(mockUpdateNoteApi).toHaveBeenLastCalledWith(42, expect.objectContaining({ contentJson: expect.stringContaining(imageUrl) }))
+      expect(workspace.request.value?.context?.sourceType).toBe('GENERAL')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('明确放弃失败的图片后可以关闭笔记', async () => {
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote()))
+    mockUploadNoteImageApi.mockRejectedValueOnce(new Error('图片过大'))
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await pickImage(wrapper)
+      await wrapper.get('[aria-label="关闭笔记"]').trigger('click')
+      expect(workspace.visible.value).toBe(true)
+      await wrapper.get('.note-save-error button:last-child').trigger('click')
+      await wrapper.get('[aria-label="关闭笔记"]').trigger('click')
+      await flushPromises()
+      expect(workspace.request.value).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('手动保存立即提交，收起后可继续同一笔记，关闭才结束编辑', async () => {
