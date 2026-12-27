@@ -8,6 +8,12 @@
       :aria-busy="busy"
       @scroll.passive="handleScroll"
     >
+      <div v-if="hasMoreMessages" class="assistant-thread__history">
+        <span v-if="historyError" role="alert">{{ historyError }}</span>
+        <button type="button" :disabled="loadingHistory" @click="emit('loadEarlier')">
+          {{ loadingHistory ? '正在加载…' : historyError ? '重试' : '加载更早的消息' }}
+        </button>
+      </div>
       <div v-if="!messages.length" class="assistant-thread__empty">
         <strong>还没有对话内容</strong>
         <p>输入问题，或选择下面的示例问题。</p>
@@ -36,9 +42,9 @@
           :streaming="streamingMessageId === message.id"
           :tool-calls="relatedToolCalls.get(message.id) || EMPTY_TOOL_CALLS"
           :memories="memoryMap[message.id] || EMPTY_MEMORIES"
-          :clarification-answered="hasLaterUserMessage(index)"
+          :clarification-answered="index < messageLinks.lastUser"
           :busy="busy"
-          :can-regenerate="Boolean(resolveReplyPrompt(index))"
+          :can-regenerate="messageLinks.parents.has(index)"
           @open-practice="emit('openPractice', message.id)"
           @submit-clarification="emit('submitClarification', $event)"
           @feedback="emit('feedback', message.id, $event)"
@@ -91,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type {
   AssistantAction,
   AssistantActionDecision,
@@ -111,6 +117,9 @@ export interface AssistantThreadAnchor {
 
 const props = defineProps<{
   messages: AssistantMessage[]
+  hasMoreMessages?: boolean
+  loadingHistory?: boolean
+  historyError?: string
   /** 当前会话 id；切换会话时重置滚动状态并回到底部。 */
   sessionId: number
   /** 正在流式生成的助手消息 id。 */
@@ -129,6 +138,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (event: 'loadEarlier'): void
   (event: 'pick-prompt', prompt: string): void
   (event: 'openPractice', messageId?: number): void
   (event: 'submitClarification', answerText: string): void
@@ -139,27 +149,30 @@ const emit = defineEmits<{
   (event: 'anchorRestored'): void
 }>()
 
-const hasLaterUserMessage = (index: number) =>
-  props.messages.slice(index + 1).some((msg) => String(msg.role || '').toUpperCase() === 'USER')
-
-const resolveReplyPrompt = (index: number): AssistantMessage | undefined => {
-  const message = props.messages[index]
-  if (!message || message.role?.toUpperCase() === 'USER' || message.messageType === 'ACTION_RESULT') return
-  if (message.replyToMessageId) {
-    // 有明确父消息时，截断的历史不能回退到另一轮用户问题。
-    return props.messages.find(item => item.id === message.replyToMessageId &&
-      item.role?.toUpperCase() === 'USER' && item.contentText?.trim())
-  }
-  for (let i = index - 1; i >= 0; i--) {
-    const candidate = props.messages[i]
-    if (String(candidate.role || '').toUpperCase() === 'USER' && candidate.contentText?.trim()) {
-      return candidate
+// 一次遍历建立跨页父消息和澄清状态，避免每条回复重复扫描整段历史。
+const messageLinks = computed(() => {
+  const users = new Map<number, AssistantMessage>()
+  const parents = new Map<number, AssistantMessage>()
+  let lastUser = -1
+  let previous: AssistantMessage | undefined
+  props.messages.forEach((message, index) => {
+    if (message.role?.toUpperCase() === 'USER') {
+      lastUser = index
+      if (message.contentText?.trim()) {
+        previous = message
+        users.set(message.id, message)
+      }
+    } else if (message.messageType !== 'ACTION_RESULT') {
+      // 已有明确父消息编号时，缺页不能回退到邻近的另一轮问题。
+      const parent = message.replyToMessageId ? users.get(message.replyToMessageId) : previous
+      if (parent) parents.set(index, parent)
     }
-  }
-}
+  })
+  return { parents, lastUser }
+})
 
 const handleRegenerate = (index: number) => {
-  const parent = resolveReplyPrompt(index)
+  const parent = messageLinks.value.parents.get(index)
   if (parent) emit('regenerate', parent)
 }
 
@@ -194,6 +207,9 @@ const handleScroll = () => {
     return
   }
   const nearBottom = isNearBottom(element)
+  if (element.scrollTop <= 48 && !nearBottom && props.hasMoreMessages && !props.loadingHistory && !props.historyError) {
+    emit('loadEarlier')
+  }
   stickToBottom.value = nearBottom
   if (nearBottom) {
     hasUnreadBelow.value = false
@@ -220,7 +236,7 @@ const scrollToBottom = (force = false) => {
   scrollFrame = window.requestAnimationFrame(() => {
     scrollFrame = undefined
     const target = threadRef.value
-    if (!target) {
+    if (!target || !stickToBottom.value) {
       return
     }
     target.scrollTop = target.scrollHeight
@@ -234,8 +250,24 @@ const jumpToLatest = () => {
 }
 
 watch(
-  () => props.messages.length,
-  async () => {
+  () => [props.messages.length, props.messages[0]?.id] as const,
+  async ([length, first], [oldLength, oldFirst]) => {
+    const element = threadRef.value
+    if (element && length > oldLength && first && oldFirst && first > 0 && first < oldFirst) {
+      // 记录旧首条消息在屏幕上的位置，插入前一页时保持用户正在看的段落不动。
+      const anchor = element.querySelector<HTMLElement>(`[data-message-id="${oldFirst}"]`)
+      const top = anchor?.getBoundingClientRect().top
+      if (scrollFrame !== undefined) window.cancelAnimationFrame(scrollFrame)
+      scrollFrame = undefined
+      stickToBottom.value = false
+      await nextTick()
+      if (anchor && top !== undefined && element.contains(anchor)) {
+        element.scrollTop += anchor.getBoundingClientRect().top - top
+        stickToBottom.value = isNearBottom(element)
+      }
+      return
+    }
+    if (length === oldLength) return
     await nextTick()
     scrollToBottom()
   }
@@ -362,7 +394,26 @@ defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
   scrollbar-gutter: stable;
+}
+
+.assistant-thread__history {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.assistant-thread__history button {
+  padding: 8px 14px;
+  color: var(--el-color-primary);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
 .assistant-thread::-webkit-scrollbar {

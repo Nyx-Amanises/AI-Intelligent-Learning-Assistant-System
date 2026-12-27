@@ -54,7 +54,7 @@ function setup() {
     resolveBoundPayload: () => null, beforeSwitch: () => stream.abortStreamingIfNeeded(),
     onDeleted: id => stream.releaseSessionDrafts(id),
     isStreamingSession: id => stream.pendingTurn.value?.sessionId === id,
-    onDetailLoaded: vi.fn(), afterSelect: vi.fn()
+    onDetailLoaded: loaded => stream.ingestToolCalls(loaded.recentToolCalls), afterSelect: vi.fn()
   })
   sessions.activeSessionId.value = 1
   sessions.sessionDetail.value = detail(1, [oldQuestion])
@@ -228,6 +228,126 @@ describe('会话切换和草稿归属', () => {
     await sessions.selectSession(1)
     expect(stream.draftMessage.value).toBe('')
     expect(stream.attachments.value).toEqual([])
+  })
+})
+
+describe('助手历史消息分页', () => {
+  const earlier = { id: 12, role: 'USER', contentText: '较早的问题' }
+
+  it('多次触顶只加载一页，未完成的历史请求不会覆盖新回复、反馈和工具轨迹', async () => {
+    const { sessions, stream } = setup()
+    sessions.sessionDetail.value = {
+      ...detail(1, [oldQuestion]), hasMoreMessages: true,
+      recentToolCalls: [{ id: 5, messageId: 37, summaryText: '当前轨迹' }]
+    }
+    const request = deferred<unknown>()
+    api.detail.mockReturnValueOnce(request.promise)
+    const paging = sessions.loadEarlierMessages()
+    await sessions.loadEarlierMessages()
+    expect(api.detail).toHaveBeenCalledTimes(1)
+    expect(api.detail).toHaveBeenCalledWith(1, 30, 37)
+    await stream.sendMessage()
+    const latest = sessions.sessionDetail.value!
+    latest.title = '新标题'
+    latest.currentMaterialId = 11
+    latest.messages[2].feedback = 'UP'
+    request.resolve(response({
+      ...detail(1, [earlier, earlier, oldQuestion]), hasMoreMessages: false,
+      recentToolCalls: [{ id: 3, messageId: 12 }, { id: 5, messageId: 37, summaryText: '过期轨迹' }]
+    }))
+    await paging
+    const loaded = sessions.sessionDetail.value!
+    expect(loaded.messages.map(row => row.id)).toEqual([12, 37, 70, 71])
+    expect(loaded.messages[3].feedback).toBe('UP')
+    expect(loaded.title).toBe('新标题')
+    expect(loaded.currentMaterialId).toBe(11)
+    expect(loaded.recentToolCalls.map(call => call.id)).toEqual([3, 5])
+    expect(loaded.recentToolCalls[1].summaryText).toBe('当前轨迹')
+    expect(stream.toolCallMap.value[12][0].id).toBe(3)
+    await sessions.loadEarlierMessages()
+    expect(api.detail).toHaveBeenCalledTimes(1)
+  })
+
+  it('换会话、换账号均丢弃迟到响应，不能解除后来请求的加载锁', async () => {
+    const { sessions, stream } = setup()
+    sessions.sessionDetail.value!.hasMoreMessages = true
+    const old = deferred<unknown>()
+    const newer = deferred<unknown>()
+    api.detail.mockReturnValueOnce(old.promise)
+    const first = sessions.loadEarlierMessages()
+    api.detail.mockResolvedValueOnce(response({ ...detail(2, [oldQuestion]), hasMoreMessages: true }))
+    await sessions.selectSession(2)
+    api.detail.mockReturnValueOnce(newer.promise)
+    const second = sessions.loadEarlierMessages()
+    old.resolve(response({ ...detail(1, [earlier]), recentToolCalls: [{ id: 3, messageId: 12 }] }))
+    await first
+    expect(sessions.loadingHistory.value).toBe(true)
+    expect(sessions.sessionDetail.value!.messages).toEqual([oldQuestion])
+    expect(stream.toolCallMap.value[12]).toBeUndefined()
+    stream.resetStreamState()
+    sessions.resetAccountSessions()
+    newer.resolve(response(detail(2, [earlier])))
+    await second
+    expect(sessions.sessionDetail.value).toBeNull()
+    expect(sessions.loadingHistory.value).toBe(false)
+  })
+
+  it('失败、会话编号不一致或游标未前进时可重试，不清除当前消息', async () => {
+    const { sessions } = setup()
+    sessions.sessionDetail.value!.hasMoreMessages = true
+    api.detail.mockRejectedValueOnce(new Error('断网'))
+      .mockResolvedValueOnce(response(detail(2, [earlier])))
+      .mockResolvedValueOnce(response({ ...detail(1, [oldQuestion]), hasMoreMessages: true }))
+      .mockResolvedValueOnce(response({ ...detail(1, [earlier]), hasMoreMessages: true }))
+      .mockResolvedValueOnce(response({ ...detail(1), hasMoreMessages: false }))
+    for (let i = 0; i < 3; i++) {
+      await sessions.loadEarlierMessages()
+      expect(sessions.historyError.value).toBeTruthy()
+      expect(sessions.loadingHistory.value).toBe(false)
+      expect(sessions.sessionDetail.value!.messages).toEqual([oldQuestion])
+    }
+    await sessions.loadEarlierMessages()
+    expect(sessions.historyError.value).toBe('')
+    await sessions.loadEarlierMessages()
+    expect(api.detail).toHaveBeenLastCalledWith(1, 30, 12)
+    expect(sessions.sessionDetail.value!.hasMoreMessages).toBe(false)
+  })
+
+  it.each([true, false])('中断回复同步最新页与翻页并发，保留已加载的前缀和边界（先翻页=%s）', async firstPage => {
+    const { sessions, stream } = setup()
+    sessions.sessionDetail.value = {
+      ...detail(1, [oldQuestion, { id: -1, role: 'ASSISTANT', localStatus: 'stopped' }]),
+      hasMoreMessages: true
+    }
+    const past = deferred<unknown>()
+    const recent = deferred<unknown>()
+    api.detail.mockReturnValueOnce(past.promise).mockReturnValueOnce(recent.promise)
+    const paging = sessions.loadEarlierMessages()
+    const sending = stream.sendMessage()
+    await flushPromises()
+    expect(api.detail).toHaveBeenLastCalledWith(1, 30)
+    const resolvePast = async () => {
+      past.resolve(response({ ...detail(1, [earlier]), hasMoreMessages: false }))
+      await paging
+    }
+    const resolveRecent = async () => {
+      recent.resolve(response({
+        ...detail(1, [{ id: 38, role: 'ASSISTANT', replyToMessageId: 37 },
+          { id: 70, role: 'USER' }, { id: 71, role: 'ASSISTANT' }]),
+        hasMoreMessages: true
+      }))
+      await sending
+    }
+    if (firstPage) {
+      await resolvePast()
+      await resolveRecent()
+    } else {
+      await resolveRecent()
+      await resolvePast()
+    }
+    expect(sessions.sessionDetail.value!.messages.map(row => row.id)).toEqual([12, 37, 38, 70, 71])
+    expect(sessions.sessionDetail.value!.hasMoreMessages).toBe(false)
+    expect(sessions.loadingHistory.value).toBe(false)
   })
 })
 

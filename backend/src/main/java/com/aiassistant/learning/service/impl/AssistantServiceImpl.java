@@ -181,8 +181,9 @@ public class AssistantServiceImpl implements AssistantService {
                         .orderByDesc(AssistantSession::getPinned)
                         .orderByDesc(AssistantSession::getLastMessageAt)
                         .orderByDesc(AssistantSession::getCreatedAt)
+                        .orderByDesc(AssistantSession::getId)
         );
-        Map<Long, AssistantMessage> latestMessageMap = loadLatestMessages(page.getRecords().stream()
+        Map<Long, AssistantMessage> latestMessageMap = loadLatestMessages(userId, page.getRecords().stream()
                 .map(AssistantSession::getId)
                 .toList());
         List<AssistantSessionPageVO> records = page.getRecords().stream()
@@ -215,10 +216,12 @@ public class AssistantServiceImpl implements AssistantService {
      */
     @Override
     public AssistantSessionDetailVO getSessionDetail(Long userId, Long sessionId, Integer messageLimit) {
-        AssistantSession session = getOwnedSession(userId, sessionId);
-        List<AssistantMessage> messages = loadMessages(session.getId(), messageLimit);
-        List<AssistantToolCall> toolCalls = loadRecentToolCalls(session.getId(), 20);
-        return buildSessionDetail(session, messages, toolCalls);
+        return getSessionDetail(userId, sessionId, messageLimit, null);
+    }
+
+    @Override
+    public AssistantSessionDetailVO getSessionDetail(Long userId, Long sessionId, Integer messageLimit, Long beforeMessageId) {
+        return loadMessagePage(getOwnedSession(userId, sessionId), messageLimit, beforeMessageId);
     }
 
     /**
@@ -239,11 +242,7 @@ public class AssistantServiceImpl implements AssistantService {
         session.setTitle(normalizedTitle);
         assistantSessionMapper.update(null, new LambdaUpdateWrapper<AssistantSession>()
                 .eq(AssistantSession::getId, sessionId).set(AssistantSession::getTitle, normalizedTitle));
-        return buildSessionDetail(
-                session,
-                loadMessages(session.getId(), 30),
-                loadRecentToolCalls(session.getId(), 20)
-        );
+        return loadMessagePage(session, 30, null);
     }
 
     /**
@@ -256,11 +255,7 @@ public class AssistantServiceImpl implements AssistantService {
         session.setPinned(pinned ? 1 : 0);
         assistantSessionMapper.update(null, new LambdaUpdateWrapper<AssistantSession>()
                 .eq(AssistantSession::getId, sessionId).set(AssistantSession::getPinned, session.getPinned()));
-        return buildSessionDetail(
-                session,
-                loadMessages(session.getId(), 30),
-                loadRecentToolCalls(session.getId(), 20)
-        );
+        return loadMessagePage(session, 30, null);
     }
 
     /**
@@ -1360,41 +1355,44 @@ public class AssistantServiceImpl implements AssistantService {
     /**
      * 读取最近消息，按时间正序返回。
      */
-    private List<AssistantMessage> loadMessages(Long sessionId, Integer messageLimit) {
+    private AssistantSessionDetailVO loadMessagePage(AssistantSession session, Integer messageLimit, Long beforeMessageId) {
         int limit = messageLimit == null || messageLimit <= 0 ? 30 : Math.min(messageLimit, 100);
-        List<AssistantMessage> messages = assistantMessageMapper.selectList(new LambdaQueryWrapper<AssistantMessage>()
-                .eq(AssistantMessage::getSessionId, sessionId)
+        List<AssistantMessage> rows = assistantMessageMapper.selectList(new LambdaQueryWrapper<AssistantMessage>()
+                .eq(AssistantMessage::getUserId, session.getUserId())
+                .eq(AssistantMessage::getSessionId, session.getId())
+                .lt(beforeMessageId != null, AssistantMessage::getId, beforeMessageId)
                 .orderByDesc(AssistantMessage::getId)
-                .last("limit " + limit));
-        return messages.stream()
+                .last("limit " + (limit + 1)));
+        List<AssistantMessage> messages = rows.stream().limit(limit)
                 .sorted(Comparator.comparing(AssistantMessage::getId))
                 .toList();
+        List<Long> parentIds = messages.stream()
+                .map(message -> message.getReplyToMessageId() == null ? message.getId() : message.getReplyToMessageId())
+                .distinct().toList();
+        var detail = buildSessionDetail(session, messages, loadPageToolCalls(session.getId(), parentIds));
+        detail.setHasMoreMessages(rows.size() > limit);
+        return detail;
     }
 
     /**
-     * 读取最近工具调用记录。
+     * 仅取本页关联的工具轨迹，回复和原问题可能分属两页。
      */
-    private List<AssistantToolCall> loadRecentToolCalls(Long sessionId, int limit) {
+    private List<AssistantToolCall> loadPageToolCalls(Long sessionId, List<Long> parentIds) {
+        if (parentIds.isEmpty()) return List.of();
         return assistantToolCallMapper.selectList(new LambdaQueryWrapper<AssistantToolCall>()
                 .eq(AssistantToolCall::getSessionId, sessionId)
-                .orderByDesc(AssistantToolCall::getCreatedAt)
-                .last("limit " + Math.max(1, limit)))
-                .stream()
-                .sorted(Comparator.comparing(AssistantToolCall::getCreatedAt))
-                .toList();
+                .in(AssistantToolCall::getMessageId, parentIds)
+                .orderByAsc(AssistantToolCall::getId));
     }
 
     /**
      * 批量加载每个会话的最近一条消息。
      */
-    private Map<Long, AssistantMessage> loadLatestMessages(List<Long> sessionIds) {
+    private Map<Long, AssistantMessage> loadLatestMessages(Long userId, List<Long> sessionIds) {
         if (sessionIds == null || sessionIds.isEmpty()) {
             return Map.of();
         }
-        List<AssistantMessage> messages = assistantMessageMapper.selectList(new LambdaQueryWrapper<AssistantMessage>()
-                .select(AssistantMessage::getSessionId, AssistantMessage::getContentText)
-                .in(AssistantMessage::getSessionId, sessionIds)
-                .orderByDesc(AssistantMessage::getId));
+        List<AssistantMessage> messages = assistantMessageMapper.selectLatestPreviews(userId, sessionIds);
         Map<Long, AssistantMessage> latestMessageMap = new LinkedHashMap<>();
         for (AssistantMessage message : messages) {
             latestMessageMap.putIfAbsent(message.getSessionId(), message);

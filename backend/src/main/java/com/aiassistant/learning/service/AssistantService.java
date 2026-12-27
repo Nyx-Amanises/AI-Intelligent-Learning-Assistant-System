@@ -29,6 +29,8 @@ public interface AssistantService {
      */
     AssistantSessionDetailVO getSessionDetail(Long userId, Long sessionId, Integer messageLimit);
 
+    AssistantSessionDetailVO getSessionDetail(Long userId, Long sessionId, Integer messageLimit, Long beforeMessageId);
+
     /**
      * 修改助手会话标题。
      */

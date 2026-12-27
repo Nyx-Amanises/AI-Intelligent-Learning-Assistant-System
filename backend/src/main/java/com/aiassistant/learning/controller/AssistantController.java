@@ -80,10 +80,13 @@ public class AssistantController {
     @GetMapping("/{sessionId}")
     public ApiResponse<AssistantSessionDetailVO> getSessionDetail(
             @PathVariable Long sessionId,
-            @RequestParam(defaultValue = "30") Integer messageLimit
+            @RequestParam(defaultValue = "30") Integer messageLimit,
+            @RequestParam(required = false) @jakarta.validation.constraints.Positive Long beforeMessageId
     ) {
         Long userId = UserContext.getCurrentUserId();
-        return ApiResponse.success(assistantService.getSessionDetail(userId, sessionId, messageLimit));
+        return ApiResponse.success(beforeMessageId == null
+                ? assistantService.getSessionDetail(userId, sessionId, messageLimit)
+                : assistantService.getSessionDetail(userId, sessionId, messageLimit, beforeMessageId));
     }
 
     /**

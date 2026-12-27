@@ -159,6 +159,7 @@ export interface AssistantSessionDetail {
   createdAt?: string
   updatedAt?: string
   messages: AssistantMessage[]
+  hasMoreMessages?: boolean
   recentToolCalls: AssistantToolCall[]
 }
 
@@ -269,9 +270,9 @@ export const createAssistantSessionApi = (data: AssistantSessionCreatePayload) =
 export const getAssistantSessionPageApi = (params: Record<string, unknown>) =>
   http.get('/assistant/sessions/page', { params })
 
-export const getAssistantSessionDetailApi = (sessionId: number, messageLimit = 30) =>
+export const getAssistantSessionDetailApi = (sessionId: number, messageLimit = 30, beforeMessageId?: number) =>
   http.get(`/assistant/sessions/${sessionId}`, {
-    params: { messageLimit }
+    params: { messageLimit, beforeMessageId }
   })
 
 export const renameAssistantSessionApi = (sessionId: number, title: string) =>

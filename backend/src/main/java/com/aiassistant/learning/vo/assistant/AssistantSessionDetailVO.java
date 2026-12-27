@@ -53,6 +53,8 @@ public class AssistantSessionDetailVO {
     /** 最近消息列表。 */
     private List<AssistantMessageVO> messages;
 
+    private boolean hasMoreMessages;
+
     /** 最近工具调用列表。 */
     private List<AssistantToolCallVO> recentToolCalls;
 }

@@ -5,6 +5,10 @@
     <AssistantThread
       ref="threadRef"
       :messages="session.messages"
+      :has-more-messages="session.hasMoreMessages"
+      :loading-history="loadingHistory"
+      :history-error="historyError"
+      @load-earlier="emit('loadEarlier')"
       :session-id="session.id"
       :streaming-message-id="streamingMessageId"
       :related-tool-calls="relatedToolCalls"
@@ -70,6 +74,8 @@ import type { ThinkingEffort } from '@/composables/useAssistantLauncherPrefs'
 
 defineProps<{
   session: AssistantSessionDetail
+  loadingHistory?: boolean
+  historyError?: string
   draft: string
   deepThinking: boolean
   thinkingEffort: ThinkingEffort
@@ -92,6 +98,7 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (event: 'loadEarlier'): void
   (event: 'update:draft', value: string): void
   (event: 'update:deepThinking', value: boolean): void
   (event: 'update:thinkingEffort', value: ThinkingEffort): void

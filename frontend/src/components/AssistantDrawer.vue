@@ -227,6 +227,9 @@
                 :attachments="attachments"
                 :has-pending-attachments="hasPendingAttachments"
                 :session="sessionDetail"
+                :loading-history="loadingHistory"
+                :history-error="historyError"
+                @load-earlier="loadEarlierMessages"
                 :sending="sendingMessage"
                 :streaming-message-id="streamingMessageId"
                 :related-tool-calls="relatedToolCallMap"
@@ -708,6 +711,9 @@ const {
   activeSessionId,
   sessionDetail,
   sessionSwitching,
+  loadingHistory,
+  historyError,
+  loadEarlierMessages,
   sessionActionBusy,
   resetSessionState,
   resetAccountSessions,

@@ -34,7 +34,7 @@ export interface AssistantStreamOptions {
   sessionSwitching?: Readonly<Ref<boolean>>
   sessionPage: { current: number }
   loadSessionPage: (selectFallback: boolean) => Promise<void>
-  loadSessionDetail: (sessionId: number) => Promise<void>
+  loadSessionDetail: (sessionId: number, refreshLatest?: boolean) => Promise<void>
   createSession: (
     bindCurrentPage: boolean,
     silent?: boolean,
@@ -284,9 +284,15 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   }
 
   const updateMessage = (messageId: number, updater: (message: AssistantMessage) => AssistantMessage) => {
-    updateSessionMessages((messages) =>
-      messages.map((message) => (message.id === messageId ? updater(message) : message))
-    )
+    // 正在流式更新的消息通常位于末尾，逐字输出时只更新其响应式对象。
+    const messages = sessionDetail.value?.messages
+    if (!messages) return
+    for (let index = messages.length - 1; index >= 0; index--) {
+      const message = messages[index]
+      if (message.id !== messageId) continue
+      Object.assign(message, updater(message))
+      return
+    }
   }
 
   const removeMessagesById = (messageIds: number[]) => {
@@ -785,7 +791,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       }
       if (sessionDetail.value?.messages.some((message) => message.id < 0)) {
         // 之前被停止的回复只存在于本地，这里用服务端记录把它们换成正式消息。
-        await options.loadSessionDetail(sessionDetail.value.id)
+        await options.loadSessionDetail(sessionDetail.value.id, true)
       }
     } catch (error) {
       if (!isCurrentRun()) {

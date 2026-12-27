@@ -43,6 +43,47 @@ beforeEach(() => {
 })
 
 describe('助手回复的原始问题', () => {
+  it('上翻时保持首条可见消息的位置，加载和出错时停止自动请求，重试后恢复父消息', async () => {
+    const latest = { id: 31, role: 'ASSISTANT', replyToMessageId: 30, contentText: '回复' }
+    const wrapper = mount(AssistantThread, {
+      props: {
+        sessionId: 1, streamingMessageId: null, relatedToolCalls: new Map(), memoryMap: {},
+        quickPrompts: [], busy: false, action: null, actionLoading: false, actionError: '', actionBusy: null,
+        messages: [latest], hasMoreMessages: true
+      },
+      global: { stubs: { AssistantMessageTurn: true } }
+    })
+    await flushPromises()
+    const scroll = wrapper.get('.assistant-thread')
+    const element = scroll.element as HTMLElement
+    Object.defineProperties(element, { scrollHeight: { value: 1700 }, clientHeight: { value: 400 } })
+    element.scrollTop = 30
+    await scroll.trigger('scroll')
+    expect(wrapper.emitted('loadEarlier')).toHaveLength(1)
+    expect(wrapper.findComponent(AssistantMessageTurn).props('canRegenerate')).toBe(false)
+    await wrapper.setProps({ loadingHistory: true })
+    expect(wrapper.get('.assistant-thread__history button').attributes('disabled')).toBeDefined()
+    await scroll.trigger('scroll')
+    await wrapper.setProps({ loadingHistory: false, historyError: '加载失败' })
+    await scroll.trigger('scroll')
+    expect(wrapper.get('[role="alert"]').text()).toBe('加载失败')
+    expect(wrapper.emitted('loadEarlier')).toHaveLength(1)
+    await wrapper.get('.assistant-thread__history button').trigger('click')
+    expect(wrapper.emitted('loadEarlier')).toHaveLength(2)
+    const anchor = wrapper.get('[data-message-id="31"]').element
+    vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() =>
+      ({ top: wrapper.find('[data-message-id="30"]').exists() ? 565 : 65 } as DOMRect))
+    await wrapper.setProps({
+      hasMoreMessages: false, historyError: '',
+      messages: [{ id: 30, role: 'USER', contentText: '原问题' }, latest]
+    })
+    await flushPromises()
+    expect(element.scrollTop).toBe(530)
+    expect(wrapper.find('.assistant-thread__history').exists()).toBe(false)
+    expect(wrapper.findAllComponents(AssistantMessageTurn)[1].props('canRegenerate')).toBe(true)
+    wrapper.unmount()
+  })
+
   it('回复交错时按父消息编号重发，加载范围外的问题不能借用临近消息', async () => {
     const parent = { id: 11, role: 'USER', contentText: '原问题' }
     const wrapper = mount(AssistantThread, {

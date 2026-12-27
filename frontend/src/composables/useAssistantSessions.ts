@@ -39,16 +39,10 @@ export const normalizeSessionDetail = (detail: AssistantSessionDetail): Assistan
 })
 
 export const mergeUniqueById = <T extends { id: number }>(current: T[], incoming: T[]) => {
-  const merged = [...current]
-  incoming.forEach((item) => {
-    const index = merged.findIndex((currentItem) => currentItem.id === item.id)
-    if (index >= 0) {
-      merged[index] = item
-    } else {
-      merged.push(item)
-    }
-  })
-  return merged
+  const merged = new Map<number, T>()
+  for (const item of current) merged.set(item.id, item)
+  for (const item of incoming) merged.set(item.id, item)
+  return [...merged.values()]
 }
 
 /** 助手会话列表与当前会话详情的加载、创建、重命名、置顶、删除。 */
@@ -74,12 +68,17 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   const activeSessionId = ref<number | null>(null)
   const sessionDetail = ref<AssistantSessionDetail | null>(null)
   const sessionPageRequest = useLatestRequest()
+  const refreshRequest = useLatestRequest()
   const sessionSwitching = ref(false)
+  const loadingHistory = ref(false)
+  const historyError = ref('')
   let navigationId = 0
   let accountVersion = 0
 
   const beginNavigation = (blank = false) => {
     navigationId++
+    loadingHistory.value = false
+    historyError.value = ''
     sessionSwitching.value = true
     creatingBlank.value = blank
     return navigationId
@@ -89,7 +88,11 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     sessionSwitching.value = false
     creatingBlank.value = false
   }
-  const cancelNavigation = () => endNavigation(++navigationId)
+  const cancelNavigation = () => {
+    loadingHistory.value = false
+    historyError.value = ''
+    endNavigation(++navigationId)
+  }
 
   const sessionActionBusy = (sessionId: number) =>
     (deleting.value && pendingDeleteIds.value.includes(sessionId)) ||
@@ -126,22 +129,72 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     selectionMode.value = false
   }
 
-  const loadSessionDetail = async (sessionId: number) => {
+  const loadSessionDetail = async (sessionId: number, refreshLatest = false) => {
     if (deletedSessionIds.has(sessionId) || (deleting.value && pendingDeleteIds.value.includes(sessionId))) return
-    const requestId = beginNavigation()
+    if (refreshLatest && (sessionSwitching.value || sessionDetail.value?.id !== sessionId)) return
+    // 停止生成后同步最后一页无需切换会话，也不应撤销用户正在进行的向前翻页。
+    const requestId = refreshLatest ? navigationId : beginNavigation()
+    const refreshId = refreshRequest.begin()
+    const stale = () => requestId !== navigationId || !refreshRequest.isLatest(refreshId) || deletedSessionIds.has(sessionId)
     try {
       const res = await getAssistantSessionDetailApi(sessionId, 30)
-      if (requestId !== navigationId || deletedSessionIds.has(sessionId)) return
+      if (stale()) return
       const detail = normalizeSessionDetail(res.data.data as AssistantSessionDetail)
       if (detail.id !== sessionId) throw new Error('会话编号不匹配，请重新选择')
+      if (refreshLatest) {
+        const current = sessionDetail.value
+        if (current?.id !== sessionId) return
+        const first = detail.messages[0]?.id
+        if (first && detail.hasMoreMessages) {
+          const prefix = current.messages.filter(message => message.id > 0 && message.id < first)
+          if (prefix.length) {
+            detail.messages = [...prefix, ...detail.messages]
+            detail.hasMoreMessages = current.hasMoreMessages
+            detail.recentToolCalls = mergeUniqueById(current.recentToolCalls, detail.recentToolCalls)
+          }
+        }
+      }
       activeSessionId.value = sessionId
       sessionDetail.value = detail
       options.onDetailLoaded(detail)
     } catch (error) {
-      if (requestId !== navigationId) return
+      if (stale()) return
       ElMessage.error(getErrorMessage(error, '加载助手会话详情失败'))
     } finally {
-      endNavigation(requestId)
+      if (!refreshLatest) endNavigation(requestId)
+    }
+  }
+
+  const loadEarlierMessages = async () => {
+    const detail = sessionDetail.value
+    if (!detail?.hasMoreMessages || loadingHistory.value || sessionSwitching.value || deleting.value) return
+    const before = detail.messages.find(message => message.id > 0)?.id
+    if (!before) return
+    const navigation = navigationId
+    loadingHistory.value = true
+    historyError.value = ''
+    try {
+      const res = await getAssistantSessionDetailApi(detail.id, 30, before)
+      const current = sessionDetail.value
+      if (navigation !== navigationId || current?.id !== detail.id) return
+      const earlier = normalizeSessionDetail(res.data.data as AssistantSessionDetail)
+      if (earlier.id !== detail.id) throw new Error('会话编号不匹配，请重试')
+      const messages = earlier.messages.filter(message => message.id > 0 && message.id < before)
+      if (!messages.length && earlier.hasMoreMessages) throw new Error('历史消息未更新，请重试')
+      const knownCalls = new Set(current.recentToolCalls.map(call => call.id))
+      const olderCalls = earlier.recentToolCalls.filter(call => !knownCalls.has(call.id))
+      // 翻页期间可能收到流式更新，保留当前标题、绑定、反馈及所有新消息。
+      sessionDetail.value = {
+        ...current,
+        messages: mergeUniqueById(messages, current.messages),
+        recentToolCalls: [...olderCalls, ...current.recentToolCalls],
+        hasMoreMessages: messages.length > 0 && earlier.hasMoreMessages
+      }
+      options.onDetailLoaded({ ...earlier, recentToolCalls: olderCalls })
+    } catch (error) {
+      if (navigation === navigationId) historyError.value = getErrorMessage(error, '加载历史消息失败')
+    } finally {
+      if (navigation === navigationId) loadingHistory.value = false
     }
   }
 
@@ -398,6 +451,9 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     sessionPage,
     sessionPageLoading,
     sessionSwitching,
+    loadingHistory,
+    historyError,
+    loadEarlierMessages,
     creatingBlank,
     deleting,
     selectionMode,
