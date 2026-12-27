@@ -17,6 +17,9 @@ public interface QuestionItemMapper extends BaseMapper<QuestionItem> {
             SELECT stem_text, answer_analysis FROM question_item
             WHERE stem_text LIKE '%/api/question-images/%'
                OR answer_analysis LIKE '%/api/question-images/%'
+            UNION ALL
+            SELECT question_snapshot_json AS stem_text, NULL AS answer_analysis FROM practice_session
+            WHERE question_snapshot_json LIKE '%/api/question-images/%'
             """)
     List<QuestionItem> selectTextsReferencingQuestionImages();
 }

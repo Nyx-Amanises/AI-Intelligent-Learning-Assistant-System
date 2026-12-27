@@ -71,8 +71,8 @@ public interface AiTaskService {
     AiTaskDetailVO retryTask(Long userId, Long taskId);
 
     /**
-     * 取消等待中或执行中的任务：保留任务记录并将状态置为 CANCELLED，
-     * 同时把关联的生成中题集/总结标记为已取消，阻止晚到的 AI 结果落库。
+     * 取消排队中的普通任务，或仍能阻止结果落库的题集/总结任务。
+     * OCR 由独立队列执行，已开始的评分、向量化也无法安全中止。
      */
     AiTaskDetailVO cancelTask(Long userId, Long taskId);
 
@@ -90,7 +90,7 @@ public interface AiTaskService {
 
     /**
      * 应用启动时回收上次运行遗留的任务：
-     * RUNNING 的任务已随进程一起消失，标记为 FAILED；PENDING 的任务重新派发。
+     * RUNNING 和排队的 PDF_OCR 任务标记为 FAILED，其他 PENDING 任务重新派发。
      *
      * @return 被标记为失败的任务数量
      */

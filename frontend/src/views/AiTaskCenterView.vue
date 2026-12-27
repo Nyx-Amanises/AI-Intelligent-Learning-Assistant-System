@@ -120,7 +120,7 @@
                 重新派发
               </el-button>
               <el-button
-                v-if="['PENDING', 'RUNNING'].includes(item.status) && item.taskType !== 'PDF_OCR'"
+                v-if="canCancelAiTask(item)"
                 link
                 type="warning"
                 :loading="cancellingTaskId === item.id"
@@ -140,6 +140,7 @@
                 重试
               </el-button>
               <el-button
+                v-if="canDeleteAiTask(item)"
                 link
                 type="danger"
                 :loading="deletingTaskId === item.id"
@@ -238,7 +239,7 @@
             重新派发
           </el-button>
           <el-button
-            v-if="['PENDING', 'RUNNING'].includes(taskDetail.status) && taskDetail.taskType !== 'PDF_OCR'"
+            v-if="canCancelAiTask(taskDetail)"
             type="warning"
             plain
             :loading="cancellingTaskId === taskDetail.id"
@@ -258,6 +259,7 @@
             重试任务
           </el-button>
           <el-button
+            v-if="canDeleteAiTask(taskDetail)"
             type="danger"
             plain
             :loading="deletingTaskId === taskDetail.id"
@@ -309,6 +311,7 @@ import {
 import { useAutoListQuery } from '@/composables/useAutoListQuery'
 import { usePolling } from '@/composables/usePolling'
 import { useUserStore } from '@/stores/user'
+import { canCancelAiTask, canDeleteAiTask } from '@/utils/aiTask'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { formatDateTime } from '@/utils/format'
@@ -386,11 +389,12 @@ const buildTaskStatusHint = (task: AiTaskPageItem) => {
   const status = String(task.status || '').toUpperCase()
   if (status === 'PENDING') {
     return task.taskType === 'PDF_OCR'
-      ? '已排入本地 OCR 后台队列，请耐心等待'
+      ? '已排入本地 OCR 队列，暂不支持取消'
       : '正在排队。等待较久仍未开始时，可以重新派发'
   }
   if (status === 'RUNNING') {
     const pct = typeof task.progressRate === 'number' && task.progressRate > 0 ? `（已完成 ${task.progressRate}%）` : ''
+    if (!canCancelAiTask(task)) return `正在处理${pct}，执行中无法取消，结束后可删除记录`
     return `正在处理${pct}，完成后会自动更新`
   }
   if (status === 'SUCCESS') {
@@ -585,17 +589,16 @@ const dispatchTask = (taskId: number) => recoverTask(taskId, 'dispatch')
 
 const cancelTask = async (taskId: number, taskType?: string) => {
   if (taskActionBusy.value) return
-  const generationLabel = taskType === 'QUESTION_GENERATE' ? '题集' : taskType === 'SUMMARY' ? '总结' : '任务'
+  const generationLabel = taskType === 'QUESTION_GENERATE' ? '题集' : taskType === 'SUMMARY' ? '总结' : ''
+  const message = generationLabel
+    ? `取消后不再保存本次生成的${generationLabel}，已发出的模型请求可能仍会计费。确定取消吗？`
+    : '取消后将停止排队，任务记录会保留。确定取消吗？'
   try {
-    await ElMessageBox.confirm(
-      `取消后将保留任务记录并标记为“已取消”，关联的生成中${generationLabel}也会停止保存。确定取消吗？`,
-      '取消任务确认',
-      {
-        type: 'warning',
-        confirmButtonText: '确认取消',
-        cancelButtonText: '返回'
-      }
-    )
+    await ElMessageBox.confirm(message, '取消任务确认', {
+      type: 'warning',
+      confirmButtonText: '确认取消',
+      cancelButtonText: '返回'
+    })
   } catch {
     return
   }
@@ -629,8 +632,8 @@ const removeTask = async (taskId: number, closeDetail = false, status?: string, 
   const cancelsGeneration = generationLabel && ['PENDING', 'RUNNING'].includes(normalizedStatus)
   const confirmMessage = cancelsGeneration
     ? `删除这条任务记录后，仍在生成中的${generationLabel}将标记为“已取消”，后续返回的内容不再保存。确定继续吗？`
-    : normalizedStatus === 'RUNNING'
-      ? '删除后只会移除这条任务记录，不会中断已经发出的 AI 请求，确定继续吗？'
+    : normalizedStatus === 'PENDING'
+      ? '删除记录也会停止排队。确定删除吗？'
       : '删除这条任务记录？已生成的总结、题集和评分结果会保留。'
   try {
     await ElMessageBox.confirm(confirmMessage, '删除确认', {

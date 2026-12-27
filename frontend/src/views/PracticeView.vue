@@ -114,6 +114,7 @@
             :submitted="isSubmitted"
             :has-pending-ai-review="hasPendingAiReview"
             :pending-review-text="pendingReviewText"
+            :review-error="reviewError"
             :answered-count="answeredCount"
             :unanswered-count="unansweredCount"
             :completion-percentage="completionPercentage"
@@ -121,6 +122,7 @@
             :restarting="restarting"
             :back-label="practiceBack.label"
             @submit="submitPractice"
+            @retry-review="ensurePracticeReviewTask(practiceDetail.sessionId, true)"
             @back="leavePractice"
             @restart="restartPractice(practiceDetail.questionSetId, practiceDetail.questionIds)"
             @rename="openRenameDialog({ id: practiceDetail.sessionId, sessionName: practiceDetail.sessionName })"
@@ -177,7 +179,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { submitPracticeReviewTaskApi, type AiTaskDetail } from '@/api/modules/ai'
+import { submitPracticeReviewTaskApi } from '@/api/modules/ai'
 import AppIcon from '@/components/AppIcon.vue'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
 import {
@@ -241,11 +243,11 @@ const activeTab = ref<'current' | 'history'>(
 )
 const actionLoadingId = ref<number | null>(null)
 const activeQuestionId = ref<number | null>(null)
-const currentReviewTask = ref<AiTaskDetail | null>(null)
+const reviewError = ref('')
 const reviewTaskWaiting = ref(false)
 const renameDialogVisible = ref(false)
 const renameTarget = ref<{ id: number; sessionName: string } | null>(null)
-let reviewTaskWaitAborted = false
+let reviewGeneration = 0
 let isViewActive = true
 const page = reactive({ current: 1, size: 10 })
 const positiveId = (value?: number) => (Number.isSafeInteger(value) && Number(value) > 0 ? value : undefined)
@@ -286,7 +288,7 @@ const hasPendingAiReview = computed(() =>
 )
 const pendingReviewText = computed(() => {
   if (!hasPendingAiReview.value) return ''
-  return reviewTaskWaiting.value && currentReviewTask.value?.id
+  return reviewTaskWaiting.value
     ? '客观题已批改，简答题正在评分，完成后会自动更新。'
     : '客观题已批改，简答题正在等待评分。结果会自动更新。'
 })
@@ -382,39 +384,42 @@ onBeforeRouteLeave(() => {
 // ---------- 简答题 AI 评分等待 ----------
 
 const resetReviewTaskWaiting = () => {
-  reviewTaskWaitAborted = true
+  reviewGeneration++
+  reviewError.value = ''
   reviewTaskWaiting.value = false
 }
 
-const ensurePracticeReviewTask = async (sessionId: number) => {
-  if (reviewTaskWaiting.value) return
+const ensurePracticeReviewTask = async (sessionId: number, retry = false) => {
+  if (reviewTaskWaiting.value || practiceDetail.value?.sessionId !== sessionId || !hasPendingAiReview.value) return
+  const generation = ++reviewGeneration
+  const stale = () =>
+    !isViewActive || generation !== reviewGeneration || detailSessionId.value !== sessionId
   reviewTaskWaiting.value = true
-  reviewTaskWaitAborted = false
+  reviewError.value = ''
   try {
-    const submitRes = await submitPracticeReviewTaskApi(sessionId)
-    if (reviewTaskWaitAborted) return
-    const submittedTask = submitRes.data.data as AiTaskDetail
-    currentReviewTask.value = submittedTask
-
-    // 评分慢时持续等待，直到任务结束或用户离开本页；偶发网络错误会自动重试。
-    const finishedTask = await waitForAiTaskUntilTerminal(submittedTask.id, {
-      shouldStop: () => reviewTaskWaitAborted,
-      onProgress: (task) => {
-        currentReviewTask.value = task
-      }
-    })
-    if (reviewTaskWaitAborted || !finishedTask || !isAiTaskTerminal(finishedTask.status)) return
-    currentReviewTask.value = finishedTask
+    let taskId = practiceDetail.value.reviewTaskId
+    // 新交卷由服务端派单。只在旧记录缺少任务或用户主动重试时请求补单。
+    if (!taskId || retry) {
+      const submitRes = await submitPracticeReviewTaskApi(sessionId)
+      if (stale()) return
+      taskId = submitRes.data.data.id
+    }
+    if (!taskId) throw new Error('暂时无法获取简答题评分任务')
+    const finishedTask = await waitForAiTaskUntilTerminal(taskId, { shouldStop: stale })
+    if (stale() || !finishedTask || !isAiTaskTerminal(finishedTask.status)) return
     if (!isAiTaskSuccess(finishedTask.status)) {
       throw new Error(finishedTask.errorMessage || '简答题评分任务执行失败')
     }
 
     await Promise.all([loadPracticeDetail(sessionId, true), loadHistory()])
-    if (!reviewTaskWaitAborted) ElMessage.success('简答题 AI 评分已完成')
+    if (!stale() && practiceDetail.value && !hasPendingAiReview.value) ElMessage.success('简答题评分已完成')
   } catch (error) {
-    if (!reviewTaskWaitAborted) ElMessage.error(getErrorMessage(error, '简答题评分任务失败'))
+    if (stale()) return
+    // 另一端可能已经完成评分，先同步结果，确实仍待评分时才显示重试。
+    await loadPracticeDetail(sessionId, true)
+    if (!stale() && hasPendingAiReview.value) reviewError.value = getErrorMessage(error, '简答题评分任务失败')
   } finally {
-    reviewTaskWaiting.value = false
+    if (!stale()) reviewTaskWaiting.value = false
   }
 }
 
@@ -463,17 +468,22 @@ watch(
   { flush: 'post' }
 )
 
+const historyRequest = useLatestRequest()
+
 const loadHistory = async () => {
+  const requestId = historyRequest.begin()
   historyLoading.value = true
   historyError.value = ''
   try {
     const res = await getPracticePageApi({ current: page.current, size: page.size })
+    if (!historyRequest.isLatest(requestId)) return
     historyRecords.value = res.data.data.records || []
     total.value = res.data.data.total || 0
   } catch (error) {
+    if (!historyRequest.isLatest(requestId)) return
     historyError.value = getErrorMessage(error, '练习记录暂时无法加载，请稍后重试。')
   } finally {
-    historyLoading.value = false
+    if (historyRequest.isLatest(requestId)) historyLoading.value = false
   }
 }
 
@@ -495,12 +505,7 @@ const loadPracticeDetail = async (sessionId: number, silent = false) => {
     if (isSubmitted.value) clearPracticeDraft(sessionId)
     else restorePracticeDraft()
     activeQuestionId.value = practiceDetail.value?.answers?.[0]?.questionId || null
-    if (hasPendingAiReview.value) {
-      if (currentReviewTask.value?.bizId !== sessionId) currentReviewTask.value = null
-      if (!silent) void ensurePracticeReviewTask(sessionId)
-    } else {
-      currentReviewTask.value = null
-    }
+    if (hasPendingAiReview.value && !silent) void ensurePracticeReviewTask(sessionId)
   } catch (error) {
     if (!isViewActive || !practiceDetailRequest.isLatest(requestId)) return
     practiceDetail.value = null
@@ -657,9 +662,10 @@ const submitPractice = async () => {
     }))
     const res = await submitPracticeApi(sessionId, answers)
     clearPracticeDraft(sessionId)
+    if (!isViewActive || detailSessionId.value !== sessionId) return
     practiceDetail.value = res.data.data as PracticeDetail
     syncAnswerForm()
-    await loadHistory()
+    void loadHistory()
     if (hasPendingAiReview.value) {
       ElMessage.success('练习已提交，简答题正在等待 AI 评分')
       void ensurePracticeReviewTask(sessionId)
@@ -695,6 +701,7 @@ onUnmounted(() => {
   window.removeEventListener('pagehide', savePracticeDraft)
   document.removeEventListener('visibilitychange', saveDraftWhenHidden)
   isViewActive = false
+  historyRequest.invalidate()
   savePracticeDraft()
   resetReviewTaskWaiting()
 })

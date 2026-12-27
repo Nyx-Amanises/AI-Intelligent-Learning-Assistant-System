@@ -150,7 +150,7 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
             return List.of();
         }
 
-        RelatedData relatedData = loadRelatedData(sessions, answers);
+        RelatedData relatedData = loadRelatedData(userId, sessions, answers);
         return answers.stream()
                 .map(answer -> toWrongQuestionVO(answer, sessionMap.get(answer.getSessionId()), relatedData))
                 .filter(Objects::nonNull)
@@ -173,7 +173,7 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
         OwnedWrongAnswer owned = getOwnedWrongAnswer(userId, answerId);
         PracticeAnswer answer = owned.answer();
         PracticeSession session = owned.session();
-        RelatedData relatedData = loadRelatedData(List.of(session), List.of(answer));
+        RelatedData relatedData = loadRelatedData(userId, List.of(session), List.of(answer));
         WrongQuestionVO vo = toWrongQuestionVO(answer, session, relatedData);
         if (vo == null) {
             throw new BusinessException(404, "错题不存在");
@@ -245,8 +245,13 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
      * @param answers 错题答案列表
      * @return 关联数据集合
      */
-    private RelatedData loadRelatedData(List<PracticeSession> sessions, List<PracticeAnswer> answers) {
+    private RelatedData loadRelatedData(Long userId, List<PracticeSession> sessions, List<PracticeAnswer> answers) {
+        Set<Long> sessionIds = answers.stream().map(PracticeAnswer::getSessionId).collect(Collectors.toSet());
+        Map<Long, Map<Long, QuestionItem>> snapshots = practiceSessionMapper.selectQuestionSnapshots(userId, sessionIds)
+                .stream().collect(Collectors.toMap(PracticeSession::getId, session -> PracticeQuestions.read(session)
+                        .stream().collect(Collectors.toMap(QuestionItem::getId, Function.identity()))));
         Set<Long> questionIds = answers.stream()
+                .filter(answer -> !snapshots.containsKey(answer.getSessionId()))
                 .map(PracticeAnswer::getQuestionId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -276,7 +281,7 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
                 : studyMaterialService.listByIds(materialIds).stream()
                 .collect(Collectors.toMap(StudyMaterial::getId, Function.identity()));
 
-        return new RelatedData(questionMap, questionSetMap, materialMap);
+        return new RelatedData(questionMap, questionSetMap, materialMap, snapshots);
     }
 
     /**
@@ -291,7 +296,8 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
         if (answer == null || session == null) {
             return null;
         }
-        QuestionItem question = relatedData.questionMap().get(answer.getQuestionId());
+        QuestionItem question = relatedData.snapshots().getOrDefault(session.getId(), relatedData.questionMap())
+                .get(answer.getQuestionId());
         if (question == null) {
             return null;
         }
@@ -317,7 +323,7 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
                 .userAnswer(answer.getUserAnswer())
                 .isCorrect(answer.getIsCorrect())
                 .obtainedScore(answer.getObtainedScore())
-                .fullScore(question.getScore())
+                .fullScore(PracticeQuestions.recordedScore(session, answer))
                 .reviewMode(answer.getReviewMode())
                 .reviewComment(answer.getReviewComment())
                 .answerAnalysis(question.getAnswerAnalysis())
@@ -400,7 +406,8 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
     private record RelatedData(
             Map<Long, QuestionItem> questionMap,
             Map<Long, QuestionSet> questionSetMap,
-            Map<Long, StudyMaterial> materialMap
+            Map<Long, StudyMaterial> materialMap,
+            Map<Long, Map<Long, QuestionItem>> snapshots
     ) {
     }
 }

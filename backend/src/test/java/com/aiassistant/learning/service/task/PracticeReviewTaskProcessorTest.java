@@ -2,12 +2,11 @@ package com.aiassistant.learning.service.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.entity.AiTask;
@@ -23,12 +22,13 @@ class PracticeReviewTaskProcessorTest {
 
     @Test
     void neverReviewsAPracticeSessionOwnedBySomeoneElse() {
-        when(practices.getPracticeDetail(7L, 99L)).thenThrow(new BusinessException(404, "练习记录不存在"));
+        doThrow(new BusinessException(404, "练习记录不存在")).when(practices)
+                .reviewPendingShortAnswersNow(7L, 99L, 1L);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> processor.process(task()));
 
         assertEquals(404, exception.getCode());
-        verify(practices, never()).reviewPendingShortAnswersNow(any());
+        verify(practices, never()).getPracticeDetail(7L, 99L);
     }
 
     @Test
@@ -36,8 +36,7 @@ class PracticeReviewTaskProcessorTest {
         processor.process(task());
 
         InOrder order = inOrder(practices);
-        order.verify(practices).getPracticeDetail(7L, 99L);
-        order.verify(practices).reviewPendingShortAnswersNow(99L);
+        order.verify(practices).reviewPendingShortAnswersNow(7L, 99L, 1L);
         order.verify(practices).getPracticeDetail(7L, 99L);
     }
 

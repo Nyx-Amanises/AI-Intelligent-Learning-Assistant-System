@@ -40,6 +40,7 @@ import java.util.List;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -113,6 +114,9 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiTaskDetailVO createTask(Long userId, AiTaskCreateRequest request) {
+        if ("PDF_OCR".equals(normalizeText(request.getTaskType(), true))) {
+            throw new BusinessException("本地 PDF OCR 任务请从资料详情页发起");
+        }
         AiTask task = createTaskRecord(
                 userId,
                 request.getTaskType(),
@@ -131,7 +135,7 @@ public class AiTaskServiceImpl implements AiTaskService {
         }
         prepareQuestionGenerationTask(task, false);
         prepareSummaryGenerationTask(task, false);
-        return cacheTaskDetail(task);
+        return toDetailVO(task);
     }
 
     /**
@@ -159,7 +163,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 toJson(payload)
         );
         scheduleExecuteAfterCommit(task.getId());
-        return cacheTaskDetail(task);
+        return toDetailVO(task);
     }
 
     /**
@@ -198,7 +202,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 toJson(payload)
         );
         scheduleExecuteAfterCommit(task.getId());
-        return cacheTaskDetail(task);
+        return toDetailVO(task);
     }
 
     /**
@@ -210,16 +214,24 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiTaskDetailVO submitPracticeReviewTask(Long userId, Long sessionId) {
-        Long ownedCount = practiceSessionMapper.selectCount(new LambdaQueryWrapper<PracticeSession>()
+        // 自动派单、页面恢复和多端重试共用同一把会话锁，避免并发创建多个任务。
+        PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
                 .eq(PracticeSession::getId, sessionId)
-                .eq(PracticeSession::getUserId, userId));
-        if (ownedCount == null || ownedCount == 0) {
+                .eq(PracticeSession::getUserId, userId)
+                .last("limit 1 for update"));
+        if (session == null) {
             throw new BusinessException(404, "练习记录不存在");
+        }
+        if (!"SUBMITTED".equals(session.getSessionStatus())) {
+            throw new BusinessException("请先提交练习");
         }
 
         AiTask existingTask = findActiveTask(userId, "PRACTICE_REVIEW", "PRACTICE_SESSION", sessionId);
         if (existingTask != null) {
-            return cacheTaskDetail(existingTask);
+            return toDetailVO(existingTask);
+        }
+        if (practiceSessionMapper.countPendingAnswers(sessionId) == 0) {
+            throw new BusinessException("本次练习没有待评分的简答题，请刷新查看成绩");
         }
 
         PracticeReviewTaskPayload payload = new PracticeReviewTaskPayload();
@@ -234,8 +246,13 @@ public class AiTaskServiceImpl implements AiTaskService {
                 null,
                 toJson(payload)
         );
+        practiceSessionMapper.update(null, new LambdaUpdateWrapper<PracticeSession>()
+                .eq(PracticeSession::getId, sessionId)
+                .eq(PracticeSession::getUserId, userId)
+                .set(PracticeSession::getReviewTaskId, task.getId()));
         scheduleExecuteAfterCommit(task.getId());
-        return cacheTaskDetail(task);
+        // 不在外层交卷事务提交前发布缓存。
+        return toDetailVO(task);
     }
 
     /**
@@ -246,7 +263,7 @@ public class AiTaskServiceImpl implements AiTaskService {
     public AiTaskDetailVO submitEmbeddingTask(Long userId, Long materialId, EmbeddingTaskRequest request) {
         AiTask existingTask = findActiveTask(userId, "EMBEDDING", "MATERIAL", materialId);
         if (existingTask != null) {
-            return cacheTaskDetail(existingTask);
+            return toDetailVO(existingTask);
         }
 
         EmbeddingTaskPayload payload = new EmbeddingTaskPayload();
@@ -264,7 +281,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 toJson(payload)
         );
         scheduleExecuteAfterCommit(task.getId());
-        return cacheTaskDetail(task);
+        return toDetailVO(task);
     }
 
     /**
@@ -299,8 +316,18 @@ public class AiTaskServiceImpl implements AiTaskService {
      */
     @Override
     public AiTaskDetailVO getTaskDetail(Long userId, Long taskId) {
+        // 未完成的任务及可重试的失败任务会继续变化，旧请求回填的缓存不能遮挡最新状态。
         return aiTaskRedisCacheService.getTaskDetail(userId, taskId)
-                .orElseGet(() -> cacheTaskDetail(getOwnedTask(userId, taskId)));
+                .filter(item -> cacheableStatus(item.getStatus()))
+                .orElseGet(() -> {
+                    AiTaskDetailVO detail = toDetailVO(getOwnedTask(userId, taskId));
+                    if (cacheableStatus(detail.getStatus())) aiTaskRedisCacheService.cacheTaskDetail(detail);
+                    return detail;
+                });
+    }
+
+    private boolean cacheableStatus(String status) {
+        return STATUS_SUCCESS.equals(status) || STATUS_CANCELLED.equals(status);
     }
 
     /** 单次长轮询上限（毫秒），避免长时间阻塞 Tomcat 工作线程。 */
@@ -321,7 +348,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 Thread.currentThread().interrupt();
                 break;
             }
-            taskDetail = getTaskDetail(userId, taskId);
+            taskDetail = toDetailVO(getOwnedTask(userId, taskId));
         }
         return taskDetail;
     }
@@ -342,7 +369,7 @@ public class AiTaskServiceImpl implements AiTaskService {
         prepareQuestionGenerationTask(task, false);
         prepareSummaryGenerationTask(task, false);
         scheduleExecuteAfterCommit(task.getId());
-        return cacheTaskDetail(task);
+        return toDetailVO(task);
     }
 
     /**
@@ -357,6 +384,17 @@ public class AiTaskServiceImpl implements AiTaskService {
         }
         if (!STATUS_FAILED.equals(task.getStatus())) {
             throw new BusinessException("只有失败任务才能重试");
+        }
+        if ("PRACTICE_REVIEW".equals(task.getTaskType())) {
+            PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
+                    .eq(PracticeSession::getId, task.getBizId()).eq(PracticeSession::getUserId, userId)
+                    .last("limit 1 for update"));
+            if (session == null || !"SUBMITTED".equals(session.getSessionStatus())
+                    || (session.getReviewTaskId() != null && !taskId.equals(session.getReviewTaskId()))
+                    || practiceSessionMapper.countPendingAnswers(task.getBizId()) == 0
+                    || findActiveTask(userId, "PRACTICE_REVIEW", "PRACTICE_SESSION", task.getBizId()) != null) {
+                throw new BusinessException(409, "评分任务已变化，请回到练习详情查看最新结果");
+            }
         }
 
         prepareQuestionGenerationTask(task, true);
@@ -380,12 +418,10 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .set(AiTask::getUpdatedAt, LocalDateTime.now()));
 
         scheduleExecuteAfterCommit(task.getId());
-        return cacheTaskDetail(task);
+        return toDetailVO(task);
     }
 
-    /**
-     * 取消等待中或运行中的任务：保留任务记录以便回看，并将关联的生成中题集/总结置为 CANCELLED。
-     */
+    /** 先锁任务，再取消关联的生成记录，两个状态在同一事务内提交。 */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiTaskDetailVO cancelTask(Long userId, Long taskId) {
@@ -393,24 +429,49 @@ public class AiTaskServiceImpl implements AiTaskService {
         if (!STATUS_PENDING.equals(task.getStatus()) && !STATUS_RUNNING.equals(task.getStatus())) {
             throw new BusinessException("只有等待中或执行中的任务可以取消");
         }
-        if ("QUESTION_GENERATE".equals(task.getTaskType())) {
-            markGeneratingQuestionSet(task, "CANCELLED");
-        }
-        markGeneratingSummary(task, "CANCELLED", "用户主动取消任务");
+        cancelActiveWork(task);
 
         LocalDateTime now = LocalDateTime.now();
+        int changed = aiTaskMapper.update(null, new LambdaUpdateWrapper<AiTask>()
+                .eq(AiTask::getId, task.getId())
+                .eq(AiTask::getStatus, task.getStatus())
+                .set(AiTask::getStatus, STATUS_CANCELLED)
+                .set(AiTask::getErrorMessage, "用户主动取消任务")
+                .set(AiTask::getFinishedAt, now)
+                .set(AiTask::getUpdatedAt, now));
+        if (changed != 1) {
+            throw new BusinessException(409, "任务状态已变化，请刷新后重试");
+        }
         task.setStatus(STATUS_CANCELLED);
         task.setErrorMessage("用户主动取消任务");
         task.setFinishedAt(now);
         task.setUpdatedAt(now);
-        aiTaskMapper.update(null, new LambdaUpdateWrapper<AiTask>()
-                .eq(AiTask::getId, task.getId())
-                .in(AiTask::getStatus, java.util.List.of(STATUS_PENDING, STATUS_RUNNING))
-                .set(AiTask::getStatus, STATUS_CANCELLED)
-                .set(AiTask::getErrorMessage, task.getErrorMessage())
-                .set(AiTask::getFinishedAt, now)
-                .set(AiTask::getUpdatedAt, now));
-        return cacheTaskDetail(task);
+        evictTaskDetailAfterCommit(task);
+        return toDetailVO(task);
+    }
+
+    private void cancelActiveWork(AiTask task) {
+        // OCR 在独立队列中执行，任务表只追踪进度，不能通过删除/取消记录停止 OCR。
+        if ("PDF_OCR".equals(task.getTaskType())) {
+            throw new BusinessException(409, "本地 PDF OCR 任务无法中途停止，请等待处理结束后再删除记录");
+        }
+        boolean running = STATUS_RUNNING.equals(task.getStatus());
+        int changed;
+        if ("QUESTION_GENERATE".equals(task.getTaskType())) {
+            changed = markGeneratingQuestionSet(task, STATUS_CANCELLED);
+        } else if ("SUMMARY".equals(task.getTaskType())) {
+            changed = markGeneratingSummary(task, STATUS_CANCELLED, null);
+        } else {
+            // 评分、向量化一旦开始就可能已经写入业务结果或外部存储。
+            if (running) {
+                throw new BusinessException(409, "任务已开始处理，无法中途停止，请等待处理结束后再删除记录");
+            }
+            return;
+        }
+        // 结果写入与取消均以 GENERATING 为前提。若结果先提交，不能再声称取消成功。
+        if (running && changed != 1) {
+            throw new BusinessException(409, "关联内容已结束生成或无法取消，请刷新任务状态");
+        }
     }
 
     /**
@@ -420,11 +481,9 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteTask(Long userId, Long taskId) {
         AiTask task = getOwnedTaskForUpdate(userId, taskId);
-        if ("QUESTION_GENERATE".equals(task.getTaskType())) {
-            // 删除任务同时取消生成，晚到的 AI 结果会被题集状态条件挡住。
-            markGeneratingQuestionSet(task, STATUS_FAILED.equals(task.getStatus()) ? "FAILED" : "CANCELLED");
+        if (STATUS_PENDING.equals(task.getStatus()) || STATUS_RUNNING.equals(task.getStatus())) {
+            cancelActiveWork(task);
         }
-        markGeneratingSummary(task, STATUS_FAILED.equals(task.getStatus()) ? "FAILED" : "CANCELLED", task.getErrorMessage());
         aiTaskMapper.deleteById(task.getId());
         evictTaskDetailAfterCommit(task);
     }
@@ -438,7 +497,7 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Async
     public void executeTask(Long taskId) {
         AiTask task = aiTaskMapper.selectById(taskId);
-        if (task == null || !STATUS_PENDING.equals(task.getStatus())) {
+        if (task == null || !STATUS_PENDING.equals(task.getStatus()) || "PDF_OCR".equals(task.getTaskType())) {
             return;
         }
 
@@ -483,7 +542,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                     .set(AiTask::getUpdatedAt, LocalDateTime.now()));
             aiTaskRedisCacheService.evictTaskDetail(task.getUserId(), task.getId());
         } catch (Exception exception) {
-            failTask(task, exception);
+            failTask(task, STATUS_RUNNING, exception);
         } finally {
             UserContext.clear();
         }
@@ -494,14 +553,22 @@ public class AiTaskServiceImpl implements AiTaskService {
      *
      * <p>任务在内存线程池里执行，进程一旦重启，RUNNING 状态的任务不会有人再接手，
      * 关联的题集 / 总结记录也会永远停在 GENERATING。这里把它们统一标记为 FAILED，
-     * 并把还没开始的 PENDING 任务重新派发。</p>
+     * 并把还没开始的 PENDING 任务重新派发。独立 OCR 队列没有持久化执行参数，排队任务也标记为中断。</p>
      */
     @Override
     public int recoverInterruptedTasks() {
+        int failed = 0;
         List<AiTask> runningTasks = aiTaskMapper.selectList(new LambdaQueryWrapper<AiTask>()
                 .eq(AiTask::getStatus, STATUS_RUNNING));
         for (AiTask task : runningTasks) {
-            failTask(task, new BusinessException(500, "服务重启，任务执行被中断，请重试"));
+            String reason = "PDF_OCR".equals(task.getTaskType())
+                    ? "服务重启，后台 PDF OCR 已中断，请前往对应资料重新执行"
+                    : "服务重启，任务执行被中断，请重试";
+            int changed = failTask(task, STATUS_RUNNING, new BusinessException(500, reason));
+            if (changed == 1 && "EMBEDDING".equals(task.getTaskType())) {
+                aiTaskMapper.failInterruptedSegments(task.getId());
+            }
+            failed += changed;
         }
 
         List<AiTask> pendingTasks = aiTaskMapper.selectList(new LambdaQueryWrapper<AiTask>()
@@ -509,17 +576,18 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .orderByAsc(AiTask::getCreatedAt));
         for (AiTask task : pendingTasks) {
             if ("PDF_OCR".equals(task.getTaskType())) {
-                failTask(task, new BusinessException(500, "服务重启，后台 PDF OCR 排队任务已中断，请前往对应资料重新执行"));
+                failed += failTask(task, STATUS_PENDING,
+                        new BusinessException(500, "服务重启，后台 PDF OCR 排队任务已中断，请前往对应资料重新执行"));
             } else {
                 selfAiTaskService.executeTask(task.getId());
             }
         }
 
         if (!runningTasks.isEmpty() || !pendingTasks.isEmpty()) {
-            log.info("启动时回收遗留任务：{} 个 RUNNING 标记为 FAILED，{} 个 PENDING 已回收/重新派发",
-                    runningTasks.size(), pendingTasks.size());
+            log.info("启动时检查执行中任务 {} 个、排队任务 {} 个，实际标记中断 {} 个",
+                    runningTasks.size(), pendingTasks.size(), failed);
         }
-        return runningTasks.size();
+        return failed;
     }
 
     @Override
@@ -549,58 +617,57 @@ public class AiTaskServiceImpl implements AiTaskService {
             task.setResultJson(toJson(java.util.Map.of("message", message.trim())));
         }
         aiTaskMapper.insert(task);
-        cacheTaskDetail(task);
         return task.getId();
     }
 
     @Override
+    // 上传提交后的回调也可能因 OCR 队列已满而更新状态，此时原事务已经提交。
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void updateTrackedOcrTask(Long taskId, String status, Integer progressRate, String resultMessage, String errorMessage) {
         if (taskId == null) {
             return;
         }
         AiTask existing = aiTaskMapper.selectById(taskId);
-        if (existing == null) {
+        if (existing == null || !"PDF_OCR".equals(existing.getTaskType())
+                || !(STATUS_PENDING.equals(existing.getStatus()) || STATUS_RUNNING.equals(existing.getStatus()))) {
             return;
         }
         LocalDateTime now = LocalDateTime.now();
         String normalizedStatus = normalizeText(status, true);
+        if (!(STATUS_RUNNING.equals(normalizedStatus) || STATUS_SUCCESS.equals(normalizedStatus)
+                || STATUS_FAILED.equals(normalizedStatus))) {
+            return;
+        }
         int clampedProgress = progressRate == null ? (existing.getProgressRate() == null ? 0 : existing.getProgressRate())
                 : Math.max(0, Math.min(100, progressRate));
-        String resultJson = StringUtils.hasText(resultMessage)
-                ? toJson(java.util.Map.of("message", resultMessage.trim()))
-                : existing.getResultJson();
-
         LambdaUpdateWrapper<AiTask> update = new LambdaUpdateWrapper<AiTask>()
                 .eq(AiTask::getId, taskId)
+                .eq(AiTask::getTaskType, "PDF_OCR")
+                .eq(AiTask::getStatus, existing.getStatus())
                 .set(AiTask::getStatus, normalizedStatus)
                 .set(AiTask::getProgressRate, clampedProgress)
-                .set(AiTask::getResultJson, resultJson)
                 .set(AiTask::getUpdatedAt, now);
+        if (!STATUS_FAILED.equals(normalizedStatus) && StringUtils.hasText(resultMessage)) {
+            update.set(AiTask::getResultJson, toJson(java.util.Map.of("message", resultMessage.trim())));
+        }
         if (STATUS_RUNNING.equals(normalizedStatus) && existing.getStartedAt() == null) {
             update.set(AiTask::getStartedAt, now);
-            existing.setStartedAt(now);
         }
         if (STATUS_SUCCESS.equals(normalizedStatus)) {
             update.set(AiTask::getErrorMessage, null)
                     .set(AiTask::getFinishedAt, now);
-            existing.setErrorMessage(null);
-            existing.setFinishedAt(now);
         } else if (STATUS_FAILED.equals(normalizedStatus)) {
             String err = StringUtils.hasText(errorMessage) ? errorMessage.trim() : "后台 OCR 执行失败";
             if (err.length() > 1000) {
                 err = err.substring(0, 1000);
             }
             update.set(AiTask::getErrorMessage, err)
+                    .set(AiTask::getResultJson, null)
                     .set(AiTask::getFinishedAt, now);
-            existing.setErrorMessage(err);
-            existing.setFinishedAt(now);
         }
-        aiTaskMapper.update(null, update);
-        existing.setStatus(normalizedStatus);
-        existing.setProgressRate(clampedProgress);
-        existing.setResultJson(resultJson);
-        existing.setUpdatedAt(now);
-        cacheTaskDetail(existing);
+        if (aiTaskMapper.update(null, update) == 1) {
+            evictTaskDetailAfterCommit(existing);
+        }
     }
 
     /**
@@ -733,20 +800,20 @@ public class AiTaskServiceImpl implements AiTaskService {
         return payload;
     }
 
-    private void markGeneratingSummary(AiTask task, String status, String errorMessage) {
+    private int markGeneratingSummary(AiTask task, String status, String errorMessage) {
         if (!"SUMMARY".equals(task.getTaskType())) {
-            return;
+            return 0;
         }
         SummaryTaskPayload payload;
         try {
             payload = readSummaryPayload(task);
         } catch (BusinessException exception) {
-            return;
+            return 0;
         }
         if (payload.getRecordId() == null) {
-            return;
+            return 0;
         }
-        aiGenerationRecordMapper.update(null, new LambdaUpdateWrapper<AiGenerationRecord>()
+        return aiGenerationRecordMapper.update(null, new LambdaUpdateWrapper<AiGenerationRecord>()
                 .eq(AiGenerationRecord::getId, payload.getRecordId())
                 .eq(AiGenerationRecord::getUserId, task.getUserId())
                 .eq(AiGenerationRecord::getMaterialId, payload.getMaterialId())
@@ -756,21 +823,21 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .set(AiGenerationRecord::getErrorMessage, "FAILED".equals(status) ? truncateErrorMessage(errorMessage) : null));
     }
 
-    private void markGeneratingQuestionSet(AiTask task, String status) {
+    private int markGeneratingQuestionSet(AiTask task, String status) {
         if (!"QUESTION_GENERATE".equals(task.getTaskType()) || !StringUtils.hasText(task.getPayloadJson())) {
-            return;
+            return 0;
         }
         Long questionSetId;
         try {
             questionSetId = objectMapper.readValue(task.getPayloadJson(), QuestionGenerateTaskPayload.class).getQuestionSetId();
         } catch (Exception exception) {
             log.warn("解析出题任务参数失败 taskId={}: {}", task.getId(), exception.getMessage());
-            return;
+            return 0;
         }
         if (questionSetId == null) {
-            return;
+            return 0;
         }
-        questionSetMapper.update(null, new LambdaUpdateWrapper<QuestionSet>()
+        return questionSetMapper.update(null, new LambdaUpdateWrapper<QuestionSet>()
                 .eq(QuestionSet::getId, questionSetId)
                 .eq(QuestionSet::getUserId, task.getUserId())
                 .eq(QuestionSet::getStatus, "GENERATING")
@@ -778,7 +845,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .set(QuestionSet::getUpdatedAt, LocalDateTime.now()));
     }
 
-    private void failTask(AiTask task, Exception exception) {
+    private int failTask(AiTask task, String expectedStatus, Exception exception) {
         log.error("AI 任务执行失败 taskId={} taskType={} userId={}: {}",
                 task.getId(), task.getTaskType(), task.getUserId(), exception.getMessage(), exception);
         markGeneratingQuestionSet(task, "FAILED");
@@ -787,15 +854,17 @@ public class AiTaskServiceImpl implements AiTaskService {
         task.setProgressRate(100);
         task.setErrorMessage(truncateErrorMessage(exception.getMessage()));
         task.setFinishedAt(LocalDateTime.now());
-        aiTaskMapper.update(null, new LambdaUpdateWrapper<AiTask>()
+        int changed = aiTaskMapper.update(null, new LambdaUpdateWrapper<AiTask>()
                 .eq(AiTask::getId, task.getId())
-                .eq(AiTask::getStatus, STATUS_RUNNING)
+                .eq(AiTask::getStatus, expectedStatus)
                 .set(AiTask::getStatus, STATUS_FAILED)
+                .set("PDF_OCR".equals(task.getTaskType()), AiTask::getResultJson, null)
                 .set(AiTask::getProgressRate, task.getProgressRate())
                 .set(AiTask::getErrorMessage, task.getErrorMessage())
                 .set(AiTask::getFinishedAt, task.getFinishedAt())
                 .set(AiTask::getUpdatedAt, LocalDateTime.now()));
         aiTaskRedisCacheService.evictTaskDetail(task.getUserId(), task.getId());
+        return changed;
     }
 
     private void evictTaskDetailAfterCommit(AiTask task) {
@@ -1045,9 +1114,4 @@ public class AiTaskServiceImpl implements AiTaskService {
                 .build();
     }
 
-    private AiTaskDetailVO cacheTaskDetail(AiTask task) {
-        AiTaskDetailVO detailVO = toDetailVO(task);
-        aiTaskRedisCacheService.cacheTaskDetail(detailVO);
-        return detailVO;
-    }
 }

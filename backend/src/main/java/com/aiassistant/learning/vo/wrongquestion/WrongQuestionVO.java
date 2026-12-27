@@ -108,7 +108,7 @@ public class WrongQuestionVO {
     private Integer obtainedScore;
 
     /**
-     * 本题满分。
+     * 本题满分，旧多题卷无法确认时为空。
      */
     private Integer fullScore;
 

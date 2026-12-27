@@ -419,6 +419,16 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 .build();
     }
 
+    @Override
+    public ParseStatus getParseStatus(Long userId, Long materialId) {
+        StudyMaterial material = getOne(new LambdaQueryWrapper<StudyMaterial>()
+                .select(StudyMaterial::getParseStatus, StudyMaterial::getParseErrorMessage)
+                .eq(StudyMaterial::getId, materialId)
+                .eq(StudyMaterial::getUserId, userId));
+        if (material == null) throw new BusinessException(404, "资料不存在");
+        return new ParseStatus(material.getParseStatus(), material.getParseErrorMessage());
+    }
+
     /**
      * 查询资料详情。
      *
@@ -883,6 +893,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                         this.update(new LambdaUpdateWrapper<StudyMaterial>()
                                 .eq(StudyMaterial::getId, materialId)
                                 .eq(StudyMaterial::getUserId, userId)
+                                .eq(StudyMaterial::getParseAttemptId, attemptId)
                                 .eq(StudyMaterial::getParseStatus, "PROCESSING")
                                 .set(StudyMaterial::getParseErrorMessage, progressMsg));
                         autoPipelineHelper.updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "RUNNING", percent, progressMsg, null);
@@ -908,7 +919,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 } catch (BusinessException notFound) {
                     return false;
                 }
-                if (attemptId != null && !attemptId.equals(current.getParseAttemptId())) {
+                if (!"PROCESSING".equals(current.getParseStatus()) || !attemptId.equals(current.getParseAttemptId())) {
                     return false;
                 }
                 boolean wasSharedVector = current.getSharedVectorResourceId() != null;
@@ -937,6 +948,9 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
             if (Boolean.TRUE.equals(committed)) {
                 autoPipelineHelper.updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "SUCCESS", 100, result.message(), null);
                 log.info("用户扫描版 PDF 后台本地 OCR 完成并已触发自动任务 materialId={} userId={}", materialId, userId);
+            } else {
+                autoPipelineHelper.updateTrackedMaterialOcrTaskQuietly(ocrTaskId, "FAILED", 0, null,
+                        "资料已删除或本次解析已失效，未写入 OCR 结果");
             }
         } catch (Exception ex) {
             log.error("用户扫描版 PDF 后台本地 OCR 失败 materialId={} userId={}: {}", materialId, userId, ex.getMessage(), ex);
@@ -955,7 +969,7 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
                 } catch (BusinessException notFound) {
                     return;
                 }
-                if (attemptId != null && !attemptId.equals(current.getParseAttemptId())) {
+                if (!"PROCESSING".equals(current.getParseStatus()) || !attemptId.equals(current.getParseAttemptId())) {
                     return;
                 }
                 persistParseFailure(userId, current, attemptId, new BusinessException(500, reason));
@@ -967,22 +981,10 @@ public class StudyMaterialServiceImpl extends ServiceImpl<com.aiassistant.learni
 
     @Override
     public int recoverInterruptedParseTasks() {
-        List<StudyMaterial> stuck = this.list(new LambdaQueryWrapper<StudyMaterial>()
-                .select(StudyMaterial::getId)
-                .eq(StudyMaterial::getParseStatus, "PROCESSING"));
-        if (stuck == null || stuck.isEmpty()) {
-            return 0;
-        }
-        List<Long> ids = stuck.stream().map(StudyMaterial::getId).filter(java.util.Objects::nonNull).toList();
-        if (ids.isEmpty()) {
-            return 0;
-        }
-        this.update(new LambdaUpdateWrapper<StudyMaterial>()
-                .in(StudyMaterial::getId, ids)
+        return getBaseMapper().update(null, new LambdaUpdateWrapper<StudyMaterial>()
                 .eq(StudyMaterial::getParseStatus, "PROCESSING")
                 .set(StudyMaterial::getParseStatus, "FAILED")
                 .set(StudyMaterial::getParseErrorMessage, "服务重启导致后台解析/OCR 中断，请点击「解析资料」重新执行"));
-        return ids.size();
     }
 
     /**

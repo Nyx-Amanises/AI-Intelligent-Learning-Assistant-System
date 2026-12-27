@@ -21,7 +21,7 @@ export interface WrongQuestionItem {
   userAnswer?: string
   isCorrect?: number
   obtainedScore?: number
-  fullScore?: number
+  fullScore?: number | null
   reviewMode?: string
   reviewComment?: string
   answerAnalysis?: string

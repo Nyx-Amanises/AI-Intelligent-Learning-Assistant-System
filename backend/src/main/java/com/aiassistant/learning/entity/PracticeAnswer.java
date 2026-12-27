@@ -2,6 +2,7 @@ package com.aiassistant.learning.entity;
 
 import com.aiassistant.learning.common.entity.BaseEntity;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import java.io.Serial;
@@ -37,6 +38,15 @@ public class PracticeAnswer extends BaseEntity {
      * 对应题目 ID。
      */
     private Long questionId;
+
+    /** 交卷时从练习快照提取，供统计直接读取，避免为每次作答加载整个试卷。 */
+    private Integer scoreSnapshot;
+    private String knowledgePointSnapshot;
+    private String questionTypeSnapshot;
+
+    /** 当时实际用于 AI 评分的资料片段，历史详情不重新检索。 */
+    @TableField(select = false)
+    private String sourceSegmentsJson;
 
     /**
      * 用户答案。

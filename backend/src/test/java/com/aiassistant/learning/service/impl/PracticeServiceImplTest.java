@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -31,8 +32,10 @@ import com.aiassistant.learning.mapper.QuestionItemMapper;
 import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
-import com.aiassistant.learning.service.PracticeService;
+import com.aiassistant.learning.service.AiTaskService;
 import com.aiassistant.learning.service.RetrievalService;
+import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
+import com.aiassistant.learning.vo.ai.AiTaskDetailVO;
 import com.aiassistant.learning.vo.practice.PracticeAnswerVO;
 import com.aiassistant.learning.vo.practice.PracticeDetailVO;
 import com.aiassistant.learning.vo.practice.PracticeReviewStatusVO;
@@ -76,6 +79,7 @@ class PracticeServiceImplTest {
     private final AiConfigService aiConfigService = mock(AiConfigService.class);
     private final AiChatService aiChatService = mock(AiChatService.class);
     private final RetrievalService retrievalService = mock(RetrievalService.class);
+    private final AiTaskService tasks = mock(AiTaskService.class);
     private final PracticeServiceImpl service = new PracticeServiceImpl(
             sessions,
             answers,
@@ -85,7 +89,7 @@ class PracticeServiceImplTest {
             aiChatService,
             retrievalService,
             new ObjectMapper(),
-            mock(PracticeService.class),
+            tasks,
             new TransactionTemplate(mock(PlatformTransactionManager.class))
     );
 
@@ -117,6 +121,7 @@ class PracticeServiceImplTest {
             return 1;
         });
         when(retrievalService.retrieveMaterialSegments(any(), any(), any(), any())).thenReturn(List.of());
+        when(tasks.submitPracticeReviewTask(USER_ID, 501L)).thenReturn(AiTaskDetailVO.builder().id(74L).build());
     }
 
     @Test
@@ -143,6 +148,82 @@ class PracticeServiceImplTest {
         assertNull(detail.getQuestionIds(), "整套练习不应被标识为专项重做");
         assertEquals(2, detail.getAnswers().size());
         assertNull(detail.getAnswers().get(0).getUserAnswer());
+    }
+
+    @Test
+    void aQuestionEditedAfterStartCannotChangeGradesHistoryOrReassignKnowledgePoints() {
+        QuestionItem original = single(1L, "A", 10);
+        original.setKnowledgePoint("原知识点");
+        original.setCreatedAt(LocalDateTime.now());
+        when(questionSets.selectOne(any())).thenReturn(questionSet("PUBLISHED"));
+        when(questionItems.selectList(any())).thenReturn(List.of(original));
+        PracticeStartRequest request = new PracticeStartRequest();
+        request.setQuestionSetId(QUESTION_SET_ID);
+        service.startPractice(USER_ID, request);
+        ArgumentCaptor<PracticeSession> saved = ArgumentCaptor.forClass(PracticeSession.class);
+        verify(sessions).insert(saved.capture());
+        when(sessions.selectOne(any())).thenReturn(saved.getValue());
+        original.setCorrectAnswer("B");
+        original.setScore(5);
+        original.setKnowledgePoint("新知识点");
+        original.setStemText("改过的题目");
+
+        PracticeDetailVO result = service.submitPractice(USER_ID, submitRequest(answer(1L, "A")));
+        PracticeDetailVO history = service.getPracticeDetail(USER_ID, result.getSessionId());
+
+        assertTrue(history.isQuestionSnapshotAvailable());
+        assertEquals(10, result.getTotalScore());
+        assertEquals(10, history.getObtainedScore());
+        assertEquals("A", history.getAnswers().get(0).getCorrectAnswer());
+        assertEquals("题目 1", history.getAnswers().get(0).getStemText());
+        assertEquals(10, storedAnswers.get(0).getScoreSnapshot());
+        assertEquals("原知识点", storedAnswers.get(0).getKnowledgePointSnapshot());
+        verify(questionItems).selectList(any());
+        verifyNoInteractions(tasks, retrievalService);
+    }
+
+    @Test
+    void anUnansweredShortQuestionDoesNotScheduleOrRetrieve() {
+        when(sessions.selectOne(any())).thenReturn(inProgressSession());
+        when(questionItems.selectList(any())).thenReturn(List.of(shortAnswer(3L, "参考答案", 10)));
+        PracticeDetailVO result = service.submitPractice(USER_ID, submitRequest(answer(3L, "")));
+        assertNull(result.getReviewTaskId());
+        verifyNoInteractions(tasks, retrievalService);
+    }
+
+    @Test
+    void noReviewRunsForAnotherOwnerOrASupersededTask() {
+        PracticeSession session = inProgressSession();
+        session.setSessionStatus("SUBMITTED");
+        session.setReviewTaskId(75L);
+        when(sessions.selectOne(any())).thenReturn(null, session);
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> service.reviewPendingShortAnswersNow(USER_ID, 501L, 74L)).getCode());
+        assertThrows(BusinessException.class, () -> service.reviewPendingShortAnswersNow(USER_ID, 501L, 74L));
+        verifyNoInteractions(answers, questionItems, retrievalService, aiChatService);
+    }
+
+    @Test
+    void reviewSourcesAreRetrievedOnceAndNeverReplacedByLaterLookups() {
+        PracticeSession session = inProgressSession();
+        when(sessions.selectOne(any())).thenReturn(session);
+        when(questionItems.selectList(any())).thenReturn(List.of(shortAnswer(3L, "参考答案", 10)));
+        when(aiConfigService.getResolvedConfig()).thenReturn(config(true, false, "test-key"));
+        when(aiChatService.chat(anyString(), anyString(), anyString(), anyDouble()))
+                .thenReturn("{\"score\":7,\"correct\":true,\"comment\":\"基本正确\"}");
+        when(retrievalService.retrieveMaterialSegments(any(), any(), any(), any()))
+                .thenReturn(List.of(new RetrievedSegment(11L, 3, 6, "章节", "评分依据", "", 0.9)));
+
+        PracticeDetailVO pending = service.submitPractice(USER_ID, submitRequest(answer(3L, "答案")));
+        assertTrue(pending.getAnswers().get(0).getSourceSegments().isEmpty());
+        verifyNoInteractions(retrievalService);
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), pending.getReviewTaskId());
+        for (int i = 0; i < 2; i++) {
+            var sources = service.getPracticeDetail(USER_ID, session.getId()).getAnswers().get(0).getSourceSegments();
+            assertEquals("评分依据", sources.get(0).getContentText());
+            assertEquals(6, sources.get(0).getPageNo());
+        }
+        verify(retrievalService).retrieveMaterialSegments(eq(USER_ID), eq(MATERIAL_ID), anyString(), any());
     }
 
     @Test
@@ -189,7 +270,9 @@ class PracticeServiceImplTest {
         PracticeAnswerVO pending = detail.getAnswers().get(2);
         assertEquals("AI_PENDING", pending.getReviewMode());
         assertEquals(0, pending.getObtainedScore());
-        verifyNoInteractions(aiChatService);
+        assertEquals(74L, detail.getReviewTaskId());
+        verify(tasks).submitPracticeReviewTask(USER_ID, session.getId());
+        verifyNoInteractions(aiChatService, retrievalService);
     }
 
     @ParameterizedTest
@@ -268,14 +351,15 @@ class PracticeServiceImplTest {
         PracticeSession session = submittedSessionWithPendingShortAnswer("光合作用把光能转化为化学能", "光合作用把光能转化为化学能");
         when(aiConfigService.getResolvedConfig()).thenReturn(config(true, true, "test-key"));
 
-        service.reviewPendingShortAnswersNow(session.getId());
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
 
         PracticeAnswer reviewed = storedAnswers.get(0);
         assertEquals("RULE", reviewed.getReviewMode());
         assertEquals(10, reviewed.getObtainedScore());
         assertEquals(1, reviewed.getIsCorrect());
         assertEquals(0, reviewed.getMarkedWrong());
-        verify(answers).updateById(reviewed);
+        verify(answers).update(eq(reviewed), any());
+        verifyNoInteractions(retrievalService);
         verify(sessions).updateById(session);
         assertEquals(10, session.getObtainedScore());
         assertEquals(1, session.getCorrectCount());
@@ -300,10 +384,11 @@ class PracticeServiceImplTest {
             String reference, String response, int fullScore, int expectedScore
     ) {
         PracticeSession session = submittedSessionWithPendingShortAnswer(reference, response);
+        session.setTotalScore(fullScore);
         when(questionItems.selectList(any())).thenReturn(List.of(shortAnswer(3L, reference, fullScore)));
         when(aiConfigService.getResolvedConfig()).thenReturn(config(true, true, "test-key"));
 
-        service.reviewPendingShortAnswersNow(session.getId());
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
 
         PracticeAnswer reviewed = storedAnswers.get(0);
         assertEquals("RULE", reviewed.getReviewMode());
@@ -315,13 +400,75 @@ class PracticeServiceImplTest {
     }
 
     @Test
+    void legacySingleQuestionKeepsTheOriginalMaximumForReviewAndHistory() {
+        PracticeSession session = submittedSessionWithPendingShortAnswer("参考答案", "学生答案");
+        session.setTotalScore(2);
+        when(aiConfigService.getResolvedConfig()).thenReturn(config(true, false, "test-key"));
+        when(aiChatService.chat(anyString(), anyString(), anyString(), anyDouble()))
+                .thenReturn("{\"score\":10,\"correct\":true,\"comment\":\"正确\"}");
+
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
+        when(questionItems.selectList(any())).thenReturn(List.of(shortAnswer(3L, "改过的参考答案", 1)));
+        PracticeDetailVO detail = service.getPracticeDetail(USER_ID, session.getId());
+
+        assertFalse(detail.isQuestionSnapshotAvailable());
+        assertEquals(2, detail.getTotalScore());
+        assertEquals(2, detail.getObtainedScore());
+        assertEquals(2, detail.getAnswers().get(0).getObtainedScore());
+        assertEquals("AI 判分：2/2", detail.getAnswers().get(0).getReviewLabel());
+    }
+
+    @Test
+    void legacyMultiQuestionHistoryDoesNotClaimCurrentScoresAreRecordedMaxima() {
+        PracticeSession session = submittedSessionWithPendingShortAnswer("参考答案", "学生答案");
+        session.setTotalQuestions(2);
+        session.setObtainedScore(8);
+        PracticeAnswer shortAnswer = storedAnswers.get(0);
+        shortAnswer.setReviewMode("AI");
+        shortAnswer.setObtainedScore(8);
+        when(questionItems.selectList(any())).thenReturn(List.of(shortAnswer(3L, "新答案", 2), single(4L, "B", 5)));
+
+        PracticeDetailVO detail = service.getPracticeDetail(USER_ID, session.getId());
+
+        assertEquals("AI 判分：8 分", detail.getAnswers().get(0).getReviewLabel());
+        assertEquals(8, detail.getObtainedScore());
+        assertEquals(10, detail.getTotalScore());
+        verifyNoInteractions(retrievalService, aiChatService);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10,5,5", "8,2,5"})
+    void legacyMultiQuestionReviewRejectsChangedTotalOrConflictingRecordedPoints(
+            int currentShortScore, int currentObjectiveScore, int awardedObjectiveScore
+    ) {
+        PracticeSession session = submittedSessionWithPendingShortAnswer("参考答案", "学生答案");
+        session.setTotalQuestions(2);
+        session.setObtainedScore(awardedObjectiveScore);
+        PracticeAnswer objective = new PracticeAnswer();
+        objective.setQuestionId(4L);
+        objective.setReviewMode("RULE");
+        objective.setObtainedScore(awardedObjectiveScore);
+        storedAnswers.add(objective);
+        when(questionItems.selectList(any())).thenReturn(List.of(
+                shortAnswer(3L, "参考答案", currentShortScore), single(4L, "B", currentObjectiveScore)));
+
+        assertThrows(BusinessException.class, () -> service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L));
+
+        assertEquals(awardedObjectiveScore, session.getObtainedScore());
+        assertEquals("AI_PENDING", storedAnswers.get(0).getReviewMode());
+        verify(answers, never()).update(any(), any());
+        verify(sessions, never()).updateById(any(PracticeSession.class));
+        verifyNoInteractions(retrievalService, aiChatService, aiConfigService);
+    }
+
+    @Test
     void reviewPendingShortAnswersUsesTheModelVerdictWhenAiIsAvailable() {
         PracticeSession session = submittedSessionWithPendingShortAnswer("参考答案", "学生答案");
         when(aiConfigService.getResolvedConfig()).thenReturn(config(true, false, "test-key"));
         when(aiChatService.chat(anyString(), anyString(), anyString(), anyDouble()))
                 .thenReturn("```json\n{\"score\": 7, \"correct\": true, \"comment\": \"要点基本齐全\"}\n```");
 
-        service.reviewPendingShortAnswersNow(session.getId());
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
 
         PracticeAnswer reviewed = storedAnswers.get(0);
         assertEquals("AI", reviewed.getReviewMode());
@@ -338,7 +485,7 @@ class PracticeServiceImplTest {
         when(aiChatService.chat(anyString(), anyString(), anyString(), anyDouble()))
                 .thenThrow(new BusinessException(500, "调用 AI 接口失败"));
 
-        service.reviewPendingShortAnswersNow(session.getId());
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
 
         PracticeAnswer reviewed = storedAnswers.get(0);
         assertEquals("RULE", reviewed.getReviewMode());
@@ -352,16 +499,16 @@ class PracticeServiceImplTest {
     void reviewPendingShortAnswersDoesNothingWhenNothingIsPending() {
         PracticeSession session = inProgressSession();
         session.setSessionStatus("SUBMITTED");
-        when(sessions.selectById(session.getId())).thenReturn(session);
+        when(sessions.selectOne(any())).thenReturn(session);
         when(questionItems.selectList(any())).thenReturn(List.of(single(1L, "A", 5)));
         PracticeAnswer ruleAnswer = new PracticeAnswer();
         ruleAnswer.setQuestionId(1L);
         ruleAnswer.setReviewMode("RULE");
         storedAnswers.add(ruleAnswer);
 
-        service.reviewPendingShortAnswersNow(session.getId());
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
 
-        verify(answers, never()).updateById(any(PracticeAnswer.class));
+        verify(answers, never()).update(any(), any());
         verify(sessions, never()).updateById(any(PracticeSession.class));
         verifyNoInteractions(aiConfigService, aiChatService);
     }
@@ -669,14 +816,14 @@ class PracticeServiceImplTest {
         storedAnswers.add(unrelated);
         when(aiConfigService.getResolvedConfig()).thenReturn(config(true, true, "test-key"));
 
-        service.reviewPendingShortAnswersNow(session.getId());
+        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
 
         assertEquals(1, session.getTotalQuestions());
         assertEquals(10, session.getTotalScore());
         assertEquals(10, session.getObtainedScore());
         assertEquals(1, session.getCorrectCount());
         assertEquals(new BigDecimal("100.00"), session.getAccuracyRate());
-        verify(answers, never()).updateById(unrelated);
+        verify(answers, never()).update(eq(unrelated), any());
     }
 
     @Test
@@ -702,7 +849,7 @@ class PracticeServiceImplTest {
         session.setSessionStatus("SUBMITTED");
         session.setTotalQuestions(1);
         session.setTotalScore(10);
-        when(sessions.selectById(session.getId())).thenReturn(session);
+        when(sessions.selectOne(any())).thenReturn(session);
         when(questionItems.selectList(any())).thenReturn(List.of(shortAnswer(3L, referenceAnswer, 10)));
         PracticeAnswer pending = new PracticeAnswer();
         pending.setId(1L);

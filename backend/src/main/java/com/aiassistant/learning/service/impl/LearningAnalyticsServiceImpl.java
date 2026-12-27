@@ -144,16 +144,19 @@ public class LearningAnalyticsServiceImpl implements LearningAnalyticsService {
 
         for (PracticeAnswer answer : answers) {
             PracticeSession session = sessionMap.get(answer.getSessionId());
-            QuestionItem question = questionMap.get(answer.getQuestionId());
+            QuestionItem question = PracticeQuestions.forStats(session, answer, questionMap);
             if (session == null || question == null) {
                 continue;
             }
 
-            totalStats.add(answer, question, session.getId());
+            // 已全部判分的试卷使用交卷记录，旧数据不能因今天改题而改变整卷得分率。
+            boolean useSessionScore = !pendingSessionIds.contains(session.getId()) && safeInt(session.getTotalScore()) > 0
+                    && session.getObtainedScore() != null;
+            totalStats.add(answer, question, session, useSessionScore);
             questionTypeStats.computeIfAbsent(nullToDefault(question.getQuestionType(), "UNKNOWN"), ignored -> new StatAccumulator())
-                    .add(answer, question, session.getId());
+                    .add(answer, question, session, false);
             materialStats.computeIfAbsent(session.getMaterialId(), ignored -> new StatAccumulator())
-                    .add(answer, question, session.getId());
+                    .add(answer, question, session, useSessionScore);
 
             StudyMaterial material = session.getMaterialId() == null ? null : materialMap.get(session.getMaterialId());
             for (String point : splitKnowledgePoints(question.getKnowledgePoint())) {
@@ -206,6 +209,7 @@ public class LearningAnalyticsServiceImpl implements LearningAnalyticsService {
      */
     private Map<Long, QuestionItem> loadQuestionMap(List<PracticeAnswer> answers) {
         Set<Long> questionIds = answers.stream()
+                .filter(answer -> answer.getScoreSnapshot() == null)
                 .map(PracticeAnswer::getQuestionId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -488,13 +492,12 @@ public class LearningAnalyticsServiceImpl implements LearningAnalyticsService {
          *
          * @param answer 练习答案
          * @param question 题目
-         * @param sessionId 练习会话 ID
+         * @param session 练习会话
+         * @param useSessionScore 全卷统计时每份已判完的试卷只计一次分值
          */
-        private void add(PracticeAnswer answer, QuestionItem question, Long sessionId) {
+        private void add(PracticeAnswer answer, QuestionItem question, PracticeSession session, boolean useSessionScore) {
             attemptCount++;
-            if (sessionId != null) {
-                sessionIds.add(sessionId);
-            }
+            boolean firstAnswer = sessionIds.add(session.getId());
             if (answer.getIsCorrect() != null && answer.getIsCorrect() == 1) {
                 correctCount++;
             }
@@ -502,8 +505,13 @@ public class LearningAnalyticsServiceImpl implements LearningAnalyticsService {
                     || answer.getIsCorrect() != null && answer.getIsCorrect() == 0) {
                 wrongCount++;
             }
-            totalScore += safeInt(question.getScore());
-            obtainedScore += safeInt(answer.getObtainedScore());
+            if (!useSessionScore) {
+                totalScore += safeInt(question.getScore());
+                obtainedScore += safeInt(answer.getObtainedScore());
+            } else if (firstAnswer) {
+                totalScore += session.getTotalScore();
+                obtainedScore += session.getObtainedScore();
+            }
         }
 
         /**

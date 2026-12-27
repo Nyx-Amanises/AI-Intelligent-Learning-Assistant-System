@@ -28,6 +28,8 @@ export interface PracticeAnswer {
 
 export interface PracticeDetail {
   sessionId: number
+  reviewTaskId?: number | null
+  questionSnapshotAvailable?: boolean
   sessionName: string
   sessionStatus?: string
   questionSetId?: number

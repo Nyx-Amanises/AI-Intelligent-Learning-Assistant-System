@@ -109,7 +109,7 @@ class AiTaskServiceImplTest {
 
     @Test
     void refusesToReviewAnotherUsersPracticeSession() {
-        when(practiceSessions.selectCount(any())).thenReturn(0L);
+        when(practiceSessions.selectOne(any())).thenReturn(null);
 
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.submitPracticeReviewTask(USER_ID, 99L));
@@ -119,6 +119,48 @@ class AiTaskServiceImplTest {
         verify(tasks, never()).insert(any(AiTask.class));
         verifyNoInteractions(executor);
         assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+    }
+
+    @Test
+    void onlySubmittedSessionsWithPendingAnswersCanStartAReview() {
+        PracticeSession session = new PracticeSession();
+        session.setSessionStatus("IN_PROGRESS");
+        when(practiceSessions.selectOne(any())).thenReturn(session);
+        assertThrows(BusinessException.class, () -> service.submitPracticeReviewTask(USER_ID, 99L));
+        session.setSessionStatus("SUBMITTED");
+        assertThrows(BusinessException.class, () -> service.submitPracticeReviewTask(USER_ID, 99L));
+        verify(tasks, never()).insert(any(AiTask.class));
+        verifyNoInteractions(executor);
+    }
+
+    @Test
+    void reviewTaskIsScheduledOnlyAfterCommitAndASecondRequestReusesIt() {
+        PracticeSession session = new PracticeSession();
+        session.setSessionStatus("SUBMITTED");
+        when(practiceSessions.selectOne(any())).thenReturn(session);
+        when(practiceSessions.countPendingAnswers(99L)).thenReturn(1L);
+        when(tasks.insert(any(AiTask.class))).thenAnswer(invocation -> {
+            AiTask task = invocation.getArgument(0);
+            task.setId(74L);
+            return 1;
+        });
+
+        AiTaskDetailVO created = service.submitPracticeReviewTask(USER_ID, 99L);
+        ArgumentCaptor<AiTask> saved = ArgumentCaptor.forClass(AiTask.class);
+        verify(tasks).insert(saved.capture());
+        when(tasks.selectOne(any())).thenReturn(saved.getValue());
+        AiTaskDetailVO reused = service.submitPracticeReviewTask(USER_ID, 99L);
+
+        assertEquals(74L, created.getId());
+        assertEquals(created.getId(), reused.getId());
+        assertEquals("PRACTICE_REVIEW", created.getTaskType());
+        verify(tasks).insert(any(AiTask.class));
+        verify(practiceSessions).update(isNull(), any());
+        verifyNoInteractions(executor, cache);
+        var callbacks = TransactionSynchronizationManager.getSynchronizations();
+        assertEquals(1, callbacks.size());
+        callbacks.get(0).afterCommit();
+        verify(executor).executeTask(74L);
     }
 
     @ParameterizedTest
@@ -144,7 +186,7 @@ class AiTaskServiceImplTest {
         assertEquals(active.getPayloadJson(), result.getPayloadJson());
         verify(tasks, never()).insert(any(AiTask.class));
         verify(tasks, never()).updateById(any(AiTask.class));
-        verify(cache).cacheTaskDetail(result);
+        verify(cache, never()).cacheTaskDetail(any());
         verifyNoInteractions(executor);
         assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
 
@@ -186,7 +228,7 @@ class AiTaskServiceImplTest {
         assertEquals("test-embedding-model", payload.getModelName());
         assertEquals(forceRegenerate, payload.getForceRegenerate());
         assertEquals(22L, result.getId());
-        verify(cache).cacheTaskDetail(result);
+        verify(cache, never()).cacheTaskDetail(any());
         verifyNoInteractions(executor);
         List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
         assertEquals(1, synchronizations.size());
@@ -194,6 +236,35 @@ class AiTaskServiceImplTest {
         synchronizations.get(0).afterCommit();
 
         verify(executor).executeTask(22L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RUNNING", "PENDING", "FAILED"})
+    void lateCacheFillsCannotHideACancellation(String stale) {
+        when(cache.getTaskDetail(USER_ID, 77L)).thenReturn(Optional.of(
+                AiTaskDetailVO.builder().id(77L).userId(USER_ID).status(stale).build()));
+        AiTask task = new AiTask();
+        task.setId(77L);
+        task.setStatus("CANCELLED");
+        task.setUserId(USER_ID);
+        when(tasks.selectOne(any())).thenReturn(task);
+        assertEquals("CANCELLED", service.waitForTask(USER_ID, 77L, 1000L).getStatus());
+    }
+
+    @Test
+    void cannotRestartAnObsoleteFailedReviewFromTaskCenter() {
+        AiTask task = new AiTask();
+        task.setTaskType("PRACTICE_REVIEW");
+        task.setStatus("FAILED");
+        task.setBizId(42L);
+        when(tasks.selectOne(any())).thenReturn(task);
+        var session = new PracticeSession();
+        session.setSessionStatus("SUBMITTED");
+        session.setReviewTaskId(81L);
+        when(practiceSessions.selectOne(any())).thenReturn(session);
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.retryTask(USER_ID, 77L)).getCode());
+        verify(tasks, never()).update(isNull(), any());
+        verifyNoInteractions(executor);
     }
 
     @Test
@@ -210,6 +281,7 @@ class AiTaskServiceImplTest {
         pending.setTaskType("EMBEDDING");
         pending.setStatus("PENDING");
         when(tasks.selectList(any())).thenReturn(List.of(orphaned)).thenReturn(List.of(pending));
+        when(tasks.update(isNull(), any())).thenReturn(1);
 
         int failed = service.recoverInterruptedTasks();
 
@@ -224,27 +296,52 @@ class AiTaskServiceImplTest {
         verify(executor, never()).executeTask(31L);
     }
 
-    @Test
-    void cancelTaskMarksRunningTaskAsCancelledAndRejectsTerminalTasks() {
-        AiTask running = new AiTask();
-        running.setId(45L);
-        running.setUserId(USER_ID);
-        running.setTaskType("EMBEDDING");
-        running.setStatus("RUNNING");
-        when(tasks.selectOne(any())).thenReturn(running);
+    @ParameterizedTest
+    @ValueSource(strings = {"EMBEDDING", "PRACTICE_REVIEW"})
+    void canCancelQueuedWorkButNotAfterItHasStartedWritingResults(String type) {
+        AiTask pending = new AiTask();
+        pending.setId(45L);
+        pending.setUserId(USER_ID);
+        pending.setTaskType(type);
+        pending.setStatus("PENDING");
+        when(tasks.selectOne(any())).thenReturn(pending);
+        when(tasks.update(isNull(), any())).thenReturn(1);
 
         AiTaskDetailVO cancelled = service.cancelTask(USER_ID, 45L);
         assertEquals("CANCELLED", cancelled.getStatus());
-        verify(tasks).update(isNull(), any());
+        verifyNoInteractions(cache);
+        TransactionSynchronizationManager.getSynchronizations().get(0).afterCommit();
+        verify(cache).evictTaskDetail(USER_ID, 45L);
 
         AiTask done = new AiTask();
         done.setId(46L);
         done.setUserId(USER_ID);
-        done.setTaskType("EMBEDDING");
-        done.setStatus("SUCCESS");
+        done.setTaskType(type);
+        done.setStatus("RUNNING");
         when(tasks.selectOne(any())).thenReturn(done);
 
-        assertThrows(com.aiassistant.learning.common.exception.BusinessException.class,
-                () -> service.cancelTask(USER_ID, 46L));
+        assertThrows(BusinessException.class, () -> service.cancelTask(USER_ID, 46L));
+        assertThrows(BusinessException.class, () -> service.deleteTask(USER_ID, 46L));
+        verify(tasks, never()).deleteById(46L);
+        done.setStatus("SUCCESS");
+        assertThrows(BusinessException.class, () -> service.cancelTask(USER_ID, 46L));
+        service.deleteTask(USER_ID, 46L);
+        verify(tasks).deleteById(46L);
+        verify(tasks).update(isNull(), any());
+    }
+
+    @Test
+    void cancellationLosingTheStatusRaceCannotReportOrCacheSuccess() {
+        AiTask pending = new AiTask();
+        pending.setId(48L);
+        pending.setUserId(USER_ID);
+        pending.setTaskType("EMBEDDING");
+        pending.setStatus("PENDING");
+        when(tasks.selectOne(any())).thenReturn(pending);
+        when(tasks.update(isNull(), any())).thenReturn(0);
+
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.cancelTask(USER_ID, 48L)).getCode());
+        assertEquals("PENDING", pending.getStatus());
+        verifyNoInteractions(cache);
     }
 }

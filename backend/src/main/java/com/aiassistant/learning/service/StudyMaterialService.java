@@ -39,6 +39,10 @@ public interface StudyMaterialService extends IService<StudyMaterial> {
      */
     Long uploadMaterial(Long userId, MultipartFile file);
 
+    record ParseStatus(String parseStatus, String parseErrorMessage) {}
+
+    ParseStatus getParseStatus(Long userId, Long materialId);
+
     /**
      * 通过公开网页 URL 抓取正文并导入为学习资料。
      */

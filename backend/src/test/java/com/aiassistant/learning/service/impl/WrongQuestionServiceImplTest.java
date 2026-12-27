@@ -1,6 +1,7 @@
 package com.aiassistant.learning.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,6 +47,41 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 class WrongQuestionServiceImplTest {
+
+    @Test
+    void historicalWrongAnswersKeepTheirOwnQuestionSnapshot() {
+        PracticeSession session = submittedSession();
+        QuestionItem original = bookQuestion(21L, "SINGLE", "原知识点", "原题面");
+        original.setQuestionSetId(session.getQuestionSetId());
+        original.setCorrectAnswer("A");
+        session.setQuestionSnapshotJson(PracticeQuestions.snapshot(List.of(original)));
+        installBook(List.of(session), List.of(bookAnswer(1L, 31L, 21L, 1)),
+                List.of(bookQuestion(21L, "SINGLE", "改后知识点", "改后题面")));
+        when(sessions.selectQuestionSnapshots(eq(USER_ID), any())).thenReturn(List.of(session));
+
+        var wrong = service.pageWrongQuestions(USER_ID, new WrongQuestionPageQuery()).getRecords().get(0);
+        assertEquals("原题面", wrong.getStemText());
+        assertEquals("A", wrong.getCorrectAnswer());
+        assertEquals("原知识点", wrong.getKnowledgePoint());
+    }
+
+    @Test
+    void oldWrongBookOnlyShowsKnownFullScores() {
+        PracticeSession session = submittedSession();
+        session.setTotalQuestions(2);
+        session.setTotalScore(10);
+        QuestionItem question = bookQuestion(21L, "SHORT", "算法", "搜索方法");
+        question.setScore(2);
+        PracticeAnswer answer = bookAnswer(1L, 31L, 21L, 1);
+        answer.setObtainedScore(8);
+        installBook(List.of(session), List.of(answer), List.of(question));
+
+        var legacy = service.pageWrongQuestions(USER_ID, new WrongQuestionPageQuery()).getRecords().get(0);
+        assertNull(legacy.getFullScore());
+        assertEquals(8, legacy.getObtainedScore());
+        session.setTotalQuestions(1);
+        assertEquals(10, service.pageWrongQuestions(USER_ID, new WrongQuestionPageQuery()).getRecords().get(0).getFullScore());
+    }
 
     @Test
     void wrongBookCarriesThePersistedPracticeSource() {

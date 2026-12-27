@@ -3,6 +3,7 @@ package com.aiassistant.learning.service.impl;
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.util.GenerationModes;
 import com.aiassistant.learning.common.util.MultipleChoiceAnswers;
+import com.aiassistant.learning.common.util.QuestionSetSources;
 import com.aiassistant.learning.dto.practice.PracticeAnswerRequest;
 import com.aiassistant.learning.dto.practice.PracticeStartRequest;
 import com.aiassistant.learning.dto.practice.PracticeSubmitRequest;
@@ -16,6 +17,7 @@ import com.aiassistant.learning.mapper.QuestionItemMapper;
 import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
+import com.aiassistant.learning.service.AiTaskService;
 import com.aiassistant.learning.service.PracticeService;
 import com.aiassistant.learning.service.RetrievalService;
 import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
@@ -43,8 +45,8 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
@@ -128,7 +130,7 @@ public class PracticeServiceImpl implements PracticeService {
     private final AiChatService aiChatService;
     private final RetrievalService retrievalService;
     private final ObjectMapper objectMapper;
-    private final PracticeService selfPracticeService;
+    private final AiTaskService aiTaskService;
     /** 编程式事务模板：AI 判分完成后，只用一个短事务写回分数。 */
     private final TransactionTemplate transactionTemplate;
 
@@ -143,7 +145,7 @@ public class PracticeServiceImpl implements PracticeService {
      * @param aiChatService AI 聊天服务
      * @param retrievalService 资料片段检索服务
      * @param objectMapper JSON 解析器
-     * @param selfPracticeService 当前服务代理对象，用于让 @Async 方法通过 Spring 代理生效
+     * @param aiTaskService 简答题评分任务服务，延迟注入避免与任务处理器循环依赖
      * @param transactionTemplate 编程式事务模板
      */
     public PracticeServiceImpl(
@@ -155,7 +157,7 @@ public class PracticeServiceImpl implements PracticeService {
             AiChatService aiChatService,
             RetrievalService retrievalService,
             ObjectMapper objectMapper,
-            @Lazy PracticeService selfPracticeService,
+            @Lazy AiTaskService aiTaskService,
             TransactionTemplate transactionTemplate
     ) {
         this.transactionTemplate = transactionTemplate;
@@ -167,7 +169,7 @@ public class PracticeServiceImpl implements PracticeService {
         this.aiChatService = aiChatService;
         this.retrievalService = retrievalService;
         this.objectMapper = objectMapper;
-        this.selfPracticeService = selfPracticeService;
+        this.aiTaskService = aiTaskService;
     }
 
     /**
@@ -199,6 +201,7 @@ public class PracticeServiceImpl implements PracticeService {
         session.setQuestionSetId(questionSet.getId());
         session.setGenerationMode(GenerationModes.normalize(questionSet.getGenerationMode()));
         session.setQuestionIdsJson(requestedIds == null ? null : writeQuestionIds(questions));
+        session.setQuestionSnapshotJson(PracticeQuestions.snapshot(questions));
         session.setMaterialId(questionSet.getMaterialId());
         String suffix = requestedIds == null ? " - 练习" : " - 专项复习";
         String title = questionSet.getTitle() == null ? "练习题集" : questionSet.getTitle();
@@ -212,7 +215,7 @@ public class PracticeServiceImpl implements PracticeService {
         session.setSessionStatus(SESSION_STATUS_IN_PROGRESS);
         practiceSessionMapper.insert(session);
 
-        return buildPracticeDetail(userId, session, questions, List.of());
+        return buildPracticeDetail(session, questions, List.of());
     }
 
     /**
@@ -229,6 +232,7 @@ public class PracticeServiceImpl implements PracticeService {
     @Transactional(rollbackFor = Exception.class)
     public PracticeDetailVO submitPractice(Long userId, PracticeSubmitRequest request) {
         PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
+                .select(PracticeSession.class, field -> true)
                 .eq(PracticeSession::getId, request.getSessionId())
                 .eq(PracticeSession::getUserId, userId)
                 .last("limit 1 for update"));
@@ -263,6 +267,7 @@ public class PracticeServiceImpl implements PracticeService {
 
         int correctCount = 0;
         int obtainedScore = 0;
+        boolean needsReview = false;
         for (QuestionItem question : questions) {
             PracticeAnswerRequest answerRequest = answerMap.get(question.getId());
             String userAnswer = answerRequest == null ? null : answerRequest.getUserAnswer();
@@ -280,6 +285,9 @@ public class PracticeServiceImpl implements PracticeService {
             PracticeAnswer answer = new PracticeAnswer();
             answer.setSessionId(session.getId());
             answer.setQuestionId(question.getId());
+            answer.setScoreSnapshot(safeScore(question.getScore()));
+            answer.setQuestionTypeSnapshot(question.getQuestionType());
+            answer.setKnowledgePointSnapshot(question.getKnowledgePoint());
             answer.setUserAnswer(userAnswer);
             answer.setIsCorrect(REVIEW_MODE_AI_PENDING.equals(review.mode()) ? 0 : (review.correct() ? 1 : 0));
             answer.setObtainedScore(REVIEW_MODE_AI_PENDING.equals(review.mode()) ? 0 : review.score());
@@ -288,6 +296,7 @@ public class PracticeServiceImpl implements PracticeService {
             answer.setAnswerTime(LocalDateTime.now());
             answer.setMarkedWrong(REVIEW_MODE_AI_PENDING.equals(review.mode()) ? 0 : (review.correct() ? 0 : 1));
             practiceAnswerMapper.insert(answer);
+            needsReview |= REVIEW_MODE_AI_PENDING.equals(review.mode());
         }
 
         session.setSubmitTime(LocalDateTime.now());
@@ -298,12 +307,20 @@ public class PracticeServiceImpl implements PracticeService {
         session.setObtainedScore(obtainedScore);
         session.setAccuracyRate(calculateAccuracy(correctCount, questions.size()));
         session.setSessionStatus(SESSION_STATUS_SUBMITTED);
+        // 升级前已开卷的练习，至少从交卷时固定判分依据。
+        if (session.getQuestionSnapshotJson() == null) {
+            session.setQuestionSnapshotJson(PracticeQuestions.snapshot(questions));
+        }
         practiceSessionMapper.updateById(session);
+        if (needsReview) {
+            // 与答案同事务建单，执行仍由任务服务在提交成功后派发。
+            session.setReviewTaskId(aiTaskService.submitPracticeReviewTask(userId, session.getId()).getId());
+        }
 
         List<PracticeAnswer> answers = practiceAnswerMapper.selectList(new LambdaQueryWrapper<PracticeAnswer>()
                 .eq(PracticeAnswer::getSessionId, session.getId())
                 .orderByAsc(PracticeAnswer::getId));
-        return buildPracticeDetail(userId, session, questions, answers);
+        return buildPracticeDetail(session, questions, answers);
     }
 
     /**
@@ -358,8 +375,10 @@ public class PracticeServiceImpl implements PracticeService {
      * @return 练习详情
      */
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PracticeDetailVO getPracticeDetail(Long userId, Long sessionId) {
         PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
+                .select(PracticeSession.class, field -> true)
                 .eq(PracticeSession::getId, sessionId)
                 .eq(PracticeSession::getUserId, userId)
                 .last("limit 1"));
@@ -369,9 +388,10 @@ public class PracticeServiceImpl implements PracticeService {
 
         List<QuestionItem> questions = listSessionQuestions(session);
         List<PracticeAnswer> answers = practiceAnswerMapper.selectList(new LambdaQueryWrapper<PracticeAnswer>()
+                .select(PracticeAnswer.class, field -> true)
                 .eq(PracticeAnswer::getSessionId, sessionId)
                 .orderByAsc(PracticeAnswer::getId));
-        return buildPracticeDetail(userId, session, questions, answers);
+        return buildPracticeDetail(session, questions, answers);
     }
 
     /**
@@ -440,19 +460,6 @@ public class PracticeServiceImpl implements PracticeService {
     }
 
     /**
-     * 异步触发简答题 AI 判分。
-     *
-     * <p>这里通过 selfPracticeService 调用真正的判分方法，是为了让 Spring 的 @Async 代理生效。</p>
-     *
-     * @param sessionId 练习会话 ID
-     */
-    @Override
-    @Async
-    public void reviewPendingShortAnswers(Long sessionId) {
-        selfPracticeService.reviewPendingShortAnswersNow(sessionId);
-    }
-
-    /**
      * 立即处理所有待 AI 判分的简答题。
      *
      * <p>查出当前会话中 reviewMode 为 AI_PENDING 的答案，逐题调用 AI 或规则兜底评分。
@@ -462,10 +469,17 @@ public class PracticeServiceImpl implements PracticeService {
      * @param sessionId 练习会话 ID
      */
     @Override
-    public void reviewPendingShortAnswersNow(Long sessionId) {
-        PracticeSession session = practiceSessionMapper.selectById(sessionId);
+    public void reviewPendingShortAnswersNow(Long userId, Long sessionId, Long taskId) {
+        PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
+                .select(PracticeSession.class, field -> true)
+                .eq(PracticeSession::getId, sessionId)
+                .eq(PracticeSession::getUserId, userId));
         if (session == null) {
-            return;
+            throw new BusinessException(404, "练习记录不存在");
+        }
+        if (!SESSION_STATUS_SUBMITTED.equals(session.getSessionStatus())
+                || (session.getReviewTaskId() != null && !session.getReviewTaskId().equals(taskId))) {
+            throw new BusinessException("练习未提交或已有新的评分任务");
         }
 
         List<QuestionItem> questions = listSessionQuestions(session);
@@ -476,6 +490,13 @@ public class PracticeServiceImpl implements PracticeService {
                 .eq(PracticeAnswer::getSessionId, sessionId)
                 .orderByAsc(PracticeAnswer::getId));
 
+        if (answers.stream().noneMatch(answer -> REVIEW_MODE_AI_PENDING.equalsIgnoreCase(answer.getReviewMode()))) {
+            return;
+        }
+        if (session.getQuestionSnapshotJson() == null) {
+            validateLegacyReviewScope(session, questionMap, answers);
+        }
+
         // 阶段一：逐题调用模型，只在内存里累积评分结果。
         List<PracticeAnswer> reviewedAnswers = new ArrayList<>();
         for (PracticeAnswer answer : answers) {
@@ -484,13 +505,15 @@ public class PracticeServiceImpl implements PracticeService {
             }
             QuestionItem question = questionMap.get(answer.getQuestionId());
             if (question == null || !isShortAnswer(question.getQuestionType())) {
-                continue;
+                throw new BusinessException("待评分题目已不可用");
             }
+            Integer recorded = PracticeQuestions.recordedScore(session, answer);
             AnswerReview review = evaluateShortAnswerWithAi(
                     session.getUserId(),
                     session.getMaterialId(),
                     question,
-                    answer.getUserAnswer()
+                    answer,
+                    safeScore(recorded != null ? recorded : question.getScore())
             );
             answer.setIsCorrect(review.correct() ? 1 : 0);
             answer.setObtainedScore(review.score());
@@ -499,17 +522,49 @@ public class PracticeServiceImpl implements PracticeService {
             answer.setMarkedWrong(review.correct() ? 0 : 1);
             reviewedAnswers.add(answer);
         }
-        if (reviewedAnswers.isEmpty()) {
-            return;
-        }
-
         // 阶段二：短事务写回分数并刷新会话汇总。
         transactionTemplate.executeWithoutResult(status -> {
-            for (PracticeAnswer answer : reviewedAnswers) {
-                practiceAnswerMapper.updateById(answer);
+            PracticeSession latest = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
+                    .eq(PracticeSession::getId, sessionId)
+                    .eq(PracticeSession::getUserId, userId)
+                    .last("limit 1 for update"));
+            if (latest == null || latest.getReviewTaskId() != null && !latest.getReviewTaskId().equals(taskId)) {
+                throw new BusinessException("练习不存在或评分任务已变更");
             }
-            refreshSessionScore(sessionId);
+            for (PracticeAnswer answer : reviewedAnswers) {
+                practiceAnswerMapper.update(answer, new LambdaUpdateWrapper<PracticeAnswer>()
+                        .eq(PracticeAnswer::getId, answer.getId())
+                        .eq(PracticeAnswer::getReviewMode, REVIEW_MODE_AI_PENDING));
+            }
+            refreshSessionScore(latest, questions);
         });
+    }
+
+    /** 升级前已交卷的多题练习没有单题快照。检测到换题、总分变化或已有得分冲突时保留原卷。 */
+    private void validateLegacyReviewScope(
+            PracticeSession session, Map<Long, QuestionItem> questions, List<PracticeAnswer> answers
+    ) {
+        if (session.getTotalQuestions() == null || session.getTotalQuestions() != questions.size()) {
+            throw new BusinessException("旧练习的题目数量已变化，无法按原卷评分，请重新开始练习");
+        }
+        if (questions.size() == 1) return;
+        Map<Long, PracticeAnswer> submitted = answers.stream()
+                .collect(Collectors.toMap(PracticeAnswer::getQuestionId, Function.identity(), (left, right) -> right));
+        if (!questions.keySet().equals(submitted.keySet())) {
+            throw new BusinessException("旧练习的题目已变化，无法按原卷评分，请重新开始练习");
+        }
+        int total = 0;
+        for (QuestionItem question : questions.values()) {
+            PracticeAnswer answer = submitted.get(question.getId());
+            int score = safeScore(answer.getScoreSnapshot() != null ? answer.getScoreSnapshot() : question.getScore());
+            if (answer.getObtainedScore() != null && answer.getObtainedScore() > score) {
+                throw new BusinessException("旧练习的题目分值已变化，无法按原卷评分，请重新开始练习");
+            }
+            total += score;
+        }
+        if (session.getTotalScore() == null || session.getTotalScore() != total) {
+            throw new BusinessException("旧练习的总分已变化，无法按原卷评分，请重新开始练习");
+        }
     }
 
     /**
@@ -553,18 +608,12 @@ public class PracticeServiceImpl implements PracticeService {
      *
      * <p>简答题异步判分完成后，原来的总分和正确率需要重新计算。</p>
      *
-     * @param sessionId 练习会话 ID
+     * @param session 持锁读取的最新练习记录
      */
-    private void refreshSessionScore(Long sessionId) {
-        PracticeSession session = practiceSessionMapper.selectById(sessionId);
-        if (session == null) {
-            return;
-        }
-
-        List<QuestionItem> questions = listSessionQuestions(session);
+    private void refreshSessionScore(PracticeSession session, List<QuestionItem> questions) {
         Set<Long> allowedIds = questions.stream().map(QuestionItem::getId).collect(Collectors.toSet());
         List<PracticeAnswer> answers = practiceAnswerMapper.selectList(new LambdaQueryWrapper<PracticeAnswer>()
-                .eq(PracticeAnswer::getSessionId, sessionId)).stream()
+                .eq(PracticeAnswer::getSessionId, session.getId())).stream()
                 .filter(answer -> allowedIds.contains(answer.getQuestionId()))
                 .toList();
 
@@ -577,11 +626,10 @@ public class PracticeServiceImpl implements PracticeService {
                 .mapToInt(Integer::intValue)
                 .sum();
 
+        // 仅刷新判分结果，不覆盖交卷时的满分、题数或用户并发修改的名称。
         session.setCorrectCount(correctCount);
-        session.setTotalQuestions(questions.size());
-        session.setTotalScore(questions.stream().mapToInt(question -> safeScore(question.getScore())).sum());
         session.setObtainedScore(obtainedScore);
-        session.setAccuracyRate(calculateAccuracy(correctCount, session.getTotalQuestions() == null ? 0 : session.getTotalQuestions()));
+        session.setAccuracyRate(calculateAccuracy(correctCount, questions.size()));
         practiceSessionMapper.updateById(session);
     }
 
@@ -641,7 +689,9 @@ public class PracticeServiceImpl implements PracticeService {
     }
 
     private List<QuestionItem> listSessionQuestions(PracticeSession session) {
-        return selectQuestions(listQuestionItems(session.getQuestionSetId()), readQuestionIds(session));
+        List<QuestionItem> items = session.getQuestionSnapshotJson() == null
+                ? listQuestionItems(session.getQuestionSetId()) : PracticeQuestions.read(session);
+        return selectQuestions(items, readQuestionIds(session));
     }
 
     private String writeQuestionIds(List<QuestionItem> questions) {
@@ -745,16 +795,18 @@ public class PracticeServiceImpl implements PracticeService {
      * @param userId 当前登录用户 ID
      * @param materialId 关联资料 ID
      * @param question 题目实体
-     * @param userAnswer 用户答案
+     * @param answer 作答记录，保存实际检索证据
+     * @param fullScore 本次作答适用的满分
      * @return 判分结果
      */
     private AnswerReview evaluateShortAnswerWithAi(
             Long userId,
             Long materialId,
             QuestionItem question,
-            String userAnswer
+            PracticeAnswer answer,
+            int fullScore
     ) {
-        int fullScore = safeScore(question.getScore());
+        String userAnswer = answer.getUserAnswer();
         if (!StringUtils.hasText(userAnswer)) {
             return new AnswerReview(
                     false,
@@ -776,12 +828,6 @@ public class PracticeServiceImpl implements PracticeService {
             );
         }
 
-        List<RetrievedSegmentVO> sourceSegments = resolvePracticeAnswerSourceSegments(
-                userId,
-                materialId,
-                question
-        );
-
         AiConfigService.ResolvedAiConfig config = aiConfigService.getResolvedConfig();
         if (!Boolean.TRUE.equals(config.enabled())
                 || Boolean.TRUE.equals(config.mockMode())
@@ -790,6 +836,12 @@ public class PracticeServiceImpl implements PracticeService {
                     "AI 判分暂时不可用，已按参考答案规则暂代评分。");
         }
 
+        List<RetrievedSegmentVO> sourceSegments = resolvePracticeAnswerSourceSegments(userId, materialId, question);
+        try {
+            answer.setSourceSegmentsJson(objectMapper.writeValueAsString(sourceSegments));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new BusinessException("保存简答题评分依据失败");
+        }
         try {
             String modelName = StringUtils.hasText(config.defaultModel()) ? config.defaultModel() : "gpt-4o-mini";
             String content = aiChatService.chat(
@@ -806,6 +858,10 @@ public class PracticeServiceImpl implements PracticeService {
             String comment = StringUtils.hasText(payload.comment())
                     ? payload.comment().trim()
                     : "AI 已根据参考答案完成判分。";
+            // 评语列为 VARCHAR(1000)。模型超长输出不能导致整卷评分回滚。
+            if (comment.codePointCount(0, comment.length()) > 1000) {
+                comment = comment.substring(0, comment.offsetByCodePoints(0, 999)) + "…";
+            }
             return new AnswerReview(
                     correct,
                     score,
@@ -1479,14 +1535,12 @@ public class PracticeServiceImpl implements PracticeService {
      *
      * <p>这个方法会把题目列表和答案列表合并成前端需要的一道题一条记录的结构。</p>
      *
-     * @param userId 当前登录用户 ID
      * @param session 练习会话
      * @param questions 题目列表
      * @param answers 答案列表
      * @return 练习详情
      */
     private PracticeDetailVO buildPracticeDetail(
-            Long userId,
             PracticeSession session,
             List<QuestionItem> questions,
             List<PracticeAnswer> answers
@@ -1497,14 +1551,9 @@ public class PracticeServiceImpl implements PracticeService {
         List<PracticeAnswerVO> answerVOS = questions.stream()
                 .map(question -> {
                     PracticeAnswer answer = answerMap.get(question.getId());
-                    AnswerReview review = buildReviewForDetail(question, answer);
-                    List<RetrievedSegmentVO> sourceSegments = shouldResolvePracticeAnswerSources(session, question)
-                            ? resolvePracticeAnswerSourceSegments(
-                                    userId,
-                                    session.getMaterialId(),
-                                    question
-                            )
-                            : List.of();
+                    AnswerReview review = buildReviewForDetail(session, question, answer);
+                    List<RetrievedSegmentVO> sourceSegments = answer == null ? List.of()
+                            : QuestionSetSources.decode(objectMapper, answer.getSourceSegmentsJson());
                     return PracticeAnswerVO.builder()
                             .questionId(question.getId())
                             .questionType(question.getQuestionType())
@@ -1530,6 +1579,8 @@ public class PracticeServiceImpl implements PracticeService {
 
         return PracticeDetailVO.builder()
                 .sessionId(session.getId())
+                .reviewTaskId(session.getReviewTaskId())
+                .questionSnapshotAvailable(session.getQuestionSnapshotJson() != null)
                 .materialId(session.getMaterialId())
                 .questionSetId(session.getQuestionSetId())
                 .questionIds(readQuestionIds(session))
@@ -1548,34 +1599,19 @@ public class PracticeServiceImpl implements PracticeService {
     }
 
     /**
-     * 判断是否需要为单题详情补充资料来源片段。
-     *
-     * <p>只有已提交的简答题才需要展示资料来源，作答前或客观题不需要。</p>
-     *
-     * @param session 练习会话
-     * @param question 题目实体
-     * @return true 表示需要检索资料来源片段
-     */
-    private boolean shouldResolvePracticeAnswerSources(PracticeSession session, QuestionItem question) {
-        return session != null
-                && SESSION_STATUS_SUBMITTED.equalsIgnoreCase(session.getSessionStatus())
-                && session.getMaterialId() != null
-                && isShortAnswer(question.getQuestionType());
-    }
-
-    /**
      * 为练习详情构建判分说明。
      *
+     * @param session 练习会话
      * @param question 题目实体
      * @param answer 用户答案记录，未提交时可能为 null
      * @return 判分结果
      */
-    private AnswerReview buildReviewForDetail(QuestionItem question, PracticeAnswer answer) {
+    private AnswerReview buildReviewForDetail(PracticeSession session, QuestionItem question, PracticeAnswer answer) {
         if (answer == null) {
             return buildPendingDetailReview(question);
         }
         if (isShortAnswer(question.getQuestionType())) {
-            return buildStoredShortAnswerReview(question, answer);
+            return buildStoredShortAnswerReview(PracticeQuestions.recordedScore(session, answer), answer);
         }
         boolean correct = answer.getIsCorrect() != null && answer.getIsCorrect() == 1;
         return new AnswerReview(
@@ -1615,12 +1651,11 @@ public class PracticeServiceImpl implements PracticeService {
     /**
      * 根据数据库中保存的简答题答案记录构建展示用判分结果。
      *
-     * @param question 题目实体
+     * @param fullScore 本次作答记录的满分，旧多题卷可能无法还原
      * @param answer 用户答案记录
      * @return 判分结果
      */
-    private AnswerReview buildStoredShortAnswerReview(QuestionItem question, PracticeAnswer answer) {
-        int fullScore = safeScore(question.getScore());
+    private AnswerReview buildStoredShortAnswerReview(Integer fullScore, PracticeAnswer answer) {
         String mode = StringUtils.hasText(answer.getReviewMode()) ? answer.getReviewMode() : REVIEW_MODE_RULE;
         if (REVIEW_MODE_AI_PENDING.equalsIgnoreCase(mode)) {
             return new AnswerReview(
@@ -1640,7 +1675,8 @@ public class PracticeServiceImpl implements PracticeService {
         String comment = StringUtils.hasText(answer.getReviewComment())
                 ? answer.getReviewComment()
                 : (REVIEW_MODE_AI.equalsIgnoreCase(mode) ? "AI 已完成本题判分。" : "已按规则完成本题评分。");
-        return new AnswerReview(correct, score, mode, labelPrefix + score + "/" + fullScore, comment);
+        String label = labelPrefix + score + (fullScore == null ? " 分" : "/" + fullScore);
+        return new AnswerReview(correct, score, mode, label, comment);
     }
 
     /**

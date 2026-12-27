@@ -154,6 +154,7 @@ class SummaryGenerationLifecycleTest {
     @ValueSource(strings = {"PENDING", "RUNNING"})
     void deletingATaskCancelsItsSummaryAndInvalidatesCacheAfterCommit(String status) {
         when(tasks.selectOne(any())).thenReturn(task(status));
+        when(records.update(any(), any())).thenReturn(1);
 
         service.deleteTask(7L, 77L);
 
@@ -162,6 +163,17 @@ class SummaryGenerationLifecycleTest {
         verifyNoInteractions(cache);
         TransactionSynchronizationManager.getSynchronizations().get(0).afterCommit();
         verify(cache).evictTaskDetail(7L, 77L);
+    }
+
+    @Test
+    void cannotCancelWhenSummaryWasAlreadySaved() {
+        when(tasks.selectOne(any())).thenReturn(task("RUNNING"));
+        when(records.update(any(), any())).thenReturn(0);
+
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.cancelTask(7L, 77L)).getCode());
+        assertRecordTransition("GENERATING", "CANCELLED");
+        verify(tasks, never()).update(any(), any());
+        verifyNoInteractions(cache);
     }
 
     @Test

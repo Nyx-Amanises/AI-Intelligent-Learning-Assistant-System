@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface StudyResourceMapper {
     String COLUMNS = "SELECT r.id, r.title, r.summary, r.subject, r.knowledge_points, r.difficulty_level, "
@@ -136,15 +138,18 @@ public interface StudyResourceMapper {
     @Update("UPDATE study_resource SET view_count = view_count + 1 WHERE id = #{id}")
     int incrementViewCount(@Param("id") Long id);
 
+    // 也用于上传事务提交后的队列拒绝回调，必须单独提交。
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Update("""
             UPDATE study_resource
             SET ocr_status = #{ocrStatus},
                 ocr_message = #{ocrMessage},
                 ocr_updated_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = #{id}
+            WHERE id = #{id} AND ocr_status = #{expectedStatus}
             """)
-    int updateOcrStatus(@Param("id") Long id, @Param("ocrStatus") String ocrStatus,
+    int updateOcrStatus(@Param("id") Long id, @Param("expectedStatus") String expectedStatus,
+            @Param("ocrStatus") String ocrStatus,
             @Param("ocrMessage") String ocrMessage);
 
     @Update("""
@@ -156,7 +161,7 @@ public interface StudyResourceMapper {
                 ocr_message = #{ocrMessage},
                 ocr_updated_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = #{id}
+            WHERE id = #{id} AND ocr_status = 'PROCESSING'
             """)
     int applyOcrResult(@Param("id") Long id, @Param("contentText") String contentText,
             @Param("fullCharCount") Integer fullCharCount, @Param("summary") String summary,

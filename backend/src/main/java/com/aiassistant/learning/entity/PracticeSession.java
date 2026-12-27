@@ -2,6 +2,7 @@ package com.aiassistant.learning.entity;
 
 import com.aiassistant.learning.common.entity.BaseEntity;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import java.io.Serial;
@@ -45,6 +46,13 @@ public class PracticeSession extends BaseEntity {
 
     /** 专项练习选题范围的 JSON 数组；null 兼容原整套练习。 */
     private String questionIdsJson;
+
+    /** 开始练习时固定的题面、答案和分值，列表与统计不读取大字段。 */
+    @TableField(select = false)
+    private String questionSnapshotJson;
+
+    /** 当前简答题评分任务，供交卷和再次打开练习时跟踪进度。 */
+    private Long reviewTaskId;
 
     /**
      * 题集关联的资料 ID，方便简答题判分时检索原始资料片段。

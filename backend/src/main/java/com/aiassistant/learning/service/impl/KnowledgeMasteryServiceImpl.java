@@ -138,6 +138,7 @@ public class KnowledgeMasteryServiceImpl implements KnowledgeMasteryService {
      */
     private Map<Long, QuestionItem> loadQuestionMap(List<PracticeAnswer> answers) {
         Set<Long> questionIds = answers.stream()
+                .filter(answer -> answer.getScoreSnapshot() == null)
                 .map(PracticeAnswer::getQuestionId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -188,7 +189,7 @@ public class KnowledgeMasteryServiceImpl implements KnowledgeMasteryService {
         Map<String, KnowledgeAccumulator> accumulatorMap = new HashMap<>();
         for (PracticeAnswer answer : answers) {
             PracticeSession session = sessionMap.get(answer.getSessionId());
-            QuestionItem question = questionMap.get(answer.getQuestionId());
+            QuestionItem question = PracticeQuestions.forStats(session, answer, questionMap);
             if (session == null || question == null) {
                 continue;
             }

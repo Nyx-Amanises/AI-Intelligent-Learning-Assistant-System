@@ -147,6 +147,28 @@ class AdminResourceUploadAndStatsTest {
     }
 
     @Test
+    void recoveryEndsBothQueuedAndActiveOcrAndRejectsLateCompletion() throws Exception {
+        StudyResourceMapper mapper = session.getMapper(StudyResourceMapper.class);
+        AdminResourceUploadRequest request = new AdminResourceUploadRequest();
+        request.setSubject("操作系统");
+        request.setResourceKind("TEXTBOOK");
+        MockMultipartFile file = new MockMultipartFile("file", "扫描版.pdf", "application/pdf", createSamplePdf(1));
+        ResourceVO first = service.adminUpload(1L, request, file, null);
+        ResourceVO second = service.adminUpload(1L, request, file, null);
+        assertEquals(1, mapper.updateOcrStatus(first.getId(), first.getOcrStatus(), "PENDING", "排队中"));
+        assertEquals(0, mapper.updateOcrStatus(first.getId(), first.getOcrStatus(), "PENDING", "重复入队"));
+        assertEquals(1, mapper.updateOcrStatus(second.getId(), second.getOcrStatus(), "PENDING", "排队中"));
+        assertEquals(1, mapper.updateOcrStatus(second.getId(), "PENDING", "PROCESSING", "识别中"));
+
+        assertEquals(2, service.recoverInterruptedOcrTasks());
+        assertEquals(0, service.recoverInterruptedOcrTasks());
+        assertEquals(0, mapper.updateOcrStatus(first.getId(), "PENDING", "PROCESSING", "迟到的进度"));
+        assertEquals(0, mapper.applyOcrResult(second.getId(), "旧正文", 3, null, "COMPLETED", "完成"));
+        assertEquals("FAILED", mapper.findById(first.getId()).getOcrStatus());
+        assertEquals("FAILED", mapper.findById(second.getId()).getOcrStatus());
+    }
+
+    @Test
     void adminUploadPdfGeneratesCoverTracksViewsAndCountsBookmarks() throws Exception {
         byte[] pdfBytes = createSamplePdf(3);
         MockMultipartFile pdfFile = new MockMultipartFile(

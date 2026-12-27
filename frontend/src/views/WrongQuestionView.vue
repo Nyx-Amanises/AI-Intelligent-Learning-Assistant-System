@@ -161,7 +161,7 @@
             <p class="record-row__meta">
               <span>{{ formatQuestionType(item.questionType) }}</span>
               <span>{{ formatDifficulty(item.difficultyLevel) }}</span>
-              <span>{{ item.obtainedScore ?? 0 }} / {{ item.fullScore || 0 }} 分</span>
+              <span>{{ item.obtainedScore ?? 0 }}<template v-if="item.fullScore != null"> / {{ item.fullScore }}</template> 分</span>
               <time
                 :datetime="item.answerTime || item.createdAt"
                 :title="formatDateTime(item.answerTime || item.createdAt)"
@@ -240,9 +240,11 @@
         <div class="wrong-detail-question">
           <div class="wrong-detail-question__meta">
             <StatusPill tone="brand" hide-dot :label="formatQuestionType(detail.questionType)" />
-            <GenerationModeBadge :mode="detail.generationMode" /><span class="wrong-score wrong-detail-desktop"
-              >{{ detail.obtainedScore ?? 0 }} <small>/ {{ detail.fullScore || 0 }} 分</small></span
-            >
+            <GenerationModeBadge :mode="detail.generationMode" />
+            <span class="wrong-score wrong-detail-desktop">
+              {{ detail.obtainedScore ?? 0 }}
+              <small>{{ detail.fullScore == null ? '分' : `/ ${detail.fullScore} 分` }}</small>
+            </span>
           </div>
           <div class="wrong-detail__stem">
             <QuestionRichText :text="detail.stemText" />

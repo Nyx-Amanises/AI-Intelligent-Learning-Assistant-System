@@ -8,6 +8,16 @@ export const isAiTaskTerminal = (status?: string) => TERMINAL_STATUSES.has(norma
 
 export const isAiTaskSuccess = (status?: string) => normalizeAiTaskStatus(status) === 'SUCCESS'
 
+type TaskState = Pick<AiTaskDetail, 'taskType' | 'status'>
+
+export const canCancelAiTask = ({ taskType, status }: TaskState) => {
+  if (taskType === 'PDF_OCR') return false
+  if (status === 'PENDING') return true
+  return status === 'RUNNING' && (taskType === 'SUMMARY' || taskType === 'QUESTION_GENERATE')
+}
+
+export const canDeleteAiTask = (task: TaskState) => isAiTaskTerminal(task.status) || canCancelAiTask(task)
+
 export const parseAiTaskResult = <T>(task?: Pick<AiTaskDetail, 'resultJson'> | null): T | null => {
   if (!task?.resultJson) {
     return null

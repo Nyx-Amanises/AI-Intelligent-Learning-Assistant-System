@@ -201,11 +201,25 @@ class QuestionGenerationLifecycleTest {
     @Test
     void deletingARunningTaskCancelsItsPlaceholderIncludingAfterARestart() {
         when(tasks.selectOne(any())).thenReturn(task("RUNNING"));
+        when(questionSets.update(any(), any())).thenReturn(1);
 
         service.deleteTask(USER_ID, TASK_ID);
 
         assertQuestionSetTransition("GENERATING", "CANCELLED");
         verify(tasks).deleteById(TASK_ID);
+    }
+
+    @Test
+    void cancellationOfRunningWorkRequiresAStillGeneratingQuestionSet() {
+        when(tasks.selectOne(any())).thenReturn(task("RUNNING"), task("RUNNING"));
+        when(questionSets.update(any(), any())).thenReturn(0, 1);
+        when(tasks.update(any(), any())).thenReturn(1);
+
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> service.cancelTask(USER_ID, TASK_ID)).getCode());
+        verify(tasks, never()).update(any(), any());
+        assertEquals("CANCELLED", service.cancelTask(USER_ID, TASK_ID).getStatus());
+        verify(tasks).update(any(), any());
     }
 
     @Test

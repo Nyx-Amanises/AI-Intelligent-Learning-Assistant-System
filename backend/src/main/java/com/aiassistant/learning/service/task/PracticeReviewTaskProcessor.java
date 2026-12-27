@@ -46,8 +46,7 @@ public class PracticeReviewTaskProcessor implements AiTaskProcessor {
             throw new BusinessException("sessionId is required for practice review task");
         }
 
-        practiceService.getPracticeDetail(task.getUserId(), payload.getSessionId());
-        practiceService.reviewPendingShortAnswersNow(payload.getSessionId());
+        practiceService.reviewPendingShortAnswersNow(task.getUserId(), payload.getSessionId(), task.getId());
         PracticeDetailVO result = practiceService.getPracticeDetail(task.getUserId(), payload.getSessionId());
         return new TaskExecutionResult(writeJson(result), 100);
     }

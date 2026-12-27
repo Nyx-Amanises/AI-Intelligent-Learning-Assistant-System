@@ -54,6 +54,8 @@ const {
   mockGetPracticePageApi,
   mockGetPracticeDetailApi,
   mockSubmitPracticeApi,
+  mockSubmitPracticeReviewTaskApi,
+  mockWaitAiTaskApi,
   mockStartPracticeApi,
   mockDeletePracticeApi,
   mockRenamePracticeApi,
@@ -63,6 +65,8 @@ const {
   mockGetPracticePageApi: vi.fn(),
   mockGetPracticeDetailApi: vi.fn(),
   mockSubmitPracticeApi: vi.fn(),
+  mockSubmitPracticeReviewTaskApi: vi.fn(),
+  mockWaitAiTaskApi: vi.fn(),
   mockStartPracticeApi: vi.fn(),
   mockDeletePracticeApi: vi.fn(),
   mockRenamePracticeApi: vi.fn(),
@@ -104,7 +108,8 @@ vi.mock('@/composables/useAssistantContext', () => ({
 }))
 
 vi.mock('@/api/modules/ai', () => ({
-  submitPracticeReviewTaskApi: vi.fn()
+  submitPracticeReviewTaskApi: mockSubmitPracticeReviewTaskApi,
+  waitAiTaskApi: mockWaitAiTaskApi
 }))
 
 vi.mock('@/api/modules/practice', () => ({
@@ -190,8 +195,8 @@ const mountPracticeView = () =>
         'el-skeleton': true,
         PracticePaper: {
           name: 'PracticePaper',
-          props: ['answerForm', 'submitting', 'submitted', 'answeredCount', 'unansweredCount'],
-          emits: ['update:answerForm', 'submit', 'back', 'restart', 'rename'],
+          props: ['answerForm', 'submitting', 'submitted', 'answeredCount', 'unansweredCount', 'reviewError'],
+          emits: ['update:answerForm', 'submit', 'back', 'restart', 'rename', 'retryReview'],
           template: `
             <div class="practice-paper-stub">
               <button class="submit-btn" type="button" :disabled="submitting || submitted" @click="$emit('submit')">
@@ -276,6 +281,8 @@ describe('练习页交卷防重、草稿清理与切题保护', () => {
     mockGetPracticePageApi.mockResolvedValue({ data: { data: { records: [], total: 0 } } })
     mockGetPracticeDetailApi.mockReset()
     mockSubmitPracticeApi.mockReset()
+    mockSubmitPracticeReviewTaskApi.mockReset()
+    mockWaitAiTaskApi.mockReset()
     mockConfirmDanger.mockReset()
     mockElMessage.success.mockReset()
     mockElMessage.warning.mockReset()
@@ -327,6 +334,61 @@ describe('练习页交卷防重、草稿清理与切题保护', () => {
     paper.vm.$emit('submit')
     await flushPromises()
     expect(mockSubmitPracticeApi).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('交卷后直接跟踪服务端返回的任务，不重复派单，完成后刷新成绩', async () => {
+    const pending = buildPracticeDetail({
+      sessionStatus: 'SUBMITTED',
+      reviewTaskId: 74,
+      answers: [{ questionId: 102, questionType: 'SHORT', reviewMode: 'AI_PENDING' }]
+    })
+    mockConfirmDanger.mockResolvedValue(true)
+    mockGetPracticeDetailApi
+      .mockResolvedValueOnce({ data: { data: buildPracticeDetail() } })
+      .mockResolvedValueOnce({ data: { data: { ...pending, answers: [{ questionId: 102, reviewMode: 'AI' }] } } })
+    mockSubmitPracticeApi.mockResolvedValue({ data: { data: pending } })
+    mockWaitAiTaskApi.mockResolvedValue({ data: { data: { id: 74, status: 'SUCCESS' } } })
+    const wrapper = mountPracticeView()
+    await flushPromises()
+    wrapper.findComponent({ name: 'PracticePaper' }).vm.$emit('submit')
+    await flushPromises()
+    expect(mockWaitAiTaskApi).toHaveBeenCalledWith(74, 20000)
+    expect(mockSubmitPracticeReviewTaskApi).not.toHaveBeenCalled()
+    expect(mockGetPracticeDetailApi).toHaveBeenCalledTimes(2)
+    expect(mockElMessage.success).toHaveBeenCalledWith('简答题评分已完成')
+    wrapper.unmount()
+  })
+
+  it('取消后的评分不自动重派，用户可手动恢复，切题后不显示旧任务的结果', async () => {
+    const pending = buildPracticeDetail({
+      sessionStatus: 'SUBMITTED',
+      reviewTaskId: 74,
+      answers: [{ questionId: 102, questionType: 'SHORT', reviewMode: 'AI_PENDING' }]
+    })
+    mockGetPracticeDetailApi.mockImplementation((sessionId: number) =>
+      Promise.resolve({ data: { data: sessionId === 501 ? pending : buildPracticeDetail({ sessionId }) } })
+    )
+    const retried = deferred<{ data: { data: { id: number; status: string } } }>()
+    mockWaitAiTaskApi
+      .mockResolvedValueOnce({ data: { data: { id: 74, status: 'CANCELLED', errorMessage: '已取消' } } })
+      .mockReturnValueOnce(retried.promise)
+    mockSubmitPracticeReviewTaskApi.mockResolvedValue({ data: { data: { id: 75 } } })
+    const wrapper = mountPracticeView()
+    await flushPromises()
+    expect(mockSubmitPracticeReviewTaskApi).not.toHaveBeenCalled()
+    const paper = wrapper.findComponent({ name: 'PracticePaper' })
+    expect(paper.props('reviewError')).toContain('已取消')
+    paper.vm.$emit('retryReview')
+    await flushPromises()
+    expect(mockSubmitPracticeReviewTaskApi).toHaveBeenCalledWith(501)
+    expect(mockWaitAiTaskApi).toHaveBeenCalledWith(75, 20000)
+    mockRoute.query = { sessionId: '502' }
+    await flushPromises()
+    retried.resolve({ data: { data: { id: 75, status: 'SUCCESS' } } })
+    await flushPromises()
+    expect(mockGetPracticeDetailApi).toHaveBeenLastCalledWith(502)
+    expect(mockElMessage.success).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

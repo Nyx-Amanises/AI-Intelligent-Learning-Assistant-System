@@ -77,13 +77,23 @@
       <div v-else class="practice-paper-note">
         {{
           hasPendingAiReview
-            ? '客观题已批改，简答题评分完成后会自动更新。'
+            ? '当前得分还未包含待评分的简答题。'
             : '练习已完成。回顾下方解析，巩固还不熟悉的知识点。'
         }}
       </div>
     </div>
 
-    <el-alert v-if="hasPendingAiReview" :title="pendingReviewText" type="info" :closable="false" show-icon />
+    <el-alert
+      v-if="submitted && practiceDetail.questionSnapshotAvailable === false"
+      title="这份旧练习未保存原题。成绩为当时记录，题面、参考答案及解析取自当前题集，可能已变更。"
+      type="info"
+      :closable="false"
+      show-icon
+    />
+    <el-alert v-if="hasPendingAiReview && reviewError" :title="reviewError" type="warning" :closable="false" show-icon>
+      <el-button type="primary" link @click="emit('retryReview')">重新获取评分</el-button>
+    </el-alert>
+    <el-alert v-else-if="hasPendingAiReview" :title="pendingReviewText" type="info" :closable="false" show-icon />
     <el-alert
       v-if="practiceDetail.questionIds?.length"
       class="practice-paper-special-review-note"
@@ -222,8 +232,8 @@
             <span>{{ isShortQuestion(answer) ? '参考答案' : '正确答案' }}</span>
             <p>{{ formatAnswer(answer, answer.referenceAnswer || answer.correctAnswer) }}</p>
           </div>
-          <div v-if="isShortQuestion(answer) && answer.reviewComment" class="practice-paper-analysis">
-            <strong>AI 评语</strong>
+          <div v-if="isShortQuestion(answer) && !isPendingReview(answer) && answer.reviewComment" class="practice-paper-analysis">
+            <strong>{{ answer.reviewMode === 'RULE' ? '规则评分说明' : 'AI 评语' }}</strong>
             <p>{{ answer.reviewComment }}</p>
           </div>
           <div class="practice-paper-analysis">
@@ -304,6 +314,7 @@ const props = withDefaults(
     submitted: boolean
     hasPendingAiReview?: boolean
     pendingReviewText?: string
+    reviewError?: string
     answeredCount: number
     unansweredCount: number
     completionPercentage: number
@@ -324,6 +335,7 @@ const answerForm = defineModel<AnswerForm>('answerForm', { required: true })
 
 const emit = defineEmits<{
   submit: []
+  retryReview: []
   restart: []
   rename: []
   back: []

@@ -22,6 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.common.util.MaterialFileParser;
 import com.aiassistant.learning.common.util.MaterialTextChunker;
 import com.aiassistant.learning.config.FileStorageProperties;
 import com.aiassistant.learning.dto.ai.SummaryGenerateRequest;
@@ -130,6 +131,56 @@ class StudyMaterialServiceImplTest {
             return true;
         }).when(service).save(any(StudyMaterial.class));
         when(aiConfigService.getResolvedConfig(USER_ID)).thenReturn(config(true, false));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void parseStatusPollReadsOnlyStatusAndErrorForTheOwnedMaterial() {
+        StudyMaterial current = material(MATERIAL_ID, "扫描讲义", "PROCESSING");
+        current.setParseErrorMessage("正在识别第 2 页");
+        doReturn(current).when(service).getOne(any());
+        var state = service.getParseStatus(USER_ID, MATERIAL_ID);
+        assertEquals("PROCESSING", state.parseStatus());
+        assertEquals("正在识别第 2 页", state.parseErrorMessage());
+
+        ArgumentCaptor<LambdaQueryWrapper<StudyMaterial>> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(service).getOne(query.capture());
+        assertEquals("parse_status,parse_error_message", query.getValue().getSqlSelect().replace(" ", ""));
+        assertTrue(query.getValue().getSqlSegment().contains("user_id ="));
+        assertEquals(Set.of(USER_ID, MATERIAL_ID), Set.copyOf(query.getValue().getParamNameValuePairs().values()));
+        verify(segments, never()).selectList(any());
+        verify(materials, never()).findOwnedSourceText(USER_ID, MATERIAL_ID);
+    }
+
+    @Test
+    void parseStatusPollRejectsMissingOrUnownedMaterial() {
+        doReturn(null).when(service).getOne(any());
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> service.getParseStatus(USER_ID, MATERIAL_ID)).getCode());
+    }
+
+    @Test
+    void staleOcrAttemptFinishesTrackingWithoutReplacingNewerSegments() {
+        LocalPdfOcrService ocr = mock(LocalPdfOcrService.class);
+        StudyMaterialServiceImpl parsing = spy(new StudyMaterialServiceImpl(
+                segments, storage, vectorStore, aiTaskService, aiConfigService, transactionManager,
+                null, null, null, ocr));
+        StudyMaterial newer = material(MATERIAL_ID, "新尝试", "PROCESSING");
+        newer.setParseAttemptId("new-attempt");
+        doReturn(newer).when(parsing).getOne(any());
+        Path pdf = temporaryDirectory.resolve("scan.pdf");
+        var parsed = new MaterialFileParser.ParsedFile("正文", 1, List.of(new MaterialFileParser.ParsedPage(1, "正文")));
+        when(ocr.ocrPdfInPlace(eq(pdf), eq(1), any()))
+                .thenReturn(new LocalPdfOcrService.OcrExecutionResult(true, "完成", parsed, 20));
+
+        parsing.runAsyncMaterialPdfOcr(USER_ID, MATERIAL_ID, pdf, 1,
+                MaterialTextChunker.options(null, null), "old-attempt", 77L);
+
+        verify(aiTaskService).updateTrackedOcrTask(eq(77L), eq("FAILED"), eq(0), isNull(), any());
+        verify(segments, never()).insert(any(MaterialSegment.class));
+        verify(parsing, never()).updateById(any(StudyMaterial.class));
+        assertEquals("new-attempt", newer.getParseAttemptId());
+        assertEquals("PROCESSING", newer.getParseStatus());
     }
 
     @Test
@@ -758,7 +809,7 @@ class StudyMaterialServiceImplTest {
         StudyResource source = new StudyResource();
         source.setDocumentUrl("/open-books/example/book.pdf");
         when(materials.findPublishedSourceDocument(USER_ID, MATERIAL_ID)).thenReturn(source, null, null);
-        when(materials.findOwnedSourceText(USER_ID, MATERIAL_ID)).thenReturn("纯文本全文", null);
+        when(materials.findOwnedSourceText(USER_ID, MATERIAL_ID)).thenReturn("纯文本全文", (String) null);
 
         assertTrue(service.getMaterialDetail(USER_ID, MATERIAL_ID, true).getSegments().isEmpty());
         assertEquals("纯文本全文", service.getMaterialDetail(USER_ID, MATERIAL_ID, true).getContentText());

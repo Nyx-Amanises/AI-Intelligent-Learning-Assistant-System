@@ -45,6 +45,45 @@ class LearningAnalyticsCountTrendTest {
     }
 
     @Test
+    void legacySessionKeepsTheOriginalDenominatorEvenWhenTheCurrentQuestionIsNowWorthLess() {
+        PracticeSession session = session(1, LocalDateTime.now(), 60);
+        session.setTotalScore(10);
+        session.setObtainedScore(10);
+        PracticeAnswer answer = answer(1, 1, "RULE");
+        answer.setObtainedScore(10);
+        configure(List.of(session), List.of(answer));
+
+        var overview = service.overview(7L, new LearningAnalyticsQuery());
+
+        assertEquals(new BigDecimal("100.0"), overview.getAverageScoreRate());
+        assertEquals(overview.getPracticeTrend().get(0).getScoreRate(), overview.getAverageScoreRate());
+        assertEquals(new BigDecimal("100.0"), overview.getMaterialPerformance().get(0).getScoreRate());
+        assertEquals(new BigDecimal("100.0"), overview.getQuestionTypePerformance().get(0).getScoreRate());
+    }
+
+    @Test
+    void theSameQuestionInTwoSessionsUsesEachVersionsScoreAndKnowledgePoint() {
+        PracticeSession first = session(1, LocalDateTime.now(), 60);
+        first.setTotalScore(10);
+        PracticeAnswer earlier = answer(1, 1, "RULE");
+        earlier.setQuestionTypeSnapshot("SINGLE");
+        earlier.setScoreSnapshot(10);
+        earlier.setKnowledgePointSnapshot("原知识点");
+        PracticeAnswer later = answer(2, 2, "RULE");
+        later.setQuestionTypeSnapshot("SINGLE");
+        later.setScoreSnapshot(5);
+        later.setKnowledgePointSnapshot("新知识点");
+        configure(List.of(first, session(2, LocalDateTime.now(), 60)), List.of(earlier, later));
+
+        var overview = service.overview(7L, new LearningAnalyticsQuery());
+
+        assertEquals(new BigDecimal("66.7"), overview.getQuestionTypePerformance().get(0).getScoreRate());
+        assertEquals(new BigDecimal("66.7"), overview.getAverageScoreRate());
+        assertEquals(2, overview.getTotalKnowledgePoints());
+        verifyNoInteractions(questions);
+    }
+
+    @Test
     void pendingOnlySessionsStillContributePracticeCountsAndStudySeconds() {
         LocalDate day = LocalDate.now().minusDays(2);
         configure(List.of(session(1, day.atTime(9, 0), 90), session(2, day.atTime(10, 0), 120)),

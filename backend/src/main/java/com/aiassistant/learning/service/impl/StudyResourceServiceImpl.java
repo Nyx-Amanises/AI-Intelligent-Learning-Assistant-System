@@ -734,13 +734,15 @@ public class StudyResourceServiceImpl implements StudyResourceService {
         }
 
         String queuedMsg = "已手动提交后台本地 OCR 队列，完成后将自动生成双层可搜索 PDF 并更新全文";
-        resourceMapper.updateOcrStatus(resourceId, OCR_PENDING, queuedMsg);
+        if (resourceMapper.updateOcrStatus(resourceId, resource.getOcrStatus(), OCR_PENDING, queuedMsg) != 1) {
+            return adminDetail(userId, resourceId);
+        }
         Long ocrTaskId = createTrackedOcrTaskQuietly(userId, resourceId, resource.getTitle(), resource.getPageCount(), queuedMsg);
         boolean submitted = localPdfOcrService.submitAsync(() ->
                 runResourceOcrTask(resourceId, pdfPath, resource.getPageCount(), ocrTaskId));
         if (!submitted) {
             String fullMsg = "后台 OCR 队列已满，请稍后再试";
-            resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, fullMsg);
+            resourceMapper.updateOcrStatus(resourceId, OCR_PENDING, OCR_FAILED, fullMsg);
             updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, fullMsg);
             throw new BusinessException(503, fullMsg);
         }
@@ -927,7 +929,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                     runResourceOcrTask(resourceId, pdfPath, pageCount, ocrTaskId));
             if (!submitted) {
                 String msg = "后台 OCR 任务队列已满，请稍后在资料详情中重试";
-                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, msg);
+                resourceMapper.updateOcrStatus(resourceId, OCR_PENDING, OCR_FAILED, msg);
                 updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, msg);
             }
         };
@@ -948,7 +950,10 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             String runningMsg = pageCount != null && pageCount > 0
                     ? "后台本地 OCR 正在逐页识别文字层（共 " + pageCount + " 页），完成后自动解锁全文检索与 AI 功能…"
                     : "后台本地 OCR 正在逐页识别文字层，完成后自动解锁全文检索与 AI 功能…";
-            resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, runningMsg);
+            if (resourceMapper.updateOcrStatus(resourceId, OCR_PENDING, OCR_PROCESSING, runningMsg) != 1) {
+                updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, "教材已删除或本次 OCR 排队任务已失效");
+                return;
+            }
             updateTrackedOcrTaskQuietly(ocrTaskId, "RUNNING", 1, runningMsg, null);
 
             LocalPdfOcrService.OcrExecutionResult result = localPdfOcrService.ocrPdfInPlace(
@@ -959,13 +964,13 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                         String progressMsg = String.format(
                                 "后台本地 OCR 识别中：已完成 %d / %d 页（%d%%），完成后将自动解锁全文检索与 AI 功能…",
                                 completed, total, percent);
-                        resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, progressMsg);
+                        resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, OCR_PROCESSING, progressMsg);
                         updateTrackedOcrTaskQuietly(ocrTaskId, "RUNNING", percent, progressMsg, null);
                     }
             );
             if (!result.success() || result.parsedFile() == null) {
                 String failMsg = truncate(result.message(), 500);
-                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, failMsg);
+                resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, OCR_FAILED, failMsg);
                 updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, failMsg);
                 return;
             }
@@ -979,7 +984,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                         result.parsedFile().totalPages(), storedText);
             }
             String doneMsg = truncate(result.message(), 500);
-            resourceMapper.applyOcrResult(
+            int saved = resourceMapper.applyOcrResult(
                     resourceId,
                     storedText,
                     fullText.length(),
@@ -987,6 +992,10 @@ public class StudyResourceServiceImpl implements StudyResourceService {
                     OCR_COMPLETED,
                     doneMsg
             );
+            if (saved != 1) {
+                updateTrackedOcrTaskQuietly(ocrTaskId, "FAILED", 0, null, "教材已删除或本次 OCR 已失效，未写入结果");
+                return;
+            }
             updateTrackedOcrTaskQuietly(ocrTaskId, "SUCCESS", 100, doneMsg, null);
             // 清除此前可能基于占位文案建立的共享向量索引元数据，确保后续导入使用真实 OCR 全文重建向量。
             if (sharedVectorIndexMapper != null) {
@@ -1000,7 +1009,7 @@ public class StudyResourceServiceImpl implements StudyResourceService {
             log.error("公共教材后台 OCR 失败 resourceId={}: {}", resourceId, ex.getMessage(), ex);
             String errMsg = truncate("后台 OCR 执行失败：" + ex.getMessage(), 500);
             try {
-                resourceMapper.updateOcrStatus(resourceId, OCR_FAILED, errMsg);
+                resourceMapper.updateOcrStatus(resourceId, OCR_PROCESSING, OCR_FAILED, errMsg);
             } catch (Exception ignored) {
                 // 避免状态写回异常掩盖原始日志
             }

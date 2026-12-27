@@ -72,18 +72,11 @@ public interface PracticeService {
     PracticeReviewStatusVO waitForAiReview(Long userId, Long sessionId, Long timeoutMs);
 
     /**
-     * 异步触发待判分简答题的 AI 判分。
+     * 只对任务发起人所属、且仍由该任务负责的待评分答案执行判分。
      *
      * @param sessionId 练习会话 ID
      */
-    void reviewPendingShortAnswers(Long sessionId);
-
-    /**
-     * 立即执行待判分简答题的 AI 判分。
-     *
-     * @param sessionId 练习会话 ID
-     */
-    void reviewPendingShortAnswersNow(Long sessionId);
+    void reviewPendingShortAnswersNow(Long userId, Long sessionId, Long taskId);
 
     /**
      * 删除练习记录及其答案。

@@ -19,7 +19,7 @@ import com.aiassistant.learning.mapper.QuestionItemMapper;
 import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
-import com.aiassistant.learning.service.PracticeService;
+import com.aiassistant.learning.service.AiTaskService;
 import com.aiassistant.learning.service.RetrievalService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -38,7 +38,7 @@ class QuestionSetAvailabilityTest {
         QuestionItemMapper questions = mock(QuestionItemMapper.class);
         PracticeServiceImpl service = new PracticeServiceImpl(
                 sessions, mock(PracticeAnswerMapper.class), questionSets, questions, mock(AiConfigService.class),
-                mock(AiChatService.class), mock(RetrievalService.class), new ObjectMapper(), mock(PracticeService.class),
+                mock(AiChatService.class), mock(RetrievalService.class), new ObjectMapper(), mock(AiTaskService.class),
                 new TransactionTemplate(mock(PlatformTransactionManager.class)));
         QuestionSet questionSet = new QuestionSet();
         questionSet.setId(91L);
