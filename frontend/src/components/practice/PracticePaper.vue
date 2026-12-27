@@ -4,8 +4,9 @@
       <div class="practice-paper-mobile-overview">
         <h2>{{ practiceDetail.sessionName }}</h2>
         <div class="practice-paper-mobile-overview__status">
-          <span v-if="submitted">
-            {{ hasPendingAiReview ? '当前得分' : '本次得分' }}
+          <span v-if="hasPendingAiReview">{{ reviewError ? '评分未完成' : '等待评分' }}</span>
+          <span v-else-if="submitted">
+            本次得分
             <strong>{{ practiceDetail.obtainedScore || 0 }}</strong> 分
           </span>
           <span v-else
@@ -17,7 +18,7 @@
         <details class="practice-paper-mobile-info">
           <summary>
             <span>{{
-              submitted ? (hasPendingAiReview ? '简答题评分中' : '查看下方答案解析') : '答案自动保存在本机'
+              submitted ? (hasPendingAiReview ? '查看评分进度' : '查看下方答案解析') : '答案自动保存在本机'
             }}</span>
             <span class="practice-paper-mobile-info__toggle">详情</span>
           </summary>
@@ -57,10 +58,14 @@
             }}
           </p>
         </div>
-        <div class="practice-paper-hero__score">
+        <div v-if="hasPendingAiReview" class="practice-paper-hero__score">
+          <strong>{{ practiceDetail.answers?.filter(isPendingReview).length }}</strong>
+          <span>道简答题待评分</span>
+        </div>
+        <div v-else class="practice-paper-hero__score">
           <strong>{{ submitted ? practiceDetail.obtainedScore || 0 : answeredCount }}</strong>
           <span>{{
-            submitted ? (hasPendingAiReview ? '当前得分' : '本次得分') : '/ ' + practiceDetail.totalQuestions + ' 已答'
+            submitted ? '本次得分' : '/ ' + practiceDetail.totalQuestions + ' 已答'
           }}</span>
         </div>
       </div>
@@ -77,7 +82,7 @@
       <div v-else class="practice-paper-note">
         {{
           hasPendingAiReview
-            ? '当前得分还未包含待评分的简答题。'
+            ? '简答题评分完成后会显示整卷成绩。'
             : '练习已完成。回顾下方解析，巩固还不熟悉的知识点。'
         }}
       </div>
@@ -219,7 +224,7 @@
           }"
         >
           <div class="practice-paper-result__heading">
-            <span>{{ questionResultLabel(answer) }}</span
+            <span>{{ isPendingReview(answer) && reviewError ? '评分未完成' : questionResultLabel(answer) }}</span
             ><strong>{{
               isPendingReview(answer) ? '等待评分' : (answer.obtainedScore ?? answer.aiScore ?? 0) + ' 分'
             }}</strong>

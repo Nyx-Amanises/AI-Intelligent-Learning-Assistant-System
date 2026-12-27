@@ -13,6 +13,16 @@ export const submitPracticeApi = (sessionId: number, answers: PracticeAnswerPayl
 
 export const getPracticePageApi = (params: Record<string, unknown>) => http.get('/practice/page', { params })
 
+export interface PracticeDraftSummary {
+  sessionId: number
+  sessionName: string
+  totalQuestions: number
+  materialId?: number
+}
+
+export const getPracticeDraftsApi = (sessionIds: number[]) =>
+  http.post<{ data: PracticeDraftSummary[] }>('/practice/drafts', sessionIds)
+
 export const getPracticeDetailApi = (sessionId: number) => http.get(`/practice/${sessionId}`)
 
 export const renamePracticeApi = (sessionId: number, sessionName: string) =>

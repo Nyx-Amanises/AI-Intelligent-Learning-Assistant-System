@@ -11,9 +11,14 @@ import com.aiassistant.learning.dto.practice.PracticeSubmitRequest;
 import com.aiassistant.learning.service.PracticeService;
 import com.aiassistant.learning.vo.page.PageVO;
 import com.aiassistant.learning.vo.practice.PracticeDetailVO;
+import com.aiassistant.learning.vo.practice.PracticeDraftVO;
 import com.aiassistant.learning.vo.practice.PracticeReviewStatusVO;
 import com.aiassistant.learning.vo.practice.PracticeSessionPageVO;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.util.List;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -89,6 +94,13 @@ public class PracticeController {
     ) {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success(practiceService.pagePracticeSessions(userId, current, size));
+    }
+
+    @PostMapping("/drafts")
+    public ApiResponse<List<PracticeDraftVO>> drafts(
+            @RequestBody @Size(min = 1, max = 100) List<@NotNull @Positive Long> sessionIds
+    ) {
+        return ApiResponse.success(practiceService.listPracticeDrafts(UserContext.getCurrentUserId(), sessionIds));
     }
 
     /**

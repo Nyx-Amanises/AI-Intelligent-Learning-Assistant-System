@@ -13,6 +13,7 @@ import com.aiassistant.learning.entity.QuestionItem;
 import com.aiassistant.learning.entity.QuestionSet;
 import com.aiassistant.learning.mapper.PracticeAnswerMapper;
 import com.aiassistant.learning.mapper.PracticeSessionMapper;
+import com.aiassistant.learning.mapper.PracticeSessionMapper.PendingReview;
 import com.aiassistant.learning.mapper.QuestionItemMapper;
 import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.service.AiChatService;
@@ -24,6 +25,7 @@ import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
 import com.aiassistant.learning.vo.page.PageVO;
 import com.aiassistant.learning.vo.practice.PracticeAnswerVO;
 import com.aiassistant.learning.vo.practice.PracticeDetailVO;
+import com.aiassistant.learning.vo.practice.PracticeDraftVO;
 import com.aiassistant.learning.vo.practice.PracticeReviewStatusVO;
 import com.aiassistant.learning.vo.practice.PracticeSessionPageVO;
 import com.aiassistant.learning.vo.rag.RetrievedSegmentVO;
@@ -332,6 +334,7 @@ public class PracticeServiceImpl implements PracticeService {
      * @return 练习记录分页结果
      */
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageVO<PracticeSessionPageVO> pagePracticeSessions(Long userId, Long current, Long size) {
         Page<PracticeSession> page = practiceSessionMapper.selectPage(
                 new Page<>(current, size),
@@ -342,20 +345,12 @@ public class PracticeServiceImpl implements PracticeService {
                         .orderByDesc(PracticeSession::getCreatedAt)
         );
 
+        List<Long> ids = page.getRecords().stream().map(PracticeSession::getId).toList();
+        Map<Long, PendingReview> pending = ids.isEmpty() ? Map.of()
+                : practiceSessionMapper.selectPendingReviews(userId, ids).stream()
+                        .collect(Collectors.toMap(PendingReview::sessionId, Function.identity()));
         List<PracticeSessionPageVO> records = page.getRecords().stream()
-                .map(item -> PracticeSessionPageVO.builder()
-                        .id(item.getId())
-                        .questionSetId(item.getQuestionSetId())
-                        .questionIds(readQuestionIds(item))
-                        .sessionName(item.getSessionName())
-                        .generationMode(GenerationModes.normalize(item.getGenerationMode()))
-                        .totalQuestions(item.getTotalQuestions())
-                        .correctCount(item.getCorrectCount())
-                        .obtainedScore(item.getObtainedScore())
-                        .accuracyRate(item.getAccuracyRate())
-                        .sessionStatus(item.getSessionStatus())
-                        .submitTime(item.getSubmitTime())
-                        .build())
+                .map(item -> historyItem(item, pending.get(item.getId())))
                 .toList();
 
         return PageVO.<PracticeSessionPageVO>builder()
@@ -365,6 +360,40 @@ public class PracticeServiceImpl implements PracticeService {
                 .pages(page.getPages())
                 .records(records)
                 .build();
+    }
+
+    private PracticeSessionPageVO historyItem(PracticeSession item, PendingReview review) {
+        return PracticeSessionPageVO.builder()
+                .id(item.getId())
+                .questionSetId(item.getQuestionSetId())
+                .questionIds(readQuestionIds(item))
+                .sessionName(item.getSessionName())
+                .generationMode(GenerationModes.normalize(item.getGenerationMode()))
+                .totalQuestions(item.getTotalQuestions())
+                .correctCount(item.getCorrectCount())
+                .obtainedScore(item.getObtainedScore())
+                .accuracyRate(item.getAccuracyRate())
+                .sessionStatus(item.getSessionStatus())
+                .pendingReviewCount(review == null ? 0 : review.pendingCount())
+                .reviewTaskStatus(review == null ? null : review.taskStatus())
+                .reviewRetryable(review != null && review.retryable())
+                .submitTime(item.getSubmitTime())
+                .build();
+    }
+
+    @Override
+    public List<PracticeDraftVO> listPracticeDrafts(Long userId, List<Long> sessionIds) {
+        if (sessionIds == null || sessionIds.isEmpty()) return List.of();
+        return practiceSessionMapper.selectList(new LambdaQueryWrapper<PracticeSession>()
+                        .select(PracticeSession::getId, PracticeSession::getSessionName,
+                                PracticeSession::getTotalQuestions, PracticeSession::getMaterialId)
+                        .eq(PracticeSession::getUserId, userId)
+                        .eq(PracticeSession::getSessionStatus, SESSION_STATUS_IN_PROGRESS)
+                        .in(PracticeSession::getId, sessionIds))
+                .stream()
+                .map(session -> new PracticeDraftVO(session.getId(), session.getSessionName(),
+                        session.getTotalQuestions(), session.getMaterialId()))
+                .toList();
     }
 
     /**
@@ -391,7 +420,15 @@ public class PracticeServiceImpl implements PracticeService {
                 .select(PracticeAnswer.class, field -> true)
                 .eq(PracticeAnswer::getSessionId, sessionId)
                 .orderByAsc(PracticeAnswer::getId));
-        return buildPracticeDetail(session, questions, answers);
+        PracticeDetailVO detail = buildPracticeDetail(session, questions, answers);
+        if (answers.stream().anyMatch(answer -> REVIEW_MODE_AI_PENDING.equalsIgnoreCase(answer.getReviewMode()))) {
+            practiceSessionMapper.selectPendingReviews(userId, List.of(sessionId)).stream().findFirst().ifPresent(review -> {
+                detail.setReviewTaskId(review.taskId());
+                detail.setReviewTaskStatus(review.taskStatus());
+                detail.setReviewRetryable(review.retryable());
+            });
+        }
+        return detail;
     }
 
     /**

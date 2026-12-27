@@ -21,7 +21,12 @@
             <h2 class="record-row__title">
               <button type="button" @click="emit('open', item.id)">{{ item.sessionName }}</button>
               <StatusPill
-                v-if="!isSubmittedStatus(item.sessionStatus)"
+                v-if="item.pendingReviewCount"
+                :tone="item.reviewRetryable ? 'failed' : 'processing'"
+                :label="practiceReviewLabel(item.reviewTaskStatus, item.reviewRetryable)"
+              />
+              <StatusPill
+                v-else-if="!isSubmittedStatus(item.sessionStatus)"
                 :tone="statusTone(item.sessionStatus)"
                 :label="formatPracticeStatus(item.sessionStatus)"
               />
@@ -29,7 +34,8 @@
             </h2>
             <p class="practice-record__result">
               <span>{{ item.totalQuestions || 0 }} 道题</span>
-              <template v-if="isSubmittedStatus(item.sessionStatus)">
+              <span v-if="item.pendingReviewCount">{{ item.pendingReviewCount }} 道简答题待评分</span>
+              <template v-else-if="isSubmittedStatus(item.sessionStatus)">
                 <span
                   >得分 <strong>{{ item.obtainedScore || 0 }}</strong></span
                 >
@@ -51,7 +57,9 @@
           </div>
           <div class="record-row__actions" role="group" :aria-label="item.sessionName + '的操作'">
             <el-button size="small" type="primary" plain @click="emit('open', item.id)">{{
-              isSubmittedStatus(item.sessionStatus) ? '查看结果' : '继续练习'
+              item.pendingReviewCount
+                ? item.reviewRetryable ? '查看并重试' : '查看进度'
+                : isSubmittedStatus(item.sessionStatus) ? '查看结果' : '继续练习'
             }}</el-button>
             <el-dropdown trigger="click" @command="handleAction($event, item)">
               <IconMenuButton :label="item.sessionName + '的更多操作'" :loading="actionLoadingId === item.id" />
@@ -104,7 +112,7 @@ import StatusPill from '@/components/StatusPill.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import { formatDateTime, formatRelativeDay } from '@/utils/format'
 import { formatPracticeStatus, statusTone } from '@/utils/labels'
-import { isSubmittedStatus, type PracticeHistoryItem } from './practiceHelpers'
+import { isSubmittedStatus, practiceReviewLabel, type PracticeHistoryItem } from './practiceHelpers'
 
 withDefaults(
   defineProps<{

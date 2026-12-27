@@ -24,6 +24,8 @@ public class PracticeDetailVO {
     private Long sessionId;
 
     private Long reviewTaskId;
+    private String reviewTaskStatus;
+    private boolean reviewRetryable;
 
     /** 旧练习没有快照时，界面需提示题目来自当前题集。 */
     private boolean questionSnapshotAvailable;

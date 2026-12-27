@@ -4,8 +4,10 @@ import com.aiassistant.learning.dto.practice.PracticeStartRequest;
 import com.aiassistant.learning.dto.practice.PracticeSubmitRequest;
 import com.aiassistant.learning.vo.page.PageVO;
 import com.aiassistant.learning.vo.practice.PracticeDetailVO;
+import com.aiassistant.learning.vo.practice.PracticeDraftVO;
 import com.aiassistant.learning.vo.practice.PracticeReviewStatusVO;
 import com.aiassistant.learning.vo.practice.PracticeSessionPageVO;
+import java.util.List;
 
 /**
  * 练习业务接口。
@@ -42,6 +44,8 @@ public interface PracticeService {
      * @return 练习记录分页结果
      */
     PageVO<PracticeSessionPageVO> pagePracticeSessions(Long userId, Long current, Long size);
+
+    List<PracticeDraftVO> listPracticeDrafts(Long userId, List<Long> sessionIds);
 
     /**
      * 查询练习详情。

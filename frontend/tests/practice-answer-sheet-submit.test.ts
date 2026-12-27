@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PracticeAnswerSheet from '@/components/practice/PracticeAnswerSheet.vue'
+import PracticeHistoryList from '@/components/practice/PracticeHistoryList.vue'
 import {
   countAnswered,
   formatAnswer,
@@ -15,8 +16,9 @@ import {
 import {
   getPracticeDraftKey,
   PRACTICE_ACTIVE_DRAFT_KEY,
-  readActiveDraftSessionId,
-  readDraftAnswers
+  listPracticeDrafts,
+  readPracticeDraft,
+  writePracticeDraft
 } from '@/utils/practiceDraft'
 import PracticeView from '@/views/PracticeView.vue'
 
@@ -40,6 +42,9 @@ const mockRoute = reactive<{
   hash: ''
 })
 
+const userStore = reactive({ profile: { id: 7 } })
+vi.mock('@/stores/user', () => ({ useUserStore: () => userStore }))
+
 const mockRouter = {
   push: vi.fn(),
   replace: vi.fn((location: { path?: string; query?: Record<string, string> }) => {
@@ -52,6 +57,7 @@ const mockRouter = {
 
 const {
   mockGetPracticePageApi,
+  mockGetPracticeDraftsApi,
   mockGetPracticeDetailApi,
   mockSubmitPracticeApi,
   mockSubmitPracticeReviewTaskApi,
@@ -63,6 +69,7 @@ const {
   mockElMessage
 } = vi.hoisted(() => ({
   mockGetPracticePageApi: vi.fn(),
+  mockGetPracticeDraftsApi: vi.fn(),
   mockGetPracticeDetailApi: vi.fn(),
   mockSubmitPracticeApi: vi.fn(),
   mockSubmitPracticeReviewTaskApi: vi.fn(),
@@ -114,6 +121,7 @@ vi.mock('@/api/modules/ai', () => ({
 
 vi.mock('@/api/modules/practice', () => ({
   getPracticePageApi: (...args: unknown[]) => mockGetPracticePageApi(...args),
+  getPracticeDraftsApi: (...args: unknown[]) => mockGetPracticeDraftsApi(...args),
   getPracticeDetailApi: (...args: unknown[]) => mockGetPracticeDetailApi(...args),
   submitPracticeApi: (...args: unknown[]) => mockSubmitPracticeApi(...args),
   startPracticeApi: (...args: unknown[]) => mockStartPracticeApi(...args),
@@ -260,25 +268,71 @@ describe('答题卡分组状态与草稿工具', () => {
     expect(questionNavStatus(sections[1].items[0], {}, true)).toBe('AI 评分中')
   })
 
-  it('practiceDraft 工具应过滤无效题号并正确读写当前活动练习草稿', () => {
+  it('旧草稿只恢复已核实归属的试卷，过滤无效题号，保留其他账号的旧记录', async () => {
     window.localStorage.setItem(PRACTICE_ACTIVE_DRAFT_KEY, '501')
     window.localStorage.setItem(getPracticeDraftKey(501), JSON.stringify({ 101: 'B', invalid: 'x', 102: null }))
-    expect(readActiveDraftSessionId()).toBe(501)
-    expect(readDraftAnswers(501)).toEqual({ 101: 'B' })
+    window.localStorage.setItem(getPracticeDraftKey(502), JSON.stringify({ 101: 'A' }))
+    window.localStorage.setItem(getPracticeDraftKey(503), JSON.stringify({ 101: 'C' }))
+    writePracticeDraft(8, 504, { 101: 'D' })
+    mockGetPracticeDraftsApi.mockReset().mockResolvedValue({ data: { data: [
+      { sessionId: 503, sessionName: '第二份', totalQuestions: 2 },
+      { sessionId: 501, sessionName: '第一份', totalQuestions: 2 }
+    ] } })
+    const drafts = await listPracticeDrafts(7, () => false)
+    expect(drafts.map((item) => item.sessionId)).toEqual([501, 503])
+    expect(mockGetPracticeDraftsApi.mock.calls[0][0].sort()).toEqual([501, 502, 503])
+    expect(readPracticeDraft(7, 501)?.answers).toEqual({ 101: 'B' })
+    expect(window.localStorage.getItem(getPracticeDraftKey(502))).toBe(JSON.stringify({ 101: 'A' }))
+    expect(readPracticeDraft(8, 504)?.answers).toEqual({ 101: 'D' })
+  })
 
-    window.localStorage.setItem(PRACTICE_ACTIVE_DRAFT_KEY, '-1')
-    expect(readActiveDraftSessionId()).toBe(0)
+  it('历史记录区分排队、评分中、已取消、失败和真实零分', () => {
+    const records = ['PENDING', 'RUNNING', 'CANCELLED', 'FAILED', 'SUCCESS'].map((status, i) => ({
+      id: i + 1, sessionName: '练习' + i, sessionStatus: 'SUBMITTED', obtainedScore: 0, accuracyRate: 0,
+      pendingReviewCount: i === 4 ? 0 : 1, reviewTaskStatus: status, reviewRetryable: i === 2 || i === 3
+    }))
+    const wrapper = mount(PracticeHistoryList, {
+      props: { current: 1, size: 10, records, total: 5 },
+      global: { stubs: {
+        AppIcon: true, GenerationModeBadge: true, 'el-dropdown': true, 'el-dropdown-menu': true,
+        'el-dropdown-item': true, 'el-pagination': true, 'el-button': { template: '<button><slot /></button>' }
+      } }
+    })
+    const rows = wrapper.findAll('.record-row')
+    expect(rows.map((row) => row.find('.status-pill').exists() ? row.find('.status-pill').text() : ''))
+      .toEqual(['等待评分', '评分中', '评分已取消', '评分失败', ''])
+    for (const row of rows.slice(0, 4)) expect(row.text()).not.toMatch(/得分|正确率/)
+    expect(rows[2].text()).toContain('查看并重试')
+    expect(rows[4].text()).toContain('得分 0')
+    expect(rows[4].text()).toContain('正确率 0%')
+    wrapper.unmount()
+  })
+
+  it('超过一百份草稿分批校验，只向接口提交会话编号，已有账号草稿优先于旧版答案', async () => {
+    for (let id = 1; id <= 101; id++) writePracticeDraft(7, id, { 101: '本次作答' })
+    window.localStorage.setItem(getPracticeDraftKey(1), JSON.stringify({ 101: '旧答案' }))
+    mockGetPracticeDraftsApi.mockReset().mockImplementation((ids: number[]) =>
+      Promise.resolve({ data: { data: ids.map((sessionId) => buildPracticeDetail({ sessionId })) } })
+    )
+    const drafts = await listPracticeDrafts(7, () => false)
+    expect(drafts).toHaveLength(101)
+    expect(mockGetPracticeDraftsApi.mock.calls.map(([ids]) => ids.length)).toEqual([100, 1])
+    expect(readPracticeDraft(7, 1)?.answers[101]).toBe('本次作答')
   })
 })
 
 describe('练习页交卷防重、草稿清理与切题保护', () => {
   beforeEach(() => {
+    userStore.profile.id = 7
     mockRoute.path = '/practice'
     mockRoute.query = { sessionId: '501' }
     mockRoute.hash = ''
     mockRouter.push.mockReset()
     mockRouter.replace.mockClear()
     mockGetPracticePageApi.mockResolvedValue({ data: { data: { records: [], total: 0 } } })
+    mockGetPracticeDraftsApi.mockReset().mockImplementation((ids: number[]) =>
+      Promise.resolve({ data: { data: ids.map((sessionId) => buildPracticeDetail({ sessionId })) } })
+    )
     mockGetPracticeDetailApi.mockReset()
     mockSubmitPracticeApi.mockReset()
     mockSubmitPracticeReviewTaskApi.mockReset()
@@ -287,6 +341,73 @@ describe('练习页交卷防重、草稿清理与切题保护', () => {
     mockElMessage.success.mockReset()
     mockElMessage.warning.mockReset()
     mockElMessage.error.mockReset()
+  })
+
+  it('切换练习和重新打开页面后可继续不同草稿，交卷只清理当前一份', async () => {
+    mockGetPracticeDetailApi.mockImplementation((sessionId: number) =>
+      Promise.resolve({ data: { data: buildPracticeDetail({ sessionId, sessionName: '练习' + sessionId }) } }))
+    const first = mountPracticeView()
+    await flushPromises()
+    first.findComponent({ name: 'PracticePaper' }).vm.$emit('update:answerForm', { 101: 'B', 102: '练习一' })
+    mockRoute.query = { sessionId: '502' }
+    await flushPromises()
+    first.findComponent({ name: 'PracticePaper' }).vm.$emit('update:answerForm', { 101: 'C', 102: '练习二' })
+    first.unmount()
+    expect(readPracticeDraft(7, 501)?.answers[102]).toBe('练习一')
+    expect(readPracticeDraft(7, 502)?.answers[102]).toBe('练习二')
+
+    mockRoute.query = {}
+    const second = mountPracticeView()
+    await flushPromises()
+    expect(mockRoute.query.sessionId).toBe('502')
+    const tabs = second.findAll('.workspace-tab')
+    await tabs[2].trigger('click')
+    await flushPromises()
+    const list = second.findAll('.practice-draft')
+    expect(list).toHaveLength(2)
+    await list[1].get('button').trigger('click')
+    await flushPromises()
+    const paper = second.findComponent({ name: 'PracticePaper' })
+    expect(paper.props('answerForm')).toEqual({ 101: 'B', 102: '练习一' })
+    mockSubmitPracticeApi.mockResolvedValue({ data: { data: buildPracticeDetail({ sessionStatus: 'SUBMITTED' }) } })
+    paper.vm.$emit('submit')
+    await flushPromises()
+    expect(readPracticeDraft(7, 501)).toBeNull()
+    expect(readPracticeDraft(7, 502)?.answers[102]).toBe('练习二')
+    second.unmount()
+  })
+
+  it('迟到的旧账号草稿不能覆盖新账号，草稿接口失败不删除本机答案', async () => {
+    mockRoute.query = {}
+    writePracticeDraft(7, 501, { 101: 'B' })
+    writePracticeDraft(8, 502, { 101: 'C' })
+    const previous = deferred<unknown>()
+    mockGetPracticeDraftsApi.mockReturnValueOnce(previous.promise).mockRejectedValueOnce(new Error('暂时断网'))
+    const wrapper = mountPracticeView()
+    await flushPromises()
+    userStore.profile.id = 8
+    await flushPromises()
+    previous.resolve({ data: { data: [buildPracticeDetail()] } })
+    await flushPromises()
+    expect(mockGetPracticeDetailApi).not.toHaveBeenCalled()
+    expect(readPracticeDraft(7, 501)?.answers[101]).toBe('B')
+    expect(readPracticeDraft(8, 502)?.answers[101]).toBe('C')
+    expect(mockGetPracticeDraftsApi.mock.calls).toEqual([[[501]], [[502]]])
+    wrapper.unmount()
+  })
+
+  it('从历史页恢复已取消或被删除的评分任务只显示手动重试入口', async () => {
+    const pending = buildPracticeDetail({
+      sessionStatus: 'SUBMITTED', reviewRetryable: true, reviewTaskStatus: 'CANCELLED',
+      answers: [{ questionId: 102, questionType: 'SHORT', reviewMode: 'AI_PENDING' }]
+    })
+    mockGetPracticeDetailApi.mockResolvedValue({ data: { data: pending } })
+    const wrapper = mountPracticeView()
+    await flushPromises()
+    expect(mockSubmitPracticeReviewTaskApi).not.toHaveBeenCalled()
+    expect(mockWaitAiTaskApi).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'PracticePaper' }).props('reviewError')).toContain('已取消')
+    wrapper.unmount()
   })
 
   it('在途交卷时连续触发 submit 不应重复调用 submitPracticeApi，交卷成功后应清理本地草稿', async () => {

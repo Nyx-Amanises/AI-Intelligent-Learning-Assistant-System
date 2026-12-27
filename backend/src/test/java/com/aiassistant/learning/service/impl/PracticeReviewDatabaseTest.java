@@ -105,6 +105,14 @@ class PracticeReviewDatabaseTest {
                 """, PracticeQuestions.snapshot(List.of(question)));
         assertEquals(1, sessions.selectQuestionSnapshots(7L, List.of(51L)).size());
         assertTrue(sessions.selectQuestionSnapshots(8L, List.of(51L)).isEmpty());
+        jdbc.update("""
+                INSERT INTO practice_session (id, user_id, session_status, session_name) VALUES
+                (52, 8, 'IN_PROGRESS', '其他用户'), (53, 7, 'SUBMITTED', '已交卷'), (54, 7, 'IN_PROGRESS', '其他练习')
+                """);
+        var drafts = practice.listPracticeDrafts(7L, List.of(51L, 52L, 53L, 80L));
+        assertEquals(1, drafts.size());
+        assertEquals(51L, drafts.get(0).sessionId());
+        assertTrue(practice.listPracticeDrafts(7L, List.of()).isEmpty());
         var answer = new PracticeAnswerRequest();
         answer.setQuestionId(41L);
         answer.setUserAnswer("光能变成化学能");
@@ -127,6 +135,26 @@ class PracticeReviewDatabaseTest {
         assertEquals(task, practice.getPracticeDetail(7L, 51L).getReviewTaskId());
         assertEquals(task, transaction.execute(status -> tasks.submitPracticeReviewTask(7L, 51L).getId()));
         verifyNoMoreInteractions(worker);
+        assertTrue(practice.listPracticeDrafts(7L, List.of(51L)).isEmpty());
+        var waiting = sessions.selectPendingReviews(7L, List.of(51L, 53L)).get(0);
+        assertEquals(1L, waiting.pendingCount());
+        assertEquals("PENDING", waiting.taskStatus());
+        assertFalse(waiting.retryable());
+        assertTrue(sessions.selectPendingReviews(8L, List.of(51L)).isEmpty());
+        jdbc.update("UPDATE ai_task SET status='CANCELLED' WHERE id=?", task);
+        assertTrue(practice.getPracticeDetail(7L, 51L).isReviewRetryable());
+        // 旧卷没有 review_task_id，按业务类型与用户找到仍在执行的任务，忽略其他人的任务。
+        jdbc.update("UPDATE practice_session SET review_task_id=NULL WHERE id=51");
+        jdbc.update("""
+                INSERT INTO ai_task (user_id, task_type, biz_type, biz_id, status) VALUES
+                (7,'PRACTICE_REVIEW','PRACTICE_SESSION',51,'RUNNING'),
+                (7,'PRACTICE_REVIEW','PRACTICE_SESSION',51,'FAILED'),
+                (8,'PRACTICE_REVIEW','PRACTICE_SESSION',51,'PENDING')
+                """);
+        assertEquals("RUNNING", practice.getPracticeDetail(7L, 51L).getReviewTaskStatus());
+        jdbc.update("UPDATE practice_session SET review_task_id=? WHERE id=51", task);
+        assertEquals("CANCELLED", practice.getPracticeDetail(7L, 51L).getReviewTaskStatus());
+        jdbc.update("UPDATE ai_task SET status='RUNNING' WHERE id=?", task);
         when(config.getResolvedConfig()).thenReturn(new AiConfigService.ResolvedAiConfig(
                 true, false, "OPENAI_COMPATIBLE", null, null, null, null, null, "mock", null, "test", null));
         when(retrieval.retrieveMaterialSegments(any(), any(), any(), any()))
@@ -140,6 +168,7 @@ class PracticeReviewDatabaseTest {
         assertEquals(1000, graded.getAnswers().get(0).getReviewComment().length());
         assertEquals("评分依据", graded.getAnswers().get(0).getSourceSegments().get(0).getContentText());
         assertEquals(0, sessions.countPendingAnswers(51L));
+        assertTrue(sessions.selectPendingReviews(7L, List.of(51L)).isEmpty());
         verify(retrieval).retrieveMaterialSegments(eq(7L), eq(11L), anyString(), any());
     }
 }

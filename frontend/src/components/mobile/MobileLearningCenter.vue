@@ -162,10 +162,9 @@ import MobileAnalyticsOverview from './MobileAnalyticsOverview.vue'
 import MobileStudyCalendar from './MobileStudyCalendar.vue'
 import { getLearningAnalyticsOverviewApi, type LearningAnalyticsOverviewPayload } from '@/api/modules/learningAnalytics'
 import type { MaterialPageItem } from '@/api/modules/material'
-import { getPracticeDetailApi } from '@/api/modules/practice'
-import type { PracticeDetail } from '@/components/practice/practiceHelpers'
+import { useUserStore } from '@/stores/user'
 import { materialRoute, practiceRoute, summaryRoute, uploadRoute } from '@/components/dashboard/routes'
-import { readActiveDraftSessionId, readDraftAnswers } from '@/utils/practiceDraft'
+import { listPracticeDrafts } from '@/utils/practiceDraft'
 import { formatMaterialType } from '@/utils/labels'
 
 const props = defineProps<{
@@ -192,7 +191,8 @@ const draft = ref<{
   total: number
 } | null>(null)
 const draftLoading = ref(false)
-let draftLoaded = false
+const userStore = useUserStore()
+let draftRequest = 0
 let active = true
 const analytics = ref<LearningAnalyticsOverviewPayload | null>(null)
 const loading = ref(false)
@@ -214,29 +214,26 @@ const loadOverview = async () => {
 }
 
 const loadDraft = async () => {
-  if (draftLoaded) return
-  draftLoaded = true
-  const sessionId = readActiveDraftSessionId()
-  if (!sessionId) return
+  const account = userStore.profile?.id
+  const request = ++draftRequest
+  draft.value = null
+  draftLoading.value = false
+  if (!account) return
+  const stale = () => !active || userStore.profile?.id !== account || request !== draftRequest
   draftLoading.value = true
   try {
-    const detail = (await getPracticeDetailApi(sessionId)).data.data as PracticeDetail
-    if (!active || !detail?.sessionId || String(detail.sessionStatus).toUpperCase() === 'SUBMITTED') return
-    const answers = readDraftAnswers(detail.sessionId)
-    const questions = detail.answers || []
-    draft.value = {
-      sessionId: detail.sessionId,
-      sessionName: detail.sessionName,
-      materialId: detail.materialId,
-      answeredCount: questions.filter((item) => Boolean(answers[item.questionId]?.trim())).length,
-      total: questions.length
-    }
+    const [latest] = await listPracticeDrafts(account, stale)
+    if (!stale() && latest?.totalQuestions) draft.value = { ...latest, total: latest.totalQuestions }
   } catch {
     // 删除或失效的本机草稿不影响继续阅读资料。
   } finally {
-    if (active) draftLoading.value = false
+    if (!stale()) draftLoading.value = false
   }
 }
+watch(() => userStore.profile?.id, () => {
+  draft.value = null
+  if (view.value === 'learning') void loadDraft()
+})
 watch(
   view,
   (value) => {

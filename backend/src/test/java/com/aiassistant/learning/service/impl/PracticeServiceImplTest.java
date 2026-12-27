@@ -827,6 +827,39 @@ class PracticeServiceImplTest {
     }
 
     @Test
+    void practiceHistoryLooksUpOnlyCurrentPageOnceAndDistinguishesRetryFromActiveScoring() {
+        Page<PracticeSession> page = new Page<>(2, 5);
+        List<PracticeSession> sessionsOnPage = new ArrayList<>();
+        for (long id = 501L; id <= 505L; id++) {
+            PracticeSession session = inProgressSession();
+            session.setSessionStatus("SUBMITTED");
+            session.setId(id);
+            sessionsOnPage.add(session);
+        }
+        page.setRecords(sessionsOnPage);
+        when(sessions.selectPage(any(), any())).thenReturn(page);
+        var ids = List.of(501L, 502L, 503L, 504L, 505L);
+        when(sessions.selectPendingReviews(USER_ID, ids)).thenReturn(List.of(
+                new PracticeSessionMapper.PendingReview(501L, 2, 71L, "RUNNING"),
+                new PracticeSessionMapper.PendingReview(502L, 1, 72L, "FAILED"),
+                new PracticeSessionMapper.PendingReview(503L, 1, 73L, "CANCELLED"),
+                new PracticeSessionMapper.PendingReview(504L, 1, null, null)));
+
+        var history = service.pagePracticeSessions(USER_ID, 2L, 5L).getRecords();
+        assertEquals(2, history.get(0).getPendingReviewCount());
+        assertEquals("RUNNING", history.get(0).getReviewTaskStatus());
+        assertFalse(history.get(0).isReviewRetryable());
+        assertTrue(history.get(1).isReviewRetryable());
+        assertTrue(history.get(2).isReviewRetryable());
+        assertTrue(history.get(3).isReviewRetryable());
+        assertEquals(0, history.get(4).getPendingReviewCount());
+        assertFalse(history.get(4).isReviewRetryable());
+        verify(sessions).selectPendingReviews(USER_ID, ids);
+        verify(sessions, never()).countPendingAnswers(any());
+        verifyNoInteractions(answers, tasks);
+    }
+
+    @Test
     void practiceHistoryIncludesScopeAndKeepsLegacyFullPracticeAsNull() {
         PracticeSession selected = inProgressSession();
         selected.setQuestionIdsJson("[2,3]");

@@ -58,16 +58,26 @@
             class="workspace-tab"
             :class="{ 'workspace-tab--active': activeTab === 'history' }"
             :aria-pressed="activeTab === 'history'"
-            @click="activeTab = 'history'"
+            @click="showHistory"
           >
             历史记录 <span class="practice-tab-count">{{ total }}</span>
+          </button>
+          <button
+            v-if="drafts.length || draftError || draftLoading || activeTab === 'drafts'"
+            type="button"
+            class="workspace-tab"
+            :class="{ 'workspace-tab--active': activeTab === 'drafts' }"
+            :aria-pressed="activeTab === 'drafts'"
+            @click="showDrafts"
+          >
+            草稿 <span class="practice-tab-count">{{ drafts.length }}</span>
           </button>
         </div>
         <StatusPill
           v-if="practiceDetail && activeTab === 'current'"
           class="practice-current-status"
-          :tone="statusTone(practiceDetail.sessionStatus)"
-          :label="formatPracticeStatus(practiceDetail.sessionStatus)"
+          :tone="hasPendingAiReview ? (reviewError ? 'failed' : 'processing') : statusTone(practiceDetail.sessionStatus)"
+          :label="hasPendingAiReview ? (reviewError ? '评分未完成' : '待评分') : formatPracticeStatus(practiceDetail.sessionStatus)"
         />
         <el-button
           v-if="activeTab === 'history'"
@@ -82,7 +92,32 @@
         </el-button>
       </div>
 
-      <div v-if="activeTab === 'history'">
+      <div v-if="activeTab === 'drafts'" class="practice-history">
+        <p class="draft-note">草稿保存在当前浏览器，交卷后移入历史记录。</p>
+        <p v-if="draftLoading" role="status" class="draft-note">正在核对草稿…</p>
+        <EmptyState v-else-if="draftError" variant="error" title="草稿暂时无法加载" :description="draftError">
+          <el-button @click="loadDrafts">重新加载</el-button>
+        </EmptyState>
+        <ul v-if="drafts.length" class="record-list">
+          <li v-for="draft in drafts" :key="draft.sessionId" class="list-row record-row practice-draft">
+            <AppIcon name="practice" :size="22" />
+            <div class="record-row__main">
+              <h2 class="record-row__title">
+                <button type="button" @click="openPracticeFromHistory(draft.sessionId)">{{ draft.sessionName }}</button>
+              </h2>
+              <p class="record-row__meta">
+                <span>已答 {{ draft.answeredCount }} / {{ draft.totalQuestions }} 题</span>
+                <span v-if="draft.updatedAt">{{ formatDateTime(draft.updatedAt) }} 保存</span>
+              </p>
+            </div>
+            <div class="record-row__actions">
+              <el-button type="primary" plain @click="openPracticeFromHistory(draft.sessionId)">继续练习</el-button>
+            </div>
+          </li>
+        </ul>
+        <EmptyState v-else-if="!draftLoading && !draftError" icon="practice" title="暂无草稿" description="作答后会自动保存草稿。" />
+      </div>
+      <div v-else-if="activeTab === 'history'">
         <PracticeHistoryList
           v-model:current="page.current"
           v-model:size="page.size"
@@ -108,7 +143,8 @@
         </div>
         <div v-else-if="practiceDetail" class="practice-paper-layout">
           <PracticePaper
-            v-model:answer-form="answerForm"
+            :answer-form="answerForm"
+            @update:answer-form="updateDraft"
             :practice-detail="practiceDetail"
             :sections="groupedSections"
             :submitted="isSubmitted"
@@ -199,9 +235,9 @@ import PracticePaper from '@/components/practice/PracticePaper.vue'
 import {
   countAnswered,
   groupAnswers,
-  hasAnswerValue,
   isPendingReview,
   isSubmittedStatus,
+  practiceReviewLabel,
   MAX_PRACTICE_ANSWER_LENGTH,
   type AnswerForm,
   type PracticeDetail,
@@ -212,14 +248,24 @@ import { useAssistantContext } from '@/composables/useAssistantContext'
 import { isAiTaskSuccess, isAiTaskTerminal, waitForAiTaskUntilTerminal } from '@/utils/aiTask'
 import { confirmDanger } from '@/utils/confirm'
 import { getErrorMessage } from '@/utils/errorMessage'
+import { formatDateTime } from '@/utils/format'
 import { formatPracticeStatus, statusTone } from '@/utils/labels'
-import { readStorage, readStorageJson, removeStorage, writeStorage, writeStorageJson } from '@/utils/storage'
-import { getPracticeDraftKey, PRACTICE_ACTIVE_DRAFT_KEY } from '@/utils/practiceDraft'
+import { useUserStore } from '@/stores/user'
+import {
+  listPracticeDrafts,
+  PRACTICE_DRAFT_KEY_PREFIX,
+  readPracticeDraft,
+  removePracticeDraft,
+  writePracticeDraft,
+  type PracticeDraft
+} from '@/utils/practiceDraft'
 
 const DRAFT_SAVE_INTERVAL = 800
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
+const owner = computed(() => userStore.profile?.id ?? 0)
 const practiceBack = computed(() =>
   route.query.from === 'home' ? { path: '/dashboard', label: '返回首页' } : { path: '/quiz', label: '返回题集' }
 )
@@ -238,9 +284,7 @@ const detailSessionId = ref<number | null>(null)
 const submitting = ref(false)
 const restarting = ref(false)
 const renaming = ref(false)
-const activeTab = ref<'current' | 'history'>(
-  initialSessionId || Number(readStorage(PRACTICE_ACTIVE_DRAFT_KEY)) ? 'current' : 'history'
-)
+const activeTab = ref<'current' | 'history' | 'drafts'>(initialSessionId ? 'current' : 'history')
 const actionLoadingId = ref<number | null>(null)
 const activeQuestionId = ref<number | null>(null)
 const reviewError = ref('')
@@ -302,68 +346,102 @@ const completionPercentage = computed(() => {
 
 // ---------- 草稿：本地保存未提交的答案 ----------
 
-const isCurrentPracticeDraftable = () => Boolean(practiceDetail.value?.sessionId && !isSubmitted.value)
-
-const readPracticeDraft = (sessionId: number | string): AnswerForm | null => {
-  const parsed = readStorageJson<Record<string, unknown> | null>(getPracticeDraftKey(sessionId), null)
-  if (!parsed || typeof parsed !== 'object') return null
-  const draft: AnswerForm = {}
-  Object.entries(parsed).forEach(([questionId, value]) => {
-    const normalizedId = Number(questionId)
-    if (Number.isFinite(normalizedId) && value !== undefined && value !== null) draft[normalizedId] = String(value)
-  })
-  return draft
-}
-
-const readActivePracticeDraftSessionId = () => {
-  const sessionId = Number(readStorage(PRACTICE_ACTIVE_DRAFT_KEY))
-  return Number.isFinite(sessionId) ? sessionId : 0
-}
-
-const clearPracticeDraft = (sessionId?: number | string) => {
-  const targetSessionId = sessionId ?? practiceDetail.value?.sessionId
-  if (!targetSessionId) return
-  removeStorage(getPracticeDraftKey(targetSessionId))
-  if (readStorage(PRACTICE_ACTIVE_DRAFT_KEY) === String(targetSessionId)) removeStorage(PRACTICE_ACTIVE_DRAFT_KEY)
-}
-
+const drafts = ref<PracticeDraft[]>([])
+const draftLoading = ref(false)
+const draftError = ref('')
+const draftRequest = useLatestRequest()
 let draftSaveTimer: number | undefined
+let draftDirty = false
+let saveWarningShown = false
 
-/** 立即把当前答案写入本地草稿（会先取消排队中的延迟写入）。 */
-const savePracticeDraft = () => {
+const loadDrafts = async () => {
+  const request = draftRequest.begin()
+  const account = owner.value
+  const stale = () => !isViewActive || account !== owner.value || !draftRequest.isLatest(request)
+  draftLoading.value = true
+  draftError.value = ''
+  try {
+    const result = await listPracticeDrafts(account, stale)
+    if (!stale()) drafts.value = result
+  } catch (error) {
+    if (!stale()) draftError.value = getErrorMessage(error, '暂时无法核对草稿，请稍后重试。')
+  } finally {
+    if (!stale()) draftLoading.value = false
+  }
+}
+
+const clearPracticeDraft = (sessionId: number, account = owner.value) => {
+  removePracticeDraft(account, sessionId)
+  if (account !== owner.value) return
+  if (practiceDetail.value?.sessionId === sessionId) draftDirty = false
+  drafts.value = drafts.value.filter((draft) => draft.sessionId !== sessionId)
+}
+
+// 仅在用户修改后写入。切换练习、离开页面或另一标签页提交时，不能用旧表单回填草稿。
+const savePracticeDraft = (account: number | Event = owner.value) => {
   window.clearTimeout(draftSaveTimer)
   draftSaveTimer = undefined
-  if (!isCurrentPracticeDraftable() || !practiceDetail.value) return
-  const sessionId = practiceDetail.value.sessionId
-  if (!Object.values(answerForm.value).some(hasAnswerValue)) {
-    clearPracticeDraft(sessionId)
+  const detail = practiceDetail.value
+  if (!draftDirty || !detail || isSubmitted.value) return
+  const ownerId = typeof account === 'number' ? account : owner.value
+  const answered = countAnswered(detail.answers, answerForm.value)
+  if (!answered) {
+    clearPracticeDraft(detail.sessionId, ownerId)
     return
   }
-  writeStorageJson(getPracticeDraftKey(sessionId), answerForm.value)
-  writeStorage(PRACTICE_ACTIVE_DRAFT_KEY, String(sessionId))
+  if (!writePracticeDraft(ownerId, detail.sessionId, answerForm.value)) {
+    if (!saveWarningShown) ElMessage.warning('草稿未能保存，请检查浏览器的本地存储空间。')
+    saveWarningShown = true
+    return
+  }
+  draftDirty = false
+  saveWarningShown = false
+  if (ownerId === owner.value) {
+    const { sessionId, sessionName, materialId } = detail
+    const entry = { sessionId, sessionName, materialId, answeredCount: answered,
+      totalQuestions: detail.totalQuestions ?? detail.answers?.length ?? 0, updatedAt: Date.now() }
+    drafts.value = [entry, ...drafts.value.filter((draft) => draft.sessionId !== sessionId)]
+  }
 }
 
-/** 作答时节流写入：最多每 800ms 写一次，最后一次改动一定会落盘。 */
-const scheduleDraftSave = () => {
-  if (draftSaveTimer !== undefined) return
-  draftSaveTimer = window.setTimeout(savePracticeDraft, DRAFT_SAVE_INTERVAL)
+const updateDraft = (answers: AnswerForm) => {
+  answerForm.value = answers
+  draftDirty = true
+  if (draftSaveTimer === undefined) draftSaveTimer = window.setTimeout(savePracticeDraft, DRAFT_SAVE_INTERVAL)
+}
+
+const showDrafts = () => {
+  savePracticeDraft()
+  activeTab.value = 'drafts'
+  void loadDrafts()
+}
+
+const showHistory = () => {
+  savePracticeDraft()
+  activeTab.value = 'history'
+  if (historyRecords.value.some((item) => item.pendingReviewCount)) void loadHistory()
 }
 
 const saveDraftWhenHidden = () => {
   if (document.visibilityState === 'hidden') savePracticeDraft()
 }
 
-watch(answerForm, scheduleDraftSave, { deep: true })
+const syncDraftsFromOtherTabs = (event: StorageEvent) => {
+  if (event.key?.startsWith(PRACTICE_DRAFT_KEY_PREFIX)) void loadDrafts()
+}
 
 const restorePracticeDraft = () => {
-  const sessionId = practiceDetail.value?.sessionId
-  if (!sessionId || isSubmitted.value) return
-  const draft = readPracticeDraft(sessionId)
-  if (!draft || !Object.keys(draft).length) return
-  answerForm.value = { ...answerForm.value, ...draft }
+  const detail = practiceDetail.value
+  if (!detail || isSubmitted.value || !detail.answers?.length) return
+  const saved = readPracticeDraft(owner.value, detail.sessionId)
+  if (!saved) return
+  for (const { questionId } of detail.answers) {
+    if (saved.answers[questionId] != null) answerForm.value[questionId] = saved.answers[questionId]
+  }
 }
 
 const syncAnswerForm = () => {
+  draftDirty = false
   const form: AnswerForm = {}
   ;(practiceDetail.value?.answers || []).forEach((item) => {
     form[item.questionId] = item.userAnswer || ''
@@ -403,6 +481,11 @@ const ensurePracticeReviewTask = async (sessionId: number, retry = false) => {
       const submitRes = await submitPracticeReviewTaskApi(sessionId)
       if (stale()) return
       taskId = submitRes.data.data.id
+      if (practiceDetail.value) {
+        practiceDetail.value.reviewTaskId = taskId
+        practiceDetail.value.reviewRetryable = false
+      }
+      void loadHistory()
     }
     if (!taskId) throw new Error('暂时无法获取简答题评分任务')
     const finishedTask = await waitForAiTaskUntilTerminal(taskId, { shouldStop: stale })
@@ -416,7 +499,7 @@ const ensurePracticeReviewTask = async (sessionId: number, retry = false) => {
   } catch (error) {
     if (stale()) return
     // 另一端可能已经完成评分，先同步结果，确实仍待评分时才显示重试。
-    await loadPracticeDetail(sessionId, true)
+    await Promise.all([loadPracticeDetail(sessionId, true), loadHistory()])
     if (!stale() && hasPendingAiReview.value) reviewError.value = getErrorMessage(error, '简答题评分任务失败')
   } finally {
     if (!stale()) reviewTaskWaiting.value = false
@@ -470,9 +553,13 @@ watch(
 
 const historyRequest = useLatestRequest()
 
-const loadHistory = async () => {
+const loadHistory = () => refreshHistory(false)
+let refreshingHistory = false
+const refreshHistory = async (background: boolean) => {
+  if (background && refreshingHistory) return
+  refreshingHistory = true
   const requestId = historyRequest.begin()
-  historyLoading.value = true
+  historyLoading.value = !background
   historyError.value = ''
   try {
     const res = await getPracticePageApi({ current: page.current, size: page.size })
@@ -481,11 +568,24 @@ const loadHistory = async () => {
     total.value = res.data.data.total || 0
   } catch (error) {
     if (!historyRequest.isLatest(requestId)) return
-    historyError.value = getErrorMessage(error, '练习记录暂时无法加载，请稍后重试。')
+    if (!background) historyError.value = getErrorMessage(error, '练习记录暂时无法加载，请稍后重试。')
   } finally {
-    if (historyRequest.isLatest(requestId)) historyLoading.value = false
+    if (historyRequest.isLatest(requestId)) {
+      refreshingHistory = false
+      historyLoading.value = false
+    }
   }
 }
+
+// 仅在用户停留的历史页仍有活跃任务时，按页更新进度。
+watch([activeTab, historyRecords, historyLoading, historyError], (_, __, onCleanup) => {
+  if (activeTab.value !== 'history' || historyLoading.value || historyError.value ||
+      !historyRecords.value.some((item) => item.pendingReviewCount && !item.reviewRetryable)) return
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') void refreshHistory(true)
+  }, 15000)
+  onCleanup(() => window.clearInterval(timer))
+})
 
 const practiceDetailRequest = useLatestRequest()
 
@@ -501,11 +601,18 @@ const loadPracticeDetail = async (sessionId: number, silent = false) => {
     const res = await getPracticeDetailApi(sessionId)
     if (!isViewActive || !practiceDetailRequest.isLatest(requestId)) return
     practiceDetail.value = res.data.data as PracticeDetail
+    if (practiceDetail.value.sessionId !== sessionId) throw new Error('练习记录已变化，请刷新后重试。')
     syncAnswerForm()
     if (isSubmitted.value) clearPracticeDraft(sessionId)
     else restorePracticeDraft()
     activeQuestionId.value = practiceDetail.value?.answers?.[0]?.questionId || null
-    if (hasPendingAiReview.value && !silent) void ensurePracticeReviewTask(sessionId)
+    if (hasPendingAiReview.value && !silent) {
+      if (practiceDetail.value.reviewRetryable) {
+        reviewError.value = practiceReviewLabel(practiceDetail.value.reviewTaskStatus, true) + '，可重新申请评分。'
+      } else {
+        void ensurePracticeReviewTask(sessionId)
+      }
+    }
   } catch (error) {
     if (!isViewActive || !practiceDetailRequest.isLatest(requestId)) return
     practiceDetail.value = null
@@ -562,6 +669,8 @@ const renamePracticeSession = async (sessionName: string) => {
     if (practiceDetail.value?.sessionId === target.id) {
       practiceDetail.value = { ...practiceDetail.value, sessionName }
     }
+    const draft = drafts.value.find((item) => item.sessionId === target.id)
+    if (draft) draft.sessionName = sessionName
     await loadHistory()
   } catch (error) {
     ElMessage.error(getErrorMessage(error, '修改练习名称失败'))
@@ -595,13 +704,16 @@ const restartPractice = async (questionSetId?: number, questionIds?: number[] | 
 }
 
 const removePractice = async (sessionId: number) => {
+  const account = owner.value
   if (!(await confirmDanger('删除后这次练习记录和答案将不可恢复，确定继续吗？'))) return
+  if (account !== owner.value) return
   const clearCurrent = practiceDetail.value?.sessionId === sessionId
   actionLoadingId.value = sessionId
   try {
     await deletePracticeApi(sessionId)
     ElMessage.success('练习记录已删除')
-    clearPracticeDraft(sessionId)
+    clearPracticeDraft(sessionId, account)
+    if (account !== owner.value) return
     if (clearCurrent) {
       resetReviewTaskWaiting()
       practiceDetail.value = null
@@ -629,6 +741,7 @@ const canSubmitPractice = (sessionId: number) =>
   positiveId(Number(route.query.sessionId)) === sessionId
 
 const submitPractice = async () => {
+  const account = owner.value
   const submittingSessionId = practiceDetail.value?.sessionId
   if (!submittingSessionId || !canSubmitPractice(submittingSessionId)) return
   const overlongAnswer = groupedSections.value
@@ -651,7 +764,7 @@ const submitPractice = async () => {
     if (!confirmed) return
   }
 
-  if (!canSubmitPractice(submittingSessionId)) return
+  if (!canSubmitPractice(submittingSessionId) || account !== owner.value) return
 
   submitting.value = true
   try {
@@ -661,8 +774,8 @@ const submitPractice = async () => {
       userAnswer: answerForm.value[item.questionId] || ''
     }))
     const res = await submitPracticeApi(sessionId, answers)
-    clearPracticeDraft(sessionId)
-    if (!isViewActive || detailSessionId.value !== sessionId) return
+    clearPracticeDraft(sessionId, account)
+    if (!isViewActive || account !== owner.value || detailSessionId.value !== sessionId) return
     practiceDetail.value = res.data.data as PracticeDetail
     syncAnswerForm()
     void loadHistory()
@@ -679,29 +792,59 @@ const submitPractice = async () => {
   }
 }
 
-onMounted(async () => {
+const initializePractice = async (requested?: number) => {
+  const account = owner.value
+  void loadHistory()
+  const loadingDrafts = loadDrafts()
+  if (requested) {
+    await loadPracticeDetail(requested)
+    return
+  }
+  await loadingDrafts
+  if (!isViewActive || owner.value !== account || detailSessionId.value || activeTab.value === 'drafts') return
+  const sessionId = drafts.value[0]?.sessionId
+  if (!sessionId) return
+  activeTab.value = 'current'
+  syncSessionQuery(sessionId)
+  await loadPracticeDetail(sessionId)
+}
+
+watch(owner, (current, previous) => {
+  savePracticeDraft(previous)
+  resetReviewTaskWaiting()
+  historyRequest.invalidate()
+  practiceDetailRequest.invalidate()
+  draftRequest.invalidate()
+  historyRecords.value = []
+  drafts.value = []
+  total.value = 0
+  practiceDetail.value = null
+  detailSessionId.value = null
+  detailLoading.value = false
+  draftLoading.value = false
+  draftError.value = ''
+  answerForm.value = {}
+  activeTab.value = 'history'
+  if (current) void initializePractice(previous ? undefined : positiveId(Number(route.query.sessionId)))
+}, { flush: 'sync' })
+
+onMounted(() => {
   // 刷新和页面冻结不会触发组件卸载；同步补存尚未到节流时间的答案。
   // pagehide 后保留监听，浏览器从 bfcache 恢复时可继续保存。
   window.addEventListener('pagehide', savePracticeDraft)
+  window.addEventListener('storage', syncDraftsFromOtherTabs)
   document.addEventListener('visibilitychange', saveDraftWhenHidden)
-  await loadHistory()
-  if (!isViewActive) return
-  const querySessionId = initialSessionId
-  const sessionId = querySessionId || readActivePracticeDraftSessionId()
-  if (sessionId) {
-    syncSessionQuery(sessionId)
-    await loadPracticeDetail(sessionId)
-    activeTab.value = 'current'
-  } else if (historyRecords.value.length) {
-    activeTab.value = 'history'
-  }
+  void initializePractice(positiveId(initialSessionId))
 })
 
 onUnmounted(() => {
   window.removeEventListener('pagehide', savePracticeDraft)
+  window.removeEventListener('storage', syncDraftsFromOtherTabs)
   document.removeEventListener('visibilitychange', saveDraftWhenHidden)
   isViewActive = false
   historyRequest.invalidate()
+  practiceDetailRequest.invalidate()
+  draftRequest.invalidate()
   savePracticeDraft()
   resetReviewTaskWaiting()
 })
@@ -743,6 +886,23 @@ onUnmounted(() => {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.draft-note {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 0 0 15px;
+}
+.practice-draft {
+  flex-wrap: wrap;
+  gap: 12px;
+  border-radius: 16px;
+  background: var(--panel);
+}
+.practice-draft .record-row__title button {
+  overflow-wrap: anywhere;
+}
+.practice-draft .record-row__actions {
+  margin-left: auto;
+}
 .practice-loading {
   display: grid;
   gap: 24px;
@@ -771,6 +931,14 @@ onUnmounted(() => {
   }
 }
 @media (max-width: 760px) {
+  .practice-view .workspace-tabs:has(> :nth-child(3)) {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .practice-view .workspace-tabs:has(> :nth-child(3)) .workspace-tab {
+    font-size: 14px;
+    padding-inline: 8px;
+  }
   .practice-view > .workspace-panel {
     overflow: visible;
     border: 0;

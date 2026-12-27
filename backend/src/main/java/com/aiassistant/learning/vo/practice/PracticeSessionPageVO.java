@@ -59,6 +59,11 @@ public class PracticeSessionPageVO {
      */
     private String sessionStatus;
 
+    /** 待评时仅展示进度，不能把临时得分当作最终成绩。 */
+    private long pendingReviewCount;
+    private String reviewTaskStatus;
+    private boolean reviewRetryable;
+
     /**
      * 提交时间。
      */

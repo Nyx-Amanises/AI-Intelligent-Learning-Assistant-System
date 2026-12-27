@@ -29,6 +29,8 @@ export interface PracticeAnswer {
 export interface PracticeDetail {
   sessionId: number
   reviewTaskId?: number | null
+  reviewTaskStatus?: string | null
+  reviewRetryable?: boolean
   questionSnapshotAvailable?: boolean
   sessionName: string
   sessionStatus?: string
@@ -54,6 +56,9 @@ export interface PracticeHistoryItem {
   totalQuestions?: number
   obtainedScore?: number
   accuracyRate?: number
+  pendingReviewCount?: number
+  reviewTaskStatus?: string | null
+  reviewRetryable?: boolean
   submitTime?: string
 }
 
@@ -67,6 +72,13 @@ export interface PracticeSection {
 }
 
 export type AnswerForm = Record<number, string>
+
+export const practiceReviewLabel = (status?: string | null, retryable?: boolean) => {
+  if (status === 'CANCELLED') return '评分已取消'
+  if (status === 'FAILED') return '评分失败'
+  if (retryable) return '评分中断'
+  return status === 'RUNNING' ? '评分中' : '等待评分'
+}
 
 /** 与提交接口一致；按 JavaScript 字符串长度计数，保留原始答案。 */
 export const MAX_PRACTICE_ANSWER_LENGTH = 5000
