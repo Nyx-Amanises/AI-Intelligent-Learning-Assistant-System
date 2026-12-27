@@ -36,6 +36,9 @@ public class AssistantConversationHistory {
     public List<ChatMessage> loadBefore(Long userId, Long sessionId, Long currentUserMessageId) {
         if (userId == null || sessionId == null || currentUserMessageId == null) return List.of();
         List<AssistantMessage> selected = messages.selectList(new LambdaQueryWrapper<AssistantMessage>()
+                .select(AssistantMessage::getId, AssistantMessage::getUserId, AssistantMessage::getSessionId,
+                        AssistantMessage::getReplyToMessageId, AssistantMessage::getRole,
+                        AssistantMessage::getMessageType, AssistantMessage::getContentText)
                 .eq(AssistantMessage::getUserId, userId)
                 .eq(AssistantMessage::getSessionId, sessionId)
                 .lt(AssistantMessage::getId, currentUserMessageId)

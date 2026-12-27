@@ -19,11 +19,15 @@ public class AssistantMessageSendRequest {
     @Size(max = 4000, message = "消息内容长度不能超过4000个字符")
     private String contentText;
 
+    /** 重新生成时的原始用户消息，仅能引用本账号当前会话内的消息。 */
+    @Positive
+    private Long regenerateFromMessageId;
+
     /** 指定使用的大模型名称；为空时使用系统默认模型。 */
     @Size(max = 100, message = "模型名称长度不能超过100个字符")
     private String modelName;
 
-    /** 当前消息关联的上下文类型，例如资料、题集或练习会话。 */
+    /** 省略时沿用当前上下文，显式 GENERAL 会清除会话绑定和待确认动作。 */
     @Size(max = 32, message = "上下文类型长度不能超过32个字符")
     private String contextType;
 

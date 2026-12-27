@@ -15,6 +15,7 @@
         :model-value="draft"
         variant="hero"
         :sending="sending"
+        :disabled="disabled"
         :deep-thinking="deepThinking"
         :thinking-effort="thinkingEffort"
         :web-search="webSearch"
@@ -33,6 +34,7 @@
         <button
           v-for="item in suggestionItems"
           :key="item.prompt"
+          :disabled="disabled"
           type="button"
           class="assistant-suggestion-chip"
           @click="emit('pick-prompt', item.prompt)"
@@ -61,6 +63,7 @@ const props = defineProps<{
   quickPrompts: string[]
   draft: string
   sending: boolean
+  disabled?: boolean
   deepThinking: boolean
   thinkingEffort: ThinkingEffort
   webSearch: boolean

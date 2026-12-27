@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getMaterialParseStatusApi, uploadMaterialApi } from '@/api/modules/material'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -47,31 +47,26 @@ export const useAssistantAttachments = () => {
     attachments.value.filter((item) => item.status === 'ready' && typeof item.materialId === 'number')
   )
 
-  const updateItem = (id: string, patch: Partial<AssistantAttachment>) => {
-    attachments.value = attachments.value.map((item) => (item.id === id ? { ...item, ...patch } : item))
+  const releaseAttachments = (items: AssistantAttachment[]) => {
+    for (const item of items) {
+      requests.get(item.id)?.abort()
+      requests.delete(item.id)
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+    }
   }
 
   const removeAttachment = (id: string) => {
-    requests.get(id)?.abort()
-    requests.delete(id)
-    const target = attachments.value.find((item) => item.id === id)
-    if (target?.previewUrl) {
-      URL.revokeObjectURL(target.previewUrl)
-    }
-    attachments.value = attachments.value.filter((item) => item.id !== id)
+    releaseAttachments(attachments.value.filter(item => item.id === id))
+    attachments.value = attachments.value.filter(item => item.id !== id)
   }
 
   const clearAttachments = () => {
-    for (const request of requests.values()) request.abort()
-    requests.clear()
-    for (const item of attachments.value) {
-      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
-    }
+    releaseAttachments(attachments.value)
     attachments.value = []
   }
 
   // 上传接口已经触发了解析。这里只读取状态，避免重建分段和重复派发 AI 任务。
-  const watchParsing = async (id: string, materialId: number, signal: AbortSignal) => {
+  const watchParsing = async (item: AssistantAttachment, materialId: number, signal: AbortSignal) => {
     let delay = 2000
     let failures = 0
     while (!signal.aborted) {
@@ -89,11 +84,12 @@ export const useAssistantAttachments = () => {
       }
 
       if (failures) {
-        updateItem(id, { progress: '暂时无法获取进度，正在重试…' })
+        item.progress = '暂时无法获取进度，正在重试…'
       } else {
         const status = result?.parseStatus
         if (status === 'SUCCESS') {
-          updateItem(id, { status: 'ready', progress: undefined })
+          item.status = 'ready'
+          item.progress = undefined
           return
         }
         if (status === 'FAILED') {
@@ -104,7 +100,7 @@ export const useAssistantAttachments = () => {
           throw new Error('无法确认附件解析状态，请到我的资料查看')
         }
         const progress = status === 'PENDING' ? '等待解析…' : result?.parseErrorMessage?.trim() || '解析中…'
-        updateItem(id, { progress })
+        item.progress = progress
       }
       await waitForNextCheck(delay, signal)
       delay = Math.min(10000, delay * 2)
@@ -119,21 +115,20 @@ export const useAssistantAttachments = () => {
     requests.set(id, request)
     const { signal } = request
 
-    attachments.value = [
-      ...attachments.value,
-      {
-        id,
-        name: file.name || (isImage ? '粘贴图片.png' : '未命名文件'),
-        size: file.size,
-        isImage,
-        previewUrl,
-        status: 'uploading'
-      }
-    ]
+    // 持有这次上传自己的条目，切换到其他会话后仍更新原草稿。
+    const item = reactive<AssistantAttachment>({
+      id,
+      name: file.name || (isImage ? '粘贴图片.png' : '未命名文件'),
+      size: file.size,
+      isImage,
+      previewUrl,
+      status: 'uploading'
+    })
+    attachments.value.push(item)
 
     const fail = (message: string) => {
-      updateItem(id, { status: 'error', error: message, progress: undefined })
-      ElMessage.error(`${file.name}：${message}`)
+      Object.assign(item, { status: 'error', error: message, progress: undefined })
+      if (attachments.value.includes(item)) ElMessage.error(`${file.name}：${message}`)
     }
     let deadline: ReturnType<typeof setTimeout> | undefined
     try {
@@ -143,14 +138,15 @@ export const useAssistantAttachments = () => {
       if (!Number.isSafeInteger(materialId) || materialId <= 0) {
         throw new Error('上传成功但未返回有效资料编号')
       }
-      updateItem(id, { status: 'parsing', materialId })
+      item.status = 'parsing'
+      item.materialId = materialId
       deadline = setTimeout(() => {
         if (signal.aborted) return
         request.abort()
         fail('等待解析超时，后台可能仍在处理，请到我的资料查看')
       }, PARSE_TIMEOUT_MS)
       signal.onabort = () => clearTimeout(deadline)
-      await watchParsing(id, materialId, signal)
+      await watchParsing(item, materialId, signal)
     } catch (error) {
       if (!signal.aborted) {
         fail(getErrorMessage(error, deadline !== undefined ? '解析失败，请到我的资料查看' : '上传失败，请重试'))
@@ -196,6 +192,7 @@ export const useAssistantAttachments = () => {
     readyAttachments,
     addFiles,
     removeAttachment,
+    releaseAttachments,
     clearAttachments
   }
 }

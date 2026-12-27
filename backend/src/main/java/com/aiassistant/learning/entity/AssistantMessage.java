@@ -41,6 +41,9 @@ public class AssistantMessage extends BaseEntity {
     /** 消息正文。 */
     private String contentText;
 
+    /** 用户消息发送时的正文与上下文快照，旧消息及助手回复为空。 */
+    private String replayJson;
+
     /** 助手推理或解析过程 JSON。 */
     private String reasoningJson;
 

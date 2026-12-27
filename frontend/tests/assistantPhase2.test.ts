@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AssistantMessageTurn from '@/components/assistant/AssistantMessageTurn.vue'
+import AssistantThread from '@/components/assistant/AssistantThread.vue'
 import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import { buildUiStateKey, clearUiState, readUiState, writeUiState } from '@/utils/assistantUiState'
 
@@ -38,6 +39,32 @@ beforeEach(() => {
   window.localStorage.clear()
   mocks.submitCheckin.mockResolvedValue({
     data: { data: { checkedInToday: true, currentStreak: 6, longestStreak: 10, totalDays: 20 } }
+  })
+})
+
+describe('助手回复的原始问题', () => {
+  it('回复交错时按父消息编号重发，加载范围外的问题不能借用临近消息', async () => {
+    const parent = { id: 11, role: 'USER', contentText: '原问题' }
+    const wrapper = mount(AssistantThread, {
+      props: {
+        sessionId: 1, streamingMessageId: null, relatedToolCalls: new Map(), memoryMap: {},
+        quickPrompts: [], busy: false, action: null, actionLoading: false, actionError: '', actionBusy: null,
+        messages: [
+          parent, { id: 12, role: 'USER', contentText: '另一个问题' },
+          { id: 13, role: 'ASSISTANT', replyToMessageId: 11, contentText: '回复' },
+          { id: 14, role: 'ASSISTANT', replyToMessageId: 7, contentText: '早先的回复' }
+        ]
+      },
+      global: { stubs: { AssistantMessageTurn: true } }
+    })
+    const turns = wrapper.findAllComponents(AssistantMessageTurn)
+    expect(turns[2].props('canRegenerate')).toBe(true)
+    expect(turns[3].props('canRegenerate')).toBe(false)
+    turns[2].vm.$emit('regenerate')
+    turns[3].vm.$emit('regenerate')
+    await flushPromises()
+    expect(wrapper.emitted('regenerate')).toEqual([[parent]])
+    wrapper.unmount()
   })
 })
 

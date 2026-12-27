@@ -13,6 +13,7 @@ export interface AssistantSessionCreatePayload {
 
 export interface AssistantMessageSendPayload {
   contentText: string
+  regenerateFromMessageId?: number
   materialIds?: number[]
   modelName?: string
   contextType?: string
@@ -41,6 +42,12 @@ export interface AssistantMessage {
   id: number
   role: string
   replyToMessageId?: number
+  replay?: {
+    contentText: string
+    contextType: string
+    contextId?: number
+    materialIds?: number[]
+  } | null
   messageType?: string
   contentText?: string
   reasoningJson?: string

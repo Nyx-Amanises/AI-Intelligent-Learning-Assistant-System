@@ -112,7 +112,7 @@
               :collapsed="!isCompactLayout && desktopSidebarCollapsed"
               :mobile-open="mobileSidebarOpen"
               :sidebar-inert="isCompactLayout ? !mobileSidebarOpen : desktopSidebarCollapsed"
-              @create="createSession(Boolean(readerHost && currentBinding.bindable))"
+                @create="createFromSidebar"
               @refresh="loadSessionPage(true)"
               @select="selectSession"
               @command="handleSessionCommand"
@@ -170,7 +170,7 @@
                 @open-menu="openMobileSidebar"
                 @expand-sidebar="desktopSidebarCollapsed = false"
                 @search-sessions="handleExpandAndSearch"
-                @create-session="createSession(Boolean(readerHost && currentBinding.bindable))"
+                @create-session="createFromSidebar"
                 @refresh="loadSessionPage(true)"
                 @close="closePanel"
                 @toggle-maximize="togglePanelMaximize"
@@ -183,8 +183,9 @@
                 <span v-else>当前处于演示模式，如需连接真实模型请联系管理员在后台配置。</span>
               </div>
 
-              <div v-if="savedDrafts.length" class="assistant-draft-notice" role="status">
-                <span>另存了 {{ savedDrafts.length }} 条草稿，切换对话后清除。</span>
+              <div v-if="sessionSwitching" class="assistant-draft-notice" role="status">正在加载对话…</div>
+              <div v-else-if="savedDrafts.length" class="assistant-draft-notice" role="status">
+                <span>本对话另有 {{ savedDrafts.length }} 条草稿，刷新页面后清除。</span>
                 <el-button text type="primary" :disabled="sendingMessage || hasPendingAttachments" @click="swapSavedDraft">
                   {{ draftMessage || attachments.length ? '交换草稿' : '恢复草稿' }}
                 </el-button>
@@ -192,10 +193,12 @@
               </div>
               <div v-if="sessionDetail?.currentContextType === 'MATERIALS'" class="assistant-draft-notice">
                 <span>正在对 {{ sessionDetail.currentMaterialIds?.length }} 份附件提问。上传新附件可替换本组。</span>
-                <el-button text type="primary" :disabled="sendingMessage" @click="createSession(false)">新建普通对话</el-button>
+                <el-button text type="primary" :disabled="sendingMessage || sessionSwitching" @click="createSession(false)">新建普通对话</el-button>
               </div>
               <AssistantHome
                 v-if="!sessionDetail || !sessionDetail.messages.length"
+                :key="sessionDetail?.id ?? 'home'"
+                :disabled="composerLocked"
                 v-model:draft="draftMessage"
                 v-model:deep-thinking="deepThinking"
                 v-model:thinking-effort="thinkingEffort"
@@ -215,6 +218,8 @@
               <AssistantConversation
                 v-else
                 ref="conversationRef"
+                :key="sessionDetail.id"
+                :disabled="composerLocked"
                 v-model:draft="draftMessage"
                 v-model:deep-thinking="deepThinking"
                 v-model:thinking-effort="thinkingEffort"
@@ -272,7 +277,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, useZIndex } from 'element-plus'
 import AssistantFocusTrap from 'element-plus/es/components/focus-trap/index.mjs'
 import { getAiConfigApi } from '@/api/modules/ai'
-import { updateAssistantMessageFeedbackApi } from '@/api/modules/assistant'
+import { type AssistantMessage, updateAssistantMessageFeedbackApi } from '@/api/modules/assistant'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { useUserStore } from '@/stores/user'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
@@ -635,7 +640,6 @@ const {
         const matchesCurrentBook =
           Boolean(ctx.materialId) && sessionDetail.value?.currentMaterialId === ctx.materialId
         if (!matchesCurrentBook) {
-          resetStreamState()
           resetSessionState()
         }
       }
@@ -703,6 +707,7 @@ const {
   confirmDeletion,
   activeSessionId,
   sessionDetail,
+  sessionSwitching,
   sessionActionBusy,
   resetSessionState,
   resetAccountSessions,
@@ -718,9 +723,10 @@ const {
   isStreamingSession: (sessionId) => pendingTurn.value?.sessionId === sessionId,
   onDetailLoaded: (detail) => ingestToolCalls(detail.recentToolCalls),
   afterSelect: () => closeMobileSidebar(),
-  onActiveDeleted: () => resetStreamState()
+  onDeleted: (id) => releaseSessionDrafts(id)
 })
 
+const composerLocked = computed(() => sessionSwitching.value || deleting.value)
 const {
   draftMessage,
   savedDrafts,
@@ -741,6 +747,10 @@ const {
   relatedToolCallMap,
   ingestToolCalls,
   resetStreamState,
+  releaseSessionDrafts,
+  recoverHomeDraft,
+  sendClarification,
+  regenerateMessage,
   sendMessage,
   steerMessage,
   stopStreaming,
@@ -748,6 +758,7 @@ const {
 } = useAssistantStream({
   sessionDetail,
   activeSessionId,
+  sessionSwitching: composerLocked,
   sessionPage,
   loadSessionPage,
   loadSessionDetail,
@@ -823,20 +834,33 @@ const loadAiConfigNotice = async () => {
   }
 }
 
+const createFromSidebar = async () => {
+  const bindPage = Boolean(readerHost.value && currentBinding.value.bindable)
+  const created = await createSession(bindPage)
+  if (created && !bindPage) recoverHomeDraft()
+}
+
 const fillPrompt = (prompt: string) => {
-  draftMessage.value = prompt
+  if (composerLocked.value) return
+  const existing = draftMessage.value
+  const combined = existing.trim() && existing.trim() !== prompt ? `${existing}\n\n${prompt}` : prompt
+  if (combined.length > 4000) {
+    ElMessage.warning('输入框已有较长草稿，请先发送或整理草稿后再引用。')
+    return
+  }
+  draftMessage.value = combined
   panelRef.value?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
 }
 
 const handleClarificationSubmit = (answerText: string) => {
   if (sendingMessage.value || !answerText.trim()) return
   savedReturnAnchor.value = null
-  draftMessage.value = answerText
-  void sendMessage()
+  void sendClarification(answerText)
 }
 
-const handleRegenerate = (promptText: string) => {
-  handleClarificationSubmit(promptText)
+const handleRegenerate = (parent: AssistantMessage) => {
+  savedReturnAnchor.value = null
+  void regenerateMessage(parent)
 }
 
 const handleMessageFeedback = async (messageId: number, value: 'UP' | 'DOWN' | null) => {
@@ -963,17 +987,7 @@ const openWithPrompt = async (prompt?: string) => {
   const trimmed = prompt?.trim()
   if (!trimmed) return
   await nextTick()
-  const existing = draftMessage.value.trim()
-  if (existing === trimmed) {
-    fillPrompt(existing)
-    return
-  }
-  const combined = existing ? `${existing}\n\n${trimmed}` : trimmed
-  if (combined.length > 4000) {
-    ElMessage.warning('输入框已有较长草稿，请先发送或整理草稿后再引用选文。')
-    return
-  }
-  fillPrompt(combined)
+  fillPrompt(trimmed)
 }
 
 const restoreConversation = async (

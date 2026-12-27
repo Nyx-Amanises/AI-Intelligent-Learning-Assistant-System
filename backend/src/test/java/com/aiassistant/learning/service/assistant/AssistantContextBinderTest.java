@@ -41,6 +41,48 @@ class AssistantContextBinderTest {
     }
 
     @Test
+    void generalIsAnExplicitMessageOnlyResetOfBindingsAndPendingActions() {
+        var session = oldSession();
+        session.setCurrentMaterialIds("83,42");
+        var request = new AssistantMessageSendRequest();
+        binder.bindMessage(session, request);
+        assertEquals("PRACTICE_SESSION", session.getCurrentContextType());
+        assertEquals("QUESTION_CONFIG", session.getPendingActionType());
+        assertThrows(BusinessException.class, () -> binder.bind(session, "GENERAL", null, null, null, null));
+
+        request.setContextType("GENERAL");
+        assertTrue(binder.bindMessage(session, request).isEmpty());
+        assertNull(session.getCurrentContextType());
+        assertNull(session.getCurrentContextId());
+        assertNull(session.getCurrentMaterialId());
+        assertNull(session.getCurrentMaterialIds());
+        assertNull(session.getCurrentQuestionSetId());
+        assertNull(session.getCurrentPracticeSessionId());
+        assertNull(session.getPendingActionType());
+        assertNull(session.getPendingActionPayloadJson());
+        verifyNoInteractions(practices, sets, materials);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"materialIds", "contextId", "materialId", "questionSetId", "practiceSessionId", "resourceId"})
+    void conflictingGeneralReplayDoesNotClearTheCurrentContext(String field) {
+        var session = oldSession();
+        var request = new AssistantMessageSendRequest();
+        request.setContextType("GENERAL");
+        switch (field) {
+            case "materialIds" -> request.setMaterialIds(List.of(83L));
+            case "contextId" -> request.setContextId(83L);
+            case "materialId" -> request.setMaterialId(83L);
+            case "questionSetId" -> request.setQuestionSetId(83L);
+            case "practiceSessionId" -> request.setPracticeSessionId(83L);
+            case "resourceId" -> request.setResourceId(83L);
+        }
+        assertThrows(BusinessException.class, () -> binder.bindMessage(session, request));
+        assertEquals(oldSession(), session);
+        verifyNoInteractions(practices, sets, materials);
+    }
+
+    @Test
     void genericContextIdReplacesOldPracticeAndDerivesRelatedRecords() {
         var session = oldSession();
         var practice = new PracticeSession();

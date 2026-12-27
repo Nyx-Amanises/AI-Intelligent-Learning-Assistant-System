@@ -163,7 +163,7 @@ public class AssistantServiceImpl implements AssistantService {
         session.setTitle(StringUtils.hasText(request.getTitle()) ? request.getTitle().trim() : DEFAULT_SESSION_TITLE);
         session.setStatus("ACTIVE");
         session.setPinned(0);
-        applyContext(session, request.getContextType(), request.getContextId(), request.getMaterialId(),
+        contextBinder.bind(session, request.getContextType(), request.getContextId(), request.getMaterialId(),
                 request.getQuestionSetId(), request.getPracticeSessionId(), request.getResourceId());
         assistantSessionMapper.insert(session);
         return buildSessionDetail(session, List.of(), List.of());
@@ -308,7 +308,7 @@ public class AssistantServiceImpl implements AssistantService {
     public AssistantChatReplyVO sendMessage(Long userId, Long sessionId, AssistantMessageSendRequest request) {
         AssistantSession session = getOwnedSessionForUpdate(userId, sessionId);
         AssistantMessage userMessage = persistUserMessage(userId, session, request);
-        List<AiChatService.ChatMessage> history = conversationHistory.loadBefore(userId, sessionId, userMessage.getId());
+        List<AiChatService.ChatMessage> history = loadTurnHistory(userId, sessionId, request, userMessage);
         AssistantAgentOrchestrator.AssistantAgentResult agentResult = Boolean.TRUE.equals(request.getWebSearch())
                 || Boolean.TRUE.equals(request.getDeepThinking())
                 ? respondWithOptions(userId, session, request, history)
@@ -427,7 +427,7 @@ public class AssistantServiceImpl implements AssistantService {
             AssistantSession locked = getOwnedSessionForUpdate(userId, sessionId);
             AssistantMessage persistedUser = persistUserMessage(userId, locked, request);
             List<AiChatService.ChatMessage> loadedHistory =
-                    conversationHistory.loadBefore(userId, sessionId, persistedUser.getId());
+                    loadTurnHistory(userId, sessionId, request, persistedUser);
             return new StreamTurnBootstrap(
                     locked,
                     persistedUser,
@@ -529,19 +529,38 @@ public class AssistantServiceImpl implements AssistantService {
         assistantSessionMapper.deleteById(session.getId());
     }
 
-    /**
-     * 保存用户消息，并同步本轮消息传入的上下文。
-     */
-    private AssistantMessage persistUserMessage(Long userId, AssistantSession session, AssistantMessageSendRequest request) {
-        String contentText = request.getContentText().trim();
-        String displayText = contentText;
-        if (request.getMaterialIds() != null) {
-            List<String> titles = contextBinder.bindAttachments(session, request);
-            displayText = "[附件：《" + String.join("》、《", titles) + "》]\n" + contentText;
-        } else {
-            applyContext(session, request.getContextType(), request.getContextId(), request.getMaterialId(),
-                    request.getQuestionSetId(), request.getPracticeSessionId(), request.getResourceId());
+    private List<AiChatService.ChatMessage> loadTurnHistory(Long userId, Long sessionId,
+            AssistantMessageSendRequest request, AssistantMessage sent) {
+        Long source = request.getRegenerateFromMessageId();
+        // 不把原回复或这之后的追问当成原问题的上文。
+        return conversationHistory.loadBefore(userId, sessionId, source == null ? sent.getId() : source);
+    }
+
+    private void validateReplay(Long userId, Long sessionId, AssistantMessageSendRequest request) {
+        Long source = request.getRegenerateFromMessageId();
+        if (source == null) return;
+        AssistantMessage parent = assistantMessageMapper.selectOne(new LambdaQueryWrapper<AssistantMessage>()
+                .eq(AssistantMessage::getId, source)
+                .eq(AssistantMessage::getUserId, userId)
+                .eq(AssistantMessage::getSessionId, sessionId)
+                .eq(AssistantMessage::getRole, "USER"));
+        var replay = parent == null ? null : AssistantMessageReplay.read(objectMapper, parent);
+        if (replay == null || !replay.contentText().equals(request.getContentText())
+                || !replay.contextType().equals(request.getContextType())
+                || !java.util.Objects.equals(replay.contextId(), request.getContextId())
+                || !java.util.Objects.equals(replay.materialIds(), request.getMaterialIds())
+                || request.getMaterialId() != null || request.getResourceId() != null
+                || request.getQuestionSetId() != null || request.getPracticeSessionId() != null) {
+            throw new BusinessException("无法核对原问题和关联资料，请重新提问");
         }
+    }
+
+    /** 保存用户消息，并同步本轮消息传入的上下文。 */
+    private AssistantMessage persistUserMessage(Long userId, AssistantSession session, AssistantMessageSendRequest request) {
+        validateReplay(userId, session.getId(), request);
+        String contentText = request.getContentText().trim();
+        List<String> titles = contextBinder.bindMessage(session, request);
+        String displayText = titles.isEmpty() ? contentText : "[附件：《" + String.join("》、《", titles) + "》]\n" + contentText;
 
         AssistantMessage userMessage = new AssistantMessage();
         userMessage.setSessionId(session.getId());
@@ -549,6 +568,7 @@ public class AssistantServiceImpl implements AssistantService {
         userMessage.setRole("USER");
         userMessage.setMessageType("TEXT");
         userMessage.setContentText(displayText);
+        userMessage.setReplayJson(AssistantMessageReplay.capture(objectMapper, session, request.getContentText(), !titles.isEmpty()));
         userMessage.setTokenInput(estimateTokens(contentText));
         assistantMessageMapper.insert(userMessage);
 
@@ -1338,21 +1358,6 @@ public class AssistantServiceImpl implements AssistantService {
     }
 
     /**
-     * 将请求中的上下文写入会话。
-     */
-    private void applyContext(
-            AssistantSession session,
-            String contextType,
-            Long contextId,
-            Long materialId,
-            Long questionSetId,
-            Long practiceSessionId,
-            Long resourceId
-    ) {
-        contextBinder.bind(session, contextType, contextId, materialId, questionSetId, practiceSessionId, resourceId);
-    }
-
-    /**
      * 读取最近消息，按时间正序返回。
      */
     private List<AssistantMessage> loadMessages(Long sessionId, Integer messageLimit) {
@@ -1387,6 +1392,7 @@ public class AssistantServiceImpl implements AssistantService {
             return Map.of();
         }
         List<AssistantMessage> messages = assistantMessageMapper.selectList(new LambdaQueryWrapper<AssistantMessage>()
+                .select(AssistantMessage::getSessionId, AssistantMessage::getContentText)
                 .in(AssistantMessage::getSessionId, sessionIds)
                 .orderByDesc(AssistantMessage::getId));
         Map<Long, AssistantMessage> latestMessageMap = new LinkedHashMap<>();
@@ -1433,6 +1439,7 @@ public class AssistantServiceImpl implements AssistantService {
                 .role(message.getRole())
                 .messageType(message.getMessageType())
                 .contentText(message.getContentText())
+                .replay(AssistantMessageReplay.read(objectMapper, message))
                 .reasoningJson(message.getReasoningJson())
                 .toolPlanJson(message.getToolPlanJson())
                 .modelName(message.getModelName())

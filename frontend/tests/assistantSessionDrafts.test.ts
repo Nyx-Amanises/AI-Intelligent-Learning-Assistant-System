@@ -1,0 +1,272 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantMessage, AssistantStreamOptions } from '@/api/modules/assistant'
+import { useAssistantSessions } from '@/composables/useAssistantSessions'
+import { useAssistantStream } from '@/composables/useAssistantStream'
+
+const api = vi.hoisted(() => ({
+  stream: vi.fn<(options: AssistantStreamOptions) => Promise<void>>(),
+  detail: vi.fn(),
+  page: vi.fn(),
+  create: vi.fn(),
+  remove: vi.fn(),
+  upload: vi.fn(),
+  parse: vi.fn(),
+  warning: vi.fn()
+}))
+vi.mock('element-plus', () => ({ ElMessage: { warning: api.warning, error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/api/modules/assistant', () => ({
+  streamAssistantMessageApi: api.stream, getAssistantSessionDetailApi: api.detail,
+  getAssistantSessionPageApi: api.page, createAssistantSessionApi: api.create,
+  deleteAssistantSessionApi: api.remove
+}))
+vi.mock('@/api/modules/material', () => ({
+  uploadMaterialApi: api.upload, getMaterialParseStatusApi: api.parse
+}))
+
+const detail = (id: number, messages: AssistantMessage[] = []) => ({
+  id, title: String(id), messages, recentToolCalls: []
+})
+const attachment = { id: 'draft', name: '草稿.jpg', size: 25, isImage: true, previewUrl: 'blob:draft',
+  status: 'ready' as const, materialId: 42 }
+const oldQuestion: AssistantMessage = {
+  id: 37, role: 'USER', contentText: '[附件：《A》、《B》]\n原问题',
+  replay: { contentText: '原问题', contextType: 'MATERIALS', materialIds: [4, 8] }
+}
+const response = <T>(data: T) => ({ data: { data } })
+function deferred<T>() {
+  let resolve!: (result: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { resolve, promise }
+}
+function done(options: AssistantStreamOptions, sessionId = options.sessionId) {
+  options.onEvent({ type: 'done', reply: {
+    sessionId, sessionTitle: '会话', userMessage: { id: 70, role: 'USER', contentText: options.data.contentText },
+    assistantMessage: { id: 71, role: 'ASSISTANT', contentText: '回复' }, toolCalls: [], usedMemories: []
+  } })
+}
+const revoke = vi.fn()
+let dispose: () => void
+function setup() {
+  let stream!: ReturnType<typeof useAssistantStream>
+  const sessions = useAssistantSessions({
+    resolveBoundPayload: () => null, beforeSwitch: () => stream.abortStreamingIfNeeded(),
+    onDeleted: id => stream.releaseSessionDrafts(id),
+    isStreamingSession: id => stream.pendingTurn.value?.sessionId === id,
+    onDetailLoaded: vi.fn(), afterSelect: vi.fn()
+  })
+  sessions.activeSessionId.value = 1
+  sessions.sessionDetail.value = detail(1, [oldQuestion])
+  const host = mount(defineComponent({
+    setup() {
+      stream = useAssistantStream({
+        ...sessions, shouldBindCurrentPage: () => true,
+        resolveMessageContext: () => ({ resourceId: 123 }), requestScroll: vi.fn()
+      })
+      return () => null
+    }
+  }))
+  dispose = () => host.unmount()
+  stream.draftMessage.value = '当前输入'
+  stream.attachments.value = [{ ...attachment }]
+  return { stream, sessions }
+}
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.stubGlobal('URL', class extends URL { static revokeObjectURL = revoke })
+  api.page.mockResolvedValue(response({ records: [detail(1), detail(2)] }))
+  api.detail.mockImplementation(async id => response(detail(id)))
+  api.stream.mockImplementation(async options => done(options))
+})
+afterEach(() => {
+  dispose()
+  vi.unstubAllGlobals()
+})
+
+describe('会话切换和草稿归属', () => {
+  it('切换中禁止发送、插话和重发，重新点击当前会话撤销慢请求', async () => {
+    const { stream, sessions } = setup()
+    const request = deferred<unknown>()
+    api.detail.mockReturnValueOnce(request.promise)
+    const pending = sessions.selectSession(2)
+    expect(sessions.sessionSwitching.value).toBe(true)
+    await stream.sendMessage()
+    await stream.steerMessage()
+    await stream.regenerateMessage(oldQuestion)
+    expect(api.stream).not.toHaveBeenCalled()
+    await sessions.selectSession(1)
+    expect(sessions.sessionSwitching.value).toBe(false)
+    request.resolve(response(detail(2)))
+    await pending
+    expect(sessions.activeSessionId.value).toBe(1)
+    expect(sessions.sessionDetail.value?.id).toBe(1)
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.attachments.value).toEqual([attachment])
+  })
+
+  it('切换失败保留输入，旧列表兜底不能抢走新选择', async () => {
+    const { stream, sessions } = setup()
+    api.detail.mockRejectedValueOnce(new Error('断网'))
+    await sessions.selectSession(2)
+    expect(stream.draftMessage.value).toBe('当前输入')
+    const page = deferred<unknown>()
+    api.page.mockReturnValueOnce(page.promise)
+    const pending = sessions.loadSessionPage(true)
+    await sessions.selectSession(3)
+    page.resolve(response({ records: [detail(1)] }))
+    await pending
+    expect(sessions.sessionDetail.value?.id).toBe(3)
+    expect(stream.draftMessage.value).toBe('')
+    expect(stream.attachments.value).toEqual([])
+    stream.draftMessage.value = '会话三'
+    await sessions.selectSession(1)
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.attachments.value).toEqual([attachment])
+    await sessions.selectSession(3)
+    expect(stream.draftMessage.value).toBe('会话三')
+  })
+
+  it('未确认的在途消息只退回原会话，迟到 done 不能改写新会话', async () => {
+    const { stream, sessions } = setup()
+    const request = deferred<void>()
+    api.stream.mockImplementationOnce(async options => { await request.promise; done(options) })
+    const sending = stream.sendMessage()
+    stream.draftMessage.value = '新草稿'
+    await sessions.selectSession(2)
+    request.resolve()
+    await sending
+    expect(sessions.sessionDetail.value?.id).toBe(2)
+    expect(sessions.sessionDetail.value?.messages).toEqual([])
+    expect(stream.savedDrafts.value).toHaveLength(0)
+    expect(revoke).not.toHaveBeenCalled()
+    await sessions.selectSession(1)
+    expect(stream.draftMessage.value).toBe('新草稿')
+    stream.swapSavedDraft()
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.attachments.value).toEqual([attachment])
+  })
+
+  it('首页首条消息正在建会话时改选已有会话，迟到创建不能发出或丢失原稿', async () => {
+    const { stream, sessions } = setup()
+    sessions.resetSessionState()
+    stream.draftMessage.value = '首页输入'
+    const request = deferred<unknown>()
+    api.create.mockReturnValueOnce(request.promise)
+    const sending = stream.sendMessage()
+    await sessions.selectSession(2)
+    request.resolve(response(detail(3)))
+    await sending
+    expect(api.stream).not.toHaveBeenCalled()
+    expect(sessions.sessionDetail.value?.id).toBe(2)
+    expect(stream.draftMessage.value).toBe('')
+    api.create.mockResolvedValueOnce(response(detail(4)))
+    await sessions.createSession(false)
+    stream.recoverHomeDraft()
+    expect(stream.draftMessage.value).toBe('首页输入')
+    await sessions.selectSession(1)
+    expect(stream.draftMessage.value).toBe('当前输入')
+  })
+
+  it('不接受其他会话的 done 事件', async () => {
+    const { stream, sessions } = setup()
+    api.stream.mockImplementationOnce(async options => done(options, 2))
+    await stream.sendMessage()
+    expect(sessions.sessionDetail.value?.id).toBe(1)
+    expect(sessions.sessionDetail.value?.messages).toEqual([oldQuestion])
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.sendingMessage.value).toBe(false)
+  })
+
+  it('首包和工具规划后的两个 session 事件只保留一条用户消息', async () => {
+    const { stream, sessions } = setup()
+    api.stream.mockImplementationOnce(async options => {
+      const userMessage = { id: 70, role: 'USER', contentText: options.data.contentText }
+      options.onEvent({ type: 'session', sessionId: 1, userMessage })
+      options.onEvent({ type: 'session', sessionId: 1, userMessage, currentContextType: 'MATERIAL', currentMaterialId: 42 })
+      done(options)
+    })
+    await stream.sendMessage()
+    expect(sessions.sessionDetail.value?.messages.map(item => item.id)).toEqual([37, 70, 71])
+    expect(sessions.sessionDetail.value?.currentMaterialId).toBe(42)
+  })
+
+  it('后台解析只更新原会话，删除非活动会话释放其预览', async () => {
+    const { stream, sessions } = setup()
+    const upload = deferred<unknown>()
+    api.upload.mockReturnValueOnce(upload.promise)
+    api.parse.mockResolvedValue(response({ parseStatus: 'SUCCESS' }))
+    stream.addAttachmentFiles([new File(['正文'], 'note.txt')])
+    await sessions.selectSession(2)
+    upload.resolve(response(92))
+    await flushPromises()
+    expect(stream.attachments.value).toEqual([])
+    await sessions.selectSession(1)
+    expect(stream.attachments.value[1]).toMatchObject({ materialId: 92, status: 'ready' })
+    await sessions.selectSession(2)
+    await sessions.loadSessionPage(false)
+    sessions.requestDeletion([1])
+    await sessions.confirmDeletion()
+    expect(revoke).toHaveBeenCalledTimes(1)
+    expect(revoke).toHaveBeenCalledWith('blob:draft')
+  })
+
+  it('换账号撤销未完成的批量删除并释放缓存草稿', async () => {
+    const { stream, sessions } = setup()
+    await sessions.selectSession(2)
+    await sessions.loadSessionPage(false)
+    sessions.requestDeletion([1, 2])
+    const deleting = deferred<void>()
+    api.remove.mockReturnValueOnce(deleting.promise)
+    const pending = sessions.confirmDeletion()
+    stream.resetStreamState()
+    sessions.resetAccountSessions()
+    deleting.resolve()
+    await pending
+    expect(api.remove).toHaveBeenCalledTimes(1)
+    expect(revoke).toHaveBeenCalledTimes(1)
+    await sessions.selectSession(1)
+    expect(stream.draftMessage.value).toBe('')
+    expect(stream.attachments.value).toEqual([])
+  })
+})
+
+describe('助手重新生成', () => {
+  it.each([true, false])('重发只取原文和原附件，成功与否都保留当前输入 (成功=%s)', async success => {
+    const { stream } = setup()
+    if (!success) api.stream.mockRejectedValueOnce(new Error('原资料已删除'))
+    await stream.regenerateMessage(oldQuestion)
+    const payload = api.stream.mock.calls[0][0].data
+    expect(payload).toMatchObject({ regenerateFromMessageId: 37, contentText: '原问题', contextType: 'MATERIALS', materialIds: [4, 8] })
+    expect(payload.resourceId).toBeUndefined()
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.attachments.value).toEqual([attachment])
+    expect(stream.savedDrafts.value).toHaveLength(0)
+    expect(revoke).not.toHaveBeenCalled()
+  })
+  it('通用、练习和澄清消息不会带入当前附件或阅读器', async () => {
+    const { stream, sessions } = setup()
+    const general = { id: 1, role: 'USER', replay: { contentText: '通用', contextType: 'GENERAL' } }
+    const practice = { id: 2, role: 'USER', replay: { contentText: '题目', contextType: 'PRACTICE_SESSION', contextId: 55 } }
+    sessions.sessionDetail.value = { ...detail(1, [general, practice]), currentContextType: 'MATERIALS' }
+    stream.attachments.value[0].status = 'parsing'
+    await stream.regenerateMessage(general)
+    await stream.regenerateMessage(practice)
+    await stream.sendClarification('澄清')
+    const data = api.stream.mock.calls.map(([options]) => options.data)
+    expect(data[0]).toMatchObject(general.replay)
+    expect(data[1]).toMatchObject(practice.replay)
+    expect(data[2].contentText).toBe('澄清')
+    expect(data.every(item => !item.materialIds && !item.resourceId)).toBe(true)
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.attachments.value[0].status).toBe('parsing')
+  })
+  it('没有快照的旧附件提示重新选择，不猜测文件编号', async () => {
+    const { stream, sessions } = setup()
+    sessions.sessionDetail.value = detail(1, [{ ...oldQuestion, replay: null }])
+    await stream.regenerateMessage(oldQuestion)
+    expect(api.stream).not.toHaveBeenCalled()
+    expect(api.warning).toHaveBeenCalled()
+    expect(stream.draftMessage.value).toBe('当前输入')
+  })
+})

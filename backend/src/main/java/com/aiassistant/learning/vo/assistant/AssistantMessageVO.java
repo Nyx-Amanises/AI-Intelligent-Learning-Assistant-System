@@ -26,6 +26,9 @@ public class AssistantMessageVO {
     /** 消息正文。 */
     private String contentText;
 
+    /** 重新生成时使用的原始输入，缺少可信快照时为空。 */
+    private AssistantMessageReplayVO replay;
+
     /** 推理信息 JSON，便于后续调试助手行为。 */
     private String reasoningJson;
 

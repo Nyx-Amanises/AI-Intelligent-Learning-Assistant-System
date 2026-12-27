@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, ref, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   type AssistantChatReply,
@@ -31,6 +31,7 @@ export interface PendingTurnState {
 export interface AssistantStreamOptions {
   sessionDetail: Ref<AssistantSessionDetail | null>
   activeSessionId: Ref<number | null>
+  sessionSwitching?: Readonly<Ref<boolean>>
   sessionPage: { current: number }
   loadSessionPage: (selectFallback: boolean) => Promise<void>
   loadSessionDetail: (sessionId: number) => Promise<void>
@@ -61,20 +62,23 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     attachments,
     hasPendingAttachments,
     readyAttachments,
-    addFiles: addAttachmentFiles,
+    addFiles,
+    releaseAttachments,
     removeAttachment,
     clearAttachments
   } = useAssistantAttachments()
   // 联网搜索永久自动按需检测（后端 AssistantWebSearchService.planQuery 自动判断是否需要检索网页）
   const webSearch = ref(true)
   const sendingMessage = ref(false)
+  const switching = () => Boolean(options.sessionSwitching?.value)
+  const addAttachmentFiles = (files: FileList | File[]) => {
+    if (!switching()) addFiles(files)
+  }
   type Draft = { text: string; files: AssistantAttachment[] }
   const savedDrafts = ref<Draft[]>([])
-  const releaseDraft = (draft?: Draft) => {
-    draft?.files.forEach((file) => {
-      if (file.previewUrl) URL.revokeObjectURL(file.previewUrl)
-    })
-  }
+  const parked = new Map<number | null, { current: Draft; saved: Draft[] }>()
+  let inFlightDraft: Draft | undefined
+  const releaseDraft = (draft: Draft) => releaseAttachments(draft.files)
   const takeDraft = (): Draft => {
     const snapshot = { text: draftMessage.value, files: attachments.value }
     draftMessage.value = ''
@@ -91,13 +95,30 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     attachments.value = draft.files
   }
   const swapSavedDraft = () => {
-    if (sendingMessage.value || hasPendingAttachments.value) return
+    if (switching() || sendingMessage.value || hasPendingAttachments.value) return
     const saved = savedDrafts.value.shift()
     if (!saved) return
     if (draftMessage.value || attachments.value.length) savedDrafts.value.push(takeDraft())
     restoreDraft(saved)
   }
-  const discardSavedDraft = () => releaseDraft(savedDrafts.value.shift())
+  const discardSavedDraft = () => {
+    if (switching()) return
+    const draft = savedDrafts.value.shift()
+    if (draft) releaseDraft(draft)
+  }
+  const releaseSessionDrafts = (id: number | null) => {
+    const group = parked.get(id)
+    if (!group) return
+    releaseDraft(group.current)
+    group.saved.forEach(releaseDraft)
+    parked.delete(id)
+  }
+  const settleDraft = (restore: boolean) => {
+    if (!inFlightDraft) return
+    if (restore) restoreDraft(inFlightDraft)
+    else releaseDraft(inFlightDraft)
+    inFlightDraft = undefined
+  }
   const pendingTurn = ref<PendingTurnState | null>(null)
   const toolCallMap = ref<Record<number, AssistantToolCall[]>>({})
   const memoryMap = ref<Record<number, AssistantRelevantMemory[]>>({})
@@ -177,6 +198,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
   const resetStreamState = () => {
     abortStreamingIfNeeded()
+    for (const id of parked.keys()) releaseSessionDrafts(id)
+    savedDrafts.value.splice(0).forEach(releaseDraft)
     draftMessage.value = ''
     clearAttachments()
     liveAnnouncement.value = ''
@@ -192,14 +215,43 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
   /** 在切换会话、新建会话等操作前中止正在进行的回复，避免旧回复写入新界面。 */
   const abortStreamingIfNeeded = () => {
-    savedDrafts.value.splice(0).forEach(releaseDraft)
     if (sendingMessage.value) {
       streamRunSeq++
       stopStreaming()
+      settleDraft(!pendingTurn.value?.actualUserId)
+      if (pendingTurn.value && !pendingTurn.value.actualUserId) {
+        clearPendingPreviewArtifacts(pendingTurn.value)
+        removeMessagesById([pendingTurn.value.optimisticUserId])
+      }
       finishInterruptedTurn('stopped')
       streamAbortController = null
       sendingMessage.value = false
     }
+  }
+
+  // 仅在详情真正切换后转移草稿。自动创建首个会话时，后续输入也属于该会话。
+  watch(() => sessionDetail.value?.id ?? null, (id, previous) => {
+    liveAnnouncement.value = ''
+    if (previous === null && sendingMessage.value) return
+    if (draftMessage.value || attachments.value.length || savedDrafts.value.length) {
+      parked.set(previous, { current: takeDraft(), saved: savedDrafts.value })
+      savedDrafts.value = []
+    }
+    const group = parked.get(id)
+    if (group) {
+      parked.delete(id)
+      savedDrafts.value = group.saved
+      restoreDraft(group.current)
+    }
+  }, { flush: 'sync' })
+
+  // 首页尚未关联会话的草稿，可在主动新建普通会话时取回。
+  const recoverHomeDraft = () => {
+    const group = parked.get(null)
+    if (!group) return
+    parked.delete(null)
+    savedDrafts.value.push(...group.saved)
+    if (group.current.text || group.current.files.length) restoreDraft(group.current)
   }
 
   // ---- 乐观消息辅助 ----
@@ -312,7 +364,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     activeSessionId.value = event.sessionId
 
     if (event.userMessage) {
-      replaceMessage(currentPendingTurn.optimisticUserId, event.userMessage)
+      // 首包和工具规划结束后都会携带本轮用户消息，第二次只更新已确认的记录。
+      replaceMessage(currentPendingTurn.actualUserId ?? currentPendingTurn.optimisticUserId, event.userMessage)
       moveToolCallPreview(currentPendingTurn.optimisticUserId, event.userMessage.id)
       pendingTurn.value = {
         ...currentPendingTurn,
@@ -472,21 +525,13 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       ...(finalizedSteps?.length ? { toolSteps: finalizedSteps } : {}),
       ...(fallbackDurationMs !== undefined ? { totalDurationMs: fallbackDurationMs } : {})
     }
-    if (!sessionDetail.value || sessionDetail.value.id !== reply.sessionId) {
-      sessionDetail.value = {
-        id: reply.sessionId,
-        title: reply.sessionTitle || '新对话',
-        messages: [reply.userMessage, assistantMessage],
-        recentToolCalls: reply.toolCalls || []
-      } as AssistantSessionDetail
-    } else {
-      sessionDetail.value = {
-        ...sessionDetail.value,
-        title: reply.sessionTitle || sessionDetail.value.title,
-        messages: mergeUniqueById(sessionDetail.value.messages, [reply.userMessage, assistantMessage]),
-        recentToolCalls: mergeUniqueById(sessionDetail.value.recentToolCalls, reply.toolCalls || []),
-        lastMessageAt: assistantMessage.createdAt || sessionDetail.value.lastMessageAt
-      }
+    if (sessionDetail.value?.id !== reply.sessionId) return
+    sessionDetail.value = {
+      ...sessionDetail.value,
+      title: reply.sessionTitle || sessionDetail.value.title,
+      messages: mergeUniqueById(sessionDetail.value.messages, [reply.userMessage, assistantMessage]),
+      recentToolCalls: mergeUniqueById(sessionDetail.value.recentToolCalls, reply.toolCalls || []),
+      lastMessageAt: assistantMessage.createdAt || sessionDetail.value.lastMessageAt
     }
 
     ingestToolCalls(reply.toolCalls || [])
@@ -536,10 +581,11 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     return true
   }
 
-  const sendMessage = async () => {
-    if (sendingMessage.value || !canSendAttachments()) return
-    const readyList = readyAttachments.value
-    const rawDraft = draftMessage.value.trim()
+  const sendTurn = async (explicit?: AssistantMessageSendPayload) => {
+    if (sendingMessage.value || switching() || (!explicit && !canSendAttachments())) return
+    if ((sessionDetail.value?.id ?? null) !== activeSessionId.value) return
+    const readyList = explicit ? [] : readyAttachments.value
+    const rawDraft = (explicit?.contentText ?? draftMessage.value).trim()
     if (!rawDraft && !readyList.length) {
       ElMessage.warning('先输入你的问题或上传附件再发送')
       return
@@ -547,7 +593,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     const attachmentNames = readyList.map((item) => `《${item.name}》`).join('、')
     const contentText = rawDraft || '请帮我解读并梳理本次上传附件的核心内容。'
     const materialIds = [...new Set(readyList.map((file) => file.materialId as number))]
-    const previousDraft = takeDraft()
+    if (!explicit) inFlightDraft = takeDraft()
     let shouldRestoreDraft = true
     sendingMessage.value = true
     let detail = sessionDetail.value
@@ -555,7 +601,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     streamAbortController = controller
     const runId = ++streamRunSeq
     const turnStartedAt = Date.now()
-    const isCurrentRun = () => runId === streamRunSeq
+    const isCurrentRun = () => runId === streamRunSeq &&
+      (!detail || (sessionDetail.value?.id === detail.id && activeSessionId.value === detail.id))
 
     try {
       const readerResourceId = !detail?.id && !materialIds.length && options.shouldBindCurrentPage()
@@ -563,6 +610,11 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         : undefined
       if (!detail?.id) {
         detail = await options.createSession(!materialIds.length && options.shouldBindCurrentPage(), true, true)
+        if (runId !== streamRunSeq) return
+        if (detail && !sessionDetail.value && activeSessionId.value === null) {
+          activeSessionId.value = detail.id
+          sessionDetail.value = detail
+        }
       }
       if (!isCurrentRun()) return
       controller.signal.throwIfAborted()
@@ -573,9 +625,10 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         patchActiveReaderMaterialId(readerResourceId, detail.currentMaterialId)
       }
       const optimisticUserId = -Date.now()
+      const sessionId = detail.id
       const assistantMessageId = optimisticUserId - 1
       pendingTurn.value = {
-        sessionId: detail.id,
+        sessionId,
         optimisticUserId,
         assistantMessageId
       }
@@ -613,7 +666,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       })
 
       let context: Partial<AssistantMessageSendPayload> | null | undefined
-      if (materialIds.length > 1) {
+      if (explicit) {
+        context = explicit
+      } else if (materialIds.length > 1) {
         context = { materialIds, contextType: 'MATERIALS' }
       } else if (materialIds.length === 1) {
         context = { materialIds, materialId: materialIds[0], contextType: 'MATERIAL', contextId: materialIds[0] }
@@ -622,7 +677,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       }
 
       await streamAssistantMessageApi({
-        sessionId: detail.id,
+        sessionId,
         data: {
           contentText,
           ...context,
@@ -633,6 +688,11 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         signal: controller.signal,
         onEvent: (event) => {
           if (!isCurrentRun() || controller.signal.aborted || finalReply || streamErrorMessage) return
+          if ((event.type === 'session' && event.sessionId !== sessionId) ||
+            (event.type === 'done' && event.reply?.sessionId !== sessionId)) {
+            streamErrorMessage = '回复与当前会话不匹配，请刷新后重试'
+            return
+          }
           switch (event.type) {
             case 'session':
               applyStreamSessionEvent(event)
@@ -664,6 +724,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
               finishThinkingClock()
               finalReply = event.reply
               shouldRestoreDraft = !event.reply?.assistantMessage || event.reply.assistantMessage.messageType === 'ERROR'
+              settleDraft(shouldRestoreDraft)
               break
             case 'error':
               stopTypewriterQueues()
@@ -760,9 +821,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       }
       ElMessage.error(message)
     } finally {
-      if (isCurrentRun() && shouldRestoreDraft) restoreDraft(previousDraft)
-      else releaseDraft(previousDraft)
-      if (isCurrentRun()) {
+      if (runId === streamRunSeq) {
+        settleDraft(isCurrentRun() && shouldRestoreDraft)
         pendingTurn.value = null
         if (streamAbortController === controller) {
           streamAbortController = null
@@ -772,11 +832,31 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     }
   }
 
+  const sendMessage = () => sendTurn()
+  const sendClarification = (answer: string) => sendTurn({ contentText: answer.trim() })
+
+  // 只使用原用户消息的快照。当前输入及其附件、阅读器上下文都不能参与重发。
+  const regenerateMessage = async (parent: AssistantMessage) => {
+    if (switching() || sendingMessage.value || !isUserMessage(parent.role)) return
+    const detail = sessionDetail.value
+    const original = detail?.messages.find(item => item.id === parent.id && isUserMessage(item.role))
+    if (!detail || !original) return
+    const replay = original.replay
+    if (!replay) {
+      ElMessage.warning('这条旧消息没有保存原始关联信息，请复制原问题并按需重新选择资料')
+      return
+    }
+    if (['GENERAL', 'MATERIALS', 'MATERIAL', 'PRACTICE_SESSION', 'QUESTION_SET'].includes(replay.contextType)) {
+      return sendTurn({ ...replay, regenerateFromMessageId: original.id })
+    }
+    ElMessage.warning('无法恢复原问题的关联信息，请重新提问')
+  }
+
   /**
    * 流式生成中实时插话（Steer）：立即中止旧流、保留已输出内容，并用新要求发起新一轮回复。
    */
   const steerMessage = async (overrideText?: string) => {
-    if (!canSendAttachments() || (sendingMessage.value && !pendingTurn.value)) return
+    if (switching() || !canSendAttachments() || (sendingMessage.value && !pendingTurn.value)) return
     const nextText = (overrideText ?? draftMessage.value).trim()
     if (!nextText && !readyAttachments.value.length) {
       return
@@ -789,21 +869,14 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       return
     }
 
-    // 递增 runSeq，确保旧流异步进入 catch/finally 时不会覆盖新流状态。
-    streamRunSeq++
-    stopTypewriterQueues()
-    const prevController = streamAbortController
-    streamAbortController = null
-    finishInterruptedTurn('stopped')
-    sendingMessage.value = false
-    prevController?.abort()
-
     draftMessage.value = nextText
+    // 插话前尚未收到确认的旧问题归入可恢复草稿，不能占用本轮输入。
+    abortStreamingIfNeeded()
     await sendMessage()
   }
 
   onBeforeUnmount(() => {
-    abortStreamingIfNeeded()
+    resetStreamState()
   })
 
   return {
@@ -831,6 +904,10 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     getMemories,
     ingestToolCalls,
     resetStreamState,
+    releaseSessionDrafts,
+    recoverHomeDraft,
+    regenerateMessage,
+    sendClarification,
     sendMessage,
     steerMessage,
     stopStreaming,

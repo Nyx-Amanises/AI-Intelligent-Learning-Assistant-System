@@ -10,7 +10,7 @@
       :related-tool-calls="relatedToolCalls"
       :memory-map="memoryMap"
       :quick-prompts="quickPrompts"
-      :busy="sending"
+      :busy="sending || Boolean(disabled)"
       :action="action"
       :action-loading="actionLoading"
       :action-error="actionError"
@@ -31,7 +31,7 @@
         :model-value="draft"
         variant="dock"
         :sending="sending"
-        :disabled="Boolean(actionBusy)"
+        :disabled="disabled || Boolean(actionBusy)"
         :deep-thinking="deepThinking"
         :thinking-effort="thinkingEffort"
         :web-search="webSearch"
@@ -57,6 +57,7 @@ import { ref } from 'vue'
 import type {
   AssistantAction,
   AssistantActionDecision,
+  AssistantMessage,
   AssistantRelevantMemory,
   AssistantSessionDetail,
   AssistantToolCall
@@ -76,6 +77,7 @@ defineProps<{
   attachments?: AssistantAttachment[]
   hasPendingAttachments?: boolean
   sending: boolean
+  disabled?: boolean
   streamingMessageId: number | null
   relatedToolCalls: Map<number, AssistantToolCall[]>
   memoryMap: Record<number, AssistantRelevantMemory[]>
@@ -104,7 +106,7 @@ const emit = defineEmits<{
   (event: 'openPractice', messageId?: number): void
   (event: 'submitClarification', answerText: string): void
   (event: 'feedback', messageId: number, value: 'UP' | 'DOWN' | null): void
-  (event: 'regenerate', promptText: string): void
+  (event: 'regenerate', parent: AssistantMessage): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
   (event: 'anchorRestored'): void

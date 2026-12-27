@@ -30,6 +30,7 @@ import com.aiassistant.learning.service.assistant.AssistantActionService;
 import com.aiassistant.learning.service.assistant.AssistantAgentOrchestrator;
 import com.aiassistant.learning.service.assistant.AssistantContextBinder;
 import com.aiassistant.learning.service.assistant.AssistantConversationHistory;
+import com.aiassistant.learning.vo.assistant.AssistantMessageReplayVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,17 +40,20 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AssistantServiceImplTest {
     private final AssistantSessionMapper sessions = mock(AssistantSessionMapper.class);
     private final AssistantMessageMapper messages = mock(AssistantMessageMapper.class);
     private final StudyMaterialMapper materials = mock(StudyMaterialMapper.class);
     private final AssistantAgentOrchestrator agent = mock(AssistantAgentOrchestrator.class);
+    private final AssistantConversationHistory history = mock(AssistantConversationHistory.class);
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     private final List<Runnable> pending = new ArrayList<>();
     private final AssistantServiceImpl service = new AssistantServiceImpl(
             sessions, messages, mock(AssistantToolCallMapper.class), mock(AiChatService.class), agent,
-            mock(AssistantConversationHistory.class), new AssistantContextBinder(null, null, materials),
+            history, new AssistantContextBinder(null, null, materials),
             mock(AssistantActionService.class), json, pending::add);
     private final AssistantSession session = session();
 
@@ -74,6 +78,32 @@ class AssistantServiceImplTest {
     }
 
     @Test
+    void regenerationChecksSnapshotBeforeBindingAndCutsHistoryBeforeTheOriginalQuestion() {
+        var retry = request();
+        retry.setContextType("MATERIALS");
+        retry.setRegenerateFromMessageId(32L);
+        assertThrows(BusinessException.class, () -> service.streamMessage(7L, 9L, retry));
+        var original = new AssistantMessage();
+        original.setRole("USER");
+        original.setId(32L);
+        original.setSessionId(9L);
+        original.setUserId(7L);
+        var originalSession = session();
+        originalSession.setCurrentContextType("MATERIALS");
+        originalSession.setCurrentMaterialIds("83,42");
+        original.setReplayJson(AssistantMessageReplay.capture(json, originalSession, retry.getContentText(), true));
+        when(messages.selectOne(any())).thenReturn(original);
+        retry.setMaterialIds(List.of(42L, 83L));
+        assertThrows(BusinessException.class, () -> service.streamMessage(7L, 9L, retry));
+        verifyNoInteractions(materials, history);
+        assertNull(session.getCurrentContextType());
+        retry.setMaterialIds(List.of(83L, 42L));
+        service.streamMessage(7L, 9L, retry);
+        verify(history).loadBefore(7L, 9L, 32L);
+        assertEquals(List.of(83L, 42L), session.boundMaterialIds());
+    }
+
+    @Test
     void streamingPersistsTheGroupBeforeDispatchAndReturnsOrderedIdsInSessionDetails() {
         assertNotNull(service.streamMessage(7L, 9L, request()));
         verify(sessions).updateById(session);
@@ -82,12 +112,96 @@ class AssistantServiceImplTest {
         assertEquals("[附件：《讲义83》、《讲义42》]\n对比两份讲义", sent.getValue().getContentText());
         assertEquals(1, pending.size());
         verifyNoInteractions(agent);
+        when(messages.selectList(any())).thenReturn(List.of(sent.getValue()));
         var detail = service.getSessionDetail(7L, 9L, 20);
+        var replay = detail.getMessages().get(0).getReplay();
+        assertEquals(new AssistantMessageReplayVO("对比两份讲义", "MATERIALS", null, List.of(83L, 42L)), replay);
         assertEquals("MATERIALS", detail.getCurrentContextType());
         assertNull(detail.getCurrentMaterialId());
         assertNull(detail.getCurrentContextId());
         assertEquals(List.of(83L, 42L), detail.getCurrentMaterialIds());
         assertEquals("[83,42]", json.valueToTree(detail).path("currentMaterialIds").toString());
+
+        session.setCurrentMaterialIds("60,70");
+        assertEquals(replay, service.getSessionDetail(7L, 9L, 20).getMessages().get(0).getReplay());
+        when(materials.selectList(any())).thenReturn(List.of(ready(42L)));
+        var retry = json.convertValue(replay, AssistantMessageSendRequest.class);
+        when(messages.selectOne(any())).thenReturn(sent.getValue());
+        retry.setRegenerateFromMessageId(sent.getValue().getId());
+        assertThrows(BusinessException.class, () -> service.streamMessage(7L, 9L, retry));
+        assertEquals(List.of(60L, 70L), session.boundMaterialIds());
+        assertEquals(1, pending.size());
+    }
+
+    @Test
+    void singleAttachmentKeepsInputSeparateFromDisplayTextAndIsCheckedAgainOnReplay() {
+        when(materials.selectList(any())).thenReturn(List.of(ready(83L)));
+        var input = request();
+        input.setMaterialIds(List.of(83L, 83L));
+        input.setContentText("  [附件：《原文中的书名》]\n帮我解释  ");
+        when(agent.respond(eq(7L), same(session), eq(input.getContentText().trim()), isNull(), anyList()))
+                .thenReturn(new AssistantAgentOrchestrator.AssistantAgentResult("解释", "{}", "{}", "m", List.of(), List.of()));
+        var reply = service.sendMessage(7L, 9L, input);
+        var replay = reply.getUserMessage().getReplay();
+        assertEquals(new AssistantMessageReplayVO(input.getContentText(), "MATERIAL", 83L, List.of(83L)), replay);
+        assertNull(reply.getAssistantMessage().getReplay());
+        var retry = json.convertValue(replay, AssistantMessageSendRequest.class);
+        var second = service.sendMessage(7L, 9L, retry);
+        assertEquals("[附件：《讲义83》]\n" + input.getContentText().trim(), second.getUserMessage().getContentText());
+        var failed = ready(83L);
+        failed.setParseStatus("FAILED");
+        when(materials.selectList(any())).thenReturn(List.of(failed));
+        assertThrows(BusinessException.class, () -> service.sendMessage(7L, 9L, retry));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MATERIAL", "MATERIALS", "QUESTION_SET", "PRACTICE_SESSION", "AI_TASK", "GENERAL"})
+    void followupsKeepTheirOwnScopeEvenIfTheAgentSwitchesContext(String type) {
+        boolean group = "MATERIALS".equals(type);
+        Long id = group || "GENERAL".equals(type) ? null : 83L;
+        if (!"GENERAL".equals(type)) session.setCurrentContextType(type);
+        session.setCurrentContextId(id);
+        if (group) session.setCurrentMaterialIds("83,42");
+        var input = new AssistantMessageSendRequest();
+        input.setContentText("再详细一点");
+        when(agent.respond(eq(7L), same(session), eq(input.getContentText()), isNull(), anyList()))
+                .thenAnswer(invocation -> {
+                    session.setCurrentContextType("MATERIAL");
+                    session.setCurrentContextId(91L);
+                    return new AssistantAgentOrchestrator.AssistantAgentResult("解释", "{}", "{}", "m", List.of(), List.of());
+                });
+
+        var user = service.sendMessage(7L, 9L, input).getUserMessage();
+        assertEquals(input.getContentText(), user.getContentText());
+        assertEquals(new AssistantMessageReplayVO(input.getContentText(), type, id, group ? List.of(83L, 42L) : null),
+                user.getReplay());
+    }
+
+    @Test
+    void legacyCorruptAndNonUserMessagesStillDisplayWithoutReplay() {
+        List<AssistantMessage> rows = new ArrayList<>();
+        for (String snapshot : new String[] { null, "{", "{}", "null",
+                "{\"contentText\":\"问题\",\"contextType\":\"MATERIALS\",\"materialIds\":[83,null]}",
+                "{\"contentText\":\"问题\",\"contextType\":\"GENERAL\",\"contextId\":83}",
+                "{\"contentText\":\"问题\",\"contextType\":\"MATERIAL\"}",
+                "{\"contentText\":\"问题\",\"contextType\":\"GENERAL\"} trailing" }) {
+            var row = new AssistantMessage();
+            row.setId((long) rows.size() + 1);
+            row.setRole("USER");
+            row.setContentText("[附件：《原讲义》]\n问题");
+            row.setReplayJson(snapshot);
+            rows.add(row);
+        }
+        var assistant = new AssistantMessage();
+        assistant.setId(100L);
+        assistant.setRole("ASSISTANT");
+        assistant.setReplayJson("{\"contentText\":\"问题\",\"contextType\":\"GENERAL\"}");
+        rows.add(assistant);
+        when(messages.selectList(any())).thenReturn(rows);
+        var detail = service.getSessionDetail(7L, 9L, 20);
+        assertEquals(rows.size(), detail.getMessages().size());
+        assertEquals(rows.get(0).getContentText(), detail.getMessages().get(0).getContentText());
+        detail.getMessages().forEach(row -> assertNull(row.getReplay()));
     }
 
     @Test

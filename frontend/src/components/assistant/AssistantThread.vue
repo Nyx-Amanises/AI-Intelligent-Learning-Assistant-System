@@ -133,7 +133,7 @@ const emit = defineEmits<{
   (event: 'openPractice', messageId?: number): void
   (event: 'submitClarification', answerText: string): void
   (event: 'feedback', messageId: number, value: 'UP' | 'DOWN' | null): void
-  (event: 'regenerate', promptText: string): void
+  (event: 'regenerate', parent: AssistantMessage): void
   (event: 'decideAction', decision: AssistantActionDecision): void
   (event: 'refreshAction'): void
   (event: 'anchorRestored'): void
@@ -142,27 +142,25 @@ const emit = defineEmits<{
 const hasLaterUserMessage = (index: number) =>
   props.messages.slice(index + 1).some((msg) => String(msg.role || '').toUpperCase() === 'USER')
 
-const resolveReplyPrompt = (index: number): string => {
+const resolveReplyPrompt = (index: number): AssistantMessage | undefined => {
   const message = props.messages[index]
-  if (!message || String(message.role || '').toUpperCase() === 'USER') return ''
+  if (!message || message.role?.toUpperCase() === 'USER' || message.messageType === 'ACTION_RESULT') return
   if (message.replyToMessageId) {
-    const parent = props.messages.find((item) => item.id === message.replyToMessageId)
-    if (parent && String(parent.role || '').toUpperCase() === 'USER' && parent.contentText?.trim()) {
-      return parent.contentText.trim()
-    }
+    // 有明确父消息时，截断的历史不能回退到另一轮用户问题。
+    return props.messages.find(item => item.id === message.replyToMessageId &&
+      item.role?.toUpperCase() === 'USER' && item.contentText?.trim())
   }
   for (let i = index - 1; i >= 0; i--) {
     const candidate = props.messages[i]
     if (String(candidate.role || '').toUpperCase() === 'USER' && candidate.contentText?.trim()) {
-      return candidate.contentText.trim()
+      return candidate
     }
   }
-  return ''
 }
 
 const handleRegenerate = (index: number) => {
-  const promptText = resolveReplyPrompt(index)
-  if (promptText) emit('regenerate', promptText)
+  const parent = resolveReplyPrompt(index)
+  if (parent) emit('regenerate', parent)
 }
 
 const EMPTY_TOOL_CALLS: AssistantToolCall[] = []

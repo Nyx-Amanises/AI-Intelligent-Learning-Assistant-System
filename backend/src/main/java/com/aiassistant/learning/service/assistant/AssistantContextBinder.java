@@ -45,6 +45,30 @@ public class AssistantContextBinder {
         this.studyResourceService = studyResourceService;
     }
 
+    /** 只有发送消息可显式回到通用对话，未提供上下文的普通追问仍沿用会话绑定。 */
+    public List<String> bindMessage(AssistantSession session, AssistantMessageSendRequest request) {
+        if (request.getMaterialIds() != null) return bindAttachments(session, request);
+        String type = request.getContextType();
+        if (type != null && "GENERAL".equalsIgnoreCase(type.trim())) {
+            if (request.getContextId() != null || request.getMaterialId() != null || request.getResourceId() != null
+                    || request.getQuestionSetId() != null || request.getPracticeSessionId() != null) {
+                throw new BusinessException("通用对话不能同时指定关联记录");
+            }
+            session.setCurrentContextType(null);
+            session.setCurrentContextId(null);
+            session.setCurrentMaterialId(null);
+            session.setCurrentMaterialIds(null);
+            session.setCurrentQuestionSetId(null);
+            session.setCurrentPracticeSessionId(null);
+            session.setPendingActionType(null);
+            session.setPendingActionPayloadJson(null);
+        } else {
+            bind(session, type, request.getContextId(), request.getMaterialId(), request.getQuestionSetId(),
+                    request.getPracticeSessionId(), request.getResourceId());
+        }
+        return List.of();
+    }
+
     /** 同时返回本轮附件的真实名称，供历史消息保留当时选择的资料。 */
     public List<String> bindAttachments(AssistantSession session, AssistantMessageSendRequest request) {
         List<Long> requested = request.getMaterialIds();

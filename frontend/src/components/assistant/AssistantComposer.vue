@@ -39,6 +39,7 @@
         <button
           type="button"
           class="composer-attachment__remove"
+          :disabled="disabled"
           :aria-label="`移除 ${item.name}`"
           @click="emit('remove-attachment', item.id)"
         >
@@ -73,6 +74,7 @@
 
       <input
         ref="fileInputRef"
+        :disabled="disabled"
         type="file"
         multiple
         :accept="ASSISTANT_ATTACHMENT_ACCEPT"
@@ -85,6 +87,7 @@
       <textarea
         ref="textareaRef"
         v-model="text"
+        :disabled="disabled"
         class="assistant-textarea"
         :class="{ 'assistant-textarea--compact': variant === 'dock' }"
         maxlength="4000"
