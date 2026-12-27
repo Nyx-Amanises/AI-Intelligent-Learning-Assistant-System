@@ -42,7 +42,8 @@ export interface AssistantQuestionContext {
   materialId?: number
 }
 
-export type QuizGenerateScope = 'MATERIAL' | 'CHAPTER' | 'PAGE_RANGE' | 'KNOWLEDGE'
+export type QuizExtractScope = 'MATERIAL' | 'CHAPTER' | 'PAGE_RANGE'
+export type QuizGenerateScope = QuizExtractScope | 'KNOWLEDGE'
 
 export interface QuizGenerateFormState {
   materialId: number | undefined
@@ -51,10 +52,6 @@ export interface QuizGenerateFormState {
   chapterTitles: string[]
   startPage: number | undefined
   endPage: number | undefined
-  extractMode: boolean
-  extractQuestionCount: number
-  answerMaterialId: number | undefined
-  forceReextract: boolean
   questionSetTitle: string
   modelName: string
   singleCount: number
@@ -62,6 +59,19 @@ export interface QuizGenerateFormState {
   judgeCount: number
   shortAnswerCount: number
   difficultyLevel: number
+}
+
+export interface QuizExtractFormState {
+  materialId: number | undefined
+  scope: QuizExtractScope
+  chapterTitles: string[]
+  startPage: number | undefined
+  endPage: number | undefined
+  extractQuestionCount: number
+  answerMaterialId: number | undefined
+  forceReextract: boolean
+  questionSetTitle: string
+  modelName: string
 }
 
 export interface QuizGenerateSubmission {
@@ -81,10 +91,20 @@ export interface QuizGenerateSubmission {
   chapterTitles: string[]
   startPage?: number
   endPage?: number
-  extractMode: boolean
+  configurationReviewed: boolean
+}
+
+export interface QuizExtractSubmission {
+  materialId: number
+  title?: string
+  modelName?: string
+  questionCount: number
+  scope: QuizExtractScope
+  chapterTitles: string[]
+  startPage?: number
+  endPage?: number
   answerMaterialId?: number
   forceReextract?: boolean
-  configurationReviewed: boolean
 }
 
 export const MAX_QUESTION_COUNT = 50
@@ -105,10 +125,6 @@ export const createDefaultQuizForm = (): QuizGenerateFormState => ({
   chapterTitles: [],
   startPage: undefined,
   endPage: undefined,
-  extractMode: false,
-  extractQuestionCount: 20,
-  answerMaterialId: undefined,
-  forceReextract: false,
   questionSetTitle: '',
   modelName: '',
   singleCount: 2,
@@ -116,6 +132,19 @@ export const createDefaultQuizForm = (): QuizGenerateFormState => ({
   judgeCount: 1,
   shortAnswerCount: 1,
   difficultyLevel: 3
+})
+
+export const createDefaultQuizExtractForm = (): QuizExtractFormState => ({
+  materialId: undefined,
+  scope: 'MATERIAL',
+  chapterTitles: [],
+  startPage: undefined,
+  endPage: undefined,
+  extractQuestionCount: 20,
+  answerMaterialId: undefined,
+  forceReextract: false,
+  questionSetTitle: '',
+  modelName: ''
 })
 
 export const canPracticeQuestionSet = (status?: string) => status === 'PUBLISHED'

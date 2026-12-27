@@ -7,6 +7,7 @@ import ResourceDiscoveryView from '@/views/ResourceDiscoveryView.vue'
 import ResourceCard from '@/components/resources/ResourceCard.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
 import QuizView from '@/views/QuizView.vue'
+import QuizExtractDialog from '@/components/quiz/QuizExtractDialog.vue'
 import QuizGenerateDialog from '@/components/quiz/QuizGenerateDialog.vue'
 
 const api = vi.hoisted(() => ({
@@ -58,7 +59,7 @@ const stubs = {
   ElForm: slot, ElFormItem: slot, ElButton: { template: '<button><slot /></button>' },
   ElInput: true, ElSelect: true, ElOption: true, ElInputNumber: true, ElCheckbox: true,
   ElAlert: true, ElPagination: true, ElSlider: true, ElRadioButton: true, ElRadioGroup: true,
-  ElDropdown: true, ElDropdownItem: true, ElDropdownMenu: true, QuizGenerateDialog: false
+  ElDropdown: true, ElDropdownItem: true, ElDropdownMenu: true, QuizExtractDialog: false, QuizGenerateDialog: true
 }
 
 const openResources = async (item: ResourceVO) => {
@@ -146,11 +147,14 @@ describe('收藏与按页提取习题', () => {
     const quiz = await openQuiz(query)
     expect(api.materials).toHaveBeenNthCalledWith(1, { current: 1, size: 50, parseStatus: 'SUCCESS' })
     expect(api.materials).toHaveBeenNthCalledWith(2, { current: 2, size: 50, parseStatus: 'SUCCESS' })
-    const dialog = quiz.getComponent(QuizGenerateDialog)
+    expect(quiz.getComponent(QuizGenerateDialog).props('modelValue')).toBe(false)
+    const dialog = quiz.getComponent(QuizExtractDialog)
+    expect(dialog.props('modelValue')).toBe(true)
     expect(dialog.props('form')).toMatchObject({ scope: 'PAGE_RANGE', startPage: 7, endPage: 7 })
     expect(dialog.findComponent({ name: 'ElSlider' }).exists()).toBe(false)
-    expect(dialog.text()).toContain('改为 AI 出题')
-    expect(dialog.findComponent({ name: 'ElRadioGroup' }).attributes('aria-label')).toBe('出题范围')
+    expect(dialog.text()).not.toContain('改为 AI 出题')
+    expect(dialog.text()).not.toContain('生成方式')
+    expect(dialog.findComponent({ name: 'ElRadioGroup' }).attributes('aria-label')).toBe('提取范围')
     const endInput = dialog.findAllComponents({ name: 'ElInputNumber' })[1]
     endInput.vm.$emit('update:modelValue', 10)
     await flushPromises()
@@ -174,10 +178,10 @@ describe('收藏与按页提取习题', () => {
     let finish!: (data: unknown) => void
     api.getScope.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
     const quiz = await openQuiz({ startPage: '7' })
-    expect(quiz.get('.quiz-generate-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
+    expect(quiz.get('.quiz-extract-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
     finish(response(pages))
     await flushPromises()
-    await quiz.get('.quiz-generate-dialog .quiz-generate-button').trigger('click')
+    await quiz.get('.quiz-extract-dialog .quiz-generate-button').trigger('click')
     expect(api.submit).toHaveBeenCalledWith(32, expect.objectContaining({
       startPage: 7, endPage: 7, title: '习题 - 第7页原题'
     }))
@@ -189,12 +193,12 @@ describe('收藏与按页提取习题', () => {
       .mockResolvedValueOnce(response({ ...pages, minPageNo: null, maxPageNo: null }))
     const quiz = await openQuiz({ startPage: '7' })
     expect(quiz.text()).toContain('读取失败')
-    expect(quiz.get('.quiz-generate-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
+    expect(quiz.get('.quiz-extract-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
     await quiz.get('.quiz-scope-help button').trigger('click')
     await flushPromises()
     expect(quiz.text()).toContain('没有可用的页码')
-    expect(quiz.getComponent(QuizGenerateDialog).props('form').scope).toBe('PAGE_RANGE')
-    expect(quiz.get('.quiz-generate-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
+    expect(quiz.getComponent(QuizExtractDialog).props('form').scope).toBe('PAGE_RANGE')
+    expect(quiz.get('.quiz-extract-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
     quiz.unmount()
   })
 
@@ -203,8 +207,8 @@ describe('收藏与按页提取习题', () => {
     { startPage: '15', endPage: '14' }, { startPage: '3', endPage: '19' }, { startPage: '3', endPage: '0' }
   ])('不自动替换无效页码 %o', async (query) => {
     const quiz = await openQuiz(query)
-    expect(quiz.getComponent(QuizGenerateDialog).props('form').scope).toBe('PAGE_RANGE')
-    expect(quiz.get('.quiz-generate-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
+    expect(quiz.getComponent(QuizExtractDialog).props('form').scope).toBe('PAGE_RANGE')
+    expect(quiz.get('.quiz-extract-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
     quiz.unmount()
   })
 })

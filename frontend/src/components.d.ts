@@ -121,6 +121,7 @@ declare module 'vue' {
     PracticePaper: typeof import('./components/practice/PracticePaper.vue')['default']
     PwaStatusBanner: typeof import('./components/layout/PwaStatusBanner.vue')['default']
     QuestionRichText: typeof import('./components/quiz/QuestionRichText.vue')['default']
+    QuizExtractDialog: typeof import('./components/quiz/QuizExtractDialog.vue')['default']
     QuizGenerateDialog: typeof import('./components/quiz/QuizGenerateDialog.vue')['default']
     QuizPreviewDrawer: typeof import('./components/quiz/QuizPreviewDrawer.vue')['default']
     RagBatchImportDialog: typeof import('./components/rag/RagBatchImportDialog.vue')['default']

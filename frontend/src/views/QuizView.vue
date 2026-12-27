@@ -270,6 +270,23 @@
       @submit="generateQuestionSet"
     />
 
+    <QuizExtractDialog
+      ref="extractDialogRef"
+      v-model="extractDialogVisible"
+      :form="extractForm"
+      @update:form="Object.assign(extractForm, $event)"
+      :generating="generating"
+      :materials="materials"
+      :materials-loading="materialsLoading"
+      :materials-error="materialsError"
+      :ai-config="aiConfig"
+      :ai-config-loading="aiConfigLoading"
+      :ai-config-error="aiConfigError"
+      @reload-materials="loadMaterials"
+      @reload-ai-config="loadAiConfig"
+      @submit="extractQuestionSet"
+    />
+
     <QuizPreviewDrawer
       v-model="drawerVisible"
       :detail="questionSetDetail"
@@ -322,6 +339,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import GenerationModeBadge from '@/components/GenerationModeBadge.vue'
 import IconMenuButton from '@/components/IconMenuButton.vue'
 import StatusPill from '@/components/StatusPill.vue'
+import QuizExtractDialog from '@/components/quiz/QuizExtractDialog.vue'
 import QuizGenerateDialog from '@/components/quiz/QuizGenerateDialog.vue'
 import QuizPreviewDrawer from '@/components/quiz/QuizPreviewDrawer.vue'
 import {
@@ -329,12 +347,14 @@ import {
   FILTERABLE_STATUSES,
   canPracticeQuestionSet,
   canPreviewQuestionSet,
+  createDefaultQuizExtractForm,
   createDefaultQuizForm,
   normalizeKnowledgePoints,
   type AssistantQuestionContext,
   type QuestionSetDetail,
   type QuestionSetItem,
   type QuestionSetQuestion,
+  type QuizExtractSubmission,
   type QuizGenerateSubmission
 } from '@/components/quiz/quizHelpers'
 
@@ -362,20 +382,23 @@ const {
   error: materialsError,
   load: loadMaterials
 } = useParsedMaterials()
-const practiceEntryActive = ref(initialGenerateRequest.open)
+const practiceEntryActive = ref(initialGenerateRequest.open && !initialGenerateRequest.extractMode)
 
 const generateDialogRef = ref<InstanceType<typeof QuizGenerateDialog> | null>(null)
+const extractDialogRef = ref<InstanceType<typeof QuizExtractDialog> | null>(null)
 const questionSets = ref<QuestionSetItem[]>([])
 const total = ref(0)
 const questionSetDetail = ref<QuestionSetDetail | null>(null)
 const questionSetLoading = ref(false)
 const loadError = ref('')
 const generating = ref(false)
+const activeTaskVerb = ref<'出题' | '提取原题'>('出题')
 const detailLoading = ref(false)
 const detailError = ref('')
 const previewTarget = ref<QuestionSetItem | null>(null)
 const drawerVisible = ref(false)
 const generateDialogVisible = ref(false)
+const extractDialogVisible = ref(false)
 const regenerationSourceId = ref<number | null>(null)
 const regenerationConfig = ref<QuestionRegenerationConfig | null>(null)
 const regenerationLoading = ref(false)
@@ -396,6 +419,7 @@ const aiConfigLoading = ref(false)
 const aiConfigError = ref('')
 
 const form = reactive(createDefaultQuizForm())
+const extractForm = reactive(createDefaultQuizExtractForm())
 
 const filters = reactive({
   keyword: '',
@@ -413,13 +437,16 @@ const autoQuery = useAutoListQuery([() => filters.keyword, () => filters.status,
   return loadQuestionSets()
 })
 
-/** 学习助手优先关注当前打开的预览或生成表单，再回退至题集列表。 */
+/** 学习助手优先关注当前打开的预览、提取或生成表单，再回退至题集列表。 */
 const preferredAssistantQuestionContext = computed<AssistantQuestionContext>(() => {
   if (drawerVisible.value && questionSetDetail.value?.id) {
     return { questionSetId: questionSetDetail.value.id, materialId: questionSetDetail.value.materialId }
   }
   if (drawerVisible.value && pendingQuestionContext.value?.questionSetId) {
     return pendingQuestionContext.value
+  }
+  if (extractDialogVisible.value && extractForm.materialId) {
+    return { materialId: extractForm.materialId }
   }
   if (generateDialogVisible.value && form.materialId) {
     return { materialId: form.materialId }
@@ -436,7 +463,7 @@ const preferredAssistantQuestionContext = computed<AssistantQuestionContext>(() 
 const taskStatusText = computed(() => {
   if (!generating.value || !currentTask.value || isAiTaskTerminal(currentTask.value.status)) return ''
   const materialLabel = materials.value.find((item) => item.id === currentTask.value?.bizId)?.title
-  return `正在根据${materialLabel ? `“${materialLabel}”` : '资料'}出题，完成后会自动打开预览。`
+  return `正在根据${materialLabel ? `“${materialLabel}”` : '资料'}${activeTaskVerb.value}，完成后会自动打开预览。`
 })
 
 watch(drawerVisible, (visible) => {
@@ -470,6 +497,7 @@ const openNewGeneration = async () => {
   regenerationLoading.value = false
   regenerationError.value = ''
   drawerVisible.value = false
+  extractDialogVisible.value = false
   if (wasRegeneration) {
     Object.assign(form, createDefaultQuizForm())
     await nextTick()
@@ -486,6 +514,7 @@ const openRegeneration = async (item: QuestionSetItem) => {
   regenerationLoading.value = true
   regenerationError.value = ''
   drawerVisible.value = false
+  extractDialogVisible.value = false
   generateDialogVisible.value = true
   try {
     const response = await getQuestionRegenerationConfigApi(item.id)
@@ -592,45 +621,30 @@ usePolling(
   3000
 )
 
-const generateQuestionSet = async (submission: QuizGenerateSubmission) => {
+const runQuestionTask = async (
+  fallbackMaterialId: number,
+  options: { isExtract: boolean },
+  submit: () => Promise<AiTaskDetail>
+) => {
   if (generating.value) return
   generating.value = true
+  activeTaskVerb.value = options.isExtract ? '提取原题' : '出题'
   currentTask.value = null
   try {
-    const payload = {
-      modelName: submission.modelName,
-      title: submission.title,
-      questionCount: submission.questionCount,
-      singleCount: submission.extractMode ? undefined : submission.singleCount,
-      multipleCount: submission.extractMode ? undefined : submission.multipleCount,
-      judgeCount: submission.extractMode ? undefined : submission.judgeCount,
-      shortAnswerCount: submission.extractMode ? undefined : submission.shortAnswerCount,
-      difficultyLevel: submission.difficultyLevel,
-      knowledgePoints: !submission.extractMode && submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : undefined,
-      chapterTitles: submission.scope === 'CHAPTER' ? submission.chapterTitles : undefined,
-      startPage: submission.scope === 'PAGE_RANGE' ? submission.startPage : undefined,
-      endPage: submission.scope === 'PAGE_RANGE' ? submission.endPage : undefined,
-      extractMode: submission.extractMode ? true : undefined,
-      answerMaterialId: submission.extractMode ? submission.answerMaterialId : undefined,
-      forceReextract: submission.extractMode && submission.forceReextract ? true : undefined
-    }
-    const submitRes = submission.sourceQuestionSetId
-      ? await regenerateQuestionSetApi(submission.sourceQuestionSetId, {
-          ...payload,
-          modelName: submission.rawModelName,
-          knowledgePoints: submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : [],
-          configurationReviewed: submission.configurationReviewed
-        })
-      : await submitQuestionGenerateTaskApi(submission.materialId, payload)
-    const submittedTask = submitRes.data.data as AiTaskDetail
+    const submittedTask = await submit()
     if (viewDisposed) return
     currentTask.value = submittedTask
-    generateDialogVisible.value = false
-    ElMessage.success('已开始出题')
+    if (options.isExtract) {
+      extractDialogVisible.value = false
+      ElMessage.success('已开始提取原题')
+    } else {
+      generateDialogVisible.value = false
+      ElMessage.success('已开始出题')
+    }
     // 后台刷新即可：保留用户当前的筛选与页码，不闪骨架屏。
     await loadQuestionSets(true)
 
-    // 出题慢时持续等待，直到任务结束或用户离开本页；偶发网络错误会自动重试。
+    // 出题或提取慢时持续等待，直到任务结束或用户离开本页；偶发网络错误会自动重试。
     const finishedTask = await waitForAiTaskUntilTerminal(submittedTask.id, {
       shouldStop: () => viewDisposed,
       onProgress: (task) => {
@@ -642,7 +656,7 @@ const generateQuestionSet = async (submission: QuizGenerateSubmission) => {
     await loadQuestionSets(true)
     if (viewDisposed) return
     if (!isAiTaskSuccess(finishedTask.status)) {
-      throw new Error(finishedTask.errorMessage || '题集没有生成成功')
+      throw new Error(finishedTask.errorMessage || (options.isExtract ? '原题没有提取成功' : '题集没有生成成功'))
     }
 
     const taskResult = parseAiTaskResult<QuestionSetDetail>(finishedTask)
@@ -651,19 +665,72 @@ const generateQuestionSet = async (submission: QuizGenerateSubmission) => {
       detailError.value = ''
       pendingQuestionContext.value = {
         questionSetId: taskResult.id,
-        materialId: taskResult.materialId || submission.materialId
+        materialId: taskResult.materialId || fallbackMaterialId
       }
       drawerVisible.value = true
     }
-    ElMessage.success(taskResult?.generationMode === 'MOCK' ? '题集已生成（演示模式）' : '题集已生成')
+    if (taskResult?.generationMode === 'MOCK') {
+      ElMessage.success(options.isExtract ? '题集已提取（演示模式）' : '题集已生成（演示模式）')
+    } else {
+      ElMessage.success(options.isExtract ? '原题已提取为题集' : '题集已生成')
+    }
   } catch (error) {
     if (!viewDisposed) {
-      ElMessage.error(getErrorMessage(error, '题集没有生成成功，可以在任务中心查看原因。'))
+      const fallbackError = options.isExtract
+        ? '原题没有提取成功，可以在任务中心查看原因。'
+        : '题集没有生成成功，可以在任务中心查看原因。'
+      ElMessage.error(getErrorMessage(error, fallbackError))
       if (currentTask.value && !isAiTaskTerminal(currentTask.value.status)) await loadQuestionSets(true)
     }
   } finally {
     generating.value = false
   }
+}
+
+const generateQuestionSet = async (submission: QuizGenerateSubmission) => {
+  await runQuestionTask(submission.materialId, { isExtract: false }, async () => {
+    const payload = {
+      modelName: submission.modelName,
+      title: submission.title,
+      questionCount: submission.questionCount,
+      singleCount: submission.singleCount,
+      multipleCount: submission.multipleCount,
+      judgeCount: submission.judgeCount,
+      shortAnswerCount: submission.shortAnswerCount,
+      difficultyLevel: submission.difficultyLevel,
+      knowledgePoints: submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : undefined,
+      chapterTitles: submission.scope === 'CHAPTER' ? submission.chapterTitles : undefined,
+      startPage: submission.scope === 'PAGE_RANGE' ? submission.startPage : undefined,
+      endPage: submission.scope === 'PAGE_RANGE' ? submission.endPage : undefined
+    }
+    const submitRes = submission.sourceQuestionSetId
+      ? await regenerateQuestionSetApi(submission.sourceQuestionSetId, {
+          ...payload,
+          modelName: submission.rawModelName,
+          knowledgePoints: submission.scope === 'KNOWLEDGE' ? submission.knowledgePoints : [],
+          configurationReviewed: submission.configurationReviewed
+        })
+      : await submitQuestionGenerateTaskApi(submission.materialId, payload)
+    return submitRes.data.data as AiTaskDetail
+  })
+}
+
+const extractQuestionSet = async (submission: QuizExtractSubmission) => {
+  await runQuestionTask(submission.materialId, { isExtract: true }, async () => {
+    const payload = {
+      modelName: submission.modelName,
+      title: submission.title,
+      questionCount: submission.questionCount,
+      chapterTitles: submission.scope === 'CHAPTER' ? submission.chapterTitles : undefined,
+      startPage: submission.scope === 'PAGE_RANGE' ? submission.startPage : undefined,
+      endPage: submission.scope === 'PAGE_RANGE' ? submission.endPage : undefined,
+      extractMode: true,
+      answerMaterialId: submission.answerMaterialId,
+      forceReextract: submission.forceReextract ? true : undefined
+    }
+    const submitRes = await submitQuestionGenerateTaskApi(submission.materialId, payload)
+    return submitRes.data.data as AiTaskDetail
+  })
 }
 
 const questionSetDetailRequest = useLatestRequest()
@@ -742,24 +809,31 @@ onMounted(async () => {
   await Promise.all([loadAiConfig(), loadMaterials(), loadQuestionSets()])
   if (viewDisposed) return
   const queryId = initialGenerateRequest.materialId
-  if (queryId && materials.value.some((item) => item.id === queryId)) {
-    form.materialId = queryId
-  }
-  await nextTick()
+  const matchedMaterial = queryId && materials.value.some((item) => item.id === queryId)
   if (initialGenerateRequest.extractMode) {
-    form.extractMode = true
+    if (matchedMaterial) extractForm.materialId = queryId
+    await nextTick()
     if (initialGenerateRequest.pageRange) {
-      form.scope = 'PAGE_RANGE'
-      form.startPage = initialGenerateRequest.startPage
-      form.endPage = initialGenerateRequest.endPage
+      extractForm.scope = 'PAGE_RANGE'
+      extractForm.startPage = initialGenerateRequest.startPage
+      extractForm.endPage = initialGenerateRequest.endPage
     }
-  } else if (initialGenerateRequest.knowledgePoint) {
+    if (initialGenerateRequest.open) {
+      extractDialogVisible.value = true
+    }
+    extractDialogRef.value?.syncDefaultQuestionSetTitle()
+    return
+  }
+  if (matchedMaterial) form.materialId = queryId
+  await nextTick()
+  if (initialGenerateRequest.knowledgePoint) {
     form.scope = 'KNOWLEDGE'
     if (
       materials.value.some((item) => item.id === form.materialId) &&
       !knowledgePointPracticeReason(initialGenerateRequest.knowledgePoint)
-    )
+    ) {
       form.knowledgePoints = normalizeKnowledgePoints([initialGenerateRequest.knowledgePoint])
+    }
   }
   if (initialGenerateRequest.open) {
     generateDialogVisible.value = true
