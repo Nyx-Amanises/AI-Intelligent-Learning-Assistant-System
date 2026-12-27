@@ -87,7 +87,7 @@ public class KnowledgeMasteryServiceImpl implements KnowledgeMasteryService {
      * 获取知识掌握度总览。
      *
      * <p>主要流程：查练习会话、查答案、排除待 AI 判分答案、加载题目和资料，
-     * 按知识点聚合后再进行筛选、排序和分页。</p>
+     * 先按题型筛选作答，再聚合知识点，最后按掌握等级和关键词筛选、排序和分页。</p>
      *
      * @param userId 当前登录用户 ID
      * @param query 查询条件
@@ -116,9 +116,9 @@ public class KnowledgeMasteryServiceImpl implements KnowledgeMasteryService {
 
         Map<Long, QuestionItem> questionMap = loadQuestionMap(answers);
         Map<Long, StudyMaterial> materialMap = loadMaterialMap(sessions);
-        List<KnowledgeMasteryItemVO> items = aggregate(answers, sessionMap, questionMap, materialMap).stream()
+        String questionType = normalizeQuestionType(query.getQuestionType());
+        List<KnowledgeMasteryItemVO> items = aggregate(answers, sessionMap, questionMap, materialMap, questionType).stream()
                 .map(KnowledgeAccumulator::toVO)
-                .filter(item -> matchesQuestionType(item, query.getQuestionType()))
                 .filter(item -> matchesLevel(item, query.getMasteryLevel()))
                 .filter(item -> matchesKeyword(item, query.getKeyword()))
                 .sorted(Comparator
@@ -178,19 +178,24 @@ public class KnowledgeMasteryServiceImpl implements KnowledgeMasteryService {
      * @param sessionMap 练习会话 Map
      * @param questionMap 题目 Map
      * @param materialMap 资料 Map
+     * @param questionType 规范化后的题型，空字符串表示全部题型
      * @return 聚合器列表
      */
     private List<KnowledgeAccumulator> aggregate(
             List<PracticeAnswer> answers,
             Map<Long, PracticeSession> sessionMap,
             Map<Long, QuestionItem> questionMap,
-            Map<Long, StudyMaterial> materialMap
+            Map<Long, StudyMaterial> materialMap,
+            String questionType
     ) {
         Map<String, KnowledgeAccumulator> accumulatorMap = new HashMap<>();
         for (PracticeAnswer answer : answers) {
             PracticeSession session = sessionMap.get(answer.getSessionId());
             QuestionItem question = PracticeQuestions.forStats(session, answer, questionMap);
             if (session == null || question == null) {
+                continue;
+            }
+            if (!questionType.isEmpty() && !questionType.equals(normalizeQuestionType(question.getQuestionType()))) {
                 continue;
             }
             StudyMaterial material = session.getMaterialId() == null ? null : materialMap.get(session.getMaterialId());
@@ -278,17 +283,13 @@ public class KnowledgeMasteryServiceImpl implements KnowledgeMasteryService {
                 .count();
     }
 
-    /**
-     * 判断知识点是否匹配题型筛选。
-     *
-     * @param item 知识点掌握度对象
-     * @param questionType 题型筛选条件
-     * @return true 表示匹配
-     */
-    private boolean matchesQuestionType(KnowledgeMasteryItemVO item, String questionType) {
-        return !StringUtils.hasText(questionType)
-                || item.getQuestionTypes() != null
-                && item.getQuestionTypes().toUpperCase(Locale.ROOT).contains(questionType.trim().toUpperCase(Locale.ROOT));
+    private static String normalizeQuestionType(String type) {
+        String normalized = type == null ? "" : type.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "MULTI" -> "MULTIPLE";
+            case "SHORT" -> "SHORT_ANSWER";
+            default -> normalized;
+        };
     }
 
     /**

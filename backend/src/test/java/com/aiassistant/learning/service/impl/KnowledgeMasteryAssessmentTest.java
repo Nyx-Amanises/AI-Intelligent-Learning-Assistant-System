@@ -223,6 +223,50 @@ class KnowledgeMasteryAssessmentTest {
         assertEquals(1, scopedAnalytics.getWeakKnowledgePointCount());
     }
 
+    @ParameterizedTest
+    @CsvSource({"MULTIPLE,MULTI,MULTIPLE", "multi,MULTIPLE,MULTI", "SHORT,SHORT_ANSWER,SHORT", "short_answer,SHORT,SHORT_ANSWER"})
+    void filtersSnapshotAndLegacyQuestionTypesBeforeAssessingMastery(String filter, String snapshotType, String legacyType) {
+        addPoint("算法", 42L, 2, 100);
+        addPoint("算法", 42L, 1, 0);
+        PracticeAnswer snapshot = storedAnswers.get(0);
+        snapshot.setScoreSnapshot(100);
+        snapshot.setKnowledgePointSnapshot("算法");
+        snapshot.setQuestionTypeSnapshot(snapshotType);
+        storedQuestions.get(1).setQuestionType(legacyType);
+        install();
+
+        KnowledgeMasteryQuery query = new KnowledgeMasteryQuery();
+        query.setQuestionType(filter);
+        var result = mastery.overview(7L, query);
+        assertEquals(2, result.getTotalAttempts());
+        assertEquals(0, result.getWrongAttempts());
+        assertEquals(1, result.getInsufficientCount());
+        assertNull(result.getAverageMasteryPercent());
+        assertTrue(result.getWeakestPoints().isEmpty());
+        var item = result.getPage().getRecords().get(0);
+        assertEquals(2, item.getUniqueQuestionCount());
+        assertEquals(200, item.getTotalScore());
+        assertEquals(100, item.getMasteryPercent());
+        assertEquals("INSUFFICIENT", item.getMasteryLevel());
+        assertFalse(item.getQuestionTypes().contains("SINGLE"));
+
+        var unfiltered = mastery.overview(7L, new KnowledgeMasteryQuery());
+        assertEquals(3, unfiltered.getTotalAttempts());
+        assertEquals(1, unfiltered.getWrongAttempts());
+        assertEquals(67, unfiltered.getAverageMasteryPercent());
+    }
+
+    @Test
+    void rejectsPartialQuestionTypeMatches() {
+        addPoint("算法", 42L, 3, 100);
+        install();
+        KnowledgeMasteryQuery query = new KnowledgeMasteryQuery();
+        query.setQuestionType("SING");
+        var result = mastery.overview(7L, query);
+        assertEquals(0, result.getTotalAttempts());
+        assertTrue(result.getPage().getRecords().isEmpty());
+    }
+
     @Test
     void pendingAndUngradedHistoricalAnswersCannotSupplyTheThirdQuestion() {
         addPoint("算法", 42L, 4, 0);
