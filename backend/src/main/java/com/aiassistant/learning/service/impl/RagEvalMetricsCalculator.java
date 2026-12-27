@@ -65,18 +65,21 @@ final class RagEvalMetricsCalculator {
                     .filter(expectedSegmentSet::contains)
                     .distinct()
                     .count();
-            return expectedSegmentSet.isEmpty() ? 0D : (double) hitCount / expectedSegmentSet.size();
+            return (double) hitCount / expectedSegmentSet.size();
         }
 
         Set<Integer> expectedPageSet = new HashSet<>(expectedPageNos);
+        expectedPageSet.remove(null);
         if (expectedPageSet.isEmpty()) {
             return 0D;
         }
-        boolean pageHit = topK.stream()
+        // Top K 按检索结果排名截取，同一页的多个分段只贡献一次召回。
+        long hitPages = topK.stream()
                 .map(RetrievedSegment::pageNo)
-                .filter(Objects::nonNull)
-                .anyMatch(expectedPageSet::contains);
-        return pageHit ? 1D : 0D;
+                .filter(expectedPageSet::contains)
+                .distinct()
+                .count();
+        return (double) hitPages / expectedPageSet.size();
     }
 
     static Double computeHitAtK(List<RagEvalRunItem> items, int k) {

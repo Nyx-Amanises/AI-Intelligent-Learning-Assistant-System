@@ -642,7 +642,7 @@ public class RagEvalServiceImpl implements RagEvalService {
                     ? material.getContentHash() : "segments:" + segmentHash));
         }
         Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("version", "retrieval-v2");
+        snapshot.put("version", "retrieval-v3");
         snapshot.put("strategy", strategy);
         snapshot.put("limit", limit);
         if ("TEXT".equals(strategy) || "VECTOR_RERANK".equals(strategy)) {

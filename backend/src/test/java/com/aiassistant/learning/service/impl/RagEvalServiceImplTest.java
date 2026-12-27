@@ -395,6 +395,32 @@ class RagEvalServiceImplTest {
     }
 
     @Test
+    void pageRecallCountsDistinctRelevantPagesWithinTopKWhileHitRemainsBinary() {
+        when(samples.selectList(any())).thenReturn(List.of(storedSample(1L, "跨页问题", "[]", "[1,3,3]")));
+        when(retrievalService.retrieve(eq(USER_ID), eq(MATERIAL_ID), eq("跨页问题"), anyInt(), anyString()))
+                .thenReturn(vectorResult(List.of(segment(11L, 1), segment(21L, 1), segment(22L, null),
+                        segment(12L, 3), segment(50L, 5))));
+
+        RagEvalRunVO run = service.runDataset(USER_ID, DATASET_ID, new RagEvalRunRequest());
+
+        assertEquals("SUCCESS", run.getStatus());
+        assertEquals(1D, run.getHitAt1());
+        assertEquals(1D, run.getMrr());
+        assertEquals(0.5D, run.getRecallAt1());
+        assertEquals(0.5D, run.getRecallAt3());
+        assertEquals(1D, run.getRecallAt5());
+    }
+
+    @Test
+    void recallIgnoresMissingPageNumbersAndPrioritizesSegmentAnnotations() {
+        List<RetrievedSegment> hits = List.of(segment(11L, null), segment(21L, 1), segment(12L, 3));
+        assertEquals(0D, RagEvalMetricsCalculator.computeRecallAtK(hits, List.of(), List.of(1, 3), 1));
+        assertEquals(0D, RagEvalMetricsCalculator.computeRecallAtK(hits, List.of(), List.of(), 3));
+        assertEquals(0.5D, RagEvalMetricsCalculator.computeRecallAtK(hits, List.of(), Arrays.asList(null, 1, 3), 2));
+        assertEquals(0.5D, RagEvalMetricsCalculator.computeRecallAtK(hits, List.of(11L, 12L), List.of(1), 2));
+    }
+
+    @Test
     void runDatasetRecordsRetrievalFailuresPerSampleInsteadOfAborting() {
         when(samples.selectList(any())).thenReturn(List.of(
                 storedSample(1L, "正常", "[11]", null),
@@ -479,7 +505,7 @@ class RagEvalServiceImplTest {
         ArgumentCaptor<RagEvalRun> persisted = ArgumentCaptor.forClass(RagEvalRun.class);
         verify(runs).insert(persisted.capture());
         var snapshot = new ObjectMapper().readTree(persisted.getValue().getParameterSnapshotJson());
-        assertEquals("retrieval-v2", snapshot.path("version").asText());
+        assertEquals("retrieval-v3", snapshot.path("version").asText());
         assertEquals("TEXT", snapshot.path("strategy").asText());
         assertEquals(3, snapshot.path("limit").asInt());
         assertEquals(700, snapshot.path("materials").get(0).path("chunkSize").asInt());
@@ -600,7 +626,7 @@ class RagEvalServiceImplTest {
             case "MOCK" -> candidate.setMockEmbedding(true);
             case "DEGRADED" -> candidate.setDegradedSamples(1);
             case "TOP_K" -> candidate.setRetrievalLimit(3);
-            case "VERSION" -> candidate.setParameterSnapshotJson("{\"version\":\"retrieval-v1\",\"sampleFingerprint\":\"samples\",\"corpusFingerprint\":\"corpus\"}");
+            case "VERSION" -> candidate.setParameterSnapshotJson("{\"version\":\"retrieval-v2\",\"sampleFingerprint\":\"samples\",\"corpusFingerprint\":\"corpus\"}");
             default -> candidate.setStatus(changed);
         }
         installOwnedRuns(List.of(baseline, candidate));
@@ -737,7 +763,7 @@ class RagEvalServiceImplTest {
         run.setRetrievalLimit(5);
         run.setMockEmbedding(false);
         run.setDegradedSamples(0);
-        run.setParameterSnapshotJson("{\"version\":\"retrieval-v2\",\"sampleFingerprint\":\"samples\",\"corpusFingerprint\":\"corpus\"}");
+        run.setParameterSnapshotJson("{\"version\":\"retrieval-v3\",\"sampleFingerprint\":\"samples\",\"corpusFingerprint\":\"corpus\"}");
         run.setActualStrategiesJson("[\"VECTOR_RERANK\"]");
         return run;
     }
