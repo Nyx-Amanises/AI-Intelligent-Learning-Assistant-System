@@ -12,6 +12,7 @@ vi.mock('@/utils/pdfPageIndex', () => ({ indexedPdfSource: async (url: string) =
 vi.mock('@/utils/pdfReadingSource', () => ({ createPdfReadingSource: () => ({ dispose: vi.fn() }) }))
 vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: {},
+  PDFWorker: class { destroy = vi.fn() },
   PDFDataRangeTransport: class {},
   getDocument: () => ({
     destroy: vi.fn(),

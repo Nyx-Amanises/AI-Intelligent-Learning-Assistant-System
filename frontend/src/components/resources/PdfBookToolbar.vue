@@ -86,7 +86,7 @@
         <button
           type="button"
           class="book-reader__tool-btn"
-          :aria-label="`缩小书页，当前 ${zoomPercent}%`"
+          :aria-label="`缩小书页，当前${zoomDescription}`"
           title="缩小"
           :disabled="zoom <= minZoom"
           @click="emit('adjust-zoom', -zoomStep)"
@@ -96,16 +96,16 @@
         <button
           type="button"
           class="book-reader__readout"
-          :aria-label="`当前缩放 ${zoomPercent}%，点击重置为 100%`"
-          title="点击重置为默认大小"
+          :aria-label="`当前${zoomDescription}，点击重置为${fitLabel}`"
+          :title="`当前${zoomDescription}，点击重置为${fitLabel}`"
           @click="emit('reset-zoom')"
         >
-          {{ zoomPercent }}%
+          {{ zoom === 1 ? fitLabel : `${zoomPercent}%` }}
         </button>
         <button
           type="button"
           class="book-reader__tool-btn"
-          :aria-label="`放大书页，当前 ${zoomPercent}%`"
+          :aria-label="`放大书页，当前${zoomDescription}`"
           title="放大"
           :disabled="zoom >= maxZoom"
           @click="emit('adjust-zoom', zoomStep)"
@@ -115,11 +115,10 @@
         <button
           type="button"
           class="book-reader__pill-btn book-reader__desktop-only"
-          :aria-pressed="fitMode === 'page'"
-          :title="fitMode === 'page' ? '切换为适宽阅读' : '整页完整显示'"
+          :title="fitMode === 'page' ? '切换为适宽阅读' : '切换为整页阅读'"
           @click="emit('toggle-fit-mode')"
         >
-          {{ fitMode === 'page' ? '整页' : '适宽' }}
+          {{ fitMode === 'page' ? '适宽' : '整页' }}
         </button>
       </div>
 
@@ -222,7 +221,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import MobileIcon from '@/components/MobileIcon.vue'
 
 export interface PdfChapterItem {
@@ -271,6 +270,10 @@ const emit = defineEmits<{
 }>()
 
 const tocWrapperRef = ref<HTMLElement>()
+const fitLabel = computed(() => props.fitMode === 'page' ? '整页' : '适宽')
+const zoomDescription = computed(() =>
+  props.zoom === 1 ? `${fitLabel.value}阅读` : `为${fitLabel.value}大小的 ${props.zoomPercent}%`
+)
 
 const handleDocumentPointerDown = (event: PointerEvent) => {
   if (!props.tocOpen) return

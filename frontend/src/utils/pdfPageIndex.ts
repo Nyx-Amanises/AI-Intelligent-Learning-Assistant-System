@@ -37,6 +37,14 @@ export async function indexedPdfSource(
     const tail = new Uint8Array(tailBuffer)
     if (fingerprint(head) !== index.headHash || fingerprint(tail) !== index.indexHash) return { url }
 
+    const fetchChunk = async (begin: number, end: number) => {
+      const response = await requestRange(begin, end)
+      if (!matches(response, begin, end)) throw new Error('Invalid PDF range')
+      const data = new Uint8Array(await response.arrayBuffer())
+      if (data.length !== end - begin) throw new Error('Incomplete PDF range')
+      return data
+    }
+
     class IndexedRanges extends Transport {
       override requestDataRange(begin: number, end: number) {
         // PDF.js registers the range reader after this method returns. A range
@@ -49,13 +57,15 @@ export async function indexedPdfSource(
       }
 
       private async readRange(begin: number, end: number) {
+        if (signal.aborted) return
         const bytes = new Uint8Array(end - begin)
         const pdfEnd = Math.min(end, index.length)
         if (begin < pdfEnd) {
-          const response = await requestRange(begin, pdfEnd)
-          if (!matches(response, begin, pdfEnd)) throw new Error('Invalid PDF range')
-          const data = new Uint8Array(await response.arrayBuffer())
-          if (data.length !== pdfEnd - begin) throw new Error('Incomplete PDF range')
+          // 短暂断流仅补取失败区间一次，切换或关闭文档时不再补取。
+          const data = await fetchChunk(begin, pdfEnd).catch((error) => {
+            if (signal.aborted) throw error
+            return fetchChunk(begin, pdfEnd)
+          })
           bytes.set(data)
         }
         if (end > index.length) {

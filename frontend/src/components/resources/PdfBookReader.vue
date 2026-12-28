@@ -191,7 +191,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url'
 import { reflowPdfText, type ReadingBlock } from '@/utils/pdfReadingLayout'
 import { extractReflowFigures } from '@/utils/pdfReflowFigures'
@@ -288,6 +288,7 @@ let explicitMode = false
 let pdfDoc: PDFDocumentProxy | undefined
 let readingSource: ReturnType<typeof createPdfReadingSource> | undefined
 let loadingTask: PDFDocumentLoadingTask | undefined
+let pdfWorker: PDFWorker | undefined
 let singleRenderTask: RenderTask | undefined
 let bookRequest: AbortController | undefined
 let observer: ResizeObserver | undefined
@@ -561,6 +562,14 @@ const clearIdleTextTimers = () => {
   idleTextTimers = []
 }
 
+const cancelSingleRender = () => {
+  ++renderVersion
+  singleRenderTask?.cancel()
+  singleRenderTask = undefined
+  singleSelectablePage.value = undefined
+  rendering.value = false
+}
+
 const cancelContinuousRenders = () => {
   ++continuousVersion
   lastRenderedCenter = 0
@@ -735,7 +744,7 @@ const renderContinuousWindow = async (centerPage: number, centerOnly = false) =>
       }
     }
   }
-  if (!isScrolling.value && !centerOnly) {
+  if (version === continuousVersion && centerPage === pageNumber.value && !isScrolling.value && !centerOnly) {
     mountIdleTextLayers(centerPage)
   }
 }
@@ -948,7 +957,10 @@ const renderActiveView = async () => {
       errorDetail.value = exception instanceof Error && exception.message ? exception.message : ''
     }
   } finally {
-    if (version === renderVersion && !disposed) rendering.value = false
+    if (version === renderVersion && !disposed) {
+      singleRenderTask = undefined
+      rendering.value = false
+    }
   }
 }
 
@@ -1008,16 +1020,35 @@ const selectChapter = async (index: number) => {
   }
 }
 
-const loadBook = async (usePageIndex = true) => {
+// 分段读取失败后 PDF.js 可能一直等待旧 worker 的终止回执。
+// 每次打开文档独占 worker，后台清理旧任务，超时只终止它自己的 worker。
+const releaseDocument = async () => {
+  const task = loadingTask
+  const worker = pdfWorker
+  loadingTask = undefined
+  pdfWorker = undefined
+  if (!task && !worker) return
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  try {
+    const deadline = new Promise<void>((resolve) => { timeout = setTimeout(resolve, 2000) })
+    await Promise.race([task?.destroy(), deadline])
+  } catch {
+    // 已失效的文档无需重试销毁，直接释放 worker。
+  } finally {
+    clearTimeout(timeout)
+    worker?.destroy()
+  }
+}
+
+const loadBook = async (usePageIndex = true, resumePage?: number) => {
   const version = ++loadVersion
   bookRequest?.abort()
   const controller = new AbortController()
   bookRequest = controller
   ++chapterVersion
-  ++renderVersion
-  singleRenderTask?.cancel()
-  singleSelectablePage.value = undefined
+  cancelSingleRender()
   cancelContinuousRenders()
+  void releaseDocument()
   ++textStreamVersion
   for (const key of Object.keys(textPageBlocks)) delete textPageBlocks[Number(key)]
   loadingTextPages.clear()
@@ -1034,7 +1065,6 @@ const loadBook = async (usePageIndex = true) => {
   chapterIndex.value = -1
   tocOpen.value = false
   try {
-    await loadingTask?.destroy()
     const pdf = await import('pdfjs-dist')
     if (version !== loadVersion || disposed) return
     if (!/^(?:\/open-books|\/api\/resources\/files)\/[a-z0-9-]+\/book\.pdf(?:\?v=[a-zA-Z0-9._-]+)?$/.test(props.url))
@@ -1042,15 +1072,21 @@ const loadBook = async (usePageIndex = true) => {
     const cleanUrl = canonicalDocUrl(props.url)
     pdf.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
     const fallback = () => {
-      if (version === loadVersion && !disposed) void loadBook(false)
+      if (version === loadVersion && !controller.signal.aborted && !disposed) {
+        void loadBook(false, pdfDoc ? pageNumber.value : undefined)
+      }
     }
     const source = usePageIndex
       ? await indexedPdfSource(props.url, pdf.PDFDataRangeTransport, controller.signal, fallback)
       : { url: props.url }
     if (version !== loadVersion || disposed) return
+    pdfWorker = new pdf.PDFWorker()
     loadingTask = pdf.getDocument({
       ...source,
+      worker: pdfWorker,
       rangeChunkSize: PDF_RANGE_SIZE,
+      // 索引分段失败时直接读取原文件，避免再次按同一批失败的区间请求。
+      disableRange: !usePageIndex,
       disableAutoFetch: true,
       disableStream: true,
       useSystemFonts: true,
@@ -1066,7 +1102,7 @@ const loadBook = async (usePageIndex = true) => {
     totalPages.value = book.numPages
 
     const remembered = history.readPosition(cleanUrl) ?? 1
-    const initialPage = props.initialPage
+    const initialPage = resumePage ?? props.initialPage
     const requestedPage = initialPage && Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : remembered
     pageNumber.value = Math.max(1, Math.min(book.numPages, Math.floor(requestedPage)))
     pageInput.value = String(pageNumber.value)
@@ -1085,8 +1121,9 @@ const loadBook = async (usePageIndex = true) => {
     if (version !== loadVersion || disposed) return
     loading.value = false
     await nextTick()
-    await renderActiveView()
+    if (version !== loadVersion || disposed) return
 
+    // 目录不依赖邻页预渲染，切换缩放也不必等待旧的渲染任务。
     void book
       .getOutline()
       .then((outline) => {
@@ -1097,8 +1134,11 @@ const loadBook = async (usePageIndex = true) => {
         }
       })
       .catch(() => undefined)
+    await renderActiveView()
   } catch (exception) {
     if (version === loadVersion && !disposed) {
+      controller.abort()
+      void releaseDocument()
       loading.value = false
       error.value = true
       errorDetail.value = exception instanceof Error && exception.message ? exception.message : ''
@@ -1125,6 +1165,7 @@ watch(pageNumber, (value) => {
 })
 
 watch([textMode, scrollMode], () => {
+  if (scrollMode.value) cancelSingleRender()
   if (textMode.value && scrollMode.value) {
     cancelContinuousRenders()
     void resetContinuousTextAround(pageNumber.value)
@@ -1142,21 +1183,8 @@ watch([textMode, scrollMode], () => {
   }
 })
 
-watch([zoom, fitMode, width], () => {
+watch([zoom, fitMode, width, () => fitMode.value === 'page' ? height.value : 0], () => {
   if (textMode.value || loading.value || !pdfDoc) return
-  if (scrollMode.value) {
-    cancelContinuousRenders()
-    void nextTick(() => {
-      scrollToContinuousPage(pageNumber.value, false)
-      void renderContinuousWindow(pageNumber.value)
-    })
-  } else {
-    void renderActiveView()
-  }
-})
-
-watch(height, () => {
-  if (textMode.value || fitMode.value !== 'page' || loading.value || !pdfDoc) return
   if (scrollMode.value) {
     cancelContinuousRenders()
     void nextTick(() => {
@@ -1212,20 +1240,19 @@ onBeforeUnmount(() => {
   disposed = true
   ++chapterVersion
   ++loadVersion
-  ++renderVersion
   if (resizeTimer) clearTimeout(resizeTimer)
   if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
   if (pageSideEffectTimer) clearTimeout(pageSideEffectTimer)
   clearIdleTextTimers()
   if (scrollSyncFrame) window.cancelAnimationFrame(scrollSyncFrame)
   observer?.disconnect()
-  singleRenderTask?.cancel()
+  cancelSingleRender()
   cancelContinuousRenders()
   ++textStreamVersion
   for (const key of Object.keys(textPageBlocks)) delete textPageBlocks[Number(key)]
   loadingTextPages.clear()
   readingSource?.dispose()
   bookRequest?.abort()
-  void loadingTask?.destroy()
+  void releaseDocument()
 })
 </script>
