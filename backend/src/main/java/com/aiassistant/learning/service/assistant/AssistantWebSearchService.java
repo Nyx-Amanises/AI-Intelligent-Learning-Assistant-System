@@ -89,6 +89,7 @@ public class AssistantWebSearchService {
 
     /** 开关表示允许联网；无搜索需求时返回空，避免把寒暄、编辑、系统操作当搜索词。 */
     public String planQuery(String question, List<AiChatService.ChatMessage> history, String modelName) {
+        if (skipWebSearch(question)) return "";
         String query = normalizeQuery(question);
         if (query.isEmpty() || isLocalConversation(query)) return "";
         boolean required = requiresCurrentEvidence(query);
@@ -131,9 +132,21 @@ public class AssistantWebSearchService {
                 && normalized.matches(".*(找|推荐|有没有).{0,24}(资料|教材|讲义|书籍|课件|题集|复习资料).*"));
     }
 
+    /** 关闭本轮联网，明确仅拒绝联网时仍可查阅绑定的资料。 */
+    public static boolean declinesWebSearch(String text) {
+        return StringUtils.hasText(text) && (AssistantTaskIntentParser.declinesMaterialSearch(text)
+                || text.matches("(?s).*(?:不要|不需要|不用|无需|不必|别)\\s*(?:再)?(?:联网|上网|搜索网页|查网页).*"));
+    }
+
+    /** 绑定教材中没有找到这一章时，不能默认改用网页代替原书。 */
+    public static boolean skipWebSearch(String text) {
+        return declinesWebSearch(text)
+                || (AssistantTaskIntentParser.chapterOverviewNumber(text) != null && !isExplicitWebSearchRequest(text));
+    }
+
     /** 判断用户是否明确要求实时外部联网查证（用于站内工具已命中时决定是否跳过外部搜索）。 */
     public static boolean isExplicitWebSearchRequest(String text) {
-        if (!StringUtils.hasText(text)) return false;
+        if (!StringUtils.hasText(text) || declinesWebSearch(text)) return false;
         String lower = text.toLowerCase(Locale.ROOT);
         return requiresFreshEvidence(lower)
                 || lower.matches("(?s).*(联网|上网|网上|查证|核实|之外|以外|外部|outside|verify|web|search the web).*");

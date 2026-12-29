@@ -100,6 +100,29 @@ public class AssistantInteractionModeResolver {
         this.sessionState = sessionState;
     }
 
+    /** 明确要求独立回答，或没有任何资料来源的普通概念讲解，不需要规划资料工具。 */
+    boolean shouldAnswerDirectly(AssistantSession session, String message) {
+        if (!StringUtils.hasText(message) || looksLikeGuardedSensitiveAction(message)) return false;
+        if (AssistantTaskIntentParser.declinesMaterialSearch(message)) return true;
+        if (AssistantToolSupport.resolveMaterialId(session) != null
+                || AssistantToolSupport.resolveQuestionSetId(session) != null
+                || AssistantToolSupport.resolvePracticeSessionId(session) != null
+                || (session != null && !session.boundMaterialIds().isEmpty())) return false;
+        return AssistantToolSupport.containsAnyIgnoreCase(message, List.of("解释", "什么是", "讲讲", "讲解", "是什么", "原理"))
+                && !AssistantToolSupport.containsAnyIgnoreCase(message,
+                    List.of("资料", "文档", "教材", "课件", "附件", "文件", "书", "第", "章节", "目录", "原文", "选文",
+                            "笔记", "练习", "错题", "题集", "任务", "打卡", "查找", "搜索", "检索", "上传", "导入", "《"))
+                && !StringUtils.hasText(taskIntentParser.extractMaterialQueryText(message))
+                && !looksLikeExplicitTaskCommand(message)
+                && !looksLikeAnalyticsOverview(message, null)
+                && !looksLikeAppNavigate(message, null);
+    }
+
+    /** 明确的章节内容问题要查正文，和“查看章节目录”区分开。 */
+    boolean isChapterOverview(String message) {
+        return AssistantTaskIntentParser.chapterOverviewNumber(message) != null;
+    }
+
     /**
      * 综合待确认动作、模型意图和规则意图，决定本轮交互模式。
      */
@@ -148,6 +171,9 @@ public class AssistantInteractionModeResolver {
             return AssistantInteractionMode.UNSUPPORTED;
         }
         if (taskIntentParser.isReadingSelectionQuestion(userMessage)) {
+            return AssistantInteractionMode.STUDY_QA;
+        }
+        if (isChapterOverview(userMessage) && !looksLikeExplicitTaskCommand(userMessage)) {
             return AssistantInteractionMode.STUDY_QA;
         }
         if (taskIntentParser.looksLikeMaterialAmbiguityChallenge(userMessage)
@@ -365,7 +391,8 @@ public class AssistantInteractionModeResolver {
      * 判断用户是否在询问当前书籍/资料的整体概览、主旨或章节结构。
      */
     public boolean isBookOverviewQuestion(String userMessage) {
-        return AssistantToolSupport.containsAnyIgnoreCase(userMessage, BOOK_OVERVIEW_KEYWORDS);
+        return !isChapterOverview(userMessage)
+                && AssistantToolSupport.containsAnyIgnoreCase(userMessage, BOOK_OVERVIEW_KEYWORDS);
     }
 
     /**

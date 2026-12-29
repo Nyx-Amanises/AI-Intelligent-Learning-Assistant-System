@@ -20,6 +20,19 @@ class AssistantTaskIntentParserTest {
     private final AssistantTaskIntentParser parser = new AssistantTaskIntentParser();
 
     @Test
+    void outputInstructionsAndCurrentBookReferencesAreNotMaterialTitles() {
+        assertNull(parser.extractMaterialQueryText("用三句话解释什么是时间复杂度 O(n log n)"));
+        assertNull(parser.extractMaterialQueryText("用通俗的语言讲讲迭代"));
+        for (String value : List.of("当前资料", "当前", "这本书", "第一章", "三句话")) {
+            var intent = AssistantStructuredIntent.builder().materialQuery(value).build();
+            assertNull(parser.extractMaterialQueryText("这本书第一章主要讲什么？", intent), value);
+        }
+        assertEquals("算法导论", parser.extractMaterialQueryText("请用《算法导论》解释时间复杂度",
+                AssistantStructuredIntent.builder().materialQuery("当前资料").build()));
+        assertEquals("算法导论", parser.extractMaterialQueryText("用算法导论这份资料解释复杂度"));
+    }
+
+    @Test
     void shouldExtractOnlyExplicitKnowledgePointScope() {
         assertEquals(List.of("事务", "索引"), parser.parseQuestionRequest("围绕事务、索引知识点生成5道多选题", null).knowledgePoints());
         assertEquals(List.of("C++", "HashMap"), parser.parseQuestionRequest("生成5道题，知识点：C++、HashMap", null).knowledgePoints());

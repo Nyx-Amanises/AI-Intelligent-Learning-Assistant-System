@@ -103,7 +103,7 @@ public class AssistantStructuredIntentExtractor {
                 规则：
                 1. interactionMode 仅允许：TASK_CREATE、TASK_CONFIG_REPLY、MATERIAL_SELECTION、MATERIAL_BROWSE、TASK_BROWSE、QUESTION_SET_BROWSE、PRACTICE_BROWSE、PRACTICE_QA、NOTE_ACTION、WRONG_QUESTION_ANALYSIS、RESOURCE_RECOMMEND、CHAPTER_BROWSE、CONTEXT_CHALLENGE、STUDY_QA、CHAT、UNSUPPORTED、UNKNOWN。
                 2. 如果用户是在正常聊天、问候、感谢、寒暄，interactionMode=CHAT。
-                3. 如果用户是在提问资料内容、让你讲解知识点、带学、解释概念、根据资料回答问题，interactionMode=STUDY_QA。
+                3. 资料内容及章节讲解使用 STUDY_QA，materialQuery 只填用户指定的真实资料名。当前、这本书、第一章、三句话、通俗语言等都不是资料名。未指定资料的通用概念讲解及明确要求不查资料的问答使用 CHAT。
                 4. 如果用户是在明确要求“生成总结/出题”，interactionMode=TASK_CREATE。
                 5. 如果用户是在补充出题题型、题量、默认配置，interactionMode=TASK_CONFIG_REPLY。
                 6. 如果用户是在从候选资料中回复序号、资料ID、确认“这份/那份”，interactionMode=MATERIAL_SELECTION。

@@ -3,16 +3,22 @@ package com.aiassistant.learning.service.assistant.tool;
 import com.aiassistant.learning.service.RetrievalService;
 import com.aiassistant.learning.service.RetrievalService.RetrievalHit;
 import com.aiassistant.learning.service.RetrievalService.RetrievalResult;
+import com.aiassistant.learning.service.StudyMaterialService;
 import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
 import com.aiassistant.learning.service.assistant.AbstractAssistantTool;
+import com.aiassistant.learning.service.assistant.AssistantTaskIntentParser;
 import com.aiassistant.learning.service.assistant.AssistantToolSupport;
 import com.aiassistant.learning.vo.assistant.AssistantRagEvidenceVO;
+import com.aiassistant.learning.vo.material.MaterialDetailVO;
+import com.aiassistant.learning.vo.material.MaterialSegmentVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -47,10 +53,12 @@ public class RagRetrieveAssistantTool extends AbstractAssistantTool {
 
     /** 资料检索服务。 */
     private final RetrievalService retrievalService;
+    private final StudyMaterialService materials;
 
-    public RagRetrieveAssistantTool(RetrievalService retrievalService, ObjectMapper objectMapper) {
+    public RagRetrieveAssistantTool(RetrievalService retrievalService, ObjectMapper objectMapper, StudyMaterialService materials) {
         super(objectMapper);
         this.retrievalService = retrievalService;
+        this.materials = materials;
     }
 
     /**
@@ -86,14 +94,84 @@ public class RagRetrieveAssistantTool extends AbstractAssistantTool {
                 "limit", DEFAULT_LIMIT
         );
         try {
-            RetrievalResult retrieval = multiple
-                    ? retrievalService.retrieveAttachments(context.userId(), ids, context.userMessage(), DEFAULT_LIMIT)
-                    : retrievalService.retrieve(context.userId(), materialId, context.userMessage(), DEFAULT_LIMIT);
-            AssistantRagEvidenceVO evidence = buildEvidence(retrieval, context.userMessage());
+            Integer chapter = AssistantTaskIntentParser.chapterOverviewNumber(context.userMessage());
+            AssistantRagEvidenceVO evidence;
+            if (multiple) {
+                evidence = buildEvidence(retrievalService.retrieveAttachments(context.userId(), ids,
+                        context.userMessage(), DEFAULT_LIMIT), context.userMessage());
+            } else if (chapter != null) {
+                evidence = retrieveChapter(materials.getMaterialDetail(context.userId(), materialId), chapter, context.userMessage());
+            } else {
+                evidence = buildEvidence(retrievalService.retrieve(context.userId(), materialId,
+                        context.userMessage(), DEFAULT_LIMIT), context.userMessage());
+            }
             return success(name(), args, evidence, buildSummary(evidence), startedAt);
         } catch (Exception exception) {
             return failure(name(), args, exception.getMessage(), startedAt);
         }
+    }
+
+    private static final Pattern CHAPTER_HEADING = Pattern.compile(
+            "(?im)^\\h*(?:#{1,6}\\h*)?(?:第\\h*([0-9一二两三四五六七八九十百零]{1,6})\\h*章|chapter\\h+(\\d{1,6})\\b)[^\\r\\n，。！？]{0,64}$");
+    private static final Pattern CONTENT_LINE = Pattern.compile(
+            "\\p{IsHan}{4,}[^\\r\\n]{0,100}[，。！？；]|\\p{IsHan}{30,}|(?:[a-zA-Z]+\\h+){4,}[a-zA-Z]+[,.!?]");
+    private static final Pattern TOC = Pattern.compile("(?:[.·…]\\h*){3,}");
+    private static final Pattern SUMMARY = Pattern.compile("(?i)^.{0,20}(?:小结|重点回顾|本章总结|本章回顾|summary)");
+    private static final Pattern SECTION = Pattern.compile("^\\d+\\.\\d+");
+
+    /** 按标题和下一章的边界选取正文。PDF 页眉可能单独成段，不能只召回含章号的片段。 */
+    private static AssistantRagEvidenceVO retrieveChapter(MaterialDetailVO detail, int requested, String query) {
+        List<RetrievedSegment> body = new ArrayList<>();
+        boolean inside = false;
+        List<MaterialSegmentVO> segments = detail.getSegments() == null ? List.of() : detail.getSegments();
+        for (var item : segments) {
+            String content = item.getContentText();
+            if (!StringUtils.hasText(content)) continue;
+            var heading = CHAPTER_HEADING.matcher(content);
+            int start = 0;
+            while (heading.find()) {
+                if (inside) addBody(body, item, content.substring(start, heading.start()), detail.getId());
+                Integer number = AssistantTaskIntentParser.chapterNumber(
+                        heading.group(1) == null ? heading.group(2) : heading.group(1));
+                inside = Objects.equals(requested, number) && !TOC.matcher(heading.group()).find();
+                start = heading.end();
+            }
+            if (inside) addBody(body, item, content.substring(start), detail.getId());
+        }
+        // 先选章节小结、知识回顾及小节正文，避免图注或孤立的编号步骤挤占引用名额。
+        if (body.size() > DEFAULT_LIMIT) {
+            body = body.stream()
+                    .sorted(Comparator.comparingInt(RagRetrieveAssistantTool::chapterPriority).reversed())
+                    .limit(DEFAULT_LIMIT)
+                    .sorted(Comparator.comparing(RetrievedSegment::segmentNo, Comparator.nullsLast(Integer::compareTo)))
+                    .toList();
+        }
+        List<AssistantRagEvidenceVO.Citation> citations = new ArrayList<>();
+        for (RetrievedSegment segment : body) {
+            // 这里按章节范围直接取样，没有计算词面或向量相似度。
+            citations.add(AssistantRagEvidenceVO.Citation.builder()
+                    .index(citations.size() + 1).materialId(detail.getId()).materialTitle(detail.getTitle())
+                    .segmentId(segment.segmentId()).segmentNo(segment.segmentNo()).pageNo(segment.pageNo())
+                    .sectionTitle(segment.sectionTitle()).locationText(formatLocation(segment, detail.getTitle()))
+                    .contentText(segment.contentText()).build());
+        }
+        return AssistantRagEvidenceVO.builder().materialId(detail.getId()).materialTitle(detail.getTitle())
+                .queryText(query).retrievalMode(RetrievalService.MODE_TEXT).degraded(false).mockEmbedding(false)
+                .evidenceLevel(citations.isEmpty() ? AssistantRagEvidenceVO.EVIDENCE_NONE : AssistantRagEvidenceVO.EVIDENCE_SUFFICIENT)
+                .citations(citations).build();
+    }
+
+    private static void addBody(List<RetrievedSegment> body, MaterialSegmentVO item, String raw, Long materialId) {
+        String text = raw.strip();
+        if (TOC.matcher(text).find() || !CONTENT_LINE.matcher(text).find()) return;
+        body.add(new RetrievedSegment(item.getId(), materialId, item.getSegmentNo(), item.getPageNo(),
+                item.getSectionTitle(), text, null, 0D));
+    }
+
+    private static int chapterPriority(RetrievedSegment segment) {
+        String text = segment.contentText();
+        int priority = SUMMARY.matcher(text).find() ? 2 : SECTION.matcher(text).find() ? 1 : 0;
+        return priority * 1000 + Math.min(999, text.length());
     }
 
     /**

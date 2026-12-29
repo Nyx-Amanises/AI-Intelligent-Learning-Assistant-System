@@ -46,15 +46,29 @@ public class AssistantTaskIntentParser {
     /** 识别《资料标题》这种书名号里的标题。 */
     private static final Pattern TITLE_BRACKET_PATTERN = Pattern.compile("《([^》]{2,80})》");
     /** 识别引号里的资料标题。 */
-    private static final Pattern TITLE_QUOTE_PATTERN = Pattern.compile("[“\"]([^”\"]{2,80})[”\"]");
+    private static final Pattern TITLE_QUOTE_PATTERN = Pattern.compile("[“\"「]([^”\"」]{2,80})[”\"」]");
     private static final Pattern PREFIX_MATERIAL_PATTERN = Pattern.compile(
             "([A-Za-z0-9一-龥][A-Za-z0-9一-龥 ._+#-]{0,40})开头的资料",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern CONTEXT_TASK_MATERIAL_PATTERN = Pattern.compile(
-            "(?:根据|基于|用|使用|依据|依照)\\s*([^，。！？,]{2,100}?)(?=(?:这份|该|这个)?(?:资料|文档|教材|笔记)?\\s*(?:出|生成|做|来|总结|讲|解释|告诉|整理|学习|复习))",
+            "(?:根据|基于|依据|依照)\\s*([^，。！？,]{2,100}?)(?=(?:这份|该|这个)?(?:资料|文档|教材|笔记)?\\s*(?:出|生成|做|来|总结|讲|解释|告诉|整理|学习|复习))",
             Pattern.CASE_INSENSITIVE
     );
+    // “用”也引出表达方式。仅在资料限定词或明确任务动词前把它当作资料来源。
+    private static final Pattern USE_MATERIAL_PATTERN = Pattern.compile(
+            "(?:使用|用)\\s*([^，。！？,]{2,100}?)(?=(?:这份|该|这个)?(?:资料|文档|教材|笔记)|\\s*(?:出题|出一套|生成|做题|总结))"
+    );
+    private static final Pattern NON_TITLE = Pattern.compile(
+            "(?:当前|目前|本书|这本书?|该书|这篇|这篇文章|这份|本篇|当前(?:的)?(?:这本)?书|当前文档|当前文件|当前附件|"
+                    + "第[0-9一二两三四五六七八九十百]+[章节篇]|[0-9一二两三四五六七八九十百几]+(?:句(?:话)?|段话?|字|个字|句话以内))"
+    );
+    private static final Pattern NO_MATERIAL_SEARCH = Pattern.compile(
+            "(?:不要|不需要|不用|无需|不必|别)(?:再|去|帮我)?(?:搜索|搜|查找|查|检索|查询|参考|使用|用|翻阅)(?:任何|我的|个人|当前|相关)?(?:资料|教材|文档|附件|文件|知识库)"
+                    + "|(?:直接|只)?(?:用|凭|根据|基于)你(?:自己|已有|自身)?的(?:已有|通用|自身)?知识(?:来)?(?:回答|解释|作答)"
+                    + "|(?:不要|不需要|不用|无需|不必|别)(?:再|去)?(?:搜索|检索|查找)(?=$|[，。,！!；;：:？?])"
+    );
+
     private static final Pattern MATERIAL_PATTERN = Pattern.compile(
             "(?:把|将|针对|关于|对|根据|基于|用|使用|依据|依照)\\s*([^，。！？,]{2,80}?)(?:这份|该|这个)?资料"
     );
@@ -76,6 +90,9 @@ public class AssistantTaskIntentParser {
             "第?\\s*([0-9一二两三四五六七八九十]+)\\s*(?:个|条|份)?"
     );
     private static final Pattern CHAPTER_REF_PATTERN = Pattern.compile("(第\\s*[0-9一二两三四五六七八九十百]+\\s*[章节篇部分])");
+    private static final Pattern CHAPTER_OVERVIEW = Pattern.compile(
+            "第\\s*([0-9一二两三四五六七八九十百零]{1,6})\\s*章\\s*(?:的)?(?:主要|大概|大致|都)?"
+                    + "(?:(?:讲|说|介绍|讨论)(?:了|的是|的)?(?:什么|哪些内容|哪些知识点)|(?:主要|核心|重点)?内容(?:是什么|有哪些|概要|概述|简介)|概述|概要|主旨)");
     private static final List<String> DEFAULT_CHOICE_KEYWORDS = List.of("默认", "都行", "你定", "按默认", "默认就行", "都可以");
     private static final List<String> MATERIAL_BROWSE_KEYWORDS = List.of(
             "有哪些资料", "有什么资料", "哪些资料", "资料列表", "我的资料", "当前资料", "目前资料", "所有资料", "全部资料", "先列一下资料",
@@ -315,9 +332,28 @@ public class AssistantTaskIntentParser {
         );
     }
 
-    /**
-     * 从用户消息中提取资料查询关键词。
-     */
+    public static boolean declinesMaterialSearch(String message) {
+        if (!StringUtils.hasText(message)) return false;
+        // 阅读器选文也可能包含指令，用户的问题在引文之前。
+        String request = message.split("引用原文[：:]", 2)[0];
+        return NO_MATERIAL_SEARCH.matcher(request.replaceAll("\\s+", "")).find();
+    }
+
+    /** 仅针对单章概览。具体概念、对比多个章节、查看目录仍由各自的工具处理。 */
+    public static Integer chapterOverviewNumber(String message) {
+        if (!StringUtils.hasText(message) || message.contains("引用原文")) return null;
+        Matcher overview = CHAPTER_OVERVIEW.matcher(message);
+        if (!overview.find()) return null;
+        Matcher references = CHAPTER_REF_PATTERN.matcher(message);
+        if (references.find() && references.find()) return null;
+        return chapterNumber(overview.group(1));
+    }
+
+    public static Integer chapterNumber(String value) {
+        return StringUtils.hasText(value) && value.matches("[0-9一二两三四五六七八九十百零]{1,6}") ? parseFlexibleInt(value) : null;
+    }
+
+    /** 从用户消息中提取资料查询关键词。 */
     public String extractMaterialQueryText(String userMessage) {
         return extractMaterialQueryText(userMessage, null);
     }
@@ -326,11 +362,9 @@ public class AssistantTaskIntentParser {
      * 结合结构化意图提取资料查询关键词。
      */
     public String extractMaterialQueryText(String userMessage, AssistantStructuredIntent structuredIntent) {
-        if (structuredIntent != null && StringUtils.hasText(structuredIntent.getMaterialQuery())) {
-            return cleanMaterialQueryText(structuredIntent.getMaterialQuery());
-        }
+        String planned = structuredIntent == null ? null : cleanMaterialQueryText(structuredIntent.getMaterialQuery());
         if (!StringUtils.hasText(userMessage)) {
-            return null;
+            return planned;
         }
         String text = KNOWLEDGE_SCOPE_PATTERN.matcher(userMessage.trim()).replaceAll("");
         text = KNOWLEDGE_LABEL_PATTERN.matcher(text).replaceAll("");
@@ -339,8 +373,12 @@ public class AssistantTaskIntentParser {
             return cleanMaterialQueryText(bracketMatcher.group(1));
         }
         Matcher quoteMatcher = TITLE_QUOTE_PATTERN.matcher(text);
-        if (quoteMatcher.find()) {
+        if (quoteMatcher.find() && (containsAny(text, "资料", "教材", "文档", "笔记", "根据", "基于", "出题", "总结")
+                || CHAPTER_REF_PATTERN.matcher(text.substring(quoteMatcher.end()).replaceFirst("^\\s*的?\\s*", "")).lookingAt())) {
             return cleanMaterialQueryText(quoteMatcher.group(1));
+        }
+        if (StringUtils.hasText(planned)) {
+            return planned;
         }
         Matcher prefixMatcher = PREFIX_MATERIAL_PATTERN.matcher(text);
         if (prefixMatcher.find()) {
@@ -349,6 +387,10 @@ public class AssistantTaskIntentParser {
         Matcher contextTaskMatcher = CONTEXT_TASK_MATERIAL_PATTERN.matcher(text);
         if (contextTaskMatcher.find()) {
             return cleanMaterialQueryText(contextTaskMatcher.group(1));
+        }
+        Matcher useMatcher = USE_MATERIAL_PATTERN.matcher(text);
+        if (useMatcher.find()) {
+            return cleanMaterialQueryText(useMatcher.group(1));
         }
         Matcher materialMatcher = MATERIAL_PATTERN.matcher(text);
         if (materialMatcher.find()) {
@@ -1081,7 +1123,7 @@ public class AssistantTaskIntentParser {
         return resolveKnowledgePoints(text, structuredIntent) != null;
     }
 
-    private Integer parseFlexibleInt(String rawValue) {
+    private static Integer parseFlexibleInt(String rawValue) {
         if (!StringUtils.hasText(rawValue)) {
             return null;
         }
@@ -1092,7 +1134,7 @@ public class AssistantTaskIntentParser {
         return parseChineseNumber(normalized);
     }
 
-    private Integer parseChineseNumber(String rawValue) {
+    private static Integer parseChineseNumber(String rawValue) {
         if (!StringUtils.hasText(rawValue)) {
             return null;
         }
@@ -1119,7 +1161,7 @@ public class AssistantTaskIntentParser {
         return total > 0 ? total : null;
     }
 
-    private int resolveChineseDigit(String digitText) {
+    private static int resolveChineseDigit(String digitText) {
         return switch (digitText) {
             case "一" -> 1;
             case "二" -> 2;
@@ -1223,7 +1265,8 @@ public class AssistantTaskIntentParser {
                     .replaceAll("[的\\s]+$", "")
                     .trim();
         } while (StringUtils.hasText(cleaned) && !cleaned.equals(previous));
-        if (!StringUtils.hasText(cleaned) || cleaned.length() < 2) {
+        if (!StringUtils.hasText(cleaned) || cleaned.length() < 2
+                || NON_TITLE.matcher(cleaned.replace(" ", "")).matches()) {
             return null;
         }
         return StringUtils.hasText(cleaned) ? cleaned : null;

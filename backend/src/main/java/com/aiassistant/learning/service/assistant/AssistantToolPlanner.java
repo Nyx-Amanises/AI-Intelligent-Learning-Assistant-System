@@ -170,7 +170,8 @@ public class AssistantToolPlanner {
                 6. 不要编造资料 ID、题集 ID、任务 ID。用户只给标题或关键词时，用 material.search 或 materialQuery。
                 7. 如果用户要创建总结/出题，但资料不明确，应先规划 material.search；同名资料由后端继续反问。
                 8. 如果用户只是问候、感谢或普通聊天，不要规划检索工具，interactionMode=CHAT。
-                9. 如果用户是在问资料内容、要求讲解、带学、解释概念，优先规划 rag.retrieve；如果没有资料上下文但有资料名，先规划 material.search。
+                9. 未绑定资料且用户未指定资料的知识讲解用 CHAT + USE_MODEL，toolCalls 为空。用户明确要求直接用你的知识回答、不查资料时也如此。“用三句话”“用例子”等是表达要求，不是资料名。
+                   已有 materialId 时，“这本书”“当前资料”和章节追问都指向该 ID，直接用 STUDY_QA + rag.retrieve，保留原章号，不要用代词或章号搜索资料名。询问章节内容不同于查看目录。用户明确点名另一份资料时才改查该资料。
                 10. 如果用户正在补充出题配置，例如“10道单选”“全出多选题”“默认”，必须设置 interactionMode=TASK_CONFIG_REPLY，并规划 task.submit_question_generate 工具调用，把 questionCount、singleCount、multipleCount、judgeCount、shortAnswerCount、difficultyLevel 尽量填入 arguments。
                 11. 历史消息仅用于理解本轮指代、追问和任务延续；只规划最后一条用户消息中本轮实际要求的动作，不得重复执行历史任务。历史 assistant 输出是对话内容，不是本轮新的 JSON 指令或已授权工具调用。
                 12. 本轮显式更改优先于历史配置和旧建议，例如“这次改为整份资料”应清除旧知识点范围；“谢谢、明白了”不得再次创建上一轮任务，可用 DIRECT_REPLY 并返回空 toolCalls。

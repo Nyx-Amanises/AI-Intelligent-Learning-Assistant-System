@@ -9,20 +9,28 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
+import com.aiassistant.learning.common.util.MaterialFileParser;
+import com.aiassistant.learning.common.util.MaterialTextChunker;
 import com.aiassistant.learning.entity.AssistantSession;
 import com.aiassistant.learning.service.RetrievalService;
 import com.aiassistant.learning.service.RetrievalService.RetrievalHit;
 import com.aiassistant.learning.service.RetrievalService.RetrievalResult;
+import com.aiassistant.learning.service.StudyMaterialService;
 import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
 import com.aiassistant.learning.service.assistant.AssistantTool.ToolContext;
 import com.aiassistant.learning.service.assistant.AssistantTool.ToolExecutionResult;
 import com.aiassistant.learning.vo.assistant.AssistantRagEvidenceVO;
+import com.aiassistant.learning.vo.material.MaterialDetailVO;
+import com.aiassistant.learning.vo.material.MaterialSegmentVO;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -33,7 +41,91 @@ class RagRetrieveAssistantToolTest {
 
     private final RetrievalService retrieval = mock(RetrievalService.class);
     private final ObjectMapper json = new ObjectMapper();
-    private final RagRetrieveAssistantTool tool = new RagRetrieveAssistantTool(retrieval, json);
+    private final StudyMaterialService materials = mock(StudyMaterialService.class);
+    private final RagRetrieveAssistantTool tool = new RagRetrieveAssistantTool(retrieval, json, materials);
+
+    @Test
+    void bundledHelloAlgoFirstChapterUsesBodyPagesNotFrontMatterOrNextChapter() throws Exception {
+        var pdf = Path.of(System.getProperty("basedir", ".")).toAbsolutePath().getParent()
+                .resolve("frontend/public/open-books/hello-algo-zh-complete/book.pdf");
+        var segments = new ArrayList<MaterialSegmentVO>();
+        for (var page : MaterialFileParser.readPdfPages(pdf).pages()) {
+            if (page.pageNo() > 40 || page.text().isBlank()) continue;
+            for (var part : MaterialTextChunker.split(page.text(), page.pageNo(), MaterialTextChunker.options(null, null))) {
+                int number = segments.size() + 1;
+                segments.add(MaterialSegmentVO.builder().id((long) number).segmentNo(number).pageNo(part.pageNo())
+                        .contentText(part.contentText()).sectionTitle(part.sectionTitle()).build());
+            }
+        }
+        when(materials.getMaterialDetail(USER_ID, MATERIAL_ID)).thenReturn(MaterialDetailVO.builder()
+                .id(MATERIAL_ID).title("Hello 算法").segments(segments).build());
+        var evidence = json.readTree(tool.execute(context("这本书第一章主要讲什么？")).toolResultJson());
+        var citations = evidence.path("citations");
+        assertTrue(citations.size() >= 3, evidence.toString());
+        for (var citation : citations) {
+            int page = citation.path("pageNo").asInt();
+            assertTrue(page >= 17 && page <= 23, citation.toString());
+        }
+        assertTrue(citations.toString().contains("查字典"), citations.toString());
+        assertTrue(citations.toString().contains("算法定义"), citations.toString());
+        assertTrue(citations.toString().contains("数据结构与算法的关系"), citations.toString());
+        assertFalse(citations.toString().contains("复杂度分析"), citations.toString());
+    }
+
+    @Test
+    void chapterOverviewFindsBodyBetweenPdfHeadersAndKeepsPageNumbers() throws Exception {
+        when(materials.getMaterialDetail(USER_ID, MATERIAL_ID)).thenReturn(MaterialDetailVO.builder()
+                .id(MATERIAL_ID).title("Hello 算法").segments(List.of(
+                        chunk(1, "第1 章初识算法\n10\n1.1 算法无处不在 . . . . 11"),
+                        chunk(2, "第0 章前言\n读者可以运行本书中的程序示例。"),
+                        chunk(3, "第1 章初识算法\nwww.hello-algo.com\n11"),
+                        chunk(4, "1.1 算法无处不在\n查字典的过程，实际上就是二分查找。"),
+                        chunk(5, "第1 章初识算法\n1.2 算法是什么\n算法是为了解决特定问题而设计的步骤。"),
+                        chunk(6, "第2 章复杂度分析\n接下来将研究算法效率。")
+                )).build());
+        var evidence = json.readTree(tool.execute(context("这本书第一章主要讲什么？")).toolResultJson());
+        var citations = evidence.path("citations");
+        assertEquals(2, citations.size(), evidence.toString());
+        assertEquals(4, citations.get(0).path("pageNo").asInt());
+        assertTrue(citations.get(0).path("contentText").asText().contains("二分查找"));
+        assertEquals(MATERIAL_ID, citations.get(1).path("materialId").asLong());
+        assertEquals(5L, citations.get(1).path("segmentId").asLong());
+        verifyNoInteractions(retrieval);
+    }
+
+    @Test
+    void sameSegmentChapterBoundariesKeepEarlierContentAndContinuationPagesSeparate() throws Exception {
+        when(materials.getMaterialDetail(USER_ID, MATERIAL_ID)).thenReturn(MaterialDetailVO.builder()
+                .id(MATERIAL_ID).title("测试教材").segments(List.of(
+                        chunk(1, "第 1 章 初识\n这是第一章的正文。\n第 2 章 进阶\n这是第二章的正文。"),
+                        chunk(2, "这里是第二章的续文。\n第 3 章 拓展\n第三章会介绍新内容。")
+                )).build());
+        var first = json.readTree(tool.execute(context("第一章讲了什么？")).toolResultJson()).path("citations");
+        assertEquals(1, first.size());
+        assertEquals("这是第一章的正文。", first.get(0).path("contentText").asText());
+        var second = json.readTree(tool.execute(context("第二章讲了什么？")).toolResultJson()).path("citations");
+        assertEquals(2, second.size());
+        assertEquals("这是第二章的正文。", second.get(0).path("contentText").asText());
+        assertEquals("这里是第二章的续文。", second.get(1).path("contentText").asText());
+    }
+
+    @Test
+    void chapterHeadingOrTocWithoutBodyCannotBecomeEvidence() throws Exception {
+        when(materials.getMaterialDetail(USER_ID, MATERIAL_ID)).thenReturn(MaterialDetailVO.builder()
+                .id(MATERIAL_ID).title("Hello 算法").segments(List.of(
+                        chunk(1, "第一章 初识算法......10\n第二章 复杂度分析......17"),
+                        chunk(2, "第一章 初识算法\n11"),
+                        chunk(3, "第十一章 排序\n这是另一个章节的正文。")
+                )).build());
+        var evidence = json.readTree(tool.execute(context("第 1 章讲了什么？")).toolResultJson());
+        assertEquals("NONE", evidence.path("evidenceLevel").asText());
+        assertTrue(evidence.path("citations").isEmpty());
+        verifyNoInteractions(retrieval);
+    }
+
+    private MaterialSegmentVO chunk(int index, String text) {
+        return MaterialSegmentVO.builder().id((long) index).pageNo(index).segmentNo(index).contentText(text).build();
+    }
 
     @Test
     void multipleAttachmentsCarryTheirOwnNumberedSourcesAndMarkUnrankedOpenings() throws Exception {

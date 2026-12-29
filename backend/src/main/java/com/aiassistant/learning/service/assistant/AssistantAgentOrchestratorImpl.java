@@ -128,6 +128,15 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         List<MemoryUsage> usedMemories = memories.stream()
                 .map(memory -> new MemoryUsage(memory.id(), memory.memoryScope(), memory.memoryType(),
                         memory.topicName(), memory.summaryText())).toList();
+        if (modeResolver.shouldAnswerDirectly(session, userMessage)) {
+            sessionState.clearPendingAction(session);
+            AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "SUCCESS", "直接回答知识问题", 0);
+            var direct = new AssistantWorkflowResolution(true, modelPolicy.shouldUseAiModel(), List.of(),
+                    "当前模型暂时无法回答，请稍后重试。", List.of());
+            // 仅本轮隐藏附件上下文，下一次正常提问仍使用原绑定。
+            return buildPreparedResult(null, userMessage, memories, usedMemories, direct, AssistantToolPlan.empty(),
+                    List.of(), AssistantInteractionMode.CHAT, modelName, historySnapshot, 0, false);
+        }
         // 多附件会话固定检索用户选择的范围，避免规划器按文件名重新搜索或替换为其中一份。
         if (session != null && "MATERIALS".equals(session.getCurrentContextType())) {
             AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "SUCCESS", "联合检索本组附件", 0);
@@ -280,7 +289,8 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         int toolRounds = initialExecutions.isEmpty() ? 0 : 1;
         boolean usedAutonomousReact = false;
 
-        if (resolution.useModel() && !initialExecutions.isEmpty()) {
+        boolean scopedChapter = interactionMode == AssistantInteractionMode.STUDY_QA && modeResolver.isChapterOverview(userMessage);
+        if (resolution.useModel() && !initialExecutions.isEmpty() && !scopedChapter) {
             AssistantReActLoop.ReActResult reactResult = reactLoop == null
                     ? AssistantReActLoop.ReActResult.notRun(initialExecutions)
                     : reactLoop.runAutonomousFollowUp(

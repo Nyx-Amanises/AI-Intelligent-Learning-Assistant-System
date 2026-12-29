@@ -32,6 +32,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -97,6 +99,125 @@ class AssistantAgentOrchestratorImplTest {
                 "gpt-test",
                 null
         ));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"用三句话解释什么是时间复杂度 O(n log n)", "什么是时间复杂度？", "用简单的例子讲讲递归"})
+    void unboundKnowledgeQuestionsDoNotNeedToSelectAMaterial(String question) {
+        var search = new MaterialSearchAssistantTool(studyMaterialService, taskIntentParser, objectMapper);
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of(fakeRagTool())), search);
+        var session = new AssistantSession();
+        when(structuredIntentExtractor.extract(question, "gpt-test")).thenReturn(
+                AssistantStructuredIntent.builder().interactionMode("STUDY_QA").build());
+
+        var prepared = orchestrator.prepare(1L, session, question, "gpt-test");
+
+        assertTrue(prepared.toolExecutions().isEmpty(), prepared.fallbackReply());
+        assertTrue(prepared.useModel());
+        assertTrue(prepared.reasoningJson().contains("\"interactionMode\":\"CHAT\""));
+        assertTrue(prepared.userPrompt().contains(question));
+        assertNull(session.getPendingActionType());
+        verifyNoInteractions(studyMaterialService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"三句话", "时间复杂度"})
+    void aPlannedSearchCannotTurnAFormatOrConceptIntoAMaterialName(String keyword) {
+        var session = new AssistantSession();
+        var search = new MaterialSearchAssistantTool(studyMaterialService, taskIntentParser, objectMapper);
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of(fakeSuccessTool("material.list", "资料列表"))), search);
+        String question = "用三句话解释什么是时间复杂度 O(n log n)";
+        when(toolPlanner.plan(session, question, "gpt-test", null)).thenReturn(searchPlan("STUDY_QA", keyword));
+        var prepared = orchestrator.prepare(1L, session, question, "gpt-test");
+        assertTrue(prepared.toolExecutions().isEmpty(), prepared.fallbackReply());
+        assertTrue(prepared.useModel());
+        verifyNoInteractions(studyMaterialService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"用三句话解释什么是时间复杂度 O(n log n)，请直接用你的知识回答，不需要搜索资料",
+            "不要查资料，解释一下什么是哈希表", "直接用你自己的知识回答，什么是二分查找？"})
+    void explicitOptOutOverridesBoundMaterialsAndPlannerWithoutUnbinding(String question) {
+        var search = new MaterialSearchAssistantTool(studyMaterialService, taskIntentParser, objectMapper);
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of(fakeRagTool(), fakeSuccessTool("material.list", "资料列表"))), search);
+        var group = new AssistantSession();
+        group.setCurrentContextType("MATERIALS");
+        group.setCurrentMaterialIds("7,12");
+        var single = materialSession(7L);
+        for (var session : List.of(single, group, new AssistantSession())) {
+            when(toolPlanner.plan(session, question, "gpt-test", null)).thenReturn(searchPlan("MATERIAL_BROWSE", "三句话"));
+            var prepared = orchestrator.prepare(1L, session, question, "gpt-test");
+            assertTrue(prepared.toolExecutions().isEmpty(), prepared.fallbackReply());
+            assertTrue(prepared.useModel());
+            assertTrue(prepared.reasoningJson().contains("\"interactionMode\":\"CHAT\""));
+            assertFalse(prepared.userPrompt().contains("请区分各份附件"));
+        }
+        assertEquals(7L, single.getCurrentMaterialId());
+        assertEquals(List.of(7L, 12L), group.boundMaterialIds());
+        verifyNoInteractions(studyMaterialService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STUDY_QA", "CHAPTER_BROWSE", "MATERIAL_BROWSE"})
+    void chapterQuestionStaysWithTheBoundBookDespiteWrongPlanner(String mode) {
+        var search = new MaterialSearchAssistantTool(studyMaterialService, taskIntentParser, objectMapper);
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of(fakeRagTool(),
+                fakeSuccessTool("material.detail", "全书介绍"), fakeSuccessTool("material.list", "资料列表"))), search);
+        var session = materialSession(88L);
+        String question = "这本书第一章主要讲什么？";
+        when(toolPlanner.plan(session, question, "gpt-test", null)).thenReturn(searchPlan(mode, "当前资料"));
+
+        var prepared = orchestrator.prepare(1L, session, question, "gpt-test");
+
+        assertEquals(List.of("rag.retrieve"), prepared.toolExecutions().stream()
+                .map(AssistantTool.ToolExecutionResult::toolName).toList());
+        assertTrue(prepared.toolExecutions().get(0).toolArgsJson().contains("\"materialId\":88"));
+        assertTrue(prepared.userPrompt().contains(question));
+        assertTrue(prepared.useModel());
+        assertEquals(88L, session.getCurrentMaterialId());
+        assertNull(session.getPendingActionType());
+        verifyNoInteractions(studyMaterialService);
+    }
+
+    @Test
+    void emptyChapterDoesNotPromptAnotherSearchOrAnUngroundedAnswer() {
+        var rag = Mockito.mock(AssistantTool.class);
+        when(rag.name()).thenReturn("rag.retrieve");
+        when(rag.supports(Mockito.any())).thenReturn(true);
+        LocalDateTime now = LocalDateTime.now();
+        when(rag.execute(Mockito.any())).thenReturn(new AssistantTool.ToolExecutionResult("rag.retrieve", "SUCCESS",
+                "{}", "{\"evidenceLevel\":\"NONE\",\"citations\":[]}", "没有片段", null, now, now));
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of(rag, fakeSuccessTool(
+                "study_resource.recommend", "新教材"))), Mockito.mock(MaterialSearchAssistantTool.class));
+        var prepared = orchestrator.prepare(1L, materialSession(88L), "这本书第九十章讲了什么？", "gpt-test");
+        assertFalse(prepared.useModel());
+        assertTrue(prepared.fallbackReply().contains("正文"));
+        assertEquals(1, prepared.toolExecutions().size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"根据《算法导论》用三句话解释时间复杂度", "“算法导论”第一章主要讲什么？", "\"算法导论\"的第 1 章讲了什么？", "「算法导论」第一章主要讲什么？"})
+    void namedMaterialStillOverridesTheBindingAndAPronounWithoutABindingStillNeedsClarification(String question) {
+        var search = new MaterialSearchAssistantTool(studyMaterialService, taskIntentParser, objectMapper);
+        var orchestrator = newOrchestrator(new AssistantToolRegistry(List.of(fakeRagTool())), search);
+        var session = materialSession(7L);
+        when(studyMaterialService.searchAssistantMaterials(1L, "算法导论", 5)).thenReturn(List.of(material(88L, "算法导论")));
+        when(toolPlanner.plan(session, question, "gpt-test", null)).thenReturn(searchPlan("STUDY_QA", "当前资料"));
+        var prepared = orchestrator.prepare(1L, session, question, "gpt-test");
+        assertEquals(List.of("material.search", "rag.retrieve"), prepared.toolExecutions().stream()
+                .map(AssistantTool.ToolExecutionResult::toolName).toList());
+        assertEquals(88L, session.getCurrentMaterialId());
+        var unbound = orchestrator.prepare(1L, new AssistantSession(), "这本书第一章主要讲什么？", "gpt-test");
+        assertFalse(unbound.useModel());
+        assertEquals("WAITING", unbound.toolExecutions().get(0).status());
+    }
+
+    private AssistantToolPlan searchPlan(String mode, String keyword) {
+        return AssistantToolPlan.builder().planned(true).interactionMode(mode).replyStrategy("EXECUTE_TOOLS")
+                .toolCalls(List.of(AssistantToolPlan.ToolCall.builder().toolName("material.search")
+                                .arguments(Map.of("queryText", keyword)).build(),
+                        AssistantToolPlan.ToolCall.builder().toolName("material.list")
+                                .arguments(Map.of("keyword", keyword)).build())).build();
     }
 
     @Test

@@ -1022,6 +1022,7 @@ public class AssistantServiceImpl implements AssistantService {
             AssistantAgentOrchestrator.AssistantPreparedResult prepared,
             String userMessage
     ) {
+        if (AssistantWebSearchService.skipWebSearch(userMessage)) return true;
         if (prepared == null || prepared.toolExecutions() == null || prepared.toolExecutions().isEmpty()) {
             return false;
         }

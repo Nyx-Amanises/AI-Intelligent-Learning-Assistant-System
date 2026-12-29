@@ -56,7 +56,13 @@ public class AssistantStudyQaWorkflowHandler {
         }
 
         boolean selectionQuestion = taskIntentParser.isReadingSelectionQuestion(userMessage);
-        String materialQuery = taskIntentParser.extractMaterialQueryText(userMessage, structuredIntent);
+        boolean chapterOverview = modeResolver.isChapterOverview(userMessage);
+        // 选文和“这本书”指向已绑定的资料，不拿规划器猜测的标题重新搜索或替换绑定。
+        boolean refersToCurrent = materialId != null && (selectionQuestion || chapterOverview
+                || AssistantToolSupport.containsAnyIgnoreCase(userMessage, List.of("当前资料", "这本书", "该书", "本书", "这份资料")));
+        String materialQuery = selectionQuestion && materialId != null ? null :
+                taskIntentParser.extractMaterialQueryText(userMessage, refersToCurrent ? null : structuredIntent);
+        String studyQuery = chapterOverview ? userMessage : structuredIntent == null ? null : structuredIntent.getStudyQuery();
         if (StringUtils.hasText(materialQuery)) {
             AssistantTool.ToolExecutionResult searchExecution = materialSearchAssistantTool.search(userId, materialQuery);
             executions.add(searchExecution);
@@ -76,7 +82,7 @@ public class AssistantStudyQaWorkflowHandler {
                             .materialQuery(materialQuery)
                             .followUpActionType("STUDY_QA")
                             .followUpUserMessage(userMessage)
-                            .studyQuery(structuredIntent == null ? null : structuredIntent.getStudyQuery())
+                            .studyQuery(studyQuery)
                             .materialCandidates(searchResult == null ? List.of() : searchResult.getCandidates())
                             .build());
                     return new AssistantWorkflowResolution(true, false, executions, searchExecution.summaryText(), planSnapshot);
@@ -100,8 +106,8 @@ public class AssistantStudyQaWorkflowHandler {
             return new AssistantWorkflowResolution(true, false, executions, replyText, planSnapshot);
         }
 
-        String effectiveQuery = structuredIntent != null && StringUtils.hasText(structuredIntent.getStudyQuery())
-                ? structuredIntent.getStudyQuery().trim()
+        String effectiveQuery = StringUtils.hasText(studyQuery)
+                ? studyQuery.trim()
                 : modeResolver.resolveStudyQaQuery(userMessage, materialQuery);
         String toolMessage = StringUtils.hasText(effectiveQuery) ? effectiveQuery : userMessage;
         boolean detailOnly = modeResolver.isMaterialDetailQuestion(userMessage);
@@ -132,6 +138,10 @@ public class AssistantStudyQaWorkflowHandler {
         );
         if (execution != null) {
             executions.add(execution);
+        }
+        if (chapterOverview && !"SUCCESS".equals(AssistantToolExecutionSupport.resolveStepStatus(execution))) {
+            return new AssistantWorkflowResolution(true, false, executions,
+                    "没有找到足够的章节正文，暂时无法概括这一章。请核对章节编号，或在阅读器里选中正文后提问。", planSnapshot);
         }
         return new AssistantWorkflowResolution(true, modelPolicy.shouldUseAiModel(), executions, null, planSnapshot);
     }
