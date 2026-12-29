@@ -31,25 +31,53 @@
       </div>
 
       <div
-        v-for="(message, index) in messages"
+        v-for="{ message, parent, versions, version, answered, pendingReply } in turns"
         :key="message.id"
         :data-message-id="message.id"
         class="assistant-thread__turn-wrap"
         :class="{ 'is-restored-anchor': highlightedMessageId === message.id }"
       >
+        <div v-if="versions.length > 1" class="assistant-thread__versions" role="group" aria-label="回复版本">
+          <button
+            type="button"
+            :disabled="version === 0 || busy"
+            aria-label="上一个回复版本"
+            @click="selectVersion(versions, version - 1)"
+          >
+            <AppIcon name="chevron-right" :size="16" class="assistant-thread__previous" />
+          </button>
+          <span aria-live="polite">{{ version + 1 }} / {{ versions.length }}</span>
+          <button
+            type="button"
+            :disabled="version === versions.length - 1 || busy"
+            aria-label="下一个回复版本"
+            @click="selectVersion(versions, version + 1)"
+          >
+            <AppIcon name="chevron-right" :size="16" />
+          </button>
+        </div>
+        <div v-if="message.replyToMessageId && !parent && message.messageType !== 'ACTION_RESULT'" class="assistant-thread__notice">
+          原问题在更早的消息中
+        </div>
         <AssistantMessageTurn
           :message="message"
           :streaming="streamingMessageId === message.id"
           :tool-calls="relatedToolCalls.get(message.id) || EMPTY_TOOL_CALLS"
           :memories="memoryMap[message.id] || EMPTY_MEMORIES"
-          :clarification-answered="index < messageLinks.lastUser"
+          :clarification-answered="answered"
           :busy="busy"
-          :can-regenerate="messageLinks.parents.has(index)"
+          :can-regenerate="Boolean(parent)"
           @open-practice="emit('openPractice', message.id)"
           @submit-clarification="emit('submitClarification', $event)"
           @feedback="emit('feedback', message.id, $event)"
-          @regenerate="handleRegenerate(index)"
+          @regenerate="parent && emit('regenerate', parent)"
         />
+        <div v-if="pendingReply" class="assistant-thread__notice">
+          暂未收到回复
+          <button type="button" :disabled="busy" aria-label="重试回复" @click="emit('regenerate', message)">
+            重试
+          </button>
+        </div>
       </div>
       <AssistantActionCard
         v-if="action"
@@ -107,6 +135,7 @@ import type {
 } from '@/api/modules/assistant'
 import AssistantMessageTurn from '@/components/assistant/AssistantMessageTurn.vue'
 import AssistantActionCard from '@/components/assistant/AssistantActionCard.vue'
+import AppIcon from '@/components/AppIcon.vue'
 
 export interface AssistantThreadAnchor {
   sessionId: number
@@ -149,32 +178,71 @@ const emit = defineEmits<{
   (event: 'anchorRestored'): void
 }>()
 
-// 一次遍历建立跨页父消息和澄清状态，避免每条回复重复扫描整段历史。
-const messageLinks = computed(() => {
-  const users = new Map<number, AssistantMessage>()
-  const parents = new Map<number, AssistantMessage>()
-  let lastUser = -1
-  let previous: AssistantMessage | undefined
-  props.messages.forEach((message, index) => {
-    if (message.role?.toUpperCase() === 'USER') {
-      lastUser = index
-      if (message.contentText?.trim()) {
-        previous = message
-        users.set(message.id, message)
-      }
-    } else if (message.messageType !== 'ACTION_RESULT') {
-      // 已有明确父消息编号时，缺页不能回退到邻近的另一轮问题。
-      const parent = message.replyToMessageId ? users.get(message.replyToMessageId) : previous
-      if (parent) parents.set(index, parent)
-    }
-  })
-  return { parents, lastUser }
-})
-
-const handleRegenerate = (index: number) => {
-  const parent = messageLinks.value.parents.get(index)
-  if (parent) emit('regenerate', parent)
+// 保留服务端的原始顺序用于游标翻页。显示时按原始问题分组，不根据文本合并不同轮次。
+const selectedVersions = ref(new Map<number, number>())
+const selectVersion = (versions: AssistantMessage[], index: number) => {
+  const target = versions[index]
+  if (!target || props.busy) return
+  // 以该组最新回复为键。重试产生新版时自动切到新回复，加载早期历史不改变选择。
+  selectedVersions.value.set(versions[versions.length - 1].id, target.id)
 }
+
+type ThreadRow = {
+  message: AssistantMessage
+  parent?: AssistantMessage
+  versions: AssistantMessage[]
+  version: number
+  answered: boolean
+  pendingReply?: boolean
+}
+
+const turns = computed(() => {
+  const groups = new Map<number, AssistantMessage[]>()
+  const ungrouped = new Set<AssistantMessage>()
+  let previous: AssistantMessage | undefined
+  for (const message of props.messages) {
+    if (message.role?.toUpperCase() === 'USER') {
+      previous = message
+      groups.set(message.id, [])
+      continue
+    }
+    const parentId = message.replyToMessageId ?? previous?.id
+    const versions = parentId && message.role?.toUpperCase() === 'ASSISTANT' && message.messageType !== 'ACTION_RESULT'
+      ? groups.get(parentId) : undefined
+    if (versions && (message.replyToMessageId || !versions.length)) versions.push(message)
+    else ungrouped.add(message)
+  }
+  const rows: ThreadRow[] = []
+  for (const message of props.messages) {
+    const versions = groups.get(message.id)
+    if (!versions && !ungrouped.has(message)) continue
+    // 断开连接后，服务端可能尚未写入中断记录。只有已保存原问题快照的消息可以安全重试。
+    const pendingReply = versions?.length === 0 && message.id > 0 && Boolean(message.replay)
+    rows.push({ message, version: 0, versions: [], answered: false, pendingReply })
+    if (!versions?.length) continue
+    const last = versions.length - 1
+    const latest = versions[last]
+    const selected = selectedVersions.value.get(latest.id)
+    let version = selected === undefined ? -1 : versions.findIndex(reply => reply.id === selected)
+    if (version < 0) {
+      version = last
+      // 中断落库可能晚于重试成功。优先展示最新成功版本，进行中和刚被停止的本地版本除外。
+      for (let i = last - 1; latest.id > 0 && latest.messageType === 'INTERRUPTED' && i >= 0; i--) {
+        const reply = versions[i]
+        if (reply.id > 0 && (!reply.messageType || reply.messageType === 'TEXT')) {
+          version = i
+          break
+        }
+      }
+    }
+    rows.push({
+      message: versions[version], version, versions,
+      parent: message.contentText?.trim() ? message : undefined,
+      answered: message.id !== previous?.id
+    })
+  }
+  return rows
+})
 
 const EMPTY_TOOL_CALLS: AssistantToolCall[] = []
 const EMPTY_MEMORIES: AssistantRelevantMemory[] = []
@@ -250,7 +318,7 @@ const jumpToLatest = () => {
 }
 
 watch(
-  () => [props.messages.length, props.messages[0]?.id] as const,
+  () => [turns.value.length, turns.value[0]?.message.id] as const,
   async ([length, first], [oldLength, oldFirst]) => {
     const element = threadRef.value
     if (element && length > oldLength && first && oldFirst && first > 0 && first < oldFirst) {
@@ -351,6 +419,7 @@ watch(
   async ([sessionId], prev) => {
     const sessionChanged = !prev || prev[0] !== sessionId
     if (sessionChanged) {
+      selectedVersions.value.clear()
       hasUnreadBelow.value = false
     }
     await nextTick()
@@ -408,7 +477,15 @@ defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
   font-size: 13px;
 }
 
-.assistant-thread__history button {
+.assistant-thread__notice {
+  width: min(760px, 100%);
+  margin: 8px auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.assistant-thread__history button,
+.assistant-thread__notice button {
   padding: 8px 14px;
   color: var(--el-color-primary);
   border: 0;
@@ -438,6 +515,43 @@ defineExpose({ scrollToBottom, jumpToLatest, getScrollTop })
   transition:
     box-shadow 0.25s ease,
     background-color 0.25s ease;
+}
+
+.assistant-thread__versions {
+  display: flex;
+  align-items: center;
+  width: min(760px, 100%);
+  margin: 0 auto 6px;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.assistant-thread__versions button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.assistant-thread__versions button:hover:not(:disabled) {
+  background: var(--line);
+}
+
+.assistant-thread__versions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.assistant-thread__previous {
+  transform: rotate(180deg);
 }
 
 .assistant-thread__turn-wrap.is-restored-anchor {

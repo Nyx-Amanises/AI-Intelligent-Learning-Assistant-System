@@ -110,6 +110,19 @@ class AssistantHistoryDatabaseTest {
     }
 
     @Test
+    void versionToolCallsLoadByAnswerIdAndIncludeLegacyParentCallsAcrossPages() {
+        jdbc.update("""
+                INSERT INTO assistant_message (id,session_id,user_id,role,reply_to_message_id,content_text)
+                VALUES (17,1,7,'ASSISTANT',10,'重新生成')""");
+        jdbc.update("INSERT INTO assistant_tool_call (id,session_id,message_id) VALUES (45,1,17),(46,1,16),(47,4,17)");
+        var latest = service.getSessionDetail(7L, 1L, 1);
+        assertEquals(List.of(17L), latest.getMessages().stream().map(AssistantMessageVO::getId).toList());
+        assertEquals(List.of(41L, 44L, 45L), latest.getRecentToolCalls().stream().map(AssistantToolCallVO::getId).toList());
+        var older = service.getSessionDetail(7L, 1L, 1, 17L);
+        assertEquals(List.of(42L, 46L), older.getRecentToolCalls().stream().map(AssistantToolCallVO::getId).toList());
+    }
+
+    @Test
     void limitsHaveDefaultAndMaximumAndHasMoreUsesOneLookaheadRow() {
         jdbc.update("INSERT INTO assistant_message (id,user_id,session_id,role) SELECT n,7,2,'USER' FROM system_range(100,200) AS ids(n)");
         assertEquals(30, service.getSessionDetail(7L, 2L, null).getMessages().size());

@@ -63,8 +63,8 @@ public class AssistantServiceImpl implements AssistantService {
     /** 新建会话的默认标题。 */
     private static final String DEFAULT_SESSION_TITLE = "新对话";
 
-    /** 用户中途停止时，追加在已生成内容末尾的提示。 */
-    private static final String INTERRUPTED_REPLY_SUFFIX = "\n\n（回答已停止）";
+    /** 首字前停止时也保留一条可重试的中断记录。 */
+    private static final String INTERRUPTED_REPLY_MARKER = "（回答已停止）";
 
     /** 助手会话 Mapper。 */
     private final AssistantSessionMapper assistantSessionMapper;
@@ -302,8 +302,8 @@ public class AssistantServiceImpl implements AssistantService {
     @Transactional(rollbackFor = Exception.class)
     public AssistantChatReplyVO sendMessage(Long userId, Long sessionId, AssistantMessageSendRequest request) {
         AssistantSession session = getOwnedSessionForUpdate(userId, sessionId);
-        AssistantMessage userMessage = persistUserMessage(userId, session, request);
-        List<AiChatService.ChatMessage> history = loadTurnHistory(userId, sessionId, request, userMessage);
+        AssistantMessage userMessage = resolveUserMessage(userId, session, request);
+        List<AiChatService.ChatMessage> history = conversationHistory.loadBefore(userId, sessionId, userMessage.getId());
         AssistantAgentOrchestrator.AssistantAgentResult agentResult = Boolean.TRUE.equals(request.getWebSearch())
                 || Boolean.TRUE.equals(request.getDeepThinking())
                 ? respondWithOptions(userId, session, request, history)
@@ -323,7 +323,7 @@ public class AssistantServiceImpl implements AssistantService {
         assistantMessage.setTokenOutput(estimateTokens(agentResult.assistantReply()));
         assistantMessageMapper.insert(assistantMessage);
 
-        List<AssistantToolCall> toolCalls = saveToolCalls(session.getId(), userMessage.getId(), agentResult.toolExecutions());
+        List<AssistantToolCall> toolCalls = saveToolCalls(session.getId(), assistantMessage.getId(), agentResult.toolExecutions());
         syncSessionContextFromToolCalls(session, agentResult.toolExecutions());
         actionService.reconcilePending(session);
         session.setLastMessageAt(LocalDateTime.now());
@@ -420,9 +420,9 @@ public class AssistantServiceImpl implements AssistantService {
         long turnStartMs = System.currentTimeMillis();
         StreamTurnBootstrap bootstrap = runInTransaction(() -> {
             AssistantSession locked = getOwnedSessionForUpdate(userId, sessionId);
-            AssistantMessage persistedUser = persistUserMessage(userId, locked, request);
+            AssistantMessage persistedUser = resolveUserMessage(userId, locked, request);
             List<AiChatService.ChatMessage> loadedHistory =
-                    loadTurnHistory(userId, sessionId, request, persistedUser);
+                    conversationHistory.loadBefore(userId, sessionId, persistedUser.getId());
             return new StreamTurnBootstrap(
                     locked,
                     persistedUser,
@@ -524,16 +524,9 @@ public class AssistantServiceImpl implements AssistantService {
         assistantSessionMapper.deleteById(session.getId());
     }
 
-    private List<AiChatService.ChatMessage> loadTurnHistory(Long userId, Long sessionId,
-            AssistantMessageSendRequest request, AssistantMessage sent) {
+    private AssistantMessage validateReplay(Long userId, Long sessionId, AssistantMessageSendRequest request) {
         Long source = request.getRegenerateFromMessageId();
-        // 不把原回复或这之后的追问当成原问题的上文。
-        return conversationHistory.loadBefore(userId, sessionId, source == null ? sent.getId() : source);
-    }
-
-    private void validateReplay(Long userId, Long sessionId, AssistantMessageSendRequest request) {
-        Long source = request.getRegenerateFromMessageId();
-        if (source == null) return;
+        if (source == null) return null;
         AssistantMessage parent = assistantMessageMapper.selectOne(new LambdaQueryWrapper<AssistantMessage>()
                 .eq(AssistantMessage::getId, source)
                 .eq(AssistantMessage::getUserId, userId)
@@ -548,13 +541,19 @@ public class AssistantServiceImpl implements AssistantService {
                 || request.getQuestionSetId() != null || request.getPracticeSessionId() != null) {
             throw new BusinessException("无法核对原问题和关联资料，请重新提问");
         }
+        return parent;
     }
 
-    /** 保存用户消息，并同步本轮消息传入的上下文。 */
-    private AssistantMessage persistUserMessage(Long userId, AssistantSession session, AssistantMessageSendRequest request) {
-        validateReplay(userId, session.getId(), request);
-        String contentText = request.getContentText().trim();
+    /** 重新生成仍需校验资料可用性，但沿用原问题及其历史边界，只新增回复版本。 */
+    private AssistantMessage resolveUserMessage(Long userId, AssistantSession session, AssistantMessageSendRequest request) {
+        AssistantMessage original = validateReplay(userId, session.getId(), request);
         List<String> titles = contextBinder.bindMessage(session, request);
+        if (original != null) {
+            session.setLastMessageAt(LocalDateTime.now());
+            assistantSessionMapper.updateById(session);
+            return original;
+        }
+        String contentText = request.getContentText().trim();
         String displayText = titles.isEmpty() ? contentText : "[附件：《" + String.join("》、《", titles) + "》]\n" + contentText;
 
         AssistantMessage userMessage = new AssistantMessage();
@@ -597,7 +596,9 @@ public class AssistantServiceImpl implements AssistantService {
         long[] thinkingStartMs = new long[] {0L};
         long[] thinkingEndMs = new long[] {0L};
         boolean replyPersisted = false;
-        AssistantAgentOrchestrator.AssistantPreparedResult effectivePrepared = null;
+        // 发送首包或工具规划时连接就可能断开，此时还没有模型和工具的实际结果。
+        var effectivePrepared = new AssistantAgentOrchestrator.AssistantPreparedResult(
+                false, "", "", "", "{}", "{}", request.getModelName(), List.of(), List.of(), List.of());
         Map<String, AssistantAgentOrchestrator.ToolStepEvent> stepTracker = new LinkedHashMap<>();
         java.util.function.Consumer<AssistantAgentOrchestrator.ToolStepEvent> liveStepEmitter = step -> {
             upsertStep(stepTracker, step);
@@ -776,8 +777,8 @@ public class AssistantServiceImpl implements AssistantService {
             sendStreamEvent(emitter, Map.of("type", "done", "reply", replyVO));
             emitter.complete();
         } catch (AiStreamAbortedException exception) {
-            // 前端主动停止或连接断开：不再推送事件，只把已经生成的部分保存下来。
-            if (!replyPersisted && effectivePrepared != null) {
+            // 即使还没有收到正文，也为已保存的问题留下中断状态。
+            if (!replyPersisted) {
                 long totalDurationMs = Math.max(0L, System.currentTimeMillis() - turnStartMs);
                 String interruptedReasoningJson = enrichReasoningJson(
                         effectivePrepared.reasoningJson(),
@@ -796,17 +797,13 @@ public class AssistantServiceImpl implements AssistantService {
             log.error("助手流式回复失败 userId={} sessionId={}: {}",
                     userId, session.getId(), exception.getMessage(), exception);
             if (!replyPersisted) {
-                AssistantAgentOrchestrator.AssistantPreparedResult fallbackPrepared = effectivePrepared != null
-                        ? effectivePrepared
-                        : new AssistantAgentOrchestrator.AssistantPreparedResult(
-                                false, "", "", "", "{}", "{}", request.getModelName(), List.of(), List.of(), List.of());
                 sendStreamFailureReply(
                     emitter,
                     userId,
                     session,
                     userMessage,
                     request,
-                    fallbackPrepared,
+                    effectivePrepared,
                     resolveStreamErrorMessage(exception)
                 );
             } else {
@@ -849,7 +846,7 @@ public class AssistantServiceImpl implements AssistantService {
     }
 
     /**
-     * 中断内容单独保存，仅用于回看，不进入模型历史或长期记忆。无内容时保留原来的不落库行为。
+     * 中断内容单独保存，仅用于回看和重试，不进入模型历史或长期记忆。
      */
     private void persistInterruptedReply(
             Long userId,
@@ -861,12 +858,13 @@ public class AssistantServiceImpl implements AssistantService {
             String reasoningJson
     ) {
         String trimmed = partialReply == null ? "" : partialReply.trim();
-        if (!StringUtils.hasText(trimmed)) return;
+        String displayText = StringUtils.hasText(trimmed) ? trimmed + "\n\n" + INTERRUPTED_REPLY_MARKER
+                : INTERRUPTED_REPLY_MARKER;
         try {
             persistStreamReply(userId, session, userMessage, request, preparedResult,
-                    trimmed + INTERRUPTED_REPLY_SUFFIX, "INTERRUPTED", reasoningJson);
-        } catch (Exception ignored) {
-            // 连接已经断开，保存失败也无法再告知前端，这里静默处理。
+                    displayText, "INTERRUPTED", reasoningJson);
+        } catch (Exception exception) {
+            log.warn("助手中断记录保存失败 sessionId={} userMessageId={}", session.getId(), userMessage.getId(), exception);
         }
     }
 
@@ -888,8 +886,8 @@ public class AssistantServiceImpl implements AssistantService {
         if (delta == null || delta.isEmpty()) {
             return;
         }
-        assistantReplyBuilder.append(delta);
         sendStreamEvent(emitter, Map.of("type", "delta", "delta", delta));
+        assistantReplyBuilder.append(delta);
     }
 
     /**
@@ -1143,8 +1141,7 @@ public class AssistantServiceImpl implements AssistantService {
         while (start < fallbackReply.length()) {
             int end = Math.min(fallbackReply.length(), start + 16);
             String delta = fallbackReply.substring(start, end);
-            assistantReplyBuilder.append(delta);
-            sendStreamEvent(emitter, Map.of("type", "delta", "delta", delta));
+            appendAssistantDelta(emitter, assistantReplyBuilder, delta);
             start = end;
         }
     }
@@ -1191,7 +1188,7 @@ public class AssistantServiceImpl implements AssistantService {
         assistantMessageMapper.insert(assistantMessage);
 
         List<AssistantTool.ToolExecutionResult> executions = preparedResult.toolExecutions();
-        List<AssistantToolCall> toolCalls = saveToolCalls(session.getId(), userMessage.getId(), executions);
+        List<AssistantToolCall> toolCalls = saveToolCalls(session.getId(), assistantMessage.getId(), executions);
         session.setLastMessageAt(LocalDateTime.now());
         assistantSessionMapper.update(null, new LambdaUpdateWrapper<AssistantSession>()
                 .eq(AssistantSession::getId, session.getId())
@@ -1367,22 +1364,24 @@ public class AssistantServiceImpl implements AssistantService {
         List<AssistantMessage> messages = rows.stream().limit(limit)
                 .sorted(Comparator.comparing(AssistantMessage::getId))
                 .toList();
-        List<Long> parentIds = messages.stream()
-                .map(message -> message.getReplyToMessageId() == null ? message.getId() : message.getReplyToMessageId())
-                .distinct().toList();
-        var detail = buildSessionDetail(session, messages, loadPageToolCalls(session.getId(), parentIds));
+        var detail = buildSessionDetail(session, messages, loadPageToolCalls(session.getId(), messages));
         detail.setHasMoreMessages(rows.size() > limit);
         return detail;
     }
 
     /**
-     * 仅取本页关联的工具轨迹，回复和原问题可能分属两页。
+     * 新轨迹按回复版本关联，兼容旧轨迹按原问题关联及原问题在上一页的情况。
      */
-    private List<AssistantToolCall> loadPageToolCalls(Long sessionId, List<Long> parentIds) {
-        if (parentIds.isEmpty()) return List.of();
+    private List<AssistantToolCall> loadPageToolCalls(Long sessionId, List<AssistantMessage> messages) {
+        if (messages.isEmpty()) return List.of();
+        var messageIds = new java.util.LinkedHashSet<Long>();
+        for (AssistantMessage message : messages) {
+            messageIds.add(message.getId());
+            if (message.getReplyToMessageId() != null) messageIds.add(message.getReplyToMessageId());
+        }
         return assistantToolCallMapper.selectList(new LambdaQueryWrapper<AssistantToolCall>()
                 .eq(AssistantToolCall::getSessionId, sessionId)
-                .in(AssistantToolCall::getMessageId, parentIds)
+                .in(AssistantToolCall::getMessageId, messageIds)
                 .orderByAsc(AssistantToolCall::getId));
     }
 
@@ -1528,7 +1527,7 @@ public class AssistantServiceImpl implements AssistantService {
      */
     private List<AssistantToolCall> saveToolCalls(
             Long sessionId,
-            Long triggerMessageId,
+            Long assistantMessageId,
             List<AssistantTool.ToolExecutionResult> executions
     ) {
         if (executions == null || executions.isEmpty()) {
@@ -1538,7 +1537,7 @@ public class AssistantServiceImpl implements AssistantService {
         for (AssistantTool.ToolExecutionResult execution : executions) {
             AssistantToolCall toolCall = new AssistantToolCall();
             toolCall.setSessionId(sessionId);
-            toolCall.setMessageId(triggerMessageId);
+            toolCall.setMessageId(assistantMessageId);
             toolCall.setToolName(execution.toolName());
             toolCall.setToolArgsJson(execution.toolArgsJson());
             toolCall.setToolResultJson(execution.toolResultJson());

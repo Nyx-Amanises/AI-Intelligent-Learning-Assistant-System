@@ -99,6 +99,7 @@ class AssistantServiceImplTest {
         assertNull(session.getCurrentContextType());
         retry.setMaterialIds(List.of(83L, 42L));
         service.streamMessage(7L, 9L, retry);
+        verify(messages, never()).insert(any(AssistantMessage.class));
         verify(history).loadBefore(7L, 9L, 32L);
         assertEquals(List.of(83L, 42L), session.boundMaterialIds());
     }

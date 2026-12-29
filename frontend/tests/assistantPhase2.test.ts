@@ -43,6 +43,85 @@ beforeEach(() => {
 })
 
 describe('助手回复的原始问题', () => {
+  const threadProps = {
+    sessionId: 1, streamingMessageId: null, relatedToolCalls: new Map(), memoryMap: {},
+    quickPrompts: [], busy: false, action: null, actionLoading: false, actionError: '', actionBusy: null
+  }
+  const original = { id: 11, role: 'USER', contentText: '第一问', replay: { contextType: 'GENERAL', contentText: '第一问' } }
+
+  it.each([
+    { id: -1, contentText: '', localStatus: 'stopped' as const },
+    { id: 12, messageType: 'INTERRUPTED', contentText: '（回答已停止）' },
+    { id: 12, messageType: 'INTERRUPTED', contentText: '部分内容\n\n（回答已停止）' }
+  ])('停止后保留状态和重试入口，历史记录不重复显示中断后缀 %o', async stopped => {
+    const wrapper = mount(AssistantThread, {
+      global: { stubs: { RouterLink: true } },
+      props: { ...threadProps, messages: [original, { role: 'ASSISTANT', replyToMessageId: 11, ...stopped }] }
+    })
+    expect(wrapper.text()).toContain('已停止生成')
+    expect(wrapper.text()).not.toContain('（回答已停止）')
+    if (stopped.contentText.startsWith('部分')) expect(wrapper.text()).toContain('部分内容')
+    else expect(wrapper.find('[aria-label="复制回复"]').exists()).toBe(false)
+    await wrapper.get('button[aria-label="重试回复"]').trigger('click')
+    expect(wrapper.emitted('regenerate')).toEqual([[original]])
+    wrapper.unmount()
+  })
+
+  it('刷新后中断记录尚未写入时，可以重试已确认的原问题，回复到达后入口消失', async () => {
+    const wrapper = mount(AssistantThread, {
+      props: { ...threadProps, messages: [original] }, global: { stubs: { RouterLink: true } }
+    })
+    expect(wrapper.text()).toContain('暂未收到回复')
+    await wrapper.get('[aria-label="重试回复"]').trigger('click')
+    expect(wrapper.emitted('regenerate')).toEqual([[original]])
+    await wrapper.setProps({ messages: [
+      original, { id: 12, role: 'ASSISTANT', replyToMessageId: 11, contentText: '回复' }
+    ] })
+    expect(wrapper.find('[aria-label="重试回复"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('最新重试失败时直接展示错误，仍能切回成功版本', async () => {
+    const wrapper = mount(AssistantThread, {
+      props: { ...threadProps, messages: [
+        original, { id: 12, role: 'ASSISTANT', replyToMessageId: 11, contentText: '首版' },
+        { id: 13, role: 'ASSISTANT', replyToMessageId: 11, messageType: 'ERROR', contentText: '生成失败' }
+      ] },
+      global: { stubs: { RouterLink: true } }
+    })
+    expect(wrapper.text()).toContain('生成失败')
+    await wrapper.get('[aria-label="上一个回复版本"]').trigger('click')
+    expect(wrapper.text()).toContain('首版')
+    wrapper.unmount()
+  })
+
+  it('同一问题的多个版本原位切换，不同轮次不拼接，晚到的停止记录不遮盖成功版本', async () => {
+    const messages = [
+      original, { id: 12, role: 'ASSISTANT', replyToMessageId: 11, contentText: '首版' },
+      { id: 13, role: 'USER', contentText: '第二问' },
+      { id: 14, role: 'ASSISTANT', replyToMessageId: 13, contentText: '第二答' },
+      { id: 15, role: 'ASSISTANT', replyToMessageId: 11, contentText: '新版' },
+      { id: 16, role: 'ASSISTANT', replyToMessageId: 11, messageType: 'INTERRUPTED', contentText: '（回答已停止）' }
+    ]
+    const wrapper = mount(AssistantThread, { props: { ...threadProps, messages }, global: { stubs: { RouterLink: true } } })
+    const rows = () => wrapper.findAll('.assistant-thread__turn-wrap').map(row => row.attributes('data-message-id'))
+    expect(rows()).toEqual(['11', '15', '13', '14'])
+    expect(wrapper.text()).not.toContain('首版')
+    await wrapper.get('[aria-label="上一个回复版本"]').trigger('click')
+    expect(rows()).toEqual(['11', '12', '13', '14'])
+    await wrapper.get('[data-message-id="12"] [aria-label="重新生成回复"]').trigger('click')
+    expect(wrapper.emitted('regenerate')).toEqual([[original]])
+    await wrapper.setProps({ streamingMessageId: -2, busy: true, messages: [
+      ...messages, { id: -2, role: 'ASSISTANT', replyToMessageId: 11, contentText: '' }
+    ] })
+    expect(rows()).toEqual(['11', '-2', '13', '14'])
+    await wrapper.setProps({ streamingMessageId: null, busy: false, messages: [
+      ...messages, { id: 17, role: 'ASSISTANT', replyToMessageId: 11, contentText: '第三答' }
+    ] })
+    expect(rows()).toEqual(['11', '17', '13', '14'])
+    wrapper.unmount()
+  })
+
   it('上翻时保持首条可见消息的位置，加载和出错时停止自动请求，重试后恢复父消息', async () => {
     const latest = { id: 31, role: 'ASSISTANT', replyToMessageId: 30, contentText: '回复' }
     const wrapper = mount(AssistantThread, {
@@ -99,9 +178,11 @@ describe('助手回复的原始问题', () => {
       global: { stubs: { AssistantMessageTurn: true } }
     })
     const turns = wrapper.findAllComponents(AssistantMessageTurn)
-    expect(turns[2].props('canRegenerate')).toBe(true)
+    expect(turns.map(turn => turn.props('message').id)).toEqual([11, 13, 12, 14])
+    expect(wrapper.get('[data-message-id="14"]').text()).toContain('原问题在更早的消息中')
+    expect(turns[1].props('canRegenerate')).toBe(true)
     expect(turns[3].props('canRegenerate')).toBe(false)
-    turns[2].vm.$emit('regenerate')
+    turns[1].vm.$emit('regenerate')
     turns[3].vm.$emit('regenerate')
     await flushPromises()
     expect(wrapper.emitted('regenerate')).toEqual([[parent]])

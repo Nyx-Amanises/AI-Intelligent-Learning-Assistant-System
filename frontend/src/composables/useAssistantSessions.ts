@@ -153,6 +153,17 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
             detail.recentToolCalls = mergeUniqueById(current.recentToolCalls, detail.recentToolCalls)
           }
         }
+        // 服务端在下一次写入流时才可能感知断连。同步期间保留尚无正式回复的问题及其部分内容。
+        const unanswered = new Set<number>()
+        for (const message of detail.messages) {
+          if (message.role === 'USER') unanswered.add(message.id)
+          else if (message.replyToMessageId) unanswered.delete(message.replyToMessageId)
+        }
+        for (const message of current.messages) {
+          if (message.id < 0 && message.localStatus && message.replyToMessageId && unanswered.has(message.replyToMessageId)) {
+            detail.messages.push(message)
+          }
+        }
       }
       activeSessionId.value = sessionId
       sessionDetail.value = detail

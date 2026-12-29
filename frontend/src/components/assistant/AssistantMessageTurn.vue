@@ -125,7 +125,7 @@
     </div>
 
     <div
-      v-if="isUser || message.contentText"
+      v-if="isUser || displayText"
       class="assistant-turn__content"
       :class="{
         'assistant-turn__content--assistant': !isUser,
@@ -134,7 +134,7 @@
     >
       <LearningNoteContent
         v-if="!isUser"
-        :text="message.contentText"
+        :text="displayText"
         :tool-calls="toolCalls"
         :streaming="streaming"
         :busy="busy"
@@ -144,9 +144,18 @@
       />
       <template v-else>{{ message.contentText || '' }}</template>
     </div>
-    <p v-if="message.localStatus === 'stopped'" class="assistant-turn__note">已停止生成</p>
-    <p v-else-if="message.localStatus === 'timeout'" class="assistant-turn__note assistant-turn__note--warn">
-      助手长时间没有响应，已停止等待。可以重新发送试试。
+    <p v-if="interrupted" class="assistant-turn__note" :class="{ 'assistant-turn__note--warn': message.localStatus === 'timeout' }">
+      {{ message.localStatus === 'timeout' ? '助手长时间没有响应，已停止等待' : '已停止生成' }}
+      <button
+        v-if="canRegenerate"
+        type="button"
+        class="assistant-turn__retry"
+        :disabled="busy"
+        aria-label="重试回复"
+        @click="emit('regenerate')"
+      >
+        <AppIcon name="refresh" :size="14" />重试
+      </button>
     </p>
 
     <div v-if="!isUser && !streaming && hasCopyableContent" class="assistant-turn__actions">
@@ -215,7 +224,7 @@
         </button>
       </template>
       <button
-        v-if="canRegenerate"
+        v-if="canRegenerate && !interrupted"
         type="button"
         class="assistant-turn__icon-btn"
         :disabled="busy"
@@ -330,7 +339,7 @@ const props = defineProps<{
   message: AssistantMessage
   /** 这条助手消息是否正在流式生成。 */
   streaming: boolean
-  /** 本轮回复对应的工具调用（挂在对应的用户消息上）。 */
+  /** 该版本回复对应的工具调用。 */
   toolCalls: AssistantToolCall[]
   memories: AssistantRelevantMemory[]
   /** 此轮结构化反问是否已有后续用户回复。 */
@@ -348,7 +357,12 @@ const emit = defineEmits<{
 }>()
 
 const isUser = computed(() => isUserMessage(props.message.role))
-const canFeedback = computed(() => !isUser.value && Number.isSafeInteger(props.message.id) && props.message.id > 0)
+const interrupted = computed(() => !isUser.value && Boolean(props.message.localStatus || props.message.messageType === 'INTERRUPTED'))
+const displayText = computed(() => {
+  const text = props.message.contentText || ''
+  return props.message.messageType === 'INTERRUPTED' ? text.replace(/(?:^|\n\n)（回答已停止）$/, '') : text
+})
+const canFeedback = computed(() => !isUser.value && !interrupted.value && Number.isSafeInteger(props.message.id) && props.message.id > 0)
 const toggleFeedback = (target: 'UP' | 'DOWN') => {
   const next = props.message.feedback === target ? null : target
   emit('feedback', next)
@@ -364,8 +378,8 @@ const fallbackExcludedCardKeys = computed<InlineToolCardKey[]>(() => {
   if (inlineCardTargets.value.materialIds.length > 0) keys.add('materials')
   return Array.from(keys)
 })
-const hasCopyableContent = computed(() => Boolean(stripInlineCardMarkers(props.message.contentText)))
-const hasNoteableContent = computed(() => stripInlineCardMarkers(props.message.contentText).length >= 12)
+const hasCopyableContent = computed(() => Boolean(stripInlineCardMarkers(displayText.value)))
+const hasNoteableContent = computed(() => stripInlineCardMarkers(displayText.value).length >= 12)
 const savingNote = ref(false)
 const savedNoteId = ref<number | null>(null)
 const copied = ref(false)
@@ -407,7 +421,7 @@ const toggleSpeakReply = () => {
     ElMessage.warning('当前浏览器暂不支持语音朗读')
     return
   }
-  const text = toSpeakableText(props.message.contentText)
+  const text = toSpeakableText(displayText.value)
   if (!text) {
     ElMessage.warning('没有可朗读的正文内容')
     return
@@ -486,7 +500,7 @@ const webSearchSummary = computed(() => (isUser.value ? null : summarizeWebSearc
 const clarificationSpec = computed(() => (isUser.value ? null : extractClarificationSpec(props.toolCalls)))
 
 const copyReply = async () => {
-  const text = stripInlineCardMarkers(props.message.contentText)
+  const text = stripInlineCardMarkers(displayText.value)
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
@@ -533,7 +547,7 @@ const buildNoteTitle = (text: string) => {
 }
 
 const saveExplanationToNote = async () => {
-  const contentText = stripInlineCardMarkers(props.message.contentText)
+  const contentText = stripInlineCardMarkers(displayText.value)
   if (!contentText || savingNote.value || savedNoteId.value !== null) return
   savingNote.value = true
   try {
@@ -844,9 +858,30 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
 }
 
 .assistant-turn__note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 8px 0 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.assistant-turn__retry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+.assistant-turn__retry:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .assistant-turn__note--warn {

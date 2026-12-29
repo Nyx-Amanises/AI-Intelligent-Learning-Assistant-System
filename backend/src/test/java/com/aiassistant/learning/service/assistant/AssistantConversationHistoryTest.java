@@ -101,6 +101,16 @@ class AssistantConversationHistoryTest {
     }
 
     @Test
+    void latestSuccessfulVersionSurvivesAnInterruptedRetryAndKeepsOriginalTurnOrder() {
+        var interrupted = row(6, "ASSISTANT", "（回答已停止）", 1L);
+        interrupted.setMessageType("INTERRUPTED");
+        install(row(1, "USER", "first", null), row(2, "ASSISTANT", "original", 1L),
+                row(3, "USER", "second", null), row(4, "ASSISTANT", "next", 3L),
+                row(5, "ASSISTANT", "regenerated", 1L), interrupted);
+        assertContents("first", "regenerated", "second", "next");
+    }
+
+    @Test
     void failedAndInterruptedLegacyRepliesBlockPairingInsteadOfBeingRemovedBeforePairing() {
         AssistantMessage failed = row(2, "ASSISTANT", "failed", null);
         failed.setMessageType("ERROR");

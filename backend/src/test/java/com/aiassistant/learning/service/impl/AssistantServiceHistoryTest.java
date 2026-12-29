@@ -169,12 +169,64 @@ class AssistantServiceHistoryTest {
     }
 
     @Test
-    void stopBeforeAnyTextPreservesOriginalNoAssistantRowBehavior() {
+    void stopBeforeAnyTextLeavesARetryableInterruptedReply() {
         when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous)).thenReturn(prepared(true));
         doThrow(new AiStreamAbortedException("stopped")).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any(), any(), anyBoolean());
         service(Runnable::run).streamMessage(7L, 42L, request());
-        assertEquals(1, inserted.size());
+        assertEquals(2, inserted.size());
+        assertEquals("INTERRUPTED", inserted.get(1).getMessageType());
+        assertEquals("（回答已停止）", inserted.get(1).getContentText());
+        assertEquals(100L, inserted.get(1).getReplyToMessageId());
         verify(orchestrator, never()).captureConversationMemory(anyLong(), any(), anyString(), anyString());
+    }
+
+    @Test
+    void disconnectBeforeFirstSessionEventStillSavesAnInterruptedReply() {
+        List<Runnable> pending = new ArrayList<>();
+        var emitter = service(pending::add).streamMessage(7L, 42L, request());
+        emitter.complete();
+        pending.get(0).run();
+
+        assertEquals(2, inserted.size());
+        assertEquals("INTERRUPTED", inserted.get(1).getMessageType());
+        assertEquals("（回答已停止）", inserted.get(1).getContentText());
+        assertEquals(100L, inserted.get(1).getReplyToMessageId());
+        verifyNoInteractions(chat, orchestrator);
+    }
+
+    @Test
+    void stopDuringPreparationKeepsTheOriginalQuestionAndRetryAddsOnlyAnAnswer() throws Exception {
+        doAnswer(invocation -> {
+            Consumer<AssistantAgentOrchestrator.ToolStepEvent> listener = invocation.getArgument(5);
+            listener.accept(new AssistantAgentOrchestrator.ToolStepEvent(
+                    "plan", "plan", "分析问题", "RUNNING", "正在分析…", 0));
+            throw new AiStreamAbortedException("stopped during preparation");
+        }).doReturn(prepared(false)).when(orchestrator).prepare(
+                eq(7L), same(session), eq("那n乘2是多少？"), eq("test-model"), same(previous), any());
+        var service = service(Runnable::run);
+        service.streamMessage(7L, 42L, request());
+
+        assertEquals(2, inserted.size());
+        var parent = inserted.get(0);
+        var stopped = inserted.get(1);
+        assertEquals("INTERRUPTED", stopped.getMessageType());
+        assertEquals("（回答已停止）", stopped.getContentText());
+        assertEquals(parent.getId(), stopped.getReplyToMessageId());
+        assertEquals("SKIPPED", new ObjectMapper().readTree(stopped.getReasoningJson())
+                .path("toolSteps").get(0).path("status").asText());
+        verify(orchestrator, never()).captureConversationMemory(anyLong(), any(), anyString(), anyString());
+
+        when(messages.selectOne(any())).thenReturn(parent);
+        var retry = request();
+        retry.setRegenerateFromMessageId(parent.getId());
+        retry.setContextType("GENERAL");
+        service.streamMessage(7L, 42L, retry);
+
+        verify(history, times(2)).loadBefore(7L, 42L, parent.getId());
+        assertEquals(List.of("USER", "ASSISTANT", "ASSISTANT"), inserted.stream().map(AssistantMessage::getRole).toList());
+        assertEquals(parent.getId(), inserted.get(2).getReplyToMessageId());
+        assertEquals("TEXT", inserted.get(2).getMessageType());
+        verify(orchestrator).captureConversationMemory(7L, session, "那n乘2是多少？", "请确认使用哪份资料");
     }
 
     @Test
@@ -204,6 +256,25 @@ class AssistantServiceHistoryTest {
         assertEquals("PROVIDER", reasoning.path("thinkingSource").asText());
         assertEquals("由前文 n=7，计算 7×2。", reasoning.path("thinkingText").asText());
         assertTrue(reasoning.path("thinkingDurationMs").asLong() >= 0);
+    }
+
+    @Test
+    void explicitNoSearchDisablesNativeAndFallbackWebEvenWithTheSwitchEnabled() {
+        var web = mock(AssistantWebSearchService.class);
+        var request = request();
+        String question = "请直接用你的知识回答，不需要搜索资料。什么是时间复杂度？";
+        request.setWebSearch(true);
+        request.setContentText(question);
+        when(orchestrator.prepare(7L, session, question, "test-model", previous)).thenReturn(prepared(true));
+        doAnswer(invocation -> {
+            Consumer<String> answer = invocation.getArgument(4);
+            answer.accept("时间复杂度描述算法的时间开销随输入规模的增长趋势。");
+            return null;
+        }).when(chat).streamChat(anyString(), anyList(), anyString(), anyDouble(), any(), any(), eq(true));
+        service(Runnable::run, web).streamMessage(7L, 42L, request);
+        verify(chat, never()).supportsNativeWebSearch(anyString());
+        verifyNoInteractions(web);
+        assertTrue(inserted.get(1).getContentText().contains("增长趋势"));
     }
 
     @Test
@@ -310,6 +381,7 @@ class AssistantServiceHistoryTest {
                 .thenReturn(new AssistantAgentOrchestrator.AssistantAgentResult("练习分析", "{}", "{}", "test-model", List.of(execution), List.of()));
         var reply = service(Runnable::run).sendMessage(7L, 42L, request());
         assertEquals(100L, reply.getAssistantMessage().getReplyToMessageId());
+        assertEquals(reply.getAssistantMessage().getId(), reply.getToolCalls().get(0).getMessageId());
         assertEquals(execution.summaryText(), reply.getToolCalls().get(0).getSummaryText());
         var captured = ArgumentCaptor.forClass(AssistantToolCall.class);
         verify(tools).insert(captured.capture());
@@ -319,6 +391,40 @@ class AssistantServiceHistoryTest {
         var restored = service(Runnable::run).getSessionDetail(7L, 42L, 30);
         assertEquals(execution.summaryText(), restored.getRecentToolCalls().get(0).getSummaryText());
         assertEquals(100L, restored.getMessages().get(1).getReplyToMessageId());
+    }
+
+    @Test
+    void syncAndStreamingRegenerationKeepSeparateToolCallsAndReuseOneQuestion() {
+        var time = LocalDateTime.of(2026, 10, 29, 12, 0);
+        var tool = new com.aiassistant.learning.service.assistant.AssistantTool.ToolExecutionResult(
+                "practice.list", "SUCCESS", "{}", "{}", "2 份练习", null, time, time.plusSeconds(1));
+        when(orchestrator.respond(7L, session, "那n乘2是多少？", "test-model", previous))
+                .thenReturn(new AssistantAgentOrchestrator.AssistantAgentResult(
+                        "练习分析", "{}", "{}", "test-model", List.of(tool), List.of()));
+        when(orchestrator.prepare(7L, session, "那n乘2是多少？", "test-model", previous))
+                .thenReturn(new AssistantPreparedResult(false, "", "", "再次分析", "{}", "{}",
+                        "test-model", List.of(tool), List.of(), withCurrent));
+        var service = service(Runnable::run);
+        var initial = service.sendMessage(7L, 42L, request());
+        var original = inserted.get(0);
+        when(messages.selectOne(any())).thenReturn(original);
+        var retry = request();
+        retry.setContextType("GENERAL");
+        retry.setRegenerateFromMessageId(original.getId());
+        var second = service.sendMessage(7L, 42L, retry);
+        service.streamMessage(7L, 42L, retry);
+
+        assertEquals(initial.getUserMessage().getId(), second.getUserMessage().getId());
+        assertEquals(initial.getUserMessage().getReplay(), second.getUserMessage().getReplay());
+        assertEquals(4, inserted.size());
+        var versions = inserted.subList(1, 4);
+        assertTrue(versions.stream().allMatch(answer -> "ASSISTANT".equals(answer.getRole())
+                && original.getId().equals(answer.getReplyToMessageId()) && "TEXT".equals(answer.getMessageType())));
+        var calls = ArgumentCaptor.forClass(AssistantToolCall.class);
+        verify(tools, times(3)).insert(calls.capture());
+        assertEquals(versions.stream().map(AssistantMessage::getId).toList(),
+                calls.getAllValues().stream().map(AssistantToolCall::getMessageId).toList());
+        verify(history, times(3)).loadBefore(7L, 42L, original.getId());
     }
 
     @Test

@@ -126,6 +126,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   const liveAnnouncement = ref('')
   let streamAbortController: AbortController | null = null
   let streamRunSeq = 0
+  let nextLocalId = -Date.now()
   let activeThinkingQueue: TypewriterQueue | null = null
   let activeContentQueue: TypewriterQueue | null = null
   let thinkingStartedAt = 0
@@ -147,21 +148,25 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   )
 
   /**
-   * 助手消息 id -> 该轮对应的工具调用，旧消息回退到前面最近一条用户消息。
+   * 新工具轨迹按回复版本绑定。按用户消息保存的旧轨迹只归第一版，不能串到后来的重试。
    * 在消息列表或工具调用映射变化时只计算一次，模板里不再逐条回溯扫描。
    */
   const relatedToolCallMap = computed(() => {
     const map = new Map<number, AssistantToolCall[]>()
     const messages = sessionDetail.value?.messages || []
+    const legacyParents = new Set<number>()
     let lastUserMessageId: number | undefined
     for (const message of messages) {
       if (isUserMessage(message.role)) {
         lastUserMessageId = message.id
+        legacyParents.add(message.id)
         continue
       }
-      if (message.messageType === 'ACTION_RESULT') continue
+      if (message.role?.toUpperCase() !== 'ASSISTANT' || message.messageType === 'ACTION_RESULT') continue
       const parentId = message.replyToMessageId || lastUserMessageId
-      const toolCalls = parentId ? toolCallMap.value[parentId] : undefined
+      const toolCalls = toolCallMap.value[message.id] ??
+        (parentId && legacyParents.has(parentId) && message.id > 0 ? toolCallMap.value[parentId] : undefined)
+      if (parentId) legacyParents.delete(parentId)
       if (toolCalls?.length) {
         map.set(message.id, toolCalls)
       }
@@ -300,29 +305,12 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     updateSessionMessages((messages) => messages.filter((message) => !removableIds.has(message.id)))
   }
 
-  const moveToolCallPreview = (fromMessageId: number, toMessageId: number) => {
-    if (fromMessageId === toMessageId) {
-      return
-    }
-    const previewToolCalls = toolCallMap.value[fromMessageId]
-    if (!previewToolCalls?.length) {
-      return
-    }
-    const nextMap = { ...toolCallMap.value }
-    nextMap[toMessageId] = previewToolCalls
-    delete nextMap[fromMessageId]
-    toolCallMap.value = nextMap
-  }
-
   const clearPendingPreviewArtifacts = (state: PendingTurnState | null) => {
     if (!state) {
       return
     }
     const nextToolCallMap = { ...toolCallMap.value }
-    delete nextToolCallMap[state.optimisticUserId]
-    if (state.actualUserId) {
-      delete nextToolCallMap[state.actualUserId]
-    }
+    delete nextToolCallMap[state.assistantMessageId]
     toolCallMap.value = nextToolCallMap
 
     const nextMemoryMap = { ...memoryMap.value }
@@ -372,7 +360,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     if (event.userMessage) {
       // 首包和工具规划结束后都会携带本轮用户消息，第二次只更新已确认的记录。
       replaceMessage(currentPendingTurn.actualUserId ?? currentPendingTurn.optimisticUserId, event.userMessage)
-      moveToolCallPreview(currentPendingTurn.optimisticUserId, event.userMessage.id)
+      updateMessage(currentPendingTurn.assistantMessageId, message => ({
+        ...message, replyToMessageId: event.userMessage!.id
+      }))
       pendingTurn.value = {
         ...currentPendingTurn,
         actualUserId: event.userMessage.id
@@ -401,7 +391,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     }
 
     if (tracePayload.toolCalls?.length) {
-      const messageId = currentPendingTurn.actualUserId || currentPendingTurn.optimisticUserId
+      const messageId = currentPendingTurn.assistantMessageId
       toolCallMap.value = {
         ...toolCallMap.value,
         [messageId]: decoratePreviewToolCalls(tracePayload.toolCalls, currentPendingTurn.assistantMessageId)
@@ -515,6 +505,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     const errorText = `这次调用失败了：${message || '助手流式生成失败'}`
     updateMessage(currentPendingTurn.assistantMessageId, (assistantMessage) => ({
       ...assistantMessage,
+      messageType: 'ERROR',
+      isThinking: false,
+      toolSteps: finalizeToolSteps(assistantMessage.toolSteps, 'SKIPPED'),
       contentText: errorText
     }))
     void nextTick(() => options.requestScroll())
@@ -552,7 +545,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   }
 
   /**
-   * 停止或超时后收尾：保留已经生成的部分并标注状态；一个字都没生成时直接移除空气泡。
+   * 已确认的问题在首字前停止也需要重试入口。尚未确认时，恢复草稿并撤销整轮预览。
    */
   const finishInterruptedTurn = (status: 'stopped' | 'timeout') => {
     const currentPendingTurn = pendingTurn.value
@@ -561,15 +554,15 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     if (!currentPendingTurn) {
       return
     }
-    const assistantMessage = sessionDetail.value?.messages.find(
-      (message) => message.id === currentPendingTurn.assistantMessageId
-    )
-    if (!assistantMessage?.contentText) {
+    if (!currentPendingTurn.actualUserId) {
+      clearPendingPreviewArtifacts(currentPendingTurn)
       removeMessagesById([currentPendingTurn.assistantMessageId])
       return
     }
     updateMessage(currentPendingTurn.assistantMessageId, (message) => ({
       ...message,
+      replyToMessageId: currentPendingTurn.actualUserId,
+      isThinking: false,
       toolSteps: finalizeToolSteps(message.toolSteps, 'SKIPPED'),
       localStatus: status
     }))
@@ -630,12 +623,14 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       if (readerResourceId && detail.currentMaterialId && readerResourceId === activeReaderContext.value?.resourceId) {
         patchActiveReaderMaterialId(readerResourceId, detail.currentMaterialId)
       }
-      const optimisticUserId = -Date.now()
+      const sourceId = explicit?.regenerateFromMessageId
+      const optimisticUserId = --nextLocalId
       const sessionId = detail.id
-      const assistantMessageId = optimisticUserId - 1
+      const assistantMessageId = --nextLocalId
       pendingTurn.value = {
         sessionId,
         optimisticUserId,
+        actualUserId: sourceId,
         assistantMessageId
       }
 
@@ -644,14 +639,14 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         ...detail,
         messages: [
           ...detail.messages,
-          buildOptimisticMessage(optimisticUserId, 'USER', optimisticDisplay),
-          buildOptimisticMessage(assistantMessageId, 'ASSISTANT', '')
+          ...(sourceId ? [] : [buildOptimisticMessage(optimisticUserId, 'USER', optimisticDisplay)]),
+          { ...buildOptimisticMessage(assistantMessageId, 'ASSISTANT', ''), replyToMessageId: sourceId ?? optimisticUserId }
         ],
         lastMessageAt: buildLocalDateTime()
       }
 
       liveAnnouncement.value = ''
-      void nextTick(() => options.requestScroll(true))
+      if (!sourceId) void nextTick(() => options.requestScroll(true))
 
       let streamErrorMessage = ''
       let finalReply: AssistantChatReply | null = null
@@ -694,8 +689,11 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         signal: controller.signal,
         onEvent: (event) => {
           if (!isCurrentRun() || controller.signal.aborted || finalReply || streamErrorMessage) return
-          if ((event.type === 'session' && event.sessionId !== sessionId) ||
-            (event.type === 'done' && event.reply?.sessionId !== sessionId)) {
+          if ((event.type === 'session' && (event.sessionId !== sessionId ||
+                (sourceId && event.userMessage && event.userMessage.id !== sourceId))) ||
+            (event.type === 'done' && (event.reply?.sessionId !== sessionId ||
+                (sourceId && (event.reply.userMessage?.id !== sourceId ||
+                  event.reply.assistantMessage?.replyToMessageId !== sourceId))))) {
             streamErrorMessage = '回复与当前会话不匹配，请刷新后重试'
             return
           }
@@ -803,11 +801,11 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         return
       }
       const errorName = error instanceof Error ? error.name : ''
-      if (errorName === 'AbortError' || errorName === 'TimeoutError') {
+      if (controller.signal.aborted || errorName === 'AbortError' || errorName === 'TimeoutError') {
         if (!pendingTurn.value?.actualUserId && pendingTurn.value) {
           removeMessagesById([pendingTurn.value.optimisticUserId])
         }
-        if (errorName === 'AbortError' && pendingTurn.value?.actualUserId) shouldRestoreDraft = false
+        if (errorName !== 'TimeoutError' && pendingTurn.value?.actualUserId) shouldRestoreDraft = false
         finishInterruptedTurn(errorName === 'TimeoutError' ? 'timeout' : 'stopped')
         if (errorName === 'TimeoutError') {
           ElMessage.warning('助手长时间没有响应，已停止等待')

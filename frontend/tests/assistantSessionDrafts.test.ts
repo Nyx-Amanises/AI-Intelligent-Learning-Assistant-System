@@ -41,9 +41,10 @@ function deferred<T>() {
   return { resolve, promise }
 }
 function done(options: AssistantStreamOptions, sessionId = options.sessionId) {
+  const parent = options.data.regenerateFromMessageId ?? 70
   options.onEvent({ type: 'done', reply: {
-    sessionId, sessionTitle: '会话', userMessage: { id: 70, role: 'USER', contentText: options.data.contentText },
-    assistantMessage: { id: 71, role: 'ASSISTANT', contentText: '回复' }, toolCalls: [], usedMemories: []
+    sessionId, sessionTitle: '会话', userMessage: { id: parent, role: 'USER', contentText: options.data.contentText },
+    assistantMessage: { id: 71, role: 'ASSISTANT', replyToMessageId: parent, contentText: '回复' }, toolCalls: [], usedMemories: []
   } })
 }
 const revoke = vi.fn()
@@ -313,6 +314,32 @@ describe('助手历史消息分页', () => {
     expect(sessions.sessionDetail.value!.hasMoreMessages).toBe(false)
   })
 
+  it('最新页尚无中断记录时保留本地部分回复，正式记录到达后不重复展示', async () => {
+    const { sessions } = setup()
+    const local: AssistantMessage = {
+      id: -1, role: 'ASSISTANT', replyToMessageId: 37, contentText: '生成了一半', localStatus: 'stopped'
+    }
+    sessions.sessionDetail.value = detail(1, [oldQuestion, local])
+    api.detail.mockResolvedValueOnce(response(detail(1, [oldQuestion])))
+    await sessions.loadSessionDetail(1, true)
+    expect(sessions.sessionDetail.value!.messages).toEqual([oldQuestion, local])
+    const saved = { id: 38, role: 'ASSISTANT', replyToMessageId: 37, messageType: 'INTERRUPTED' }
+    api.detail.mockResolvedValueOnce(response(detail(1, [oldQuestion, saved])))
+    await sessions.loadSessionDetail(1, true)
+    expect(sessions.sessionDetail.value!.messages).toEqual([oldQuestion, saved])
+  })
+
+  it('只加载新版回复时不借用上一页原问题的工具记录', () => {
+    const { sessions, stream } = setup()
+    const latest = { id: 41, role: 'ASSISTANT', replyToMessageId: 37, contentText: '新版' }
+    sessions.sessionDetail.value = detail(1, [latest])
+    stream.ingestToolCalls([{ id: 101, messageId: 37, toolName: '首版工具' }])
+    expect(stream.relatedToolCallMap.value.has(41)).toBe(false)
+    sessions.sessionDetail.value = detail(1, [oldQuestion, { ...latest, id: 38 }, latest])
+    expect(stream.relatedToolCallMap.value.get(38)?.[0].toolName).toBe('首版工具')
+    expect(stream.relatedToolCallMap.value.has(41)).toBe(false)
+  })
+
   it.each([true, false])('中断回复同步最新页与翻页并发，保留已加载的前缀和边界（先翻页=%s）', async firstPage => {
     const { sessions, stream } = setup()
     sessions.sessionDetail.value = {
@@ -352,6 +379,80 @@ describe('助手历史消息分页', () => {
 })
 
 describe('助手重新生成', () => {
+  it('问题已确认但首字前停止，保留与该轮绑定的可重试状态，迟到事件无效', async () => {
+    const { stream, sessions } = setup()
+    const question = { ...oldQuestion, id: 70 }
+    const wait = deferred<void>()
+    api.stream.mockImplementationOnce(async options => {
+      options.onEvent({ type: 'session', sessionId: 1, userMessage: question })
+      options.onEvent({ type: 'tool_step', stepId: 'plan', toolName: 'plan', label: '准备', status: 'RUNNING' })
+      await wait.promise
+      done(options)
+      options.signal?.throwIfAborted()
+    })
+    const sending = stream.sendMessage()
+    stream.stopStreaming()
+    wait.resolve()
+    await sending
+    expect(sessions.sessionDetail.value?.messages).toHaveLength(3)
+    expect(sessions.sessionDetail.value?.messages[2]).toMatchObject({
+      role: 'ASSISTANT', replyToMessageId: 70, localStatus: 'stopped', contentText: '',
+      toolSteps: [{ stepId: 'plan', status: 'SKIPPED' }]
+    })
+    expect(stream.sendingMessage.value).toBe(false)
+    expect(stream.draftMessage.value).toBe('')
+  })
+
+  it('首包尚未确认时停止，退回输入和原附件，不留下孤立气泡', async () => {
+    const { stream, sessions } = setup()
+    api.stream.mockImplementationOnce(async options => {
+      await Promise.resolve()
+      options.signal?.throwIfAborted()
+    })
+    const sending = stream.sendMessage()
+    stream.stopStreaming()
+    await sending
+    expect(sessions.sessionDetail.value?.messages).toEqual([oldQuestion])
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.attachments.value).toEqual([attachment])
+  })
+
+  it('重新生成只增加回复，不重复追加原问题，不复用之前版本的工具轨迹', async () => {
+    const { stream, sessions } = setup()
+    sessions.sessionDetail.value!.messages.push(
+      { id: 38, role: 'ASSISTANT', replyToMessageId: 37, contentText: '初稿' },
+      { id: 39, role: 'USER', contentText: '别的问题' }
+    )
+    stream.ingestToolCalls([{ id: 101, messageId: 37, toolName: '旧工具' }])
+    const wait = deferred<void>()
+    api.stream.mockImplementationOnce(async options => {
+      options.onEvent({ type: 'session', sessionId: 1, userMessage: oldQuestion })
+      options.onEvent({ type: 'session', sessionId: 1, userMessage: oldQuestion })
+      options.onEvent({ type: 'trace', toolCalls: [{ id: 0, toolName: '新工具' }] })
+      await wait.promise
+      options.onEvent({ type: 'done', reply: {
+        sessionId: 1, userMessage: oldQuestion, usedMemories: [],
+        assistantMessage: { id: 42, role: 'ASSISTANT', replyToMessageId: 37, contentText: '新版' },
+        toolCalls: [{ id: 102, messageId: 42, toolName: '新工具' }]
+      } })
+    })
+    const sending = stream.regenerateMessage(oldQuestion)
+    const preview = stream.streamingMessageId.value!
+    const provisional = sessions.sessionDetail.value!.messages
+    expect(provisional.map(row => row.id)).toEqual([37, 38, 39, preview])
+    expect(provisional.at(-1)?.replyToMessageId).toBe(37)
+    expect(stream.relatedToolCallMap.value.get(38)?.[0].toolName).toBe('旧工具')
+    expect(stream.relatedToolCallMap.value.get(preview)?.[0].toolName).toBe('新工具')
+    wait.resolve()
+    await sending
+    expect(sessions.sessionDetail.value!.messages.map(row => row.id)).toEqual([37, 38, 39, 42])
+    expect(stream.relatedToolCallMap.value.get(38)?.[0].toolName).toBe('旧工具')
+    expect(stream.relatedToolCallMap.value.get(42)?.[0].toolName).toBe('新工具')
+    expect(stream.relatedToolCallMap.value.has(preview)).toBe(false)
+    expect(stream.draftMessage.value).toBe('当前输入')
+    expect(stream.attachments.value).toEqual([attachment])
+  })
+
   it.each([true, false])('重发只取原文和原附件，成功与否都保留当前输入 (成功=%s)', async success => {
     const { stream } = setup()
     if (!success) api.stream.mockRejectedValueOnce(new Error('原资料已删除'))
