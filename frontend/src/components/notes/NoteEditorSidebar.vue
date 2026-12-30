@@ -43,10 +43,10 @@
           type="button"
           class="note-yuque-sidebar__item"
           :class="{ 'is-active': item.id === activeNoteId }"
-          :title="item.title || '无标题文档'"
+          :title="noteDisplayTitle(item.title) || '无标题文档'"
           @click="emit('select-note', item.id)"
         >
-          <span class="note-yuque-sidebar__title">{{ item.title || '无标题文档' }}</span>
+          <span class="note-yuque-sidebar__title">{{ noteDisplayTitle(item.title) || '无标题文档' }}</span>
         </button>
       </li>
       <li v-if="loading" class="note-yuque-sidebar__empty" role="status">正在加载目录…</li>
@@ -74,6 +74,7 @@
 <script setup lang="ts">
 import AppIcon from '@/components/AppIcon.vue'
 import MobileIcon from '@/components/MobileIcon.vue'
+import { noteDisplayTitle } from '@/utils/noteTitle'
 import type { NoteNotebook, NoteCatalogItem } from '@/api/modules/note'
 
 defineProps<{

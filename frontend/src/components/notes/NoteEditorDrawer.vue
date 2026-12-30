@@ -14,11 +14,16 @@
         :loading="loading"
         :load-error="loadError"
         :saving="saving"
+        :deleting="deleting"
+        :can-delete="noteId !== null || meaningful()"
+        :from-assistant="fromAssistant"
         :image-uploading="imageUploading"
         :can-undo="canUndo"
         :can-redo="canRedo"
         :editor="editor"
         @close="closeEditor()"
+        @delete="deleteCurrentNote"
+        @return-assistant="backToAssistant"
         @ask-ai="askAiOnNote"
         @toggle-favorite="toggleFavorite"
         @export="exportNote"
@@ -33,7 +38,7 @@
       <button class="note-soft-button" type="button" @click="initialize">重新加载</button>
     </div>
 
-    <div v-else class="note-yuque-layout">
+    <div v-else class="note-yuque-layout" :inert="deleting">
       <!-- 左侧文档目录栏（桌面端展示，参照语雀知识库结构） -->
       <NoteEditorSidebar
         v-if="!compact"
@@ -130,13 +135,13 @@
         <button type="button" :disabled="imageUploading > 0" @click="retryImages">重试插入</button>
         <button type="button" :disabled="imageUploading > 0" @click="dismissImageError">放弃失败的图片</button>
       </div>
-      <div v-if="saveError" class="note-save-error" role="alert">
+      <div v-if="saveError" class="note-save-error" role="alert" :inert="deleting">
         <span>{{ saveError }}</span>
         <button type="button" @click="save">重试保存</button>
         <button v-if="conflict" type="button" @click="saveCopy">另存一份</button>
       </div>
       <NoteEditorFormatBar
-        v-if="!loading && !loadError"
+        v-if="!loading && !loadError && !deleting"
         :editor="editor"
         :editor-revision="editorRevision"
         :heading-level="headingLevel"
@@ -177,6 +182,7 @@ import NoteEditorHeader, { type NoteAiAction } from '@/components/notes/NoteEdit
 import NoteEditorSidebar from '@/components/notes/NoteEditorSidebar.vue'
 import NoteEditorOutline from '@/components/notes/NoteEditorOutline.vue'
 import NoteEditorFormatBar from '@/components/notes/NoteEditorFormatBar.vue'
+import { NoteDiagram, NoteFormula } from '@/components/notes/noteRichExtensions'
 import {
   NoteImage,
   addImagePlaceholder,
@@ -185,6 +191,7 @@ import {
 } from '@/components/notes/noteImageExtension'
 import { prepareNoteImage, downloadNoteDocument } from '@/utils/noteImageFiles'
 import {
+  deleteNoteApi,
   getNoteApi,
   getNotebooksApi,
   uploadNoteImageApi,
@@ -194,6 +201,10 @@ import {
   type PersonalNote
 } from '@/api/modules/note'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { useSourceNavigation } from '@/composables/useSourceNavigation'
+import { confirmDanger } from '@/utils/confirm'
+import { legacyAssistantNote } from '@/utils/assistantNote'
+import { readableFormula } from '@/utils/noteTitle'
 import { useNoteCatalog } from '@/composables/useNoteCatalog'
 import { notifyLocalNoteDraftsChanged } from '@/composables/usePwa'
 import { useUserStore } from '@/stores/user'
@@ -217,6 +228,7 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const route = useRoute()
+const { returnToAssistant } = useSourceNavigation()
 const userStore = useUserStore()
 const { visible, request, activeDraft, openNote, createNote, notifySaved } = useNoteWorkspace()
 const headerRef = ref<InstanceType<typeof NoteEditorHeader> | null>(null)
@@ -227,6 +239,7 @@ const loadError = ref('')
 const saveError = ref('')
 const notebookError = ref('')
 const saving = ref(false)
+const deleting = ref(false)
 const conflict = ref(false)
 const restored = ref(false)
 const notebooks = ref<NoteNotebook[]>([])
@@ -235,6 +248,10 @@ const catalog = reactive(useNoteCatalog(computed(() =>
   catalogInitialized.value && visible.value && !compact.value && Boolean(request.value && userStore.token)
 )))
 const noteId = ref<number | null>(null)
+const fromAssistant = computed(() =>
+  route.path === '/notes' && route.query.from === 'assistant' && noteId.value !== null &&
+  route.query.noteId === String(noteId.value)
+)
 const source = ref<NoteContext>({ sourceType: 'GENERAL' })
 const form = reactive({
   title: '',
@@ -269,6 +286,8 @@ const editor = useEditor({
     TaskList,
     TaskItem.configure({ nested: true }),
     NoteImage,
+    NoteFormula,
+    NoteDiagram,
     Placeholder.configure({ placeholder: '记下此刻的理解，选中文本可随时召唤 AI 助教…' })
   ],
   content: emptyNoteDocument(),
@@ -308,6 +327,7 @@ const meaningful = () =>
 const saveable = () => noteId.value !== null || meaningful()
 const sourceRoute = computed(() => noteSourceRoute(source.value))
 const saveStatus = computed(() => {
+  if (deleting.value) return '正在删除…'
   if (loading.value) return '打开中'
   if (imageUploading.value > 0) return '正在插入图片…'
   if (imageError.value) return '有图片未插入'
@@ -333,8 +353,11 @@ const outline = computed(() => {
   void documentRevision.value
   const headings: { pos: number; level: number; text: string }[] = []
   editor.value?.state.doc.descendants((node, pos) => {
-    if (node.type.name === 'heading')
-      headings.push({ pos: pos + 1, level: Number(node.attrs.level), text: node.textContent })
+    if (node.type.name === 'heading') {
+      const text = node.textBetween(0, node.content.size, '', child =>
+        child.type.name === 'formula' ? readableFormula(child.attrs.tex) : '')
+      headings.push({ pos: pos + 1, level: Number(node.attrs.level), text })
+    }
   })
   return headings
 })
@@ -368,6 +391,7 @@ function askAiOnNote(action: NoteAiAction) {
 
 // 占位符和待重试的文件只存在于当前编辑器，保存正文无法恢复它们。
 function imagesReady() {
+  if (deleting.value) return false
   if (imageUploading.value > 0) {
     ElMessage.info('图片正在上传，请稍候再试')
     return false
@@ -399,7 +423,7 @@ function trackDraft(storageKey: string) {
   draftSnapshot = draftKey ? readStorage(draftKey) : null
   draftCounted = false
   // 保存期间也可能开始上传，切换请求真正生效前需再次检查，包括阅读器等外部入口。
-  activeDraft.value = { storageKey, save, canReplace: imagesReady }
+  activeDraft.value = { storageKey, save, canReplace: imagesReady, noteId: () => noteId.value, remove: deleteCurrentNote }
 }
 function removeDraft() {
   try {
@@ -438,7 +462,7 @@ function persistDraft() {
   }
 }
 function changed() {
-  if (loading.value || !visible.value) return
+  if (loading.value || deleting.value || !visible.value) return
   persistDraft()
   if (timer) clearTimeout(timer)
   if (conflict.value) return
@@ -476,7 +500,8 @@ function applyNote(note: PersonalNote) {
     contentJson: note.contentJson,
     contentText: note.contentText,
     notebookId: note.notebookId ?? null,
-    favorite: note.favorite
+    favorite: note.favorite,
+    ...legacyAssistantNote(note)
   })
 }
 async function initialize() {
@@ -658,6 +683,7 @@ async function performSave(): Promise<boolean> {
   }
 }
 function save(): Promise<boolean> {
+  if (deleting.value) return Promise.resolve(false)
   if (timer) {
     clearTimeout(timer)
     timer = null
@@ -702,8 +728,70 @@ async function closeEditor(done?: () => void) {
   request.value = null
   done?.()
 }
+async function backToAssistant() {
+  if (!fromAssistant.value) return
+  const token = userStore.token
+  await closeEditor()
+  if (!request.value && token === userStore.token) await returnToAssistant()
+}
+
+// 编辑器挂载在布局层，浏览器后退可能只改变 query，不能仅靠卸载或 path 变化处理。
+const removeGuard = router.beforeEach?.(async (to, from) => {
+  if (deleting.value && userStore.token) return false
+  if (from.path !== '/notes' || from.query.from !== 'assistant' || to.query.assistant !== 'workspace' || !request.value) return
+  await closeEditor()
+  return !request.value
+})
+
+async function deleteCurrentNote() {
+  if ((!visible.value && !collapsed.value) || loading.value || loadError.value || !saveable() || !imagesReady()) return
+  if (saving.value) {
+    ElMessage.info('笔记正在保存，请稍后再删除')
+    return
+  }
+  const key = activeKey
+  const id = noteId.value
+  if (!id && saveError.value) {
+    ElMessage.warning('上次创建结果尚未确认，请先重试保存，再删除笔记')
+    return
+  }
+  const title = form.title.trim() || '未命名笔记'
+  const message = id
+    ? '确定删除“' + title + '”吗？笔记和当前编辑中的内容都将被删除，无法恢复。'
+    : '确定丢弃“' + title + '”的本机草稿吗？此操作无法恢复。'
+  deleting.value = true
+  if (timer) clearTimeout(timer)
+  try {
+    const confirmed = await confirmDanger(message, id ? { title: '删除笔记' } : { title: '丢弃草稿', confirmText: '确认丢弃' })
+    if (!confirmed || key !== activeKey) return
+    if (!ownsDraftSnapshot() || conflict.value) {
+      ElMessage.warning('笔记或草稿已在其他窗口更新，请先核对最新内容')
+      return
+    }
+    if (id) await deleteNoteApi(id)
+    if (key !== activeKey) return
+    removeDraft()
+    activeDraft.value = null
+    activeKey++
+    collapsed.value = visible.value = false
+    request.value = null
+    if (id) notifySaved()
+    ElMessage.success(id ? '笔记已删除' : '草稿已丢弃')
+    if (id && route.path === '/notes' && route.query.noteId === String(id)) {
+      void router.replace({ path: route.path, query: { ...route.query, noteId: undefined }, hash: route.hash })
+    }
+  } catch (error) {
+    if (key === activeKey) ElMessage.error(getErrorMessage(error, '删除笔记失败，请重试'))
+  } finally {
+    deleting.value = false
+    if (key === activeKey && dirty.value && !saveError.value) {
+      if (collapsed.value) void save()
+      else changed()
+    }
+  }
+}
 async function saveCopy() {
-  if (saving.value) return
+  if (saving.value || deleting.value) return
   noteId.value = null
   version = 0
   clientKey = safeRandomUuid()
@@ -865,6 +953,7 @@ onMounted(() => {
   window.addEventListener('online', handleOnlineReconnect)
 })
 onBeforeUnmount(() => {
+  removeGuard?.()
   imageUploadController?.abort()
   if (visible.value || collapsed.value) persistDraft()
   if (activeDraft.value?.save === save) activeDraft.value = null

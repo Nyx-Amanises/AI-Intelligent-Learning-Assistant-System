@@ -420,6 +420,7 @@ import {
   type NoteCatalogItem
 } from '@/api/modules/note'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
+import { noteDisplayTitle } from '@/utils/noteTitle'
 import { confirmDanger } from '@/utils/confirm'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime, formatRelativeDay } from '@/utils/format'
@@ -482,7 +483,7 @@ const orderedNotes = computed(() =>
     .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
 )
 
-const noteTitle = (note: NoteCatalogItem) => note.title?.trim() || '无标题文档'
+const noteTitle = (note: NoteCatalogItem) => noteDisplayTitle(note.title) || '无标题文档'
 const notebookColorStyle = (color?: string | null) => ({ '--notebook-color': notebookColor(color).hex })
 
 const notebookDisplayName = (note: NoteCatalogItem) => {
@@ -664,6 +665,9 @@ async function startNote() {
 async function handleNoteCommand(command: string, note: NoteCatalogItem) {
   if (command === 'open') return openExistingNote(note.id)
   if (noteBusyIds.has(note.id)) return
+  // 已收起的编辑器仍持有自动保存任务和未提交内容，由编辑器统一确认并清理草稿。
+  const editing = noteWorkspace.activeDraft.value
+  if (command === 'delete' && editing?.noteId() === note.id) return editing.remove()
   if (command === 'delete' && !(await confirmDanger(`删除“${noteTitle(note)}”？`, { title: '删除文档' }))) return
   if (!['favorite', 'delete'].includes(command)) return
   noteBusyIds.add(note.id)

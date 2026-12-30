@@ -9,12 +9,14 @@ export const confirmDanger = async (
 ) => {
   const { title = '删除确认', confirmText = '确认删除', cancelText = '取消' } = options
   try {
-    await ElMessageBox.confirm(message, title, {
+    const action = await ElMessageBox.confirm(message, title, {
       type: 'warning',
+      modalClass: 'danger-confirm-overlay',
+      autofocus: false,
       confirmButtonText: confirmText,
       cancelButtonText: cancelText
     })
-    return true
+    return action === 'confirm'
   } catch {
     return false
   }

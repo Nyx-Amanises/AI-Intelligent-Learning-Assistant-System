@@ -16,6 +16,8 @@ const allowedNodes = new Set([
   'taskItem',
   'blockquote',
   'codeBlock',
+  'formula',
+  'diagram',
   'hardBreak',
   'horizontalRule',
   'image'
@@ -34,6 +36,13 @@ export function readNoteDocument(value: string): JSONContent {
     if (node.type === 'heading') result.attrs = { level: Math.max(1, Math.min(3, Number(node.attrs?.level) || 1)) }
     if (node.type === 'taskItem') result.attrs = { checked: node.attrs?.checked === true }
     if (node.type === 'orderedList') result.attrs = { start: Math.max(1, Number(node.attrs?.start) || 1) }
+    if (node.type === 'formula' || node.type === 'diagram') {
+      const key = node.type === 'formula' ? 'tex' : 'code'
+      const source = node.attrs?.[key]
+      if (typeof source !== 'string' || !source.trim() || node.content?.length) throw new Error('无法读取公式或图表')
+      result.attrs = node.type === 'formula' ? { tex: source, display: node.attrs?.display === true } : { code: source }
+      return result
+    }
     if (node.type === 'image') {
       if (!isNoteImageUrl(node.attrs?.src)) throw new Error('笔记图片地址无效')
       result.attrs = {
@@ -90,6 +99,10 @@ export function noteDocumentMarkdown(node: JSONContent, depth = 0): string {
       )
     case 'codeBlock':
       return '\n```\n' + body.trimEnd() + '\n```\n\n'
+    case 'formula':
+      return node.attrs?.display ? '$$' + node.attrs.tex + '$$' : '$' + node.attrs?.tex + '$'
+    case 'diagram':
+      return '\n```mermaid\n' + node.attrs?.code + '\n```\n\n'
     case 'listItem':
       return '- ' + body.trim() + '\n'
     case 'taskItem':

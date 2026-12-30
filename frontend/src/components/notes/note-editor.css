@@ -178,6 +178,52 @@
   color: var(--line-strong);
   cursor: default;
 }
+.note-editor-head .note-icon--delete:hover:not(:disabled) {
+  background: var(--red-soft);
+  color: var(--red);
+}
+.note-formula--block {
+  display: block;
+  overflow-x: auto;
+}
+.note-formula.ProseMirror-selectednode {
+  background-color: var(--nav-active-soft, #eef5ff);
+}
+.note-back-assistant {
+  flex: none;
+  padding: 6px 8px;
+  color: var(--nav-active, #1677ff);
+  background: var(--nav-active-soft, #eef5ff);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .note-editor-head {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .note-editor-head__left {
+    flex: 1 1 100%;
+  }
+  .note-editor-head__right {
+    width: 100%;
+    justify-content: space-between;
+    overflow-x: auto;
+    gap: 2px;
+  }
+  .note-editor-head__right .note-icon {
+    width: 30px;
+  }
+  .note-ai-trigger {
+    white-space: nowrap;
+    padding: 0 8px;
+  }
+  .note-manual-save {
+    padding: 0 10px;
+  }
+}
 
 /* 语雀三栏文档工作台布局 */
 .note-yuque-layout {

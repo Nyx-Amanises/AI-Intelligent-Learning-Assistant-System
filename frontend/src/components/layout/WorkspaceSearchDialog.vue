@@ -82,6 +82,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getMaterialPageApi, type MaterialPageItem } from '@/api/modules/material'
 import { getNoteCatalogApi, type NoteCatalogItem } from '@/api/modules/note'
+import { noteDisplayTitle } from '@/utils/noteTitle'
 import { getResourcePageApi, type ResourceVO } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
 import MaterialTypeBadge from '@/components/MaterialTypeBadge.vue'
@@ -161,7 +162,7 @@ const mapNoteItem = (item: NoteCatalogItem): SearchResult => ({
   id: `note-${item.id}`,
   kind: 'note',
   icon: 'edit',
-  label: item.title?.trim() || '未命名笔记',
+  label: noteDisplayTitle(item.title) || '未命名笔记',
   hint: [
     '我的笔记',
     item.notebookName || '',

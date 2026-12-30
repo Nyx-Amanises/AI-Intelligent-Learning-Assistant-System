@@ -13,6 +13,11 @@ const {
   mockGetNoteApi,
   mockGetNoteCatalogApi,
   mockCreateNoteApi,
+  mockDeleteNoteApi,
+  mockConfirm,
+  mockBeforeEach,
+  mockReturn,
+  route,
   mockUpdateNoteApi,
   mockGetNotebooksApi,
   mockUploadNoteImageApi,
@@ -22,6 +27,11 @@ const {
   mockGetNoteApi: vi.fn(),
   mockGetNoteCatalogApi: vi.fn(),
   mockCreateNoteApi: vi.fn(),
+  mockDeleteNoteApi: vi.fn(),
+  mockConfirm: vi.fn(),
+  mockBeforeEach: vi.fn(),
+  mockReturn: vi.fn(),
+  route: { path: '/notes', query: {} as Record<string, string> },
   mockUpdateNoteApi: vi.fn(),
   mockGetNotebooksApi: vi.fn(),
   mockUploadNoteImageApi: vi.fn(),
@@ -38,13 +48,17 @@ vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
   return {
     ...actual,
-    useRoute: () => ({ path: '/notes', query: {} }),
-    useRouter: () => ({ push: mockRouterPush })
+    useRoute: () => route,
+    useRouter: () => ({ push: mockRouterPush, beforeEach: mockBeforeEach, replace: vi.fn() })
   }
 })
 
 vi.mock('element-plus', () => ({
   ElMessage: mockElMessage
+}))
+vi.mock('@/utils/confirm', () => ({ confirmDanger: mockConfirm }))
+vi.mock('@/composables/useSourceNavigation', () => ({
+  useSourceNavigation: () => ({ returnToAssistant: mockReturn, sourceBack: null })
 }))
 
 vi.mock('@/api/modules/note', async (importOriginal) => {
@@ -52,6 +66,7 @@ vi.mock('@/api/modules/note', async (importOriginal) => {
   return {
     ...actual,
     getNoteApi: (...args: unknown[]) => mockGetNoteApi(...args),
+    deleteNoteApi: mockDeleteNoteApi,
     getNoteCatalogApi: mockGetNoteCatalogApi,
     createNoteApi: (...args: unknown[]) => mockCreateNoteApi(...args),
     updateNoteApi: (...args: unknown[]) => mockUpdateNoteApi(...args),
@@ -135,10 +150,118 @@ describe('笔记文档校验与本地草稿恢复', () => {
     mockGetNoteCatalogApi.mockReset().mockResolvedValue(catalogResponse(77, '下一篇'))
     mockGetNoteApi.mockReset()
     mockCreateNoteApi.mockReset()
+    mockConfirm.mockReset()
+    mockBeforeEach.mockReset()
+    mockDeleteNoteApi.mockReset()
+    mockReturn.mockReset()
+    route.query = {}
     mockUpdateNoteApi.mockReset()
     mockUploadNoteImageApi.mockReset()
     mockElMessage.warning.mockReset()
     mockElMessage.error.mockReset()
+  })
+
+  it.each([480, 1440])('宽度 %s 下编辑器内删除需确认，成功清除当前草稿，自动保存不会再发起请求', async width => {
+    vi.useFakeTimers()
+    vi.stubGlobal('innerWidth', width)
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    mockGetNoteApi.mockResolvedValueOnce(noteResponse(buildServerNote()))
+    mockConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await wrapper.get('input.note-title-input').setValue('待删文档')
+      await wrapper.get('[aria-label="删除笔记"]').trigger('click')
+      await flushPromises()
+      expect(mockConfirm).toHaveBeenCalledWith(expect.stringContaining('待删文档'), { title: '删除笔记' })
+      expect(mockDeleteNoteApi).not.toHaveBeenCalled()
+      expect(workspace.visible.value).toBe(true)
+      const revision = workspace.refreshVersion.value
+      await wrapper.get('[aria-label="删除笔记"]').trigger('click')
+      await flushPromises()
+      expect(mockDeleteNoteApi).toHaveBeenCalledWith(42)
+      expect(workspace.request.value).toBeNull()
+      expect(workspace.refreshVersion.value).toBe(revision + 1)
+      expect(localStorage.getItem('personal-note-draft:7:note-42')).toBeNull()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(mockUpdateNoteApi).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('阅读器中新建笔记可以丢弃未落库草稿，不创建额外记录', async () => {
+    vi.useFakeTimers()
+    const workspace = useNoteWorkspace()
+    workspace.createNote({ sourceType: 'RESOURCE', sourceId: 7, pageNumber: 17 })
+    mockConfirm.mockResolvedValueOnce(true)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await wrapper.get('input.note-title-input').setValue('阅读器草稿')
+      await wrapper.get('[aria-label="删除笔记"]').trigger('click')
+      await flushPromises()
+      expect(mockConfirm.mock.calls[0][1].title).toBe('丢弃草稿')
+      expect(workspace.request.value).toBeNull()
+      expect(localStorage.getItem('personal-note-draft:7:new-RESOURCE-7-0-17-0')).toBeNull()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(mockDeleteNoteApi).not.toHaveBeenCalled()
+      expect(mockCreateNoteApi).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('删除失败时保留本机修改；切换账号后迟到的确认无效', async () => {
+    mockGetNoteApi.mockResolvedValueOnce(noteResponse(buildServerNote()))
+    mockDeleteNoteApi.mockRejectedValueOnce(new Error('删除请求失败'))
+    let confirm!: () => void
+    mockConfirm.mockResolvedValueOnce(true).mockReturnValueOnce(new Promise(resolve => { confirm = () => resolve(true) }))
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await wrapper.get('input.note-title-input').setValue('不能丢失')
+      await wrapper.get('[aria-label="删除笔记"]').trigger('click')
+      await flushPromises()
+      expect(mockElMessage.error).toHaveBeenCalledWith('删除请求失败')
+      expect(workspace.visible.value).toBe(true)
+      expect(localStorage.getItem('personal-note-draft:7:note-42')).toContain('不能丢失')
+      await wrapper.get('[aria-label="删除笔记"]').trigger('click')
+      useUserStore().logout()
+      confirm()
+      await flushPromises()
+      expect(mockDeleteNoteApi).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('从助教打开笔记，后退和按钮返回都先保存，失败时留在编辑器内', async () => {
+    route.query = { from: 'assistant', noteId: '42' }
+    mockGetNoteApi.mockResolvedValueOnce(noteResponse(buildServerNote()))
+    mockUpdateNoteApi.mockRejectedValueOnce(new Error('稍后重试'))
+    const workspace = useNoteWorkspace()
+    workspace.openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await wrapper.get('input.note-title-input').setValue('保存后再离开')
+      const guard = mockBeforeEach.mock.calls[0][0]
+      expect(await guard({ query: { assistant: 'workspace' } }, route)).toBe(false)
+      expect(workspace.visible.value).toBe(true)
+      expect(mockReturn).not.toHaveBeenCalled()
+      mockUpdateNoteApi.mockImplementationOnce((_id, data) => noteResponse(buildServerNote({ ...data, version: 4 })))
+      await wrapper.get('.note-back-assistant').trigger('click')
+      await flushPromises()
+      expect(workspace.request.value).toBeNull()
+      expect(mockReturn).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('目录按笔记本分页、全量搜索并丢弃过期响应，筛选不改变原笔记归档', async () => {

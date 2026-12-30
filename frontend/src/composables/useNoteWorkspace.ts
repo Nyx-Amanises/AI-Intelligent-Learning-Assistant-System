@@ -15,6 +15,8 @@ const activeDraft = shallowRef<{
   storageKey: string
   save: () => Promise<boolean>
   canReplace: () => boolean
+  noteId: () => number | null
+  remove: () => Promise<void>
 } | null>(null)
 const refreshVersion = ref(0)
 let sequence = 0

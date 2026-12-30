@@ -1,5 +1,5 @@
 <template>
-  <div class="note-editor-head">
+  <div class="note-editor-head" :inert="deleting">
     <div class="note-editor-head__left">
       <button
         class="note-icon note-icon--back"
@@ -9,6 +9,15 @@
         @click="emit('close')"
       >
         <MobileIcon name="back" :size="22" />
+      </button>
+      <button
+        v-if="fromAssistant"
+        type="button"
+        class="note-back-assistant"
+        :disabled="loading || saving || imageUploading > 0"
+        @click="emit('return-assistant')"
+      >
+        返回 AI 助教
       </button>
       <span class="note-head-title" :title="title || '无标题文档'">
         {{ title || '无标题文档' }}
@@ -120,6 +129,16 @@
         <AppIcon name="list" :size="18" />
       </button>
       <button
+        type="button"
+        class="note-icon note-icon--delete"
+        aria-label="删除笔记"
+        title="删除笔记"
+        :disabled="!canDelete || deleting || loading || Boolean(loadError) || saving || imageUploading > 0"
+        @click="emit('delete')"
+      >
+        <AppIcon name="trash" :size="17" />
+      </button>
+      <button
         class="note-manual-save"
         type="button"
         :disabled="loading || Boolean(loadError) || saving || imageUploading > 0"
@@ -152,6 +171,9 @@ const props = defineProps<{
   loading: boolean
   loadError: string
   saving: boolean
+  deleting: boolean
+  canDelete: boolean
+  fromAssistant: boolean
   imageUploading: number
   canUndo: boolean
   canRedo: boolean
@@ -160,6 +182,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
+  delete: []
+  'return-assistant': []
   'ask-ai': [action: NoteAiAction]
   'toggle-favorite': []
   export: []

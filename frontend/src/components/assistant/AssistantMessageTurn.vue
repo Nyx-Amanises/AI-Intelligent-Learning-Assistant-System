@@ -312,6 +312,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { AssistantMessage, AssistantRelevantMemory, AssistantToolCall } from '@/api/modules/assistant'
 import { createNoteApi } from '@/api/modules/note'
+import { assistantNoteFields } from '@/utils/assistantNote'
 import AppIcon from '@/components/AppIcon.vue'
 import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import AssistantCitations from '@/components/assistant/AssistantCitations.vue'
@@ -513,49 +514,18 @@ const copyReply = async () => {
   }
 }
 
-const buildNoteDocumentJson = (text: string) => {
-  const blocks = text
-    .replace(/\r\n/g, '\n')
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      if (line.startsWith('### ')) {
-        return { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: line.slice(4).trim() }] }
-      }
-      if (line.startsWith('## ')) {
-        return { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: line.slice(3).trim() }] }
-      }
-      if (line.startsWith('# ')) {
-        return { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: line.slice(2).trim() }] }
-      }
-      return { type: 'paragraph', content: [{ type: 'text', text: line }] }
-    })
-  return JSON.stringify({
-    type: 'doc',
-    content: blocks.length ? blocks : [{ type: 'paragraph' }]
-  })
-}
-
-const buildNoteTitle = (text: string) => {
-  const firstLine = text
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^[#>*\-\d.\s]+/, '').trim())
-    .find((line) => line.length >= 4)
-  if (!firstLine) return 'AI 讲解笔记'
-  return firstLine.length <= 48 ? firstLine : `${firstLine.slice(0, 48)}…`
-}
-
 const saveExplanationToNote = async () => {
-  const contentText = stripInlineCardMarkers(displayText.value)
-  if (!contentText || savingNote.value || savedNoteId.value !== null) return
+  if (savingNote.value || savedNoteId.value !== null) return
   savingNote.value = true
   try {
+    const fields = assistantNoteFields(displayText.value)
+    if (!fields) {
+      ElMessage.info('这条回复没有可以写入笔记的内容')
+      return
+    }
     const res = await createNoteApi({
       clientKey: safeRandomUuid(),
-      title: buildNoteTitle(contentText),
-      contentText,
-      contentJson: buildNoteDocumentJson(contentText),
+      ...fields,
       sourceType: 'GENERAL',
       favorite: false
     })
