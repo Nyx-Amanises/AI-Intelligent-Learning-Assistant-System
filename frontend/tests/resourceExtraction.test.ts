@@ -21,13 +21,23 @@ const api = vi.hoisted(() => ({
   push: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
-  route: { query: {} as Record<string, string> }
+  route: { path: '/resources', query: {} as Record<string, string> }
 }))
-vi.mock('vue-router', () => ({
-  useRoute: () => api.route,
-  useRouter: () => ({ push: api.push }),
-  RouterLink: { template: '<a />' }
-}))
+vi.mock('vue-router', async () => {
+  const { reactive } = await import('vue')
+  const route = reactive(api.route)
+  return {
+    useRoute: () => route,
+    useRouter: () => ({
+      currentRoute: { value: route },
+      push: (to: typeof route) => {
+        if (to.path === '/resources') route.query = to.query
+        else api.push(to)
+      }
+    }),
+    RouterLink: { template: '<a />' }
+  }
+})
 vi.mock('element-plus', () => ({ ElMessage: { success: api.success, error: api.error } }))
 vi.mock('@/api/http', () => ({ default: {} }))
 vi.mock('@/composables/useAssistantContext', () => ({ useAssistantContext: () => ({ sync: vi.fn() }) }))
@@ -135,11 +145,17 @@ describe('收藏与按页提取习题', () => {
   it('已有资料的 PDF 仍须重新导入，按当前页预填并允许扩大范围', async () => {
     const item = { ...resource, materialId: 13 }
     api.importResource.mockResolvedValue(response({ materialId: 32 }))
+    api.metadata.mockResolvedValue(response(item))
     const view = await openResources(item)
+    view.getComponent(ResourceCard).vm.$emit('open', item)
+    await flushPromises()
     view.getComponent(ResourceSourceDrawer).vm.$emit('quick-study', item, 'extract', 7)
     await flushPromises()
     expect(api.importResource).toHaveBeenCalledWith(item.id)
-    const query = { generate: '1', mode: 'extract', materialId: '32', startPage: '7', endPage: '7' }
+    const query = {
+      generate: '1', mode: 'extract', materialId: '32', startPage: '7', endPage: '7',
+      from: 'reader', readerId: String(item.id), readerPage: '7'
+    }
     expect(api.push).toHaveBeenCalledWith({ path: '/quiz', query })
     view.unmount()
 
@@ -163,10 +179,30 @@ describe('收藏与按页提取习题', () => {
     quiz.unmount()
   })
 
+  it.each(['summary', 'quiz'])('阅读器跳转 %s 后仍有书和页码来源，生成范围不会变成单页', async target => {
+    const item = { ...resource, materialId: 13 }
+    api.importResource.mockResolvedValue(response({ materialId: 32 }))
+    api.metadata.mockResolvedValue(response(item))
+    const view = await openResources(item)
+    view.getComponent(ResourceCard).vm.$emit('open', item)
+    await flushPromises()
+    view.getComponent(ResourceSourceDrawer).vm.$emit('quick-study', item, target, 17)
+    await flushPromises()
+    expect(api.push).toHaveBeenCalledWith({
+      path: '/' + target,
+      query: { generate: '1', materialId: '32', from: 'reader', readerId: String(item.id), readerPage: '17' }
+    })
+    view.unmount()
+  })
+
   it('OCR 未完成时保留业务提示，不进入出题页', async () => {
     const item = { ...resource, materialId: 13 }
     api.importResource.mockRejectedValue(new Error('文字识别未完成'))
     const view = await openResources(item)
+    api.metadata.mockResolvedValue(response(item))
+    view.getComponent(ResourceCard).vm.$emit('open', item)
+    await flushPromises()
+    api.push.mockClear()
     view.getComponent(ResourceSourceDrawer).vm.$emit('quick-study', item, 'extract', 7)
     await flushPromises()
     expect(api.error).toHaveBeenCalledWith('文字识别未完成')

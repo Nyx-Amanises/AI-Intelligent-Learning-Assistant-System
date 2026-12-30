@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page ai-console" aria-labelledby="ai-settings-title">
     <header class="ai-console__head">
-      <div class="ai-console__title-group">
-        <h1 id="ai-settings-title" class="ai-console__title">{{ activeTabMeta.title }}</h1>
-        <p class="ai-console__subtitle">{{ activeTabMeta.subtitle }}</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div class="ai-console__title-group">
+          <h1 id="ai-settings-title" class="ai-console__title">{{ activeTabMeta.title }}</h1>
+          <p class="ai-console__subtitle">{{ activeTabMeta.subtitle }}</p>
+        </div>
       </div>
     </header>
 
@@ -25,6 +28,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import AiProfilesPanel from '@/components/ai/AiProfilesPanel.vue'
 import AiUsageDashboard from '@/components/ai/AiUsageDashboard.vue'

@@ -279,6 +279,7 @@
       v-model="drawerVisible"
       :detail="detail"
       :detail-id="detailId"
+      :start-page="readingPage(route.query.page)"
       :loading="detailLoading"
       :error="detailError"
       :is-mobile-viewport="isMobileViewport"
@@ -286,7 +287,7 @@
       :return-to-resources="returnToResources"
       :action-loading-id="actionLoadingId"
       @close-request="returnToOriginAfterClose"
-      @closed="clearMaterialDeepLink"
+      @page-change="onReaderPage"
       @retry="viewDetail"
       @open-cover="openCoverEditor"
       @parse="openParseDialog"
@@ -346,6 +347,7 @@ import { resourceReturnPath } from '@/utils/resourceNavigation'
 import { knowledgePointPracticeReason } from '@/utils/knowledgePractice'
 import { useAutoListQuery } from '@/composables/useAutoListQuery'
 import { useAssistantReturn } from '@/composables/useAssistantReturn'
+import { popLayer, previousWorkspace, pushLayer, readingPage, replacePage } from '@/utils/overlayHistory'
 import { usePolling } from '@/composables/usePolling'
 import { confirmDanger } from '@/utils/confirm'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -492,8 +494,14 @@ usePolling(hasProcessingMaterials, () => loadMaterials(true), 3000)
 
 const viewDetail = async (id: number) => {
   if (!Number.isSafeInteger(id) || id <= 0) return
+  if (route.path !== '/materials') return
+  if (Number(route.query.materialId) !== id) {
+    await pushLayer(router, 'reader', { materialId: String(id), page: undefined })
+    return
+  }
   const requestVersion = ++detailRequestVersion
   detailId.value = id
+  drawerVisible.value = true
   detail.value = null
   detailError.value = ''
   detailLoading.value = true
@@ -502,12 +510,10 @@ const viewDetail = async (id: number) => {
     if (requestVersion !== detailRequestVersion) return
     detail.value = res.data.data
     if (!detail.value) detailError.value = '这份资料不存在或已经删除了。'
-    drawerVisible.value = true
   } catch (error) {
     if (requestVersion !== detailRequestVersion) return
     detail.value = null
     detailError.value = getErrorMessage(error, '资料详情没有加载出来，请重试。')
-    drawerVisible.value = true
   } finally {
     if (requestVersion === detailRequestVersion) detailLoading.value = false
   }
@@ -662,33 +668,36 @@ const handleMaterialCommand = (command: string, row: MaterialPageItem) => {
   }
 }
 
+const onReaderPage = (page: number) => {
+  if (drawerVisible.value && route.path === '/materials' && Number(route.query.materialId) === detailId.value) {
+    void replacePage(router, page)
+  }
+}
+
 const returnToOriginAfterClose = async () => {
   if (route.path !== '/materials') return
+  if (popLayer(router, 'reader')) return
   if (returnToAssistant.value) {
+    if (previousWorkspace(router)) return router.back()
     const query = { ...route.query }
     delete query.materialId
+    delete query.page
     delete query.from
     await router.replace({ path: '/materials', query })
     requestReturnToAssistant(true)
     return
   }
-  if (returnToHome.value) void router.replace('/dashboard')
-  else if (returnToResources.value) void router.replace(resourceReturnPath(route.query))
-}
-
-const clearMaterialDeepLink = () => {
-  if (
-    route.path !== '/materials' ||
-    returnToHome.value ||
-    returnToResources.value ||
-    returnToAssistant.value ||
-    !route.query.materialId
-  ) {
-    return
+  if (returnToHome.value) return router.replace('/dashboard')
+  if (returnToResources.value) {
+    const back = router.options.history.state.back
+    if (typeof back === 'string' && back.startsWith('/resources?') &&
+        router.resolve(back).query.resourceId === route.query.resourceId) return router.back()
+    return router.replace(resourceReturnPath(route.query))
   }
   const query = { ...route.query }
   query.view = 'library'
   delete query.materialId
+  delete query.page
   void router.replace({ path: route.path, query })
 }
 
@@ -730,7 +739,12 @@ watch(
   (value) => {
     if (route.path !== '/materials') return
     const rawId = readQueryText(value)
-    if (!rawId) return
+    if (!rawId) {
+      ++detailRequestVersion
+      drawerVisible.value = false
+      detailLoading.value = false
+      return
+    }
     const id = Number(rawId)
     if (!/^[1-9]\d*$/.test(rawId) || !Number.isSafeInteger(id)) {
       ElMessage.warning('这个资料链接无效，请从资料库重新打开')

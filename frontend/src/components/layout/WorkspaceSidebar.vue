@@ -1,5 +1,6 @@
 <template>
   <aside
+    ref="sidebarRef"
     class="workspace-sidebar"
     aria-label="左侧工作台导航"
     @mouseleave="scheduleClosePopover"
@@ -23,7 +24,7 @@
             :class="{ 'is-active': assistantActive }"
             :aria-label="`打开${entry.label}`"
             title="AI 工作台（全屏深度对话与资料检索）"
-            @mouseenter="cancelAndClosePopover"
+            @mouseenter="closePopoverNow"
             @click="emit('open-assistant')"
           >
             <AppIcon :name="entry.icon" :size="22" />
@@ -36,7 +37,7 @@
             class="rail__item"
             :class="{ 'is-active': activeRailKey === entry.key }"
             :aria-current="activeRailKey === entry.key ? 'page' : undefined"
-            @mouseenter="cancelAndClosePopover"
+            @mouseenter="closePopoverNow"
             @click="handleNavLinkClick"
           >
             <AppIcon :name="entry.icon" :size="22" />
@@ -106,7 +107,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import BrandMark from '@/components/BrandMark.vue'
@@ -119,6 +120,7 @@ import {
   type SidebarSubItem
 } from '@/config/navigation'
 import { useUserStore } from '@/stores/user'
+import { useLoginPrompt } from '@/composables/useLoginPrompt'
 
 const props = defineProps<{
   assistantActive?: boolean
@@ -132,6 +134,8 @@ const emit = defineEmits<{
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const { state: loginPrompt } = useLoginPrompt()
+const sidebarRef = ref<HTMLElement | null>(null)
 
 const openKey = ref<string | null>(null)
 const flyoutTop = ref(16)
@@ -174,6 +178,11 @@ function clampFlyoutPosition(anchorTop: number) {
 }
 
 function openPopover(key: string, event?: MouseEvent | FocusEvent) {
+  // 登录框关闭时会将焦点交还触发按钮，游客不能因此重新打开个人菜单。
+  if (loginPrompt.visible || (key === 'account' && !userStore.token)) {
+    closePopoverNow()
+    return
+  }
   cancelClosePopover()
   const target = event?.currentTarget as HTMLElement | null
   const anchorTop = target ? target.getBoundingClientRect().top : 16
@@ -190,11 +199,6 @@ function scheduleClosePopover() {
     openKey.value = null
     closeTimer = null
   }, 140)
-}
-
-function cancelAndClosePopover() {
-  cancelClosePopover()
-  openKey.value = null
 }
 
 function closePopoverNow() {
@@ -217,15 +221,27 @@ function handleRailClick(entry: SidebarRailEntry) {
   void router.push(entry.to)
 }
 
-watch(
-  () => route.fullPath,
-  () => {
-    closePopoverNow()
-  }
-)
+watch([() => route.fullPath, () => loginPrompt.visible, () => userStore.token], closePopoverNow)
+
+function handleOutside(event: Event) {
+  if (openKey.value && event.target instanceof Node && !sidebarRef.value?.contains(event.target)) closePopoverNow()
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (openKey.value && event.key === 'Escape') closePopoverNow()
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', handleOutside, true)
+  document.addEventListener('focusin', handleOutside, true)
+  document.addEventListener('keydown', handleEscape)
+})
 
 onBeforeUnmount(() => {
   cancelClosePopover()
+  document.removeEventListener('pointerdown', handleOutside, true)
+  document.removeEventListener('focusin', handleOutside, true)
+  document.removeEventListener('keydown', handleEscape)
 })
 </script>
 

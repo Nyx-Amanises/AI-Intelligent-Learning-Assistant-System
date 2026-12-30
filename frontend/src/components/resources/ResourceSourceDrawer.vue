@@ -1,47 +1,27 @@
 <template>
   <el-dialog
-    v-model="visible"
-    :width="isReadingView ? '100vw' : 'min(620px, 92vw)'"
-    :fullscreen="isReadingView"
+    v-if="isReadingView"
+    :model-value="visible"
+    fullscreen
     align-center
     append-to-body
     modal-class="resource-source-overlay"
-    class="resource-source-dialog"
-    :class="{ 'resource-source-dialog--reading': isReadingView }"
+    class="resource-source-dialog resource-source-dialog--reading"
     header-class="resource-source-dialog__header"
     :show-close="false"
+    :before-close="closeReader"
     @focusout.capture="allowNoteFocus"
     @keydown.tab.capture="allowNoteFocus"
     @closed="emit('closed')"
   >
-    <template v-if="!isReadingView" #header="{ titleId }">
-      <div class="resource-source-navigation">
-        <span aria-hidden="true" />
-        <h2 :id="titleId">资料详情</h2>
-        <button
-          type="button"
-          class="resource-icon-button"
-          aria-label="关闭资料详情"
-          title="关闭"
-          @click="visible = false"
-        >
-          <AppIcon name="close" :size="20" />
-        </button>
-      </div>
-    </template>
-
     <div v-if="loading" class="resource-detail-loading" role="status" aria-label="正在加载资料">
       <span class="skeleton resource-skeleton-title" /><span class="skeleton resource-skeleton-line" /><span
         class="skeleton resource-skeleton-line"
       />
     </div>
 
-    <EmptyState v-else-if="error || !detail" class="resource-empty" variant="error" title="暂时无法加载资料">
-      <el-button v-if="targetId" class="resource-soft-button" @click="emit('reload', targetId)">重新加载</el-button>
-    </EmptyState>
-
     <PdfBookReader
-      v-else-if="isReadingView && documentUrl"
+      v-else-if="detail && documentUrl"
       :key="`${detail.id}-${detail.ocrStatus || ''}-${detail.contentLength || 0}`"
       :url="readerDocumentUrl"
       :resource-id="detail.id"
@@ -181,7 +161,7 @@
           class="reader-action-btn"
           aria-label="查看资料详情"
           title="查看资料详情"
-          @click="bookInfoVisible = true"
+          @click="readerInfo = true"
         >
           <svg
             width="18"
@@ -200,7 +180,7 @@
     </PdfBookReader>
 
     <!-- 站内全文/Markdown 沉浸式阅读器（支持大体积完整典籍按章节流畅翻阅，不跳外链） -->
-    <div v-else-if="isReadingView && hasInlineText" ref="textReaderRef" class="resource-text-reader">
+    <div v-else-if="detail && hasInlineText" ref="textReaderRef" class="resource-text-reader">
       <header class="resource-text-reader__bar">
         <div class="resource-text-reader__left">
           <button
@@ -336,7 +316,7 @@
             class="reader-action-btn"
             aria-label="查看资料详情"
             title="查看资料详情"
-            @click="bookInfoVisible = true"
+            @click="readerInfo = true"
           >
             <svg
               width="18"
@@ -450,6 +430,43 @@
       </div>
     </div>
 
+  </el-dialog>
+
+  <!-- 书内详情使用独立弹窗，底层阅读器保留当前画布、缩放及滚动位置。 -->
+  <el-dialog
+    v-if="!isReadingView || readerInfo"
+    :model-value="visible"
+    width="min(620px, 92vw)"
+    align-center
+    append-to-body
+    modal-class="resource-source-overlay"
+    class="resource-source-dialog"
+    header-class="resource-source-dialog__header"
+    :show-close="false"
+    :before-close="closeInfo"
+    @closed="!visible && emit('closed')"
+  >
+    <template #header="{ titleId }">
+      <div class="resource-source-navigation">
+        <span aria-hidden="true" />
+        <h2 :id="titleId">资料详情</h2>
+        <button
+          type="button"
+          class="resource-icon-button"
+          aria-label="关闭资料详情"
+          title="关闭"
+          @click="closeInfo"
+        >
+          <AppIcon name="close" :size="20" />
+        </button>
+      </div>
+    </template>
+    <div v-if="loading" class="resource-detail-loading" role="status" aria-label="正在加载资料">
+      <span class="skeleton resource-skeleton-title" /><span class="skeleton resource-skeleton-line" />
+    </div>
+    <EmptyState v-else-if="error || !detail" class="resource-empty" variant="error" title="暂时无法加载资料">
+      <el-button v-if="targetId" class="resource-soft-button" @click="emit('reload', targetId)">重新加载</el-button>
+    </EmptyState>
     <div
       v-else-if="detail"
       class="resource-detail"
@@ -528,7 +545,7 @@
       </details>
     </div>
 
-    <template v-if="detail && !loading && !isReadingView" #footer>
+    <template v-if="detail && !loading" #footer>
       <div class="resource-detail-actions">
         <el-button
           v-if="isAdmin"
@@ -760,7 +777,12 @@ const readerPage = computed({
   set: (value: number | undefined) => emit('update:startPage', value)
 })
 
-const bookInfoVisible = ref(false)
+const readerInfo = defineModel<boolean>('readerInfo', { default: false })
+const closeReader = () => { visible.value = false }
+const closeInfo = () => {
+  if (isReadingView.value) readerInfo.value = false
+  else closeReader()
+}
 const readingProgress = ref(0)
 const readerTotalPages = ref(0)
 const textReaderRef = ref<HTMLElement>()
@@ -802,7 +824,7 @@ const hasInlineText = computed(() =>
 const canReadInline = computed(() => Boolean(documentUrl.value || hasInlineText.value))
 const isOpenStaxBook = computed(() => isOpenStaxSourceUrl(props.detail?.sourceUrl))
 const isReadingView = computed(() => {
-  if (bookInfoVisible.value) return false
+  if (props.initialInfo) return false
   if (props.error) return false
   // 正在从列表点击直接打开阅读时，加载期间也保持全屏阅读态，不先闪出居中小弹窗。
   if (props.loading && !props.initialInfo) return true
@@ -929,7 +951,7 @@ const { openLoginPrompt } = useLoginPrompt()
 
 const handleQuickStudyCommand = (command: string, item: ResourceVO) => {
   if (command === 'summary' || command === 'quiz') {
-    emit('quick-study', item, command)
+    emit('quick-study', item, command, readerPage.value)
   } else if (command === 'extract') {
     emit('quick-study', item, 'extract', readerPage.value)
   }
@@ -961,13 +983,8 @@ const recordResourceNote = () => {
 }
 
 watch(
-  () => [props.modelValue, props.targetId, props.initialInfo] as const,
-  ([open, , initialInfo]) => {
-    if (open) {
-      bookInfoVisible.value = Boolean(initialInfo)
-      readingProgress.value = 0
-    }
-  },
+  [() => props.modelValue, () => props.targetId],
+  () => { readingProgress.value = 0 },
   { immediate: true }
 )
 
@@ -1016,7 +1033,7 @@ watch(
 
 watch([visible, isReadingView], ([isOpen, reading]) => {
   document.documentElement.classList.toggle(ROOT_SCROLL_LOCK_CLASS, Boolean(isOpen && reading))
-})
+}, { immediate: true })
 
 onUnmounted(() => {
   clearReaderContext()

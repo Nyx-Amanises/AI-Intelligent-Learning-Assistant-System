@@ -1,9 +1,12 @@
 <template>
   <section class="learning-page system-admin" aria-labelledby="system-admin-title">
     <header class="system-admin__head">
-      <div class="system-admin__title-group">
-        <h1 id="system-admin-title" class="system-admin__title">{{ activeTabMeta.title }}</h1>
-        <p class="system-admin__subtitle">{{ activeTabMeta.subtitle }}</p>
+      <div class="page-title-row">
+        <PageBackButton />
+        <div class="system-admin__title-group">
+          <h1 id="system-admin-title" class="system-admin__title">{{ activeTabMeta.title }}</h1>
+          <p class="system-admin__subtitle">{{ activeTabMeta.subtitle }}</p>
+        </div>
       </div>
 
       <div v-if="userStore.isAdmin" class="segmented-pills" role="tablist" aria-label="系统管理切换">
@@ -55,6 +58,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import AdminUsersPanel from '@/components/admin/AdminUsersPanel.vue'
 import SecurityAuditPanel from '@/components/admin/SecurityAuditPanel.vue'

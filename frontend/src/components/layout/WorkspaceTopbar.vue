@@ -35,11 +35,11 @@
     </div>
     <div class="mobile-topbar" :class="{ 'mobile-topbar--home': isHome }">
       <button
-        v-if="isFromAssistant"
+        v-if="sourceBack"
         type="button"
         class="mobile-topbar__button"
-        aria-label="返回 AI 助教"
-        @click="handleMobileReturnToAssistant"
+        :aria-label="sourceBack.label"
+        @click="sourceBack.go()"
       >
         <MobileIcon name="back" :size="24" />
       </button>
@@ -104,7 +104,7 @@ import {
   resolveRouteBreadcrumb
 } from '@/config/navigation'
 import { themeRichIcon, useTheme, type ThemeMode } from '@/composables/useTheme'
-import { useAssistantReturn } from '@/composables/useAssistantReturn'
+import { useSourceNavigation } from '@/composables/useSourceNavigation'
 import { useUserStore } from '@/stores/user'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 
@@ -115,15 +115,8 @@ const emit = defineEmits<{ search: [] }>()
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const { requestReturnToAssistant } = useAssistantReturn()
+const { sourceBack } = useSourceNavigation()
 const isHome = computed(() => route.path === '/resources')
-const isFromAssistant = computed(() => route.query.from === 'assistant')
-const handleMobileReturnToAssistant = async () => {
-  const nextQuery = { ...route.query }
-  delete nextQuery.from
-  await router.replace({ path: route.path, query: nextQuery })
-  requestReturnToAssistant(true)
-}
 const goLogin = () => {
   void router.push({
     path: '/login',
@@ -187,7 +180,7 @@ const mobileBack = computed(() => {
   }
   if (
     (route.path === '/profile' && route.query.view === 'account') ||
-    ['/ai-config', '/ai-tasks', '/rag-eval', '/admin/system'].includes(route.path)
+    route.path === '/ai-tasks'
   ) {
     return { path: '/profile', label: '返回学习偏好' }
   }

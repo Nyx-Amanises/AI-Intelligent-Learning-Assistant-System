@@ -58,7 +58,7 @@
           show-back
           @close="closeDetail()"
           @progress="readingProgress = $event"
-          @page-change="readerStartPage = $event"
+          @page-change="emit('page-change', $event)"
         >
           <template #toolbar-end>
             <button
@@ -308,6 +308,7 @@ const props = defineProps<{
   modelValue: boolean
   detail: MaterialDetail | null
   detailId: number
+  startPage?: number
   loading: boolean
   error: string
   isMobileViewport: boolean
@@ -319,6 +320,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   'close-request': []
+  'page-change': [page: number]
   closed: []
   retry: [id: number]
   'open-cover': [material: MaterialDetail]
@@ -334,7 +336,7 @@ const { createNote, visible: noteVisible } = useNoteWorkspace()
 const { setContext: setReaderContext, clearContext: clearReaderContext } = useReaderAssistantContext()
 const userStore = useUserStore()
 const materialReader = ref<HTMLElement>()
-const readerStartPage = ref<number>()
+const readerStartPage = computed(() => props.startPage)
 const readingProgress = ref(0)
 
 watch(
@@ -363,7 +365,6 @@ onUnmounted(() => {
 watch(
   () => props.detailId,
   () => {
-    readerStartPage.value = undefined
     readingProgress.value = 0
   }
 )

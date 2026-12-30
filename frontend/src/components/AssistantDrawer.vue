@@ -276,7 +276,6 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import { ElMessage, useZIndex } from 'element-plus'
 import AssistantFocusTrap from 'element-plus/es/components/focus-trap/index.mjs'
 import { getAiConfigApi } from '@/api/modules/ai'
@@ -316,7 +315,6 @@ const emit = defineEmits<{
 }>()
 
 const userStore = useUserStore()
-const route = useRoute()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -674,7 +672,6 @@ const {
 })
 
 const trapPanelFocus = computed(() => (!readerHost.value && !workspaceDocked.value) || mobileSidebarOpen.value)
-let restoringGuardUntil = 0
 watch(visible, (open) => {
   if (open) return
   workspaceDocked.value = false
@@ -683,15 +680,6 @@ watch(visible, (open) => {
   stopPanelDrag()
   stopPanelResize()
 })
-watch(
-  () => route?.fullPath,
-  (nextPath, prevPath) => {
-    if (!prevPath || nextPath === prevPath || !visible.value || !workspaceDocked.value) return
-    // 从卡片目标页点返回恢复会话时，清理 ?from=assistant / ?resourceId=... 查询参数不应误关刚恢复的 AI 抽屉。
-    if (Date.now() < restoringGuardUntil) return
-    closePanel()
-  }
-)
 
 const {
   sessionPage,
@@ -917,7 +905,8 @@ const handleNavigateFromCard = (messageId?: number) => {
     savedReturnAnchor.value = anchor
   }
   rememberAssistantReturn(currentSessionId, workspaceDocked.value || panelMaximized.value, anchor)
-  closePanel()
+  // 工作台由路由统一收起，避免在 RouterLink 的目标跳转之前触发第二次导航。
+  if (!workspaceDocked.value) closePanel()
 }
 
 const handleExpandAndSearch = async () => {
@@ -1001,7 +990,6 @@ const restoreConversation = async (
   fullscreen: boolean,
   anchor?: AssistantThreadAnchor | null
 ) => {
-  restoringGuardUntil = Date.now() + 450
   const nextAnchor = anchor || savedReturnAnchor.value
   if (nextAnchor) {
     savedReturnAnchor.value = { ...nextAnchor, token: Date.now() }

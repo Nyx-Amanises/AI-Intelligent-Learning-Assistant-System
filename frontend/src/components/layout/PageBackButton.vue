@@ -1,11 +1,11 @@
 <template>
   <button
-    v-if="isFromAssistant"
+    v-if="!to && sourceBack"
     type="button"
     class="page-back-btn"
-    aria-label="返回 AI 助教"
-    title="返回 AI 助教"
-    @click="handleReturnToAssistant"
+    :aria-label="sourceBack.label"
+    :title="sourceBack.label"
+    @click="sourceBack.go()"
   >
     <AppIcon name="arrow-left" :size="22" />
   </button>
@@ -22,9 +22,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { RouterLink, useRoute, type RouteLocationRaw } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import { useAssistantReturn } from '@/composables/useAssistantReturn'
+import { useSourceNavigation } from '@/composables/useSourceNavigation'
 import { findSection } from '@/config/navigation'
 import { resourceReturnPath } from '@/utils/resourceNavigation'
 
@@ -34,17 +34,7 @@ const props = defineProps<{
 }>()
 
 const route = useRoute()
-const router = useRouter()
-const { requestReturnToAssistant } = useAssistantReturn()
-
-const isFromAssistant = computed(() => !props.to && route.query.from === 'assistant')
-
-const handleReturnToAssistant = async () => {
-  const nextQuery = { ...route.query }
-  delete nextQuery.from
-  await router.replace({ path: route.path, query: nextQuery })
-  requestReturnToAssistant(true)
-}
+const { sourceBack } = useSourceNavigation()
 
 const resolved = computed<{ to: RouteLocationRaw; label: string }>(() => {
   if (props.to) {

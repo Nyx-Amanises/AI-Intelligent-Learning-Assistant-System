@@ -195,8 +195,12 @@
     </div>
 
     <ResourceSourceDrawer
-      v-model="sourceVisible"
-      v-model:start-page="readerStartPage"
+      :model-value="sourceVisible"
+      :start-page="readerStartPage"
+      :reader-info="route.query.info === 'reader'"
+      @update:model-value="!$event && dismissSource()"
+      @update:start-page="onReaderPage"
+      @update:reader-info="toggleReaderInfo"
       :detail="detail"
       :target-id="detailTargetId"
       :loading="detailLoading"
@@ -265,6 +269,7 @@ import {
 } from '@/components/resources/resourceHelpers'
 import { useUserStore } from '@/stores/user'
 import { useAssistantReturn } from '@/composables/useAssistantReturn'
+import { popLayer, previousWorkspace, pushLayer, readingPage, replacePage } from '@/utils/overlayHistory'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { confirmDanger } from '@/utils/confirm'
@@ -336,15 +341,10 @@ const linkedResourceId = computed(() => {
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : undefined
 })
 
-const linkedBookPage = computed(() => {
-  if (!linkedResourceId.value) return undefined
-  const value = Number(route.query.page)
-  return Number.isSafeInteger(value) && value > 0 ? value : undefined
-})
+const linkedBookPage = computed(() => linkedResourceId.value ? readingPage(route.query.page) : undefined)
 
 const currentPage = computed(() => {
-  if (linkedResourceId.value) return 1
-  const page = Number(route.query.page)
+  const page = Number(linkedResourceId.value ? route.query.listPage : route.query.page)
   return Number.isSafeInteger(page) && page > 0 ? page : 1
 })
 
@@ -564,7 +564,8 @@ const loadResources = async () => {
       total.value = data.total || 0
       const lastPage = Math.max(1, Math.ceil(total.value / RESOURCE_PAGE_SIZE))
       if (currentPage.value > lastPage) {
-        await updateQuery({ page: lastPage > 1 ? String(lastPage) : undefined })
+        // 深链中的 page 是书页。列表缩水时只校正列表分页，不更改阅读位置。
+        await updateQuery({ [linkedResourceId.value ? 'listPage' : 'page']: lastPage > 1 ? String(lastPage) : undefined })
         return
       }
       resources.value = (data.records || []).map((item) => hydrateResource(item, requestVersion))
@@ -764,8 +765,13 @@ const quickStudyResource = async (item: ResourceVO, target: 'summary' | 'quiz' |
       if (!Number.isSafeInteger(materialId) || materialId <= 0) throw new Error('invalid material')
       syncMaterialId(item.id, materialId)
     }
-    sourceVisible.value = false
-    const query: Record<string, string> = { materialId: String(materialId), generate: '1' }
+    if (disposed || !sourceVisible.value || detailTargetId.value !== item.id) return
+    const query: Record<string, string> = {
+      materialId: String(materialId), generate: '1', from: 'reader', readerId: String(item.id)
+    }
+    if (isPdf && currentPage && Number.isSafeInteger(currentPage) && currentPage > 0) {
+      query.readerPage = String(currentPage)
+    }
     if (target === 'extract') {
       query.mode = 'extract'
       if (currentPage && Number.isSafeInteger(currentPage) && currentPage > 0) {
@@ -786,11 +792,11 @@ const quickStudyResource = async (item: ResourceVO, target: 'summary' | 'quiz' |
   }
 }
 
-const loadDetail = async (id: number, knownItem?: ResourceVO) => {
+const loadDetail = async (id: number) => {
   if (disposed) return
   const requestId = detailRequest.begin()
   const requestVersion = mutationVersion
-  const candidate = knownItem ?? resources.value.find((item) => item.id === id)
+  const candidate = resources.value.find((item) => item.id === id)
   // 若列表项已包含完整直读信息（如 PDF 或独立全文），先用列表数据即时进入全屏阅读器，避免先闪现一个居中小弹窗再切全屏。
   const hasInstantStaticDoc = Boolean(
     candidate &&
@@ -842,34 +848,39 @@ const loadDetail = async (id: number, knownItem?: ResourceVO) => {
   }
 }
 
-const openSource = (item: ResourceVO) => {
-  readerStartPage.value = undefined
-  detailInitialInfo.value = false
-  detailTargetId.value = item.id
-  sourceVisible.value = true
-  void loadDetail(item.id, item)
+const openResource = (id: number, page?: number, info = false) => {
+  cancelSearch()
+  return pushLayer(router, 'reader', {
+    resourceId: String(id),
+    page: page && page > 0 ? String(page) : undefined,
+    listPage: currentPage.value > 1 ? String(currentPage.value) : undefined,
+    info: info ? '1' : undefined
+  })
 }
 
-const openRecent = (recent: RecentReadingItem) => {
-  readerStartPage.value = recent.currentPage && recent.currentPage > 0 ? recent.currentPage : undefined
-  detailInitialInfo.value = false
-  detailTargetId.value = recent.resourceId
-  sourceVisible.value = true
-  const existing = resources.value.find((item) => item.id === recent.resourceId)
-  void loadDetail(recent.resourceId, existing)
+const openSource = (item: ResourceVO) => openResource(item.id)
+const openRecent = (recent: RecentReadingItem) => openResource(recent.resourceId, recent.currentPage)
+const openInfo = (item: ResourceVO) => openResource(item.id, undefined, true)
+
+const onReaderPage = (page?: number) => {
+  if (!sourceVisible.value || route.path !== '/resources' || linkedResourceId.value !== detailTargetId.value) return
+  readerStartPage.value = page
+  if (route.query.info !== 'reader') void replacePage(router, page)
 }
 
-const openInfo = (item: ResourceVO) => {
-  readerStartPage.value = undefined
-  detailInitialInfo.value = true
-  detailTargetId.value = item.id
-  sourceVisible.value = true
-  void loadDetail(item.id, item)
+const toggleReaderInfo = (open: boolean) => {
+  if (!sourceVisible.value || route.path !== '/resources' || linkedResourceId.value !== detailTargetId.value) return
+  if (open) {
+    void pushLayer(router, 'readerInfo', { info: 'reader' })
+  } else if (route.query.info === 'reader' && !popLayer(router, 'readerInfo')) {
+    void router.replace({ path: route.path, hash: route.hash, query: { ...route.query, info: undefined } })
+  }
 }
 
 const { requestReturnToAssistant } = useAssistantReturn()
 
-const closeSource = async () => {
+// 浏览器后退同样会触发弹窗的 closed 事件。这里只释放数据，不再额外导航。
+const closeSource = () => {
   if (sourceVisible.value) return
   detailRequest.invalidate()
   detail.value = null
@@ -877,18 +888,25 @@ const closeSource = async () => {
   detailInitialInfo.value = false
   detailLoading.value = false
   readerStartPage.value = undefined
+}
+
+const dismissSource = async (removed = false) => {
+  if (!sourceVisible.value || route.path !== '/resources') return
+  sourceVisible.value = false
+  if (!removed && popLayer(router, 'reader')) return
   const cameFromAssistant = route.query.from === 'assistant'
-  if (route.path === '/resources' && (linkedResourceId.value || cameFromAssistant)) {
-    const query = { ...route.query }
-    delete query.resourceId
-    delete query.page
-    delete query.info
-    delete query.from
-    await router.replace({ path: '/resources', query })
+  if (cameFromAssistant && previousWorkspace(router)) {
+    router.back()
+    return
   }
-  if (cameFromAssistant) {
-    requestReturnToAssistant(true)
-  }
+  const query = { ...route.query }
+  delete query.resourceId
+  query.page = query.listPage
+  delete query.listPage
+  delete query.info
+  if (cameFromAssistant) delete query.from
+  await router.replace({ path: '/resources', query, hash: route.hash, state: { openLayer: null } })
+  if (cameFromAssistant) requestReturnToAssistant(true)
 }
 
 const triggerResourceOcr = async (item: ResourceVO) => {
@@ -963,9 +981,7 @@ const deleteResource = async (item: ResourceVO) => {
     if (disposed) return
     if (detail.value?.id === item.id || detailTargetId.value === item.id) {
       stopOcrPolling()
-      sourceVisible.value = false
-      detail.value = null
-      closeSource()
+      await dismissSource(true)
     }
     ElMessage.success(`已删除《${item.title}》`)
     await reloadAfterRemoval(item.id)
@@ -1068,7 +1084,9 @@ watch(
     if (!isAdmin && route.query.tab === 'admin') {
       sourceVisible.value = false
       closeSource()
-      void updateQuery({ tab: undefined, status: undefined, page: undefined })
+      void updateQuery({
+        tab: undefined, status: undefined, page: undefined, resourceId: undefined, listPage: undefined, info: undefined
+      })
     }
   },
   { immediate: true }
@@ -1098,8 +1116,9 @@ watch(activeTab, () => {
 })
 
 watch(
-  [linkedResourceId, linkedBookPage],
+  [linkedResourceId, linkedBookPage, () => route.query.info, activeTab],
   ([id], [previousId]) => {
+    if (route.path !== '/resources') return
     if (!id) {
       if (previousId) sourceVisible.value = false
       return

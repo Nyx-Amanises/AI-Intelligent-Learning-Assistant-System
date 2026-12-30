@@ -87,12 +87,15 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     expect(wrapper.findAll('.resource-attribution dt').map((el) => el.text())).not.toContain('来源')
     expect(wrapper.text()).not.toContain('返回阅读教材')
     expect(wrapper.find('button[aria-label="返回阅读"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('加入我的资料')
-    expect(wrapper.text()).not.toContain('打开我的资料')
+    expect(wrapper.get('.resource-detail-actions').text()).not.toContain('加入我的资料')
+    expect(wrapper.get('.resource-detail-actions').text()).not.toContain('打开我的资料')
 
-    // 点击右上角关闭按钮关闭资料详情弹窗
+    // 详情独立关闭，原阅读器和当前章节不被卸载。
+    const reader = wrapper.get('.resource-text-reader').element
     await wrapper.get('button[aria-label="关闭资料详情"]').trigger('click')
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    expect(wrapper.find('.resource-detail').exists()).toBe(false)
+    expect(wrapper.get('.resource-text-reader').element).toBe(reader)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -112,7 +115,7 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     card.unmount()
   })
 
-  it('带本地 PDF 路径的教材继续使用 PdfBookReader 打开', () => {
+  it('第 17 页打开资料详情后再关闭，不销毁 PDF、不关闭阅读器', async () => {
     const pdfResource: ResourceVO = {
       ...d2lResource,
       id: 99,
@@ -120,8 +123,25 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
       contentText: undefined
     }
     const wrapper = mountDrawer(pdfResource)
+    await wrapper.setProps({ startPage: 17 })
     expect(wrapper.find('.pdf-book-reader-stub').exists()).toBe(true)
     expect(wrapper.find('.resource-text-reader').exists()).toBe(false)
+    const original = wrapper.get('.pdf-book-reader-stub').element
+    await wrapper.get('[aria-label="查看资料详情"]').trigger('click')
+    expect(wrapper.get('.pdf-book-reader-stub').element).toBe(original)
+    await wrapper.get('[aria-label="关闭资料详情"]').trigger('click')
+    expect(wrapper.get('.pdf-book-reader-stub').element).toBe(original)
+    expect(wrapper.get('.pdf-book-reader-stub').attributes('initial-page')).toBe('17')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('直接打开列表卡片详情时，关闭仅返回列表', async () => {
+    const wrapper = mountDrawer(d2lResource)
+    await wrapper.setProps({ initialInfo: true })
+    expect(wrapper.find('.resource-text-reader').exists()).toBe(false)
+    await wrapper.get('[aria-label="关闭资料详情"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
     wrapper.unmount()
   })
 

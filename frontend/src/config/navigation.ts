@@ -361,7 +361,7 @@ export const buildSidebarEntries = (isAdmin: boolean): SidebarRailEntry[] => {
               key: 'rag-eval',
               label: '检索评测',
               icon: 'eval',
-              to: '/rag-eval',
+              to: { path: '/rag-eval', query: { from: 'system' } },
               match: (route) => route.path === '/rag-eval'
             }
           ]

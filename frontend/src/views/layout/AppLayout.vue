@@ -17,7 +17,7 @@
     <WorkspaceSidebar
       :assistant-active="assistantVisible && assistantWorkspaceOpen"
       @open-assistant="openAssistant({ fullscreen: true })"
-      @close-assistant="assistantVisible = false"
+      @close-assistant="closeFloatingAssistant"
     />
 
     <div class="learning-shell__main">
@@ -40,7 +40,7 @@
     <WorkspaceBottomNav
       :assistant-active="assistantVisible && assistantWorkspaceOpen"
       @open-assistant="openAssistant({ fullscreen: true })"
-      @close-assistant="assistantVisible = false"
+      @close-assistant="closeFloatingAssistant"
     />
     <WorkspaceSearchDialog v-model="searchVisible" />
     <LoginPromptDialog />
@@ -55,7 +55,8 @@
     />
     <AssistantDrawer
       ref="assistantDrawerRef"
-      v-model="assistantVisible"
+      :model-value="assistantVisible"
+      @update:model-value="setAssistantVisible"
       :show-launcher="false"
       :launcher-element="floatingAssistantRef?.buttonRef"
     />
@@ -83,6 +84,7 @@ import { useUserStore } from '@/stores/user'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useLoginPrompt } from '@/composables/useLoginPrompt'
 import { useAssistantReturn } from '@/composables/useAssistantReturn'
+import { popLayer, pushLayer } from '@/utils/overlayHistory'
 
 const NoteEditorDrawer = defineAsyncComponent(() => import('@/components/notes/NoteEditorDrawer.vue'))
 const { request: noteRequest } = useNoteWorkspace()
@@ -94,7 +96,7 @@ const route = useRoute()
 const router = useRouter()
 const isStudyContext = computed(() => isStudyContextPath(route.path))
 const assistantVisible = ref(false)
-const assistantWorkspaceOpen = ref(false)
+const assistantWorkspaceOpen = computed(() => route.query.assistant === 'workspace' && Boolean(userStore.token))
 const assistantDrawerRef = ref<InstanceType<typeof AssistantDrawer> | null>(null)
 const floatingAssistantRef = ref<InstanceType<typeof FloatingAssistant> | null>(null)
 const searchVisible = ref(false)
@@ -121,33 +123,50 @@ function openAssistant(request?: { practiceSessionId?: number; prompt?: string; 
     return
   }
   const fullscreen = Boolean(request && 'fullscreen' in request && request.fullscreen)
-  assistantWorkspaceOpen.value = fullscreen
-  assistantDrawerRef.value?.openWithMode(fullscreen)
+  if (fullscreen && !assistantWorkspaceOpen.value) {
+    void pushLayer(router, 'workspace', { assistant: 'workspace' })
+  } else {
+    assistantDrawerRef.value?.openWithMode(fullscreen)
+  }
 }
 
 const { lastAssistantState, restoreRequest, requestReturnToAssistant, clearRestoreRequest } = useAssistantReturn()
 let removeAfterEachHook: (() => void) | null = null
-let pendingBackReturnFromAssistant = false
 
-const handleBrowserPopstate = () => {
-  // 浏览器原生后退时：先在 popstate 标记，或如果 Vue Router 已先完成切换则由 afterEach 补接。
-  if (pendingBackReturnFromAssistant && userStore.token && lastAssistantState.value.sessionId && !assistantVisible.value) {
-    pendingBackReturnFromAssistant = false
-    requestReturnToAssistant(true)
-  }
+// 侧栏链接本身会导航，不能在跳页的同时再消费一次后退。
+function closeFloatingAssistant() {
+  if (!assistantWorkspaceOpen.value) assistantVisible.value = false
 }
 
-watch(restoreRequest, (req) => {
+function setAssistantVisible(open: boolean) {
+  if (!open && assistantWorkspaceOpen.value) {
+    if (!popLayer(router, 'workspace')) {
+      void router.replace({ path: route.path, hash: route.hash, query: { ...route.query, assistant: undefined } })
+    }
+    return
+  }
+  assistantVisible.value = open
+}
+
+watch(assistantWorkspaceOpen, (open) => {
+  if (open) {
+    searchVisible.value = false
+    assistantDrawerRef.value?.openWithMode(true)
+  } else {
+    assistantVisible.value = false
+  }
+})
+
+watch(restoreRequest, async (req) => {
   if (!req) return
   clearRestoreRequest()
   if (!userStore.token) return
   searchVisible.value = false
-  assistantWorkspaceOpen.value = req.fullscreen
+  if (req.fullscreen && !assistantWorkspaceOpen.value) {
+    const failure = await pushLayer(router, 'workspace', { assistant: 'workspace' })
+    if (failure || !assistantWorkspaceOpen.value) return
+  }
   void assistantDrawerRef.value?.restoreConversation(req.sessionId, req.fullscreen, req.anchor)
-})
-
-watch(assistantVisible, (open) => {
-  if (!open) assistantWorkspaceOpen.value = false
 })
 
 function handleShortcut(event: KeyboardEvent) {
@@ -165,21 +184,13 @@ watch(() => route.fullPath, syncTitle)
 
 onMounted(() => {
   window.addEventListener('keydown', handleShortcut)
-  window.addEventListener('popstate', handleBrowserPopstate, true)
-  removeAfterEachHook = router.afterEach((to, from) => {
-    const leavingAssistantTarget = from.query.from === 'assistant' && to.query.from !== 'assistant'
-    if (leavingAssistantTarget && userStore.token && lastAssistantState.value.sessionId && !assistantVisible.value) {
-      // 浏览器原生后退（window.history.state.forward 非空且方向为回退）时，即使 afterEach 与 popstate 时序交错也能稳健恢复。
-      const navType = (window.history.state as { forward?: string | null } | null)?.forward
-      if (navType) {
-        pendingBackReturnFromAssistant = false
-        requestReturnToAssistant(true)
-        return
-      }
-      pendingBackReturnFromAssistant = true
-      window.setTimeout(() => {
-        pendingBackReturnFromAssistant = false
-      }, 400)
+  if (assistantWorkspaceOpen.value) assistantDrawerRef.value?.openWithMode(true)
+  removeAfterEachHook = router.afterEach((to, from, failure) => {
+    // 从助教卡片的目标页后退时，恢复原消息位置。浮窗模式没有工作台路由标记。
+    if (failure || !userStore.token || from.query.from !== 'assistant' || from.query.assistant === 'workspace') return
+    if (router.options.history.state.forward === from.fullPath && lastAssistantState.value.sessionId &&
+        (to.query.assistant === 'workspace' || (!lastAssistantState.value.fullscreen && to.query.from !== 'assistant'))) {
+      requestReturnToAssistant(true)
     }
   })
   syncTitle()
@@ -206,7 +217,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleShortcut)
-  window.removeEventListener('popstate', handleBrowserPopstate, true)
   removeAfterEachHook?.()
   sentinelObserver?.disconnect()
 })
