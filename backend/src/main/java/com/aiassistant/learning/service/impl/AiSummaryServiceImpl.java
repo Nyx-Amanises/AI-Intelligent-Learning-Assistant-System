@@ -5,6 +5,7 @@ import com.aiassistant.learning.common.util.GenerationModes;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.dto.ai.SummaryGenerateRequest;
+import com.aiassistant.learning.dto.ai.SummaryUpdateRequest;
 import com.aiassistant.learning.entity.AiGenerationRecord;
 import com.aiassistant.learning.entity.MaterialSegment;
 import com.aiassistant.learning.entity.StudyMaterial;
@@ -31,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -102,6 +104,7 @@ public class AiSummaryServiceImpl implements AiSummaryService {
     private final RetrievalService retrievalService;
     /** 编程式事务模板：模型调用完成后，只用一个短事务保存结果。 */
     private final TransactionTemplate transactionTemplate;
+    private final ActiveGenerationTasks activeGenerationTasks;
 
     public AiSummaryServiceImpl(
             StudyMaterialService studyMaterialService,
@@ -111,9 +114,11 @@ public class AiSummaryServiceImpl implements AiSummaryService {
             AiConfigService aiConfigService,
             AiChatService aiChatService,
             RetrievalService retrievalService,
-            TransactionTemplate transactionTemplate
+            TransactionTemplate transactionTemplate,
+            ActiveGenerationTasks activeGenerationTasks
     ) {
         this.transactionTemplate = transactionTemplate;
+        this.activeGenerationTasks = activeGenerationTasks;
         this.studyMaterialService = studyMaterialService;
         this.materialSegmentMapper = materialSegmentMapper;
         this.aiGenerationRecordMapper = aiGenerationRecordMapper;
@@ -340,21 +345,7 @@ public class AiSummaryServiceImpl implements AiSummaryService {
                     .set(AiGenerationRecord::getNoteId, noteId));
         }
 
-        // “查看最新总结”按创建时间及 ID 排序，不能让较早请求的晚完成覆盖较新总结的来源。
-        // FOR UPDATE 是当前读，确保等待资料锁后能看见其他事务刚发布的总结。
-        AiGenerationRecord latest = aiGenerationRecordMapper.selectOne(new LambdaQueryWrapper<AiGenerationRecord>()
-                .eq(AiGenerationRecord::getUserId, userId)
-                .eq(AiGenerationRecord::getMaterialId, materialId)
-                .eq(AiGenerationRecord::getTaskType, "SUMMARY")
-                .eq(AiGenerationRecord::getStatus, "SUCCESS")
-                .orderByDesc(AiGenerationRecord::getCreatedAt, AiGenerationRecord::getId)
-                .last("limit 1 for update"));
-        String latestMode = latest == null ? generationMode : GenerationModes.normalize(latest.getGenerationMode());
-        studyMaterialService.update(new LambdaUpdateWrapper<StudyMaterial>()
-                .eq(StudyMaterial::getId, materialId)
-                .eq(StudyMaterial::getUserId, userId)
-                .set(StudyMaterial::getSummaryStatus, "SUCCESS")
-                .set(StudyMaterial::getSummaryGenerationMode, latestMode));
+        refreshSummaryStatus(userId, materialId, generationMode);
 
         return SummaryResultVO.builder()
                 .materialId(materialId)
@@ -369,9 +360,84 @@ public class AiSummaryServiceImpl implements AiSummaryService {
                 .build();
     }
 
-    /**
-     * 查询某份资料最近一次成功生成的总结。
-     */
+    /** 与发布共用资料行锁与排序，删除最新总结时回退到上一份成功记录。 */
+    private void refreshSummaryStatus(Long userId, Long materialId, String publishedMode) {
+        AiGenerationRecord latest = aiGenerationRecordMapper.selectOne(new LambdaQueryWrapper<AiGenerationRecord>()
+                .select(AiGenerationRecord::getGenerationMode)
+                .eq(AiGenerationRecord::getUserId, userId)
+                .eq(AiGenerationRecord::getMaterialId, materialId)
+                .eq(AiGenerationRecord::getTaskType, "SUMMARY")
+                .eq(AiGenerationRecord::getStatus, "SUCCESS")
+                .orderByDesc(AiGenerationRecord::getCreatedAt, AiGenerationRecord::getId)
+                .last("limit 1 for update"));
+        String latestMode = GenerationModes.normalize(latest == null ? publishedMode : latest.getGenerationMode());
+        studyMaterialService.update(new LambdaUpdateWrapper<StudyMaterial>()
+                .eq(StudyMaterial::getId, materialId)
+                .eq(StudyMaterial::getUserId, userId)
+                .set(StudyMaterial::getSummaryStatus, latest == null && publishedMode == null ? "PENDING" : "SUCCESS")
+                .set(StudyMaterial::getSummaryGenerationMode, latestMode));
+    }
+
+    private AiGenerationRecord ownedSummary(Long userId, Long recordId, boolean lock) {
+        AiGenerationRecord record = aiGenerationRecordMapper.selectOne(new LambdaQueryWrapper<AiGenerationRecord>()
+                .select(AiGenerationRecord::getId, AiGenerationRecord::getMaterialId, AiGenerationRecord::getStatus,
+                        AiGenerationRecord::getOutputText)
+                .eq(AiGenerationRecord::getId, recordId)
+                .eq(AiGenerationRecord::getUserId, userId)
+                .eq(AiGenerationRecord::getTaskType, "SUMMARY")
+                .last(lock ? "limit 1 for update" : "limit 1"));
+        if (record == null) throw new BusinessException(404, "总结不存在或已删除");
+        return record;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateSummary(Long userId, Long recordId, SummaryUpdateRequest request) {
+        AiGenerationRecord record = ownedSummary(userId, recordId, true);
+        if (!"SUCCESS".equals(record.getStatus())) throw new BusinessException(409, "只能编辑已完成的总结");
+        if (!StringUtils.hasText(request.summaryText())) throw new BusinessException("总结正文不能为空");
+        if (Objects.equals(record.getOutputText(), request.summaryText())) return;
+        if (!Objects.equals(record.getOutputText(), request.originalText())) {
+            throw new BusinessException(409, "这份总结已在其他页面修改，请复制当前编辑内容后刷新");
+        }
+        // 只改总结正文，保留任务快照及已经独立编辑过的笔记。
+        int changed = aiGenerationRecordMapper.update(null, new LambdaUpdateWrapper<AiGenerationRecord>()
+                .eq(AiGenerationRecord::getId, recordId)
+                .eq(AiGenerationRecord::getUserId, userId)
+                .eq(AiGenerationRecord::getTaskType, "SUMMARY")
+                .eq(AiGenerationRecord::getStatus, "SUCCESS")
+                .set(AiGenerationRecord::getOutputText, request.summaryText()));
+        if (changed != 1) throw new BusinessException(409, "总结状态已变化，请刷新后重试");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteSummary(Long userId, Long recordId) {
+        AiGenerationRecord record = ownedSummary(userId, recordId, false);
+        Long materialId = record.getMaterialId();
+        if (!Set.of("SUCCESS", "FAILED", "CANCELLED").contains(record.getStatus())) {
+            throw new BusinessException(409, "总结仍在生成，请先取消任务");
+        }
+        // 与重试保持相同的加锁顺序，先任务后记录。若其间状态变化，条件删除失败并回滚。
+        if ("FAILED".equals(record.getStatus()) && materialId != null) {
+            activeGenerationTasks.detachFailedSummary(userId, materialId, recordId);
+        }
+        boolean hasMaterial = "SUCCESS".equals(record.getStatus()) && materialId != null
+                && studyMaterialService.getOne(new LambdaQueryWrapper<StudyMaterial>()
+                        .select(StudyMaterial::getId)
+                        .eq(StudyMaterial::getId, materialId)
+                        .eq(StudyMaterial::getUserId, userId)
+                        .last("limit 1 for update")) != null;
+        int removed = aiGenerationRecordMapper.delete(new LambdaQueryWrapper<AiGenerationRecord>()
+                .eq(AiGenerationRecord::getId, recordId)
+                .eq(AiGenerationRecord::getUserId, userId)
+                .eq(AiGenerationRecord::getTaskType, "SUMMARY")
+                .eq(AiGenerationRecord::getStatus, record.getStatus()));
+        if (removed != 1) throw new BusinessException(409, "总结状态已变化，请刷新后重试");
+        if (hasMaterial) refreshSummaryStatus(userId, materialId, null);
+    }
+
+    /** 查询某份资料最近一次成功生成的总结。 */
     @Override
     public SummaryResultVO getLatestMaterialSummary(Long userId, Long materialId) {
         StudyMaterial material = studyMaterialService.getOne(new LambdaQueryWrapper<StudyMaterial>()
@@ -474,12 +540,17 @@ public class AiSummaryServiceImpl implements AiSummaryService {
                 .stream()
                 .collect(Collectors.toMap(StudyMaterial::getId, Function.identity(), (left, right) -> left));
         Map<Long, StudyNote> noteMap = loadSummaryNoteMap(userId, records);
+        Map<Long, Long> pending = records.stream()
+                .filter(r -> "GENERATING".equals(r.getStatus()) && r.getMaterialId() != null)
+                .collect(Collectors.toMap(AiGenerationRecord::getId, AiGenerationRecord::getMaterialId));
+        Map<Long, Long> taskIds = activeGenerationTasks.find(userId, "SUMMARY", "recordId", pending);
 
         return records.stream()
                 .map(record -> {
                     StudyMaterial material = materialMap.get(record.getMaterialId());
                     return SummaryHistoryVO.builder()
                             .recordId(record.getId())
+                            .taskId(taskIds.get(record.getId()))
                             .materialId(record.getMaterialId())
                             .materialTitle(material == null ? "未知资料" : material.getTitle())
                             .noteId(record.getNoteId())

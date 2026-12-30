@@ -25,8 +25,8 @@ export const parseAiTaskResult = <T>(task?: Pick<AiTaskDetail, 'resultJson'> | n
   return JSON.parse(task.resultJson) as T
 }
 
-export const waitForAiTask = async (taskId: number, timeoutMs = 20000) => {
-  const res = await waitAiTaskApi(taskId, timeoutMs)
+export const waitForAiTask = async (taskId: number, timeoutMs = 20000, signal?: AbortSignal) => {
+  const res = signal ? await waitAiTaskApi(taskId, timeoutMs, signal) : await waitAiTaskApi(taskId, timeoutMs)
   return res.data.data as AiTaskDetail
 }
 
@@ -40,20 +40,22 @@ const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(r
  */
 export const waitForAiTaskUntilTerminal = async (
   taskId: number,
-  options: { shouldStop?: () => boolean; onProgress?: (task: AiTaskDetail) => void; timeoutMs?: number } = {}
+  options: { shouldStop?: () => boolean; onProgress?: (task: AiTaskDetail) => void; timeoutMs?: number; signal?: AbortSignal } = {}
 ) => {
-  const { shouldStop = () => false, onProgress, timeoutMs } = options
+  const { shouldStop = () => false, onProgress, timeoutMs, signal } = options
   let latest: AiTaskDetail | null = null
   let failures = 0
-  while (!shouldStop()) {
+  while (!shouldStop() && !signal?.aborted) {
     try {
-      latest = await waitForAiTask(taskId, timeoutMs)
+      latest = await waitForAiTask(taskId, timeoutMs, signal)
+      if (signal?.aborted || shouldStop()) return null
       failures = 0
       onProgress?.(latest)
       if (isAiTaskTerminal(latest.status)) {
         return latest
       }
     } catch (error) {
+      if (signal?.aborted || shouldStop()) return null
       failures += 1
       if (failures >= 3) {
         throw error

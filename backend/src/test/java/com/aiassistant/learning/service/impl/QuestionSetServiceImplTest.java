@@ -18,7 +18,10 @@ import com.aiassistant.learning.mapper.QuestionSetMapper;
 import com.aiassistant.learning.vo.question.QuestionItemVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Map;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,8 +34,10 @@ class QuestionSetServiceImplTest {
     private final QuestionItemMapper itemMapper = mock(QuestionItemMapper.class);
     private final PracticeSessionMapper practiceSessionMapper = mock(PracticeSessionMapper.class);
     private final PracticeAnswerMapper practiceAnswerMapper = mock(PracticeAnswerMapper.class);
+    private final ActiveGenerationTasks generationTasks = mock(ActiveGenerationTasks.class);
     private final QuestionSetServiceImpl service = new QuestionSetServiceImpl(
-            itemMapper, practiceSessionMapper, practiceAnswerMapper, new ObjectMapper(), mock(PracticeAssistantCleanup.class));
+            itemMapper, practiceSessionMapper, practiceAnswerMapper, new ObjectMapper(),
+            mock(PracticeAssistantCleanup.class), generationTasks);
 
     @BeforeAll
     static void initMetadata() {
@@ -44,6 +49,27 @@ class QuestionSetServiceImplTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(service, "baseMapper", setMapper);
+    }
+
+    @Test
+    void pageLinksOnlyTheActiveSetEvenWhenTheSameMaterialHasOtherSets() {
+        QuestionSet active = new QuestionSet();
+        active.setId(21L);
+        active.setMaterialId(9L);
+        active.setStatus("GENERATING");
+        QuestionSet ready = new QuestionSet();
+        ready.setId(22L);
+        ready.setMaterialId(9L);
+        ready.setStatus("PUBLISHED");
+        Page<QuestionSet> page = new Page<>(1, 10, 2);
+        page.setRecords(List.of(active, ready));
+        when(setMapper.selectPage(org.mockito.ArgumentMatchers.<Page<QuestionSet>>any(), any())).thenReturn(page);
+        when(generationTasks.find(7L, "QUESTION_GENERATE", "questionSetId", Map.of(21L, 9L)))
+                .thenReturn(Map.of(21L, 201L));
+
+        var rows = service.pageQuestionSets(7L, 1L, 10L, null, null, null).getRecords();
+        assertEquals(201L, rows.get(0).getTaskId());
+        org.junit.jupiter.api.Assertions.assertNull(rows.get(1).getTaskId());
     }
 
     @Test

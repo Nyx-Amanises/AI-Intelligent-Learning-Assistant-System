@@ -40,6 +40,14 @@
               {{ statusText(item) }}
             </span>
           </button>
+          <button
+            v-if="['SUMMARY', 'QUESTION_GENERATE'].includes(item.taskType) && canCancelAiTask(item)"
+            type="button"
+            class="task-popover__link"
+            :disabled="cancellingId !== null"
+            :aria-label="`取消任务：${item.bizTitle || item.id}`"
+            @click="cancelGeneration(item.id, item.taskType)"
+          >取消任务</button>
         </li>
       </ul>
 
@@ -57,6 +65,8 @@ import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { getAiTaskPageApi, type AiTaskPageItem, type AiTaskPagePayload } from '@/api/modules/ai'
 import { useUserStore } from '@/stores/user'
 import { formatTaskType } from '@/utils/labels'
+import { canCancelAiTask } from '@/utils/aiTask'
+import { useGenerationCancellation } from '@/composables/useGenerationCancellation'
 
 const ACTIVE_STATUSES = new Set(['PENDING', 'RUNNING'])
 const ACTIVE_POLL_MS = 4000
@@ -75,6 +85,13 @@ let pollTimer: number | null = null
 let pruneTimer: number | null = null
 let disposed = false
 let inFlight = false
+let requestVersion = 0
+const { cancellingId, cancelGeneration } = useGenerationCancellation((task) => {
+  ++requestVersion
+  trackedActive.delete(task.id)
+  activeTasks.value = activeTasks.value.filter(item => item.id !== task.id)
+  if (!activeTasks.value.length) popoverVisible.value = false
+})
 
 const visible = computed(() => Boolean(userStore.token) && (activeTasks.value.length > 0 || recentDone.value.length > 0))
 const hasRecentFailed = computed(() =>
@@ -216,9 +233,10 @@ const scheduleNext = () => {
 const pollTasks = async () => {
   if (disposed || inFlight || !userStore.token || document.hidden) return
   inFlight = true
+  const version = requestVersion
   try {
     const res = await getAiTaskPageApi({ current: 1, size: 12 })
-    if (disposed || !userStore.token) return
+    if (disposed || !userStore.token || version !== requestVersion) return
     const payload = res.data?.data as AiTaskPagePayload | undefined
     const records = Array.isArray(payload?.records) ? payload.records : []
     const byId = new Map(records.map((item) => [item.id, item]))
@@ -269,6 +287,7 @@ const handleTaskSubmitted = () => {
 watch(
   () => userStore.token,
   (token) => {
+    ++requestVersion
     clearTimers()
     trackedActive.clear()
     activeTasks.value = []
@@ -391,7 +410,17 @@ onBeforeUnmount(() => {
   list-style: none;
 }
 
+.task-popover__item {
+  display: flex;
+  align-items: center;
+}
+
+.task-popover__item .task-popover__link {
+  flex: none;
+}
+
 .task-popover__row {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;

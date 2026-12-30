@@ -9,6 +9,7 @@ import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.ai.AiConfigUpdateRequest;
 import com.aiassistant.learning.dto.ai.QuestionGenerateRequest;
 import com.aiassistant.learning.dto.ai.SummaryGenerateRequest;
+import com.aiassistant.learning.dto.ai.SummaryUpdateRequest;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiQuestionService;
@@ -240,6 +241,18 @@ public class AiController {
     public ApiResponse<List<SummaryHistoryVO>> allSummaryHistory() {
         Long userId = UserContext.getCurrentUserId();
         return ApiResponse.success(aiSummaryService.listAllSummaries(userId));
+    }
+
+    @PutMapping("/summaries/{id}")
+    public ApiResponse<Void> updateSummary(@PathVariable Long id, @Valid @RequestBody SummaryUpdateRequest request) {
+        aiSummaryService.updateSummary(UserContext.getCurrentUserId(), id, request);
+        return ApiResponse.success(null);
+    }
+
+    @DeleteMapping("/summaries/{id}")
+    public ApiResponse<Void> deleteSummary(@PathVariable Long id) {
+        aiSummaryService.deleteSummary(UserContext.getCurrentUserId(), id);
+        return ApiResponse.success(null);
     }
 
     /** 获取当前用户资料中的候选出题知识点。 */

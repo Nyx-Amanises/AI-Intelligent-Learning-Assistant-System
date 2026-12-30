@@ -68,6 +68,13 @@
 
       <p v-if="taskStatusText" class="workspace-progress" role="status">
         <span class="workspace-progress__spinner" aria-hidden="true" />{{ taskStatusText }}
+        <el-button
+          v-if="currentTask && canCancelAiTask(currentTask)"
+          size="small"
+          :disabled="cancellingId !== null"
+          :loading="cancellingId === currentTask.id"
+          @click="cancelGeneration(currentTask.id, 'QUESTION_GENERATE')"
+        >取消任务</el-button>
       </p>
       <div v-if="questionSetLoading" class="record-list" role="status" aria-label="正在加载题集">
         <div v-for="i in 4" :key="i" class="list-row record-row record-row--loading" aria-hidden="true">
@@ -203,6 +210,13 @@
             <el-button v-else-if="item.status === 'FAILED'" size="small" @click="router.push('/ai-tasks')"
               >查看原因</el-button
             >
+            <el-button
+              v-if="item.status === 'GENERATING' && item.taskId && !(taskStatusText && item.taskId === currentTask?.id)"
+              size="small"
+              :disabled="cancellingId !== null"
+              :loading="cancellingId === item.taskId"
+              @click="cancelGeneration(item.taskId, 'QUESTION_GENERATE')"
+            >取消任务</el-button>
             <el-button v-if="canPreviewQuestionSet(item.status)" size="small" text @click="viewQuestionSet(item)"
               >预览</el-button
             >
@@ -214,7 +228,11 @@
               @click="openRegeneration(item)"
               >重新生成</el-button
             >
-            <el-dropdown trigger="click" :disabled="item.status === 'GENERATING'" @command="removeQuestionSet(item.id)">
+            <el-dropdown
+              trigger="click"
+              :disabled="item.status === 'GENERATING' || actionLoadingId !== null"
+              @command="(command: string) => command === 'delete' && removeQuestionSet(item)"
+            >
               <IconMenuButton
                 :label="`${item.title}的更多操作`"
                 :loading="actionLoadingId === item.id"
@@ -321,7 +339,8 @@ import {
   regenerateQuestionSetApi,
   type QuestionRegenerationConfig
 } from '@/api/modules/question'
-import { isAiTaskSuccess, isAiTaskTerminal, parseAiTaskResult, waitForAiTaskUntilTerminal } from '@/utils/aiTask'
+import { canCancelAiTask, isAiTaskSuccess, isAiTaskTerminal, parseAiTaskResult } from '@/utils/aiTask'
+import { useGenerationCancellation } from '@/composables/useGenerationCancellation'
 import { confirmDanger } from '@/utils/confirm'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime, formatRelativeDay } from '@/utils/format'
@@ -407,6 +426,11 @@ let regenerationRequestId = 0
 const actionLoadingId = ref<number | null>(null)
 const startingQuestionSetId = ref<number | null>(null)
 const currentTask = ref<AiTaskDetail | null>(null)
+const { cancelGeneration, cancellingId, waitForGeneration } = useGenerationCancellation((task) => {
+  if (task.taskType !== 'QUESTION_GENERATE') return
+  if (currentTask.value?.id === task.id) currentTask.value = task
+  void loadQuestionSets(true)
+})
 const pendingQuestionContext = ref<AssistantQuestionContext | null>(null)
 let viewDisposed = false
 
@@ -645,16 +669,15 @@ const runQuestionTask = async (
     await loadQuestionSets(true)
 
     // 出题或提取慢时持续等待，直到任务结束或用户离开本页；偶发网络错误会自动重试。
-    const finishedTask = await waitForAiTaskUntilTerminal(submittedTask.id, {
-      shouldStop: () => viewDisposed,
-      onProgress: (task) => {
-        currentTask.value = task
-      }
+    if (viewDisposed || currentTask.value?.status === 'CANCELLED') return
+    const finishedTask = await waitForGeneration(submittedTask.id, (task) => {
+      currentTask.value = task
     })
     if (viewDisposed || !finishedTask || !isAiTaskTerminal(finishedTask.status)) return
     currentTask.value = finishedTask
     await loadQuestionSets(true)
     if (viewDisposed) return
+    if (finishedTask.status === 'CANCELLED') return
     if (!isAiTaskSuccess(finishedTask.status)) {
       throw new Error(finishedTask.errorMessage || (options.isExtract ? '原题没有提取成功' : '题集没有生成成功'))
     }
@@ -784,12 +807,15 @@ const startPractice = async (questionSetId: number) => {
   }
 }
 
-const removeQuestionSet = async (id: number) => {
-  const confirmed = await confirmDanger('删除后，这套题集和它的练习记录都无法恢复。确定删除吗？')
-  if (!confirmed) return
-
+const removeQuestionSet = async ({ id, title, status }: QuestionSetItem) => {
+  if (actionLoadingId.value !== null || status === 'GENERATING') return
   actionLoadingId.value = id
   try {
+    const confirmed = await confirmDanger(
+      `删除「${title}」将同时删除全部题目、关联的练习记录和答题内容，删除后无法恢复。`,
+      { title: '删除题集', confirmText: '确认删除题集' }
+    )
+    if (!confirmed || viewDisposed) return
     await deleteQuestionSetApi(id)
     ElMessage.success('题集已删除')
     if (questionSetDetail.value?.id === id) {

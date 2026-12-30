@@ -64,6 +64,13 @@
 
       <p v-if="taskStatusText" class="workspace-progress" role="status">
         <span class="workspace-progress__spinner" aria-hidden="true" />{{ taskStatusText }}
+        <el-button
+          v-if="currentTask && canCancelAiTask(currentTask)"
+          size="small"
+          :disabled="cancellingId !== null"
+          :loading="cancellingId === currentTask.id"
+          @click="cancelGeneration(currentTask.id, 'SUMMARY')"
+        >取消任务</el-button>
       </p>
       <div v-if="historyLoading" class="record-list" role="status" aria-label="正在加载总结">
         <div v-for="i in 4" :key="i" class="list-row record-row record-row--loading" aria-hidden="true">
@@ -147,6 +154,13 @@
             <el-button v-else-if="getSummaryStatus(item) === 'FAILED'" size="small" @click="router.push('/ai-tasks')"
               >查看原因</el-button
             >
+            <el-button
+              v-if="getSummaryStatus(item) === 'GENERATING' && item.taskId && !(taskStatusText && item.taskId === currentTask?.id)"
+              size="small"
+              :disabled="cancellingId !== null"
+              :loading="cancellingId === item.taskId"
+              @click="cancelGeneration(item.taskId, 'SUMMARY')"
+            >取消任务</el-button>
             <el-button size="small" text @click="previewMaterial(item)">原文</el-button>
             <el-button
               size="small"
@@ -155,6 +169,13 @@
               @click="quickGenerateForMaterial(item.materialId)"
               >重新生成</el-button
             >
+            <SummaryActions
+              v-if="getSummaryStatus(item) !== 'GENERATING'"
+              :title="item.materialTitle"
+              :ready="isSummaryReady(item)"
+              :disabled="summaryBusy || !item.recordId"
+              @action="summaryAction(item, $event)"
+            />
           </div>
         </li>
       </ul>
@@ -239,6 +260,7 @@
 
     <el-dialog
       v-model="summaryDialogVisible"
+      :before-close="beforeReaderClose"
       :title="activeSummary?.materialTitle || '学习总结'"
       :width="summaryFullscreen ? '100vw' : 'min(900px, calc(100vw - 32px))'"
       :fullscreen="summaryFullscreen"
@@ -310,14 +332,28 @@
               class="summary-reader__window-btn"
               aria-label="关闭总结阅读"
               title="关闭"
-              @click="summaryDialogVisible = false"
+              :disabled="summaryBusy"
+              @click="beforeReaderClose(() => summaryDialogVisible = false)"
             >
               <AppIcon name="close" :size="18" />
             </button>
           </div>
         </div>
       </template>
+      <div v-if="editing" class="summary-editor">
+        <p>编辑 Markdown 正文。已保存的笔记和任务历史会保留原内容。</p>
+        <el-input
+          v-model="summaryDraft"
+          aria-label="总结正文"
+          type="textarea"
+          :rows="16"
+          :disabled="summaryBusy"
+          :maxlength="200000"
+          show-word-limit
+        />
+      </div>
       <article
+        v-else
         class="summary-reader__body"
         :data-ai-source-title="activeSummary?.materialTitle || '学习总结'"
         :data-ai-source-id="activeSummary?.materialId ? String(activeSummary.materialId) : undefined"
@@ -328,17 +364,37 @@
         </p>
         <LearningNoteContent :text="activeSummary?.summaryText" />
       </article>
-      <details class="summary-sources">
+      <details v-if="!editing" class="summary-sources">
         <summary>
           引用的原文 <span>{{ activeSummary?.sourceSegments?.length || 0 }} 处</span>
         </summary>
         <SourceSegmentList :segments="activeSummary?.sourceSegments" empty-text="这份总结没有记录引用的原文。" />
       </details>
       <template #footer>
-        <el-button @click="previewMaterial(activeSummary)">查看原文</el-button>
-        <el-button type="primary" @click="goQuiz(activeSummary?.materialId)">根据这份资料出题</el-button>
+        <template v-if="editing">
+          <el-button :disabled="summaryBusy" @click="cancelEditing">取消编辑</el-button>
+          <el-button
+            type="primary"
+            :loading="summaryBusy"
+            :disabled="!summaryDraft.trim() || !dirty"
+            @click="saveSummary"
+          >保存修改</el-button>
+        </template>
+        <div v-else class="summary-reader__footer">
+          <SummaryActions
+            v-if="activeSummary?.recordId"
+            :title="activeSummary.materialTitle"
+            :ready="true"
+            :disabled="summaryBusy"
+            @action="summaryAction(activeSummary, $event)"
+          />
+          <el-button @click="previewMaterial(activeSummary)">查看原文</el-button>
+          <el-button type="primary" @click="goQuiz(activeSummary?.materialId)">根据这份资料出题</el-button>
+        </div>
       </template>
     </el-dialog>
+
+    <SummaryPrint ref="summaryPrint" />
 
     <el-dialog
       v-model="previewDialogVisible"
@@ -393,10 +449,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRoute, useRouter } from 'vue-router'
+import { confirmDanger } from '@/utils/confirm'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { deleteSummaryApi, updateSummaryApi } from '@/api/modules/summary'
+import { downloadMarkdownFile } from '@/utils/exportMarkdown'
+import SummaryActions from '@/components/summary/SummaryActions.vue'
+import SummaryPrint from '@/components/summary/SummaryPrint.vue'
 import { getAllSummaryHistoryApi, submitSummaryTaskApi, type AiTaskDetail } from '@/api/modules/ai'
 import { getMaterialDetailApi, type MaterialPageItem } from '@/api/modules/material'
-import { isAiTaskSuccess, isAiTaskTerminal, parseAiTaskResult, waitForAiTaskUntilTerminal } from '@/utils/aiTask'
+import { canCancelAiTask, isAiTaskSuccess, isAiTaskTerminal, parseAiTaskResult } from '@/utils/aiTask'
+import { useGenerationCancellation } from '@/composables/useGenerationCancellation'
 import { getErrorMessage } from '@/utils/errorMessage'
 import {
   buildExcerpt,
@@ -424,6 +486,7 @@ import type { GenerationMode } from '@/utils/generationMode'
 /** 总结历史列表项（/ai/summary-history）。 */
 interface SummaryHistoryItem {
   recordId: number
+  taskId?: number
   materialId: number
   materialTitle?: string
   summaryType?: string
@@ -484,6 +547,11 @@ const selectedMaterialDetail = ref<MaterialDetail | null>(null)
 const summaryHistory = ref<SummaryHistoryItem[]>([])
 const activeSummary = ref<SummaryHistoryItem | null>(null)
 const summaryDialogVisible = ref(false)
+const summaryPrint = ref<InstanceType<typeof SummaryPrint>>()
+const editing = ref(false)
+const summaryDraft = ref('')
+const summaryBusy = ref(false)
+const dirty = computed(() => editing.value && summaryDraft.value !== (activeSummary.value?.summaryText || ''))
 const summaryFullscreen = ref(false)
 const previewDialogVisible = ref(false)
 const generateDialogVisible = ref(false)
@@ -495,6 +563,11 @@ const generating = ref(false)
 const historyLoading = ref(false)
 const loadError = ref('')
 const currentTask = ref<AiTaskDetail | null>(null)
+const { cancelGeneration, cancellingId, waitForGeneration } = useGenerationCancellation((task) => {
+  if (task.taskType !== 'SUMMARY') return
+  if (currentTask.value?.id === task.id) currentTask.value = task
+  void loadSummaryHistory(true)
+})
 let viewDisposed = false
 let keywordTimer: number | undefined
 const pagination = reactive({
@@ -541,6 +614,9 @@ const filteredMaterialHasNoSummary = computed(
 const pagedSummaryHistory = computed(() => {
   const start = (pagination.current - 1) * pagination.size
   return filteredSummaryHistory.value.slice(start, start + pagination.size)
+})
+watch(() => filteredSummaryHistory.value.length, total => {
+  pagination.current = Math.min(pagination.current, Math.max(1, Math.ceil(total / pagination.size)))
 })
 
 const hasGeneratingSummary = () => summaryHistory.value.some((item) => getSummaryStatus(item) === 'GENERATING')
@@ -618,6 +694,7 @@ const loadSummaryHistory = async (silent = false) => {
     if (viewDisposed || !historyRequest.isLatest(requestId)) return
     summaryHistory.value = res.data.data || []
     loadError.value = ''
+    return true
   } catch (error) {
     if (!viewDisposed && historyRequest.isLatest(requestId) && !silent) {
       loadError.value = getErrorMessage(error, '请稍后重试。')
@@ -627,7 +704,7 @@ const loadSummaryHistory = async (silent = false) => {
   }
 }
 
-usePolling(hasGeneratingSummary, () => loadSummaryHistory(true), 3000)
+usePolling(hasGeneratingSummary, async () => { await loadSummaryHistory(true) }, 3000)
 
 const materialDetailRequest = useLatestRequest()
 
@@ -669,9 +746,106 @@ const openGenerateDialog = () => {
 }
 
 const openSummaryDialog = (item: SummaryHistoryItem) => {
-  if (!isSummaryReady(item)) return
+  if (!isSummaryReady(item) || editing.value || summaryBusy.value) return
   activeSummary.value = item
   summaryDialogVisible.value = true
+}
+
+const confirmDiscard = async () => {
+  if (summaryBusy.value) return false
+  if (!dirty.value) return true
+  return confirmDanger('总结有未保存的修改，确定放弃吗？', {
+    title: '放弃编辑', confirmText: '放弃修改', cancelText: '继续编辑'
+  })
+}
+
+const cancelEditing = async () => {
+  if (!(await confirmDiscard())) return false
+  editing.value = false
+  summaryDraft.value = ''
+  return true
+}
+
+const beforeReaderClose = async (done: () => void) => {
+  if (await cancelEditing()) done()
+}
+onBeforeRouteLeave(to => to.path === '/login' || confirmDiscard())
+
+const protectSummaryDraft = (event: BeforeUnloadEvent) => {
+  event.preventDefault()
+  event.returnValue = true
+}
+watch(dirty, (changed, _, cleanup) => {
+  if (!changed) return
+  window.addEventListener('beforeunload', protectSummaryDraft)
+  cleanup(() => window.removeEventListener('beforeunload', protectSummaryDraft))
+})
+
+const saveSummary = async () => {
+  const current = activeSummary.value
+  const text = summaryDraft.value
+  if (!current?.recordId || !dirty.value || !text.trim() || summaryBusy.value) return
+  summaryBusy.value = true
+  try {
+    await updateSummaryApi(current.recordId, current.summaryText || '', text)
+    if (viewDisposed) return
+    historyRequest.invalidate()
+    historyLoading.value = false
+    current.summaryText = text
+    const row = summaryHistory.value.find(item => item.recordId === current.recordId)
+    if (row) row.summaryText = text
+    editing.value = false
+    summaryDraft.value = ''
+    ElMessage.success('总结已更新')
+  } catch (error) {
+    if (!viewDisposed) ElMessage.error(getErrorMessage(error, '保存失败，请重试'))
+  } finally {
+    summaryBusy.value = false
+  }
+}
+
+const deleteSummary = async (item: SummaryHistoryItem) => {
+  if (summaryBusy.value || !item.recordId || getSummaryStatus(item) === 'GENERATING') return
+  summaryBusy.value = true
+  try {
+    const confirmed = await confirmDanger(
+      `确定删除《${item.materialTitle || '未命名资料'}》的${formatSummaryType(item.summaryType)}吗？删除后无法恢复。原资料、笔记和任务历史会保留。`,
+      { title: '删除总结', confirmText: '确认删除总结' }
+    )
+    if (!confirmed || viewDisposed) return
+    await deleteSummaryApi(item.recordId)
+    if (viewDisposed) return
+    historyRequest.invalidate()
+    historyLoading.value = false
+    summaryHistory.value = summaryHistory.value.filter(row => row.recordId !== item.recordId)
+    if (activeSummary.value?.recordId === item.recordId) {
+      summaryDialogVisible.value = false
+      activeSummary.value = null
+    }
+    ElMessage.success('已删除总结')
+  } catch (error) {
+    if (!viewDisposed) ElMessage.error(getErrorMessage(error, '删除失败，请重试'))
+  } finally {
+    summaryBusy.value = false
+  }
+}
+
+const summaryAction = (item: SummaryHistoryItem | null, command: string) => {
+  if (!item || summaryBusy.value || editing.value) return
+  if (command === 'delete') return deleteSummary(item)
+  if (!isSummaryReady(item)) return
+  const title = `${item.materialTitle || '未命名资料'} - ${formatSummaryType(item.summaryType)}`
+  const text = item.summaryText || ''
+  if (command === 'edit') {
+    openSummaryDialog(item)
+    summaryDraft.value = text
+    editing.value = true
+  } else if (command === 'markdown') {
+    const note = item.generationMode === 'MOCK' ? '> 演示模式生成，内容仅供体验。\n\n' : ''
+    downloadMarkdownFile(title, `# ${title}\n\n${note}${text}\n`)
+  } else if (command === 'print') {
+    void summaryPrint.value?.print(title, text, item.generationMode === 'MOCK')
+  }
 }
 
 /** 先打开对话框再加载，加载中和失败时都在对话框里显示状态。 */
@@ -719,25 +893,26 @@ const generateSummary = async () => {
     await loadSummaryHistory(true)
 
     // 总结慢时持续等待，直到任务结束或用户离开本页；偶发网络错误会自动重试。
-    const finishedTask = await waitForAiTaskUntilTerminal(submittedTask.id, {
-      shouldStop: () => viewDisposed,
-      onProgress: (task) => {
-        currentTask.value = task
-      }
+    if (viewDisposed || currentTask.value?.status === 'CANCELLED') return
+    const finishedTask = await waitForGeneration(submittedTask.id, (task) => {
+      currentTask.value = task
     })
     if (viewDisposed || !finishedTask || !isAiTaskTerminal(finishedTask.status)) return
     currentTask.value = finishedTask
-    await loadSummaryHistory(true)
+    const refreshed = await loadSummaryHistory(true)
     if (viewDisposed) return
+    if (finishedTask.status === 'CANCELLED') return
     if (!isAiTaskSuccess(finishedTask.status)) {
       throw new Error(finishedTask.errorMessage || '总结没有生成成功')
     }
 
     const taskResult = parseAiTaskResult<SummaryTaskResult>(finishedTask)
-    const created =
-      (taskResult?.recordId ? summaryHistory.value.find((item) => item.recordId === taskResult.recordId) : null) ||
-      taskResult
-    if (created) {
+    // 另一页可能在任务完成后编辑或删除了这份总结，刷新成功时以当前列表为准。
+    const created = taskResult?.recordId && refreshed
+      ? summaryHistory.value.find(item => item.recordId === taskResult.recordId)
+      : taskResult
+    if (taskResult?.recordId && refreshed && !created) return
+    if (created && !summaryDialogVisible.value && !summaryBusy.value) {
       openSummaryDialog({
         ...created,
         recordId: created.recordId ?? 0,
@@ -916,6 +1091,28 @@ onUnmounted(() => {
 }
 .summary-reader__body {
   padding: 4px 0 20px;
+}
+.summary-reader__footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.summary-reader__footer > .el-dropdown {
+  margin-right: auto;
+}
+.summary-reader__footer :deep(.el-button) {
+  margin-left: 0;
+}
+.summary-editor p {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+.summary-editor :deep(textarea) {
+  line-height: 1.7;
+  font-size: 15px;
+  padding: 12px 14px 28px;
 }
 :global(.summary-reader--fullscreen .el-dialog__body) {
   max-width: 900px;

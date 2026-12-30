@@ -217,8 +217,9 @@ export const getAiTaskPageApi = (params: Record<string, unknown>) => http.get('/
 
 export const getAiTaskDetailApi = (taskId: number) => http.get(`/ai/tasks/${taskId}`)
 
-export const waitAiTaskApi = (taskId: number, timeoutMs = 20000) =>
+export const waitAiTaskApi = (taskId: number, timeoutMs = 20000, signal?: AbortSignal) =>
   http.get(`/ai/tasks/${taskId}/wait`, {
+    signal,
     params: { timeoutMs }
   })
 

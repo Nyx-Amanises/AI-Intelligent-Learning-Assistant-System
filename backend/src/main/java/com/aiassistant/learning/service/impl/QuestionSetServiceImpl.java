@@ -22,6 +22,7 @@ import com.aiassistant.learning.vo.rag.RetrievedSegmentVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,7 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
     private final PracticeAnswerMapper practiceAnswerMapper;
     private final ObjectMapper objectMapper;
     private final PracticeAssistantCleanup assistantCleanup;
+    private final ActiveGenerationTasks generationTasks;
 
     /**
      * 构造方法注入依赖。
@@ -51,15 +53,18 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
      * @param practiceAnswerMapper 练习答案 Mapper
      * @param objectMapper 读取生成时保存的资料快照
      * @param assistantCleanup 清除题集及其下属练习的助手会话引用
+     * @param generationTasks 根据生成中的题集批量定位对应任务
      */
     public QuestionSetServiceImpl(
             QuestionItemMapper questionItemMapper,
             PracticeSessionMapper practiceSessionMapper,
             PracticeAnswerMapper practiceAnswerMapper,
             ObjectMapper objectMapper,
-            PracticeAssistantCleanup assistantCleanup
+            PracticeAssistantCleanup assistantCleanup,
+            ActiveGenerationTasks generationTasks
     ) {
         this.assistantCleanup = assistantCleanup;
+        this.generationTasks = generationTasks;
         this.questionItemMapper = questionItemMapper;
         this.practiceSessionMapper = practiceSessionMapper;
         this.practiceAnswerMapper = practiceAnswerMapper;
@@ -98,9 +103,17 @@ public class QuestionSetServiceImpl extends ServiceImpl<com.aiassistant.learning
                         .orderByDesc(QuestionSet::getCreatedAt, QuestionSet::getId)
         );
 
+        var generating = new HashMap<Long, Long>();
+        for (var item : page.getRecords()) {
+            if ("GENERATING".equals(item.getStatus()) && item.getMaterialId() != null) {
+                generating.put(item.getId(), item.getMaterialId());
+            }
+        }
+        var taskIds = generationTasks.find(userId, "QUESTION_GENERATE", "questionSetId", generating);
         List<QuestionSetPageVO> records = page.getRecords().stream()
                 .map(item -> QuestionSetPageVO.builder()
                         .id(item.getId())
+                        .taskId(taskIds.get(item.getId()))
                         .materialId(item.getMaterialId())
                         .title(item.getTitle())
                         .sourceType(item.getSourceType())

@@ -1,6 +1,7 @@
 package com.aiassistant.learning.service;
 
 import com.aiassistant.learning.dto.ai.SummaryGenerateRequest;
+import com.aiassistant.learning.dto.ai.SummaryUpdateRequest;
 import com.aiassistant.learning.entity.AiGenerationRecord;
 import com.aiassistant.learning.vo.ai.SummaryHistoryVO;
 import com.aiassistant.learning.vo.ai.SummaryResultVO;
@@ -40,4 +41,8 @@ public interface AiSummaryService {
      * 查询当前用户所有资料的总结历史。
      */
     List<SummaryHistoryVO> listAllSummaries(Long userId);
+
+    void updateSummary(Long userId, Long recordId, SummaryUpdateRequest request);
+
+    void deleteSummary(Long userId, Long recordId);
 }

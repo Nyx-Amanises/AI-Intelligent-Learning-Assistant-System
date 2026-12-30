@@ -83,7 +83,8 @@ class PracticeAssistantDeletionTest {
         var sessions = sql.getMapper(PracticeSessionMapper.class);
         var answers = sql.getMapper(PracticeAnswerMapper.class);
         practice = new PracticeServiceImpl(sessions, answers, null, null, null, null, null, new ObjectMapper(), null, transaction, cleanup);
-        sets = new QuestionSetServiceImpl(sql.getMapper(QuestionItemMapper.class), sessions, answers, new ObjectMapper(), cleanup);
+        sets = new QuestionSetServiceImpl(sql.getMapper(QuestionItemMapper.class), sessions, answers,
+                new ObjectMapper(), cleanup, org.mockito.Mockito.mock(ActiveGenerationTasks.class));
         ReflectionTestUtils.setField(sets, "baseMapper", sql.getMapper(QuestionSetMapper.class));
     }
 

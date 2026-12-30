@@ -35,6 +35,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import java.util.List;
+import java.util.Map;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,9 +53,10 @@ class AiSummaryServiceImplTest {
     private final AiConfigService config = mock(AiConfigService.class);
     private final AiChatService chat = mock(AiChatService.class);
     private final RetrievalService retrieval = mock(RetrievalService.class);
+    private final ActiveGenerationTasks activeTasks = mock(ActiveGenerationTasks.class);
     private final AiSummaryServiceImpl service = new AiSummaryServiceImpl(
             materials, segments, records, notes, config, chat, retrieval,
-            new TransactionTemplate(mock(PlatformTransactionManager.class)));
+            new TransactionTemplate(mock(PlatformTransactionManager.class)), activeTasks);
     private StudyMaterial material;
 
     @BeforeAll
@@ -308,6 +310,8 @@ class AiSummaryServiceImplTest {
     void globalHistoryIncludesAllStatesWithoutCallingExternalRetrieval() {
         List<String> statuses = List.of("GENERATING", "FAILED", "CANCELLED", "SUCCESS");
         List<AiGenerationRecord> history = statuses.stream().map(this::record).toList();
+        history.get(0).setId(202L);
+        when(activeTasks.find(7L, "SUMMARY", "recordId", Map.of(202L, 42L))).thenReturn(Map.of(202L, 312L));
         history.get(1).setErrorMessage("模型暂不可用");
         when(records.selectList(any())).thenReturn(history);
         when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(material));
@@ -315,6 +319,8 @@ class AiSummaryServiceImplTest {
         List<SummaryHistoryVO> result = service.listAllSummaries(7L);
 
         assertEquals(statuses, result.stream().map(SummaryHistoryVO::getStatus).toList());
+        assertEquals(312L, result.get(0).getTaskId());
+        assertNull(result.get(1).getTaskId());
         assertEquals("模型暂不可用", result.get(1).getErrorMessage());
         assertTrue(result.stream().allMatch(summary -> summary.getSourceSegments().isEmpty()));
         assertTrue(result.stream().allMatch(summary -> "UNKNOWN".equals(summary.getGenerationMode())));

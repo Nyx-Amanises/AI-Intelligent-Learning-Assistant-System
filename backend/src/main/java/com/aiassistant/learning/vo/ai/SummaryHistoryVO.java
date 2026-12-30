@@ -21,6 +21,9 @@ public class SummaryHistoryVO {
      */
     private Long recordId;
 
+    /** 与当前生成记录匹配的等待中或运行中的任务，可用于取消。 */
+    private Long taskId;
+
     /**
      * 资料 ID。
      */

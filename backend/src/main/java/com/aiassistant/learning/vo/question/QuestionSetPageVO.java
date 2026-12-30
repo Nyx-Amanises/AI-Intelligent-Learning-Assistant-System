@@ -52,6 +52,9 @@ public class QuestionSetPageVO {
      */
     private String status;
 
+    /** 当前生成任务，仅在能核对题集和资料归属时返回。 */
+    private Long taskId;
+
     /**
      * 创建时间。
      */

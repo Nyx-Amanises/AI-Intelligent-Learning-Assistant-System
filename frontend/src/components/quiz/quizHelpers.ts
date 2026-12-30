@@ -4,6 +4,7 @@ import type { GenerationMode } from '@/utils/generationMode'
 /** 题集分页列表项（/question-set/page）。 */
 export interface QuestionSetItem {
   id: number
+  taskId?: number
   materialId?: number
   sourceType?: string
   generationMode?: GenerationMode
