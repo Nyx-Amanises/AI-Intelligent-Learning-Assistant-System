@@ -16,6 +16,7 @@ import com.aiassistant.learning.common.exception.GlobalExceptionHandler;
 import com.aiassistant.learning.config.JwtProperties;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.entity.AiTask;
+import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.entity.SysUser;
 import com.aiassistant.learning.interceptor.AuthInterceptor;
 import com.aiassistant.learning.mapper.AiGenerationRecordMapper;
@@ -61,7 +62,9 @@ class AiTaskDispatchControllerTest {
 
     @BeforeAll
     static void metadata() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "dispatch-controller"), AiTask.class);
+        var assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "dispatch-controller");
+        TableInfoHelper.initTableInfo(assistant, AiTask.class);
+        TableInfoHelper.initTableInfo(assistant, StudyMaterial.class);
     }
 
     @BeforeEach

@@ -50,7 +50,7 @@ public class EmbeddingTaskProcessor implements AiTaskProcessor {
                 payload.getForceRegenerate(),
                 task.getId()
         );
-        return new TaskExecutionResult(writeJson(result), 100);
+        return new TaskExecutionResult(writeJson(result), 100, result.getModelName());
     }
 
     /**

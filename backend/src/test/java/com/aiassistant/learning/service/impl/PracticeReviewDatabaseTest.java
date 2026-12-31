@@ -161,7 +161,7 @@ class PracticeReviewDatabaseTest {
                 .thenReturn(List.of(new RetrievedSegment(11L, 3, 6, "章节", "评分依据", "", 0.9)));
         when(chat.chat(anyString(), anyString(), anyString(), anyDouble()))
                 .thenReturn("{\"score\":8,\"correct\":true,\"comment\":\"" + "基本正确".repeat(300) + "\"}");
-        practice.reviewPendingShortAnswersNow(7L, 51L, task);
+        assertEquals(List.of("test"), practice.reviewPendingShortAnswersNow(7L, 51L, task));
         var graded = practice.getPracticeDetail(7L, 51L);
         assertEquals(8, graded.getObtainedScore());
         assertEquals(10, graded.getTotalScore());

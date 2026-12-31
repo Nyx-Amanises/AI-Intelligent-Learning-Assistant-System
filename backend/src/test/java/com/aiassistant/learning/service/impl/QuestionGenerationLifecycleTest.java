@@ -241,12 +241,13 @@ class QuestionGenerationLifecycleTest {
         when(tasks.selectById(TASK_ID)).thenReturn(task);
         when(tasks.update(any(), any())).thenReturn(1, 0);
         when(processor.supports("QUESTION_GENERATE")).thenReturn(true);
-        when(processor.process(task)).thenReturn(new AiTaskProcessor.TaskExecutionResult("{\"id\":91}", 100));
+        when(processor.process(task)).thenReturn(new AiTaskProcessor.TaskExecutionResult("{\"id\":91}", 100, "runtime-model"));
 
         service.executeTask(TASK_ID);
 
         verify(cache, never()).cacheTaskDetail(any());
         verify(cache, times(2)).evictTaskDetail(USER_ID, TASK_ID);
+        assertEquals("runtime-model", task.getModelName());
     }
 
     @Test

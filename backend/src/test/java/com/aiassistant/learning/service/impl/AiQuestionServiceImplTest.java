@@ -254,6 +254,7 @@ class AiQuestionServiceImplTest {
 
         assertEquals("MULTIPLE", detail.getQuestions().get(0).getQuestionType());
         assertEquals("LIVE", detail.getGenerationMode());
+        assertEquals("test-model", detail.getModelName());
         assertEquals("A,C", detail.getQuestions().get(0).getCorrectAnswer());
         ArgumentCaptor<String> systemPrompt = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
@@ -939,6 +940,8 @@ class AiQuestionServiceImplTest {
 
         assertEquals(1, detail.getQuestionCount());
         assertEquals("缓存原题1", detail.getQuestions().get(0).getStemText());
+        assertEquals(Boolean.TRUE, detail.getReusedTemplate());
+        org.junit.jupiter.api.Assertions.assertNull(detail.getModelName());
         assertEquals("RESOURCE_EXTRACT", detail.getSourceType());
         verifyNoInteractions(chat);
     }

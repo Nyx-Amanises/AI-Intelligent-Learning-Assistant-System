@@ -27,7 +27,9 @@ public interface AiTaskProcessor {
             /** JSON 格式的结果，直接保存到任务表中。 */
             String resultJson,
             /** 任务进度百分比。 */
-            Integer progressRate
+            Integer progressRate,
+            /** 由执行器返回的模型，不能用用户后来修改的默认配置回填。 */
+            String modelName
     ) {
     }
 }

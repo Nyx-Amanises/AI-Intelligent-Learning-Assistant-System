@@ -252,6 +252,25 @@ class AiTaskServiceImplTest {
     }
 
     @Test
+    void longPollChecksBusinessReferencesOnlyOnceWhenReturning() {
+        AiTask running = new AiTask();
+        running.setId(77L);
+        running.setUserId(USER_ID);
+        running.setTaskType("PRACTICE_REVIEW");
+        running.setBizType("PRACTICE_SESSION");
+        running.setBizId(23L);
+        running.setStatus("RUNNING");
+        when(tasks.selectOne(any())).thenReturn(running).thenAnswer(call -> {
+            running.setStatus("SUCCESS");
+            return running;
+        });
+        var result = service.waitForTask(USER_ID, 77L, 2000L);
+        assertEquals("SUCCESS", result.getStatus());
+        assertEquals("练习记录已删除或不可用", result.getBizUnavailableReason());
+        verify(practiceSessions).selectList(any());
+    }
+
+    @Test
     void cannotRestartAnObsoleteFailedReviewFromTaskCenter() {
         AiTask task = new AiTask();
         task.setTaskType("PRACTICE_REVIEW");

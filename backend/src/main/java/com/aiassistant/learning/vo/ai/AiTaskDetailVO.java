@@ -41,6 +41,9 @@ public class AiTaskDetailVO {
 
     private String bizTitle;
 
+    /** 任务历史独立保留，关联数据被删除后不可再跳转或重新派发。 */
+    private String bizUnavailableReason;
+
     /**
      * 任务状态。
      */
@@ -65,6 +68,9 @@ public class AiTaskDetailVO {
      * 模型名称。
      */
     private String modelName;
+
+    /** 复用模板、规则评分等不能用一个模型名称表示的情况。 */
+    private String modelNote;
 
     /**
      * 任务入参 JSON。

@@ -24,6 +24,8 @@ public class PracticeDetailVO {
     private Long sessionId;
 
     private Long reviewTaskId;
+    /** 仅评分任务的结果快照包含该字段，避免将出题模型当成评分模型。 */
+    private List<String> reviewModels;
     private String reviewTaskStatus;
     private boolean reviewRetryable;
 

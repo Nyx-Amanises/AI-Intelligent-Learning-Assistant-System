@@ -342,7 +342,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                 return transactionTemplate.execute(status -> persistQuestionSet(
                         userId, material, request, questionSetId, questionSetToSave, cached.questions(),
                         difficultyLevel, modelName, promptText, "[SHARED_TEMPLATE_CACHE] resourceId=" + linkedResourceId,
-                        cached.generationMode(), cached.sourceSegments(), 1));
+                        cached.generationMode(), cached.sourceSegments(), 1, true));
             }
         }
 
@@ -408,7 +408,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         QuestionSet questionSetToSave = existingQuestionSet;
         QuestionSetDetailVO detail = transactionTemplate.execute(status -> persistQuestionSet(
                 userId, material, request, questionSetId, questionSetToSave, generatedQuestions,
-                difficultyLevel, modelName, promptText, inputText, generated.mode(), contextSegments, responseTimeMs));
+                difficultyLevel, modelName, promptText, inputText, generated.mode(), contextSegments, responseTimeMs, false));
 
         if (extractMode && linkedResourceId != null
                 && GenerationModes.LIVE.equals(generated.mode())
@@ -438,7 +438,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             String inputText,
             String generationMode,
             List<MaterialSegment> contextSegments,
-            int responseTimeMs
+            int responseTimeMs,
+            boolean reusedTemplate
     ) {
         Long materialId = material.getId();
         QuestionSet questionSet = existingQuestionSet;
@@ -530,6 +531,8 @@ public class AiQuestionServiceImpl implements AiQuestionService {
 
         return QuestionSetDetailVO.builder()
                 .id(questionSet.getId())
+                .modelName(!reusedTemplate && GenerationModes.LIVE.equals(generationMode) ? modelName : null)
+                .reusedTemplate(reusedTemplate)
                 .materialId(questionSet.getMaterialId())
                 .title(questionSet.getTitle())
                 .sourceType(questionSet.getSourceType())

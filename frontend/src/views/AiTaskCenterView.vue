@@ -90,7 +90,7 @@
 
             <div class="task-meta-stack" data-label="关联内容">
               <strong>{{ formatBizLabel(item) }}</strong>
-              <span>{{ formatBizHint(item) }}</span>
+              <span>{{ item.bizUnavailableReason || formatBizHint(item) }}</span>
             </div>
 
             <div class="task-status-cell" data-label="状态">
@@ -103,14 +103,20 @@
               </span>
             </div>
 
-            <span data-label="模型">{{ item.modelName || '--' }}</span>
+            <span data-label="模型">{{ formatAiTaskModel(item) }}</span>
             <span data-label="创建时间">{{ formatDateTime(item.createdAt) }}</span>
 
             <div class="workspace-action-row workspace-action-row--task" data-label="操作">
               <el-button link type="primary" @click="openTaskDetail(item.id)">查看详情</el-button>
-              <el-button v-if="canOpenBizPage(item)" link @click="openBizPage(item)">打开对应页面</el-button>
               <el-button
-                v-if="item.status === 'PENDING' && item.taskType !== 'PDF_OCR'"
+                v-if="resolveAiTaskRoute(item)"
+                link
+                :loading="openingId === item.id"
+                :disabled="taskActionBusy"
+                @click="openResult(item)"
+              >打开对应页面</el-button>
+              <el-button
+                v-if="canRecoverAiTask(item, 'PENDING')"
                 link
                 type="warning"
                 :loading="dispatchingTaskId === item.id"
@@ -130,7 +136,7 @@
                 取消任务
               </el-button>
               <el-button
-                v-if="item.status === 'FAILED' && item.taskType !== 'PDF_OCR'"
+                v-if="canRecoverAiTask(item, 'FAILED')"
                 link
                 type="danger"
                 :loading="retryingTaskId === item.id"
@@ -196,10 +202,11 @@
           <div class="detail-meta-item">
             <span>关联内容</span>
             <strong>{{ formatBizLabel(taskDetail) }}</strong>
+            <span v-if="taskDetail.bizUnavailableReason">{{ taskDetail.bizUnavailableReason }}</span>
           </div>
-          <div v-if="isAdmin" class="detail-meta-item">
+          <div class="detail-meta-item">
             <span>执行模型</span>
-            <strong>{{ taskDetail.modelName || '--' }}</strong>
+            <strong>{{ formatAiTaskModel(taskDetail) }}</strong>
           </div>
           <div class="detail-meta-item">
             <span>开始时间</span>
@@ -227,9 +234,14 @@
           style="margin-bottom: 16px"
         />
         <div class="task-detail-actions">
-          <el-button v-if="canOpenBizPage(taskDetail)" @click="openBizPage(taskDetail)">打开对应页面</el-button>
           <el-button
-            v-if="taskDetail.status === 'PENDING' && taskDetail.taskType !== 'PDF_OCR'"
+            v-if="resolveAiTaskRoute(taskDetail)"
+            :loading="openingId === taskDetail.id"
+            :disabled="taskActionBusy"
+            @click="openResult(taskDetail)"
+          >打开对应页面</el-button>
+          <el-button
+            v-if="canRecoverAiTask(taskDetail, 'PENDING')"
             type="warning"
             plain
             :loading="dispatchingTaskId === taskDetail.id"
@@ -249,7 +261,7 @@
             取消任务
           </el-button>
           <el-button
-            v-if="taskDetail.status === 'FAILED' && taskDetail.taskType !== 'PDF_OCR'"
+            v-if="canRecoverAiTask(taskDetail, 'FAILED')"
             type="danger"
             plain
             :loading="retryingTaskId === taskDetail.id"
@@ -310,8 +322,9 @@ import {
 } from '@/api/modules/ai'
 import { useAutoListQuery } from '@/composables/useAutoListQuery'
 import { usePolling } from '@/composables/usePolling'
+import { useAiTaskNavigation } from '@/composables/useAiTaskNavigation'
 import { useUserStore } from '@/stores/user'
-import { canCancelAiTask, canDeleteAiTask } from '@/utils/aiTask'
+import { canCancelAiTask, canDeleteAiTask, canRecoverAiTask, formatAiTaskModel, resolveAiTaskRoute } from '@/utils/aiTask'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { formatDateTime } from '@/utils/format'
@@ -387,6 +400,7 @@ const isAnimatedStatus = (value?: string) => ['PENDING', 'RUNNING'].includes(Str
 
 const buildTaskStatusHint = (task: AiTaskPageItem) => {
   const status = String(task.status || '').toUpperCase()
+  if (task.bizUnavailableReason) return '关联内容不可用，仅保留任务记录'
   if (status === 'PENDING') {
     return task.taskType === 'PDF_OCR'
       ? '已排入本地 OCR 队列，暂不支持取消'
@@ -426,6 +440,9 @@ const formatBizLabel = (task: Pick<AiTaskPageItem, 'bizType' | 'bizId' | 'bizTit
   if (type === 'PRACTICE_SESSION') {
     return `练习 #${task.bizId || '--'}`
   }
+  if (type === 'QUESTION_SET') {
+    return `题集 #${task.bizId || '--'}`
+  }
   return task.bizId ? `${task.bizType || '业务'} #${task.bizId}` : task.bizType || '--'
 }
 
@@ -452,38 +469,6 @@ const formatBizHint = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType'>) => {
   return '可在任务详情中查看处理结果'
 }
 
-const canOpenBizPage = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType' | 'bizId'>) => Boolean(resolveBizRoute(task))
-
-const resolveBizRoute = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType' | 'bizId'>) => {
-  const bizId = task.bizId
-  const bizType = String(task.bizType || '').toUpperCase()
-  switch ((task.taskType || '').toUpperCase()) {
-    case 'SUMMARY':
-      return bizId ? { path: '/summary', query: { materialId: String(bizId) } } : { path: '/summary' }
-    case 'QUESTION_GENERATE':
-      return bizId ? { path: '/quiz', query: { materialId: String(bizId) } } : { path: '/quiz' }
-    case 'PRACTICE_REVIEW':
-      return bizId ? { path: '/practice', query: { sessionId: String(bizId) } } : { path: '/practice' }
-    case 'EMBEDDING':
-      return { path: '/materials' }
-    case 'PDF_OCR':
-      if (bizType === 'RESOURCE') {
-        return bizId ? { path: '/resources', query: { resourceId: String(bizId), info: '1' } } : { path: '/resources' }
-      }
-      return { path: '/materials' }
-    default:
-      return null
-  }
-}
-
-const openBizPage = (task: Pick<AiTaskPageItem, 'taskType' | 'bizType' | 'bizId'>) => {
-  const route = resolveBizRoute(task)
-  if (!route) {
-    return
-  }
-  router.push(route)
-}
-
 const formatJsonContent = (value?: string) => {
   if (!value) {
     return '暂无内容'
@@ -498,10 +483,34 @@ const formatJsonContent = (value?: string) => {
 const taskListRequest = useLatestRequest()
 const taskDetailRequest = useLatestRequest()
 
+const syncCheckedTask = (detail: AiTaskDetail) => {
+  const row = tasks.value.find(item => item.id === detail.id)
+  if (row) {
+    row.bizUnavailableReason = detail.bizUnavailableReason
+    row.modelName = detail.modelName
+    row.modelNote = detail.modelNote
+  }
+}
+
+const { openingId, cancelOpening, openResult } = useAiTaskNavigation({
+  onChecked(detail) {
+    syncCheckedTask(detail)
+    if (drawerVisible.value && detailTaskId.value === detail.id) taskDetail.value = detail
+  },
+  onError(id, message) {
+    if (drawerVisible.value && detailTaskId.value === id) {
+      taskDetail.value = null
+      detailError.value = message
+    }
+    void loadTasks(true)
+  }
+})
+
 const loadTasks = async (silent = false) => {
   if (silent && loading.value) return
   const requestId = taskListRequest.begin()
   if (!silent) {
+    cancelOpening()
     loading.value = true
     loadError.value = ''
   }
@@ -536,6 +545,7 @@ const resetFilters = () => {
 }
 
 const openTaskDetail = async (taskId: number, silent = false) => {
+  if (!silent) cancelOpening()
   const requestId = taskDetailRequest.begin()
   detailTaskId.value = taskId
   drawerVisible.value = true
@@ -548,6 +558,7 @@ const openTaskDetail = async (taskId: number, silent = false) => {
     const res = await getAiTaskDetailApi(taskId)
     if (!taskDetailRequest.isLatest(requestId)) return
     taskDetail.value = res.data.data as AiTaskDetail
+    if (taskDetail.value) syncCheckedTask(taskDetail.value)
     detailError.value = taskDetail.value ? '' : '这条任务记录不存在或已被删除。'
   } catch (error) {
     if (!taskDetailRequest.isLatest(requestId) || silent) return
@@ -562,6 +573,7 @@ const openTaskDetail = async (taskId: number, silent = false) => {
 
 const recoverTask = async (taskId: number, action: 'dispatch' | 'retry') => {
   if (taskActionBusy.value) return
+  cancelOpening()
   const pendingId = action === 'dispatch' ? dispatchingTaskId : retryingTaskId
   pendingId.value = taskId
   if (detailTaskId.value === taskId) taskDetailRequest.invalidate()
@@ -589,6 +601,7 @@ const dispatchTask = (taskId: number) => recoverTask(taskId, 'dispatch')
 
 const cancelTask = async (taskId: number, taskType?: string) => {
   if (taskActionBusy.value) return
+  cancelOpening()
   const generationLabel = taskType === 'QUESTION_GENERATE' ? '题集' : taskType === 'SUMMARY' ? '总结' : ''
   const message = generationLabel
     ? `取消后不再保存本次生成的${generationLabel}，已发出的模型请求可能仍会计费。确定取消吗？`
@@ -627,6 +640,7 @@ const cancelTask = async (taskId: number, taskType?: string) => {
 
 const removeTask = async (taskId: number, closeDetail = false, status?: string, taskType?: string) => {
   if (taskActionBusy.value) return
+  cancelOpening()
   const normalizedStatus = String(status || '').toUpperCase()
   const generationLabel = taskType === 'QUESTION_GENERATE' ? '题集' : taskType === 'SUMMARY' ? '总结' : ''
   const cancelsGeneration = generationLabel && ['PENDING', 'RUNNING'].includes(normalizedStatus)
@@ -668,7 +682,7 @@ const removeTask = async (taskId: number, closeDetail = false, status?: string, 
 usePolling(
   hasActiveTasks,
   async () => {
-    if (taskActionBusy.value) return
+    if (taskActionBusy.value || openingId.value !== null) return
     const jobs: Promise<unknown>[] = [loadTasks(true)]
     if (
       drawerVisible.value &&
@@ -692,6 +706,7 @@ watch(
 )
 watch(drawerVisible, (visible) => {
   if (!visible) {
+    cancelOpening()
     taskDetailRequest.invalidate()
     detailTaskId.value = null
     detailLoading.value = false

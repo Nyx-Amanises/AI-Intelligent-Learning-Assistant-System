@@ -64,7 +64,7 @@ public class QuestionGenerateTaskProcessor implements AiTaskProcessor {
                         task.getUserId(), payload.getMaterialId(), payload.toRequest(), payload.getQuestionSetId());
             }
         }
-        return new TaskExecutionResult(writeJson(result), 100);
+        return new TaskExecutionResult(writeJson(result), 100, result.getModelName());
     }
 
     /**

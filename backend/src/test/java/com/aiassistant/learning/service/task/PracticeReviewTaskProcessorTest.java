@@ -7,11 +7,14 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.entity.AiTask;
 import com.aiassistant.learning.service.PracticeService;
+import com.aiassistant.learning.vo.practice.PracticeDetailVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
@@ -33,7 +36,10 @@ class PracticeReviewTaskProcessorTest {
 
     @Test
     void checksOwnershipBeforeReviewing() {
-        processor.process(task());
+        when(practices.reviewPendingShortAnswersNow(7L, 99L, 1L)).thenReturn(List.of("review-model"));
+        when(practices.getPracticeDetail(7L, 99L)).thenReturn(PracticeDetailVO.builder().sessionId(99L).build());
+        var result = processor.process(task());
+        assertEquals("review-model", result.modelName());
 
         InOrder order = inOrder(practices);
         order.verify(practices).reviewPendingShortAnswersNow(7L, 99L, 1L);

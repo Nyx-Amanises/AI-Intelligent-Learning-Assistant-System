@@ -47,7 +47,7 @@ public class SummaryTaskProcessor implements AiTaskProcessor {
                 ? aiSummaryService.generateMaterialSummary(task.getUserId(), payload.getMaterialId(), payload.toRequest())
                 : aiSummaryService.generateMaterialSummary(
                         task.getUserId(), payload.getMaterialId(), payload.toRequest(), payload.getRecordId());
-        return new TaskExecutionResult(writeJson(result), 100);
+        return new TaskExecutionResult(writeJson(result), 100, result.getModelName());
     }
 
     /**

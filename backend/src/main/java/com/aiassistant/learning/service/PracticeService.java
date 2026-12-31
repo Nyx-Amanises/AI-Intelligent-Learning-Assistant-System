@@ -79,8 +79,9 @@ public interface PracticeService {
      * 只对任务发起人所属、且仍由该任务负责的待评分答案执行判分。
      *
      * @param sessionId 练习会话 ID
+     * @return 实际产出评分的模型，规则评分时为空
      */
-    void reviewPendingShortAnswersNow(Long userId, Long sessionId, Long taskId);
+    List<String> reviewPendingShortAnswersNow(Long userId, Long sessionId, Long taskId);
 
     /**
      * 删除练习记录及其答案。

@@ -18,6 +18,10 @@ public class QuestionSetDetailVO {
     /** 生成时固定的内容来源：MOCK（模拟数据）、LIVE（真实模型）、UNKNOWN（历史来源未知）。 */
     private String generationMode;
 
+    /** 本次生成任务的模型快照。复用共享模板、模拟生成均没有实际出题模型。 */
+    private String modelName;
+    private Boolean reusedTemplate;
+
     /**
      * 题集 ID。
      */

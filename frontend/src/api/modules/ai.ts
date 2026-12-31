@@ -73,25 +73,10 @@ export interface AiConfigResponse extends AiConfigPayload {
   embeddingApiKeyPreview?: string
 }
 
-export interface AiTaskDetail {
-  id: number
+export interface AiTaskDetail extends AiTaskPageItem {
   userId: number
-  taskType: string
-  bizType?: string
-  bizId?: number
-  bizTitle?: string
-  status: string
-  progressRate: number
-  retryCount: number
-  priority: number
-  modelName?: string
-  generationMode?: GenerationMode
   payloadJson?: string
   resultJson?: string
-  errorMessage?: string
-  startedAt?: string
-  finishedAt?: string
-  createdAt?: string
   updatedAt?: string
 }
 
@@ -101,11 +86,13 @@ export interface AiTaskPageItem {
   bizType?: string
   bizId?: number
   bizTitle?: string
+  bizUnavailableReason?: string
   status: string
   progressRate: number
   retryCount: number
   priority: number
   modelName?: string
+  modelNote?: string
   generationMode?: GenerationMode
   errorMessage?: string
   startedAt?: string
@@ -215,7 +202,7 @@ export const previewAcrossMaterialsRetrievalApi = (params: {
 
 export const getAiTaskPageApi = (params: Record<string, unknown>) => http.get('/ai/tasks/page', { params })
 
-export const getAiTaskDetailApi = (taskId: number) => http.get(`/ai/tasks/${taskId}`)
+export const getAiTaskDetailApi = (taskId: number, signal?: AbortSignal) => http.get(`/ai/tasks/${taskId}`, { signal })
 
 export const waitAiTaskApi = (taskId: number, timeoutMs = 20000, signal?: AbortSignal) =>
   http.get(`/ai/tasks/${taskId}/wait`, {

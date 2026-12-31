@@ -1,4 +1,5 @@
 import { waitAiTaskApi, type AiTaskDetail } from '@/api/modules/ai'
+import type { RouteLocationRaw } from 'vue-router'
 
 const TERMINAL_STATUSES = new Set(['SUCCESS', 'FAILED', 'CANCELLED'])
 
@@ -17,6 +18,38 @@ export const canCancelAiTask = ({ taskType, status }: TaskState) => {
 }
 
 export const canDeleteAiTask = (task: TaskState) => isAiTaskTerminal(task.status) || canCancelAiTask(task)
+
+type LinkedTask = TaskState & Pick<AiTaskDetail, 'bizType' | 'bizId' | 'bizUnavailableReason'>
+
+export const canRecoverAiTask = (task: LinkedTask, status: 'FAILED' | 'PENDING') =>
+  task.status === status && task.taskType !== 'PDF_OCR' && !task.bizUnavailableReason
+
+export const formatAiTaskModel = (task: Pick<AiTaskDetail, 'modelName' | 'modelNote' | 'status'>) =>
+  task.modelNote?.trim() || task.modelName?.trim() || (isAiTaskTerminal(task.status) ? '未记录' : '待确定')
+
+/** 任务中心和顶栏共用业务入口，失效记录仍可查看任务详情。 */
+export const resolveAiTaskRoute = (task: LinkedTask): RouteLocationRaw | null => {
+  if (task.bizUnavailableReason || !task.bizId || !Number.isSafeInteger(task.bizId) || task.bizId < 1) return null
+  const id = String(task.bizId)
+  switch (task.taskType) {
+    case 'SUMMARY':
+      return { path: '/summary', query: { materialId: id } }
+    case 'QUESTION_GENERATE':
+      if (task.bizType === 'QUESTION_SET') return { path: '/quiz' }
+      return { path: '/quiz', query: { materialId: id } }
+    case 'PRACTICE_REVIEW':
+      return { path: '/practice', query: { sessionId: id } }
+    case 'PDF_OCR':
+    case 'EMBEDDING':
+      if (task.taskType === 'PDF_OCR' && task.bizType === 'RESOURCE') {
+        return { path: '/resources', query: { resourceId: id, info: '1' } }
+      }
+      if (task.bizType !== 'MATERIAL') return null
+      return { path: '/materials', query: { view: 'library', materialId: id } }
+    default:
+      return null
+  }
+}
 
 export const parseAiTaskResult = <T>(task?: Pick<AiTaskDetail, 'resultJson'> | null): T | null => {
   if (!task?.resultJson) {

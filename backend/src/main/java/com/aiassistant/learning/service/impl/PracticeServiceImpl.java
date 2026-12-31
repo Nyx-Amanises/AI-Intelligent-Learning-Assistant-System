@@ -510,7 +510,7 @@ public class PracticeServiceImpl implements PracticeService {
      * @param sessionId 练习会话 ID
      */
     @Override
-    public void reviewPendingShortAnswersNow(Long userId, Long sessionId, Long taskId) {
+    public List<String> reviewPendingShortAnswersNow(Long userId, Long sessionId, Long taskId) {
         PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
                 .select(PracticeSession.class, field -> true)
                 .eq(PracticeSession::getId, sessionId)
@@ -532,7 +532,7 @@ public class PracticeServiceImpl implements PracticeService {
                 .orderByAsc(PracticeAnswer::getId));
 
         if (answers.stream().noneMatch(answer -> REVIEW_MODE_AI_PENDING.equalsIgnoreCase(answer.getReviewMode()))) {
-            return;
+            return List.of();
         }
         if (session.getQuestionSnapshotJson() == null) {
             validateLegacyReviewScope(session, questionMap, answers);
@@ -540,6 +540,7 @@ public class PracticeServiceImpl implements PracticeService {
 
         // 阶段一：逐题调用模型，只在内存里累积评分结果。
         List<PracticeAnswer> reviewedAnswers = new ArrayList<>();
+        Set<String> reviewModels = new LinkedHashSet<>();
         for (PracticeAnswer answer : answers) {
             if (!REVIEW_MODE_AI_PENDING.equalsIgnoreCase(answer.getReviewMode())) {
                 continue;
@@ -562,6 +563,7 @@ public class PracticeServiceImpl implements PracticeService {
             answer.setReviewComment(review.comment());
             answer.setMarkedWrong(review.correct() ? 0 : 1);
             reviewedAnswers.add(answer);
+            if (StringUtils.hasText(review.modelName())) reviewModels.add(review.modelName().trim());
         }
         // 阶段二：短事务写回分数并刷新会话汇总。
         transactionTemplate.executeWithoutResult(status -> {
@@ -579,6 +581,7 @@ public class PracticeServiceImpl implements PracticeService {
             }
             refreshSessionScore(latest, questions);
         });
+        return List.copyOf(reviewModels);
     }
 
     /** 升级前已交卷的多题练习没有单题快照。检测到换题、总分变化或已有得分冲突时保留原卷。 */
@@ -910,7 +913,8 @@ public class PracticeServiceImpl implements PracticeService {
                     score,
                     REVIEW_MODE_AI,
                     "AI 判分：" + score + "/" + fullScore,
-                    comment
+                    comment,
+                    modelName
             );
         } catch (Exception exception) {
             return buildRuleFallbackReview(
@@ -1750,8 +1754,12 @@ public class PracticeServiceImpl implements PracticeService {
             int score,
             String mode,
             String label,
-            String comment
+            String comment,
+            String modelName
     ) {
+        AnswerReview(boolean correct, int score, String mode, String label, String comment) {
+            this(correct, score, mode, label, comment, null);
+        }
     }
 
     /**

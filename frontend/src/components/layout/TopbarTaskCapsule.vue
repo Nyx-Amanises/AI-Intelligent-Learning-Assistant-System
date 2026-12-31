@@ -31,10 +31,10 @@
 
       <ul class="task-popover__list">
         <li v-for="item in displayTasks" :key="item.id" class="task-popover__item">
-          <button type="button" class="task-popover__row" @click="openTask(item)">
+          <button type="button" class="task-popover__row" :disabled="openingId === item.id" @click="openTask(item)">
             <span class="task-popover__main">
               <strong>{{ formatTaskType(item.taskType) }}</strong>
-              <small>{{ item.bizTitle || `任务 #${item.id}` }}</small>
+              <small>{{ item.bizUnavailableReason || item.bizTitle || `任务 #${item.id}` }}</small>
             </span>
             <span class="task-popover__status" :class="`is-${statusTone(item.status)}`">
               {{ statusText(item) }}
@@ -61,12 +61,13 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElNotification } from 'element-plus'
-import { useRouter, type RouteLocationRaw } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { getAiTaskPageApi, type AiTaskPageItem, type AiTaskPagePayload } from '@/api/modules/ai'
 import { useUserStore } from '@/stores/user'
 import { formatTaskType } from '@/utils/labels'
-import { canCancelAiTask } from '@/utils/aiTask'
+import { canCancelAiTask, resolveAiTaskRoute } from '@/utils/aiTask'
 import { useGenerationCancellation } from '@/composables/useGenerationCancellation'
+import { useAiTaskNavigation } from '@/composables/useAiTaskNavigation'
 
 const ACTIVE_STATUSES = new Set(['PENDING', 'RUNNING'])
 const ACTIVE_POLL_MS = 4000
@@ -80,6 +81,15 @@ const popoverVisible = ref(false)
 const activeTasks = ref<AiTaskPageItem[]>([])
 const recentDone = ref<Array<AiTaskPageItem & { completedAt: number }>>([])
 const trackedActive = new Map<number, AiTaskPageItem>()
+const { openingId, cancelOpening, openResult } = useAiTaskNavigation({
+  onChecked(detail) {
+    const recent = recentDone.value.find(entry => entry.id === detail.id)
+    if (recent) recent.bizUnavailableReason = detail.bizUnavailableReason
+  },
+  onError(id) {
+    recentDone.value = recentDone.value.filter(entry => entry.id !== id)
+  }
+})
 
 let pollTimer: number | null = null
 let pruneTimer: number | null = null
@@ -129,6 +139,8 @@ const statusTone = (status: string) => {
 }
 
 const statusText = (item: AiTaskPageItem) => {
+  if (openingId.value === item.id) return '正在确认…'
+  if (item.bizUnavailableReason) return '任务详情'
   const upper = String(item.status || '').toUpperCase()
   if (upper === 'PENDING') return '排队中'
   if (upper === 'RUNNING') {
@@ -140,40 +152,21 @@ const statusText = (item: AiTaskPageItem) => {
   return '查看'
 }
 
-const resolveTaskTarget = (item: AiTaskPageItem): RouteLocationRaw => {
-  const status = String(item.status || '').toUpperCase()
-  if (status === 'FAILED') {
-    return { path: '/ai-tasks', query: { taskId: String(item.id) } }
-  }
-  const bizId = item.bizId ? String(item.bizId) : undefined
-  switch (String(item.taskType || '').toUpperCase()) {
-    case 'SUMMARY':
-      return { path: '/summary', query: bizId ? { materialId: bizId } : undefined }
-    case 'QUESTION_GENERATE':
-      return { path: '/quiz', query: bizId ? { materialId: bizId } : undefined }
-    case 'PRACTICE_REVIEW':
-      return { path: '/practice', query: bizId ? { sessionId: bizId } : undefined }
-    case 'EMBEDDING':
-      return { path: '/materials', query: bizId ? { view: 'library', materialId: bizId } : { view: 'library' } }
-    case 'PDF_OCR':
-      return { path: '/resources', query: bizId ? { resourceId: bizId } : undefined }
-    default:
-      return { path: '/ai-tasks', query: { taskId: String(item.id) } }
-  }
-}
-
 const notifyCompletion = (item: AiTaskPageItem) => {
+  const token = userStore.token
   const isSuccess = String(item.status || '').toUpperCase() === 'SUCCESS'
   const typeLabel = formatTaskType(item.taskType)
   const subject = item.bizTitle ? `《${item.bizTitle}》` : `任务 #${item.id}`
-  const target = resolveTaskTarget(item)
+  const canView = isSuccess && Boolean(resolveAiTaskRoute(item))
+  const message = item.bizUnavailableReason ||
+    (canView ? `${subject}已就绪。` : item.errorMessage || `${subject}，请查看任务详情。`)
   const notification = ElNotification({
     title: isSuccess ? `${typeLabel}已完成` : `${typeLabel}失败`,
     type: isSuccess ? 'success' : 'error',
     duration: 6500,
     position: 'bottom-right',
     message: h('div', { style: 'display:flex;flex-direction:column;gap:6px;font-size:13px;' }, [
-      h('span', isSuccess ? `${subject}已就绪。` : item.errorMessage || `${subject}未能完成，可前往任务中心重试。`),
+      h('span', message),
       h(
         'button',
         {
@@ -182,29 +175,33 @@ const notifyCompletion = (item: AiTaskPageItem) => {
             'align-self:flex-start;padding:0;border:0;background:transparent;color:var(--nav-active,#1677ff);font:inherit;font-weight:600;cursor:pointer;',
           onClick: () => {
             notification.close()
-            recentDone.value = recentDone.value.filter((entry) => entry.id !== item.id)
-            void router.push(target)
+            if (!disposed && userStore.token === token) void openTask(item)
           }
         },
-        isSuccess ? '立即查看结果 →' : '前往任务中心 →'
+        canView ? '立即查看结果 →' : '前往任务中心 →'
       )
     ])
   })
 }
 
-const openTask = (item: AiTaskPageItem) => {
+const openTask = async (item: AiTaskPageItem) => {
+  if (item.status === 'FAILED' || !resolveAiTaskRoute(item)) {
+    cancelOpening()
+    void router.push({ path: '/ai-tasks', query: { taskId: String(item.id) } })
+  } else if (!(await openResult(item))) return
   popoverVisible.value = false
   recentDone.value = recentDone.value.filter((entry) => entry.id !== item.id)
-  void router.push(resolveTaskTarget(item))
 }
 
 const goTaskCenter = () => {
+  cancelOpening()
   popoverVisible.value = false
   recentDone.value = []
   void router.push('/ai-tasks')
 }
 
 const clearRecentDone = () => {
+  cancelOpening()
   recentDone.value = []
   popoverVisible.value = false
 }

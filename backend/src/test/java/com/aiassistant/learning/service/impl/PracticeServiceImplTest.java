@@ -353,7 +353,7 @@ class PracticeServiceImplTest {
         PracticeSession session = submittedSessionWithPendingShortAnswer("光合作用把光能转化为化学能", "光合作用把光能转化为化学能");
         when(aiConfigService.getResolvedConfig()).thenReturn(config(true, true, "test-key"));
 
-        service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L);
+        assertEquals(List.of(), service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L));
 
         PracticeAnswer reviewed = storedAnswers.get(0);
         assertEquals("RULE", reviewed.getReviewMode());

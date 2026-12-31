@@ -2,7 +2,6 @@ package com.aiassistant.learning.service.impl;
 
 import lombok.extern.slf4j.Slf4j;
 import com.aiassistant.learning.common.exception.BusinessException;
-import com.aiassistant.learning.common.util.GenerationModes;
 import com.aiassistant.learning.context.UserContext;
 import com.aiassistant.learning.dto.ai.AiTaskCreateRequest;
 import com.aiassistant.learning.dto.ai.EmbeddingTaskPayload;
@@ -16,7 +15,6 @@ import com.aiassistant.learning.entity.AiTask;
 import com.aiassistant.learning.entity.AiGenerationRecord;
 import com.aiassistant.learning.entity.PracticeSession;
 import com.aiassistant.learning.entity.QuestionSet;
-import com.aiassistant.learning.entity.StudyMaterial;
 import com.aiassistant.learning.mapper.AiTaskMapper;
 import com.aiassistant.learning.mapper.AiGenerationRecordMapper;
 import com.aiassistant.learning.mapper.PracticeSessionMapper;
@@ -68,7 +66,7 @@ public class AiTaskServiceImpl implements AiTaskService {
 
     /** AI 任务表 Mapper。 */
     private final AiTaskMapper aiTaskMapper;
-    private final StudyMaterialMapper studyMaterialMapper;
+    private final AiTaskPresentation presentation;
     private final PracticeSessionMapper practiceSessionMapper;
     private final QuestionSetMapper questionSetMapper;
     private final AiQuestionService aiQuestionService;
@@ -96,7 +94,8 @@ public class AiTaskServiceImpl implements AiTaskService {
             @Lazy AiTaskService selfAiTaskService
     ) {
         this.aiTaskMapper = aiTaskMapper;
-        this.studyMaterialMapper = studyMaterialMapper;
+        this.presentation = new AiTaskPresentation(aiTaskMapper, studyMaterialMapper, practiceSessionMapper, questionSetMapper,
+                aiGenerationRecordMapper, objectMapper);
         this.practiceSessionMapper = practiceSessionMapper;
         this.questionSetMapper = questionSetMapper;
         this.aiQuestionService = aiQuestionService;
@@ -298,7 +297,9 @@ public class AiTaskServiceImpl implements AiTaskService {
                         .orderByDesc(AiTask::getCreatedAt)
         );
 
-        List<AiTaskPageVO> records = page.getRecords().stream()
+        List<AiTaskDetailVO> snapshots = page.getRecords().stream().map(this::snapshot).toList();
+        presentation.resolve(userId, snapshots);
+        List<AiTaskPageVO> records = snapshots.stream()
                 .map(this::toPageVO)
                 .toList();
 
@@ -316,11 +317,18 @@ public class AiTaskServiceImpl implements AiTaskService {
      */
     @Override
     public AiTaskDetailVO getTaskDetail(Long userId, Long taskId) {
+        AiTaskDetailVO detail = loadSnapshot(userId, taskId);
+        // Redis 中保存的是任务快照。命中旧缓存也必须重新确认目标存在且属于当前账号。
+        presentation.resolve(userId, List.of(detail));
+        return detail;
+    }
+
+    private AiTaskDetailVO loadSnapshot(Long userId, Long taskId) {
         // 未完成的任务及可重试的失败任务会继续变化，旧请求回填的缓存不能遮挡最新状态。
         return aiTaskRedisCacheService.getTaskDetail(userId, taskId)
                 .filter(item -> cacheableStatus(item.getStatus()))
                 .orElseGet(() -> {
-                    AiTaskDetailVO detail = toDetailVO(getOwnedTask(userId, taskId));
+                    AiTaskDetailVO detail = snapshot(getOwnedTask(userId, taskId));
                     if (cacheableStatus(detail.getStatus())) aiTaskRedisCacheService.cacheTaskDetail(detail);
                     return detail;
                 });
@@ -338,7 +346,7 @@ public class AiTaskServiceImpl implements AiTaskService {
      */
     @Override
     public AiTaskDetailVO waitForTask(Long userId, Long taskId, Long timeoutMs) {
-        AiTaskDetailVO taskDetail = getTaskDetail(userId, taskId);
+        AiTaskDetailVO taskDetail = loadSnapshot(userId, taskId);
         long waitTimeoutMs = Math.max(1000L, Math.min(timeoutMs == null ? MAX_WAIT_TIMEOUT_MS : timeoutMs, MAX_WAIT_TIMEOUT_MS));
         long deadline = System.currentTimeMillis() + waitTimeoutMs;
         while (!isTerminalStatus(taskDetail.getStatus()) && System.currentTimeMillis() < deadline) {
@@ -348,8 +356,9 @@ public class AiTaskServiceImpl implements AiTaskService {
                 Thread.currentThread().interrupt();
                 break;
             }
-            taskDetail = toDetailVO(getOwnedTask(userId, taskId));
+            taskDetail = snapshot(getOwnedTask(userId, taskId));
         }
+        presentation.resolve(userId, List.of(taskDetail));
         return taskDetail;
     }
 
@@ -526,6 +535,9 @@ public class AiTaskServiceImpl implements AiTaskService {
             }
 
             AiTaskProcessor.TaskExecutionResult result = processor.process(task);
+            String modelName = normalizeText(result.modelName(), false);
+            // 超出旧表字段长度时保留结果 JSON 中的全名，避免写回失败。
+            if (modelName != null && modelName.length() <= 100) task.setModelName(modelName);
             task.setStatus(STATUS_SUCCESS);
             task.setProgressRate(result.progressRate() == null ? 100 : Math.max(0, Math.min(100, result.progressRate())));
             task.setResultJson(result.resultJson());
@@ -537,6 +549,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                     .set(AiTask::getStatus, task.getStatus())
                     .set(AiTask::getProgressRate, task.getProgressRate())
                     .set(AiTask::getResultJson, task.getResultJson())
+                    .set(AiTask::getModelName, task.getModelName())
                     .set(AiTask::getErrorMessage, null)
                     .set(AiTask::getFinishedAt, task.getFinishedAt())
                     .set(AiTask::getUpdatedAt, LocalDateTime.now()));
@@ -998,45 +1011,6 @@ public class AiTaskServiceImpl implements AiTaskService {
                 || STATUS_CANCELLED.equals(normalized);
     }
 
-    private String resolveBizTitle(AiTask task) {
-        if (task == null || task.getBizId() == null || !StringUtils.hasText(task.getBizType())) {
-            return null;
-        }
-        String bizType = task.getBizType().trim().toUpperCase();
-        if ("MATERIAL".equals(bizType)) {
-            StudyMaterial material = studyMaterialMapper.selectOne(new LambdaQueryWrapper<StudyMaterial>()
-                    .eq(StudyMaterial::getId, task.getBizId())
-                    .eq(StudyMaterial::getUserId, task.getUserId())
-                    .last("limit 1"));
-            return material == null ? null : material.getTitle();
-        }
-        if ("PRACTICE_SESSION".equals(bizType)) {
-            PracticeSession session = practiceSessionMapper.selectOne(new LambdaQueryWrapper<PracticeSession>()
-                    .eq(PracticeSession::getId, task.getBizId())
-                    .eq(PracticeSession::getUserId, task.getUserId())
-                    .last("limit 1"));
-            return session == null ? null : session.getSessionName();
-        }
-        if ("QUESTION_SET".equals(bizType)) {
-            QuestionSet questionSet = questionSetMapper.selectOne(new LambdaQueryWrapper<QuestionSet>()
-                    .eq(QuestionSet::getId, task.getBizId())
-                    .eq(QuestionSet::getUserId, task.getUserId())
-                    .last("limit 1"));
-            return questionSet == null ? null : questionSet.getTitle();
-        }
-        if ("RESOURCE".equals(bizType) && StringUtils.hasText(task.getPayloadJson())) {
-            try {
-                String title = objectMapper.readTree(task.getPayloadJson()).path("title").asText("");
-                if (StringUtils.hasText(title)) {
-                    return title.trim();
-                }
-            } catch (Exception ignored) {
-                // 忽略解析异常，回退默认标签
-            }
-        }
-        return null;
-    }
-
     /**
      * 将任务参数对象序列化为 JSON。
      */
@@ -1051,30 +1025,19 @@ public class AiTaskServiceImpl implements AiTaskService {
         }
     }
 
-    /** 任务结果已持久化，仅读取实际结果来源，不读取当前 AI 配置。 */
-    private String resolveGenerationMode(AiTask task) {
-        if (!STATUS_SUCCESS.equals(task.getStatus()) || !StringUtils.hasText(task.getResultJson())
-                || !("SUMMARY".equals(task.getTaskType()) || "QUESTION_GENERATE".equals(task.getTaskType()))) {
-            return GenerationModes.UNKNOWN;
-        }
-        try {
-            return GenerationModes.normalize(objectMapper.readTree(task.getResultJson()).path("generationMode").asText());
-        } catch (Exception exception) {
-            return GenerationModes.UNKNOWN;
-        }
-    }
-
     /**
      * 转换成列表页展示对象。
      */
-    private AiTaskPageVO toPageVO(AiTask task) {
+    private AiTaskPageVO toPageVO(AiTaskDetailVO task) {
         return AiTaskPageVO.builder()
                 .id(task.getId())
                 .taskType(task.getTaskType())
                 .bizType(task.getBizType())
                 .bizId(task.getBizId())
-                .bizTitle(resolveBizTitle(task))
-                .generationMode(resolveGenerationMode(task))
+                .bizTitle(task.getBizTitle())
+                .bizUnavailableReason(task.getBizUnavailableReason())
+                .modelNote(task.getModelNote())
+                .generationMode(task.getGenerationMode())
                 .status(task.getStatus())
                 .progressRate(task.getProgressRate())
                 .retryCount(task.getRetryCount())
@@ -1091,14 +1054,18 @@ public class AiTaskServiceImpl implements AiTaskService {
      * 转换成详情页展示对象。
      */
     private AiTaskDetailVO toDetailVO(AiTask task) {
+        AiTaskDetailVO detail = snapshot(task);
+        presentation.resolve(task.getUserId(), List.of(detail));
+        return detail;
+    }
+
+    private AiTaskDetailVO snapshot(AiTask task) {
         return AiTaskDetailVO.builder()
                 .id(task.getId())
                 .userId(task.getUserId())
                 .taskType(task.getTaskType())
                 .bizType(task.getBizType())
                 .bizId(task.getBizId())
-                .bizTitle(resolveBizTitle(task))
-                .generationMode(resolveGenerationMode(task))
                 .status(task.getStatus())
                 .progressRate(task.getProgressRate())
                 .retryCount(task.getRetryCount())
