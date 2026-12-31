@@ -1,10 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import { ElMessage } from 'element-plus'
 import AiProfilesPanel from '@/components/ai/AiProfilesPanel.vue'
 import AiUsageDashboard from '@/components/ai/AiUsageDashboard.vue'
 
 const mocks = vi.hoisted(() => ({
   getGlobalConfig: vi.fn(),
+  testProfile: vi.fn(),
   listProfiles: vi.fn(),
   getOverview: vi.fn()
 }))
@@ -18,7 +20,7 @@ vi.mock('@/api/modules/ai', () => ({
   toggleAiProfileApi: vi.fn(),
   activateAiProfileApi: vi.fn(),
   deleteAiProfileApi: vi.fn(),
-  testAiProfileApi: vi.fn(),
+  testAiProfileApi: mocks.testProfile,
   getAiUsageOverviewApi: mocks.getOverview
 }))
 
@@ -39,7 +41,7 @@ describe('AI 配置中心：多密钥档案首尾脱敏与用量分析看板', (
             name: 'DeepSeek 主力',
             profileType: 'CHAT',
             providerType: 'DEEPSEEK',
-            baseUrl: 'https://api.deepseek.com',
+            baseUrl: 'https://api.deepseek.com/v1',
             apiPath: '/v1/chat/completions',
             modelName: 'deepseek-chat',
             apiKeyPreview: 'sk-12ab••••••89cd',
@@ -89,6 +91,20 @@ describe('AI 配置中心：多密钥档案首尾脱敏与用量分析看板', (
     expect(wrapper.text()).toContain('当前生效')
     expect(wrapper.text()).toContain('DeepSeek 主力')
     expect(wrapper.text()).toContain('OpenAI 向量')
+    const endpoint = wrapper.get('.is-url')
+    expect(endpoint.text()).toBe('https://api.deepseek.com/v1/chat/completions')
+    expect(endpoint.attributes('title')).toBe(endpoint.text())
+    const testButton = wrapper.findAll('button').find(button => button.text() === '测试连通')!
+    mocks.testProfile.mockResolvedValueOnce({ data: { data: { latencyMs: 2850, replyPreview: 'OK' } } })
+    await testButton.trigger('click')
+    await flushPromises()
+    expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('连接成功'))
+    expect(wrapper.get('.profile-item__test').text()).toContain('2850ms')
+    mocks.testProfile.mockRejectedValueOnce(new Error('服务不可用'))
+    await testButton.trigger('click')
+    await flushPromises()
+    expect(ElMessage.error).toHaveBeenCalledWith(expect.stringContaining('连接失败'))
+    expect(wrapper.get('.profile-item__test').text()).toContain('服务不可用')
     wrapper.unmount()
   })
 

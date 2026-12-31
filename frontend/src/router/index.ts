@@ -17,6 +17,7 @@ const router = createRouter({
     }
     if (
       to.path !== from.path ||
+      (['/ai-config', '/admin/system'].includes(to.path) && to.query.tab !== from.query.tab) ||
       (['/materials', '/analytics', '/profile'].includes(to.path) && to.query.view !== from.query.view)
     ) {
       return { top: 0, left: 0 }

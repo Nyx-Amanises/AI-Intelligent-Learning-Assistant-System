@@ -2,9 +2,9 @@
   <section class="usage-logs surface" aria-label="AI 调用使用日志">
     <div class="usage-logs__toolbar">
       <div class="usage-logs__filters">
-        <CompactDateRangePicker v-model="dateRange" @change="handleDateRangeChange" />
+        <CompactDateRangePicker :model-value="dateRange" @change="handleDateRangeChange" />
 
-        <el-select v-model="filters.bizScene" clearable placeholder="全部业务场景" size="small" class="usage-logs__select" @change="reloadFirstPage">
+        <el-select :model-value="bizScene" clearable placeholder="全部业务场景" size="small" class="usage-logs__select" @change="replaceFilter({ bizScene: $event || undefined })">
           <el-option v-for="s in SCENE_OPTIONS" :key="s.value" :label="s.label" :value="s.value" />
         </el-select>
 
@@ -23,9 +23,13 @@
           @clear="reloadFirstPage"
         />
 
-        <span v-if="filters.userId !== undefined" class="user-filter-chip">
+        <span v-if="modelName" class="user-filter-chip">
+          <span>仅看模型：{{ modelName }}</span>
+          <button type="button" aria-label="清除模型筛选" @click="replaceFilter({ modelName: undefined })">×</button>
+        </span>
+        <span v-if="userId !== undefined" class="user-filter-chip">
           <span>仅看用户：{{ filterUserLabel }}</span>
-          <button type="button" aria-label="清除用户筛选" @click="clearUserFilter">×</button>
+          <button type="button" aria-label="清除用户筛选" @click="replaceFilter({ userId: undefined, username: undefined })">×</button>
         </span>
       </div>
 
@@ -53,11 +57,12 @@
             <th>预估费用</th>
             <th>耗时</th>
             <th>状态</th>
-            <th>详情 / 失败原因</th>
+            <th>响应 / 失败原因</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in logs" :key="row.id">
+          <tr v-for="row in logs" :key="row.id" @click="selected = row">
             <td class="is-mono">{{ formatTime(row.createdAt) }}</td>
             <td>
               <div class="model-cell">
@@ -89,12 +94,36 @@
             </td>
             <td class="error-cell">
               <span v-if="row.errorMessage" class="error-cell__text" :title="row.errorMessage">{{ row.errorMessage }}</span>
-              <span v-else class="error-cell__ok">{{ row.httpStatus ? `HTTP ${row.httpStatus}` : '正常完成' }}</span>
+              <span v-else class="error-cell__ok">{{ row.httpStatus ? `HTTP ${row.httpStatus}` : row.status === 'SUCCESS' ? '正常完成' : '无响应信息' }}</span>
             </td>
+            <td><el-button link type="primary" size="small" @click.stop="selected = row">查看详情</el-button></td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <AdminLogDetailDialog
+      v-if="selected"
+      :title="`使用日志详情 #${selected.id}`"
+      :fields="{
+        调用时间: formatTime(selected.createdAt),
+        用户: selected.userId ? selected.username || selected.nickname : '系统 / 匿名调用',
+        用户编号: selected.userId,
+        业务场景: selected.sceneLabel,
+        调用类型: selected.callType,
+        服务商: selected.providerType,
+        模型: selected.modelName,
+        配置档案: selected.profileName,
+        '总 Token': formatInt(selected.totalTokens),
+        '输入 / 输出 / 缓存': [selected.inputTokens, selected.outputTokens, selected.cachedTokens].map(formatInt).join(' / '),
+        预估费用: '$' + formatCost(selected.estimatedCost),
+        耗时: formatLatency(selected.latencyMs),
+        状态: selected.status === 'SUCCESS' ? '成功' : '失败',
+        'HTTP 状态码': selected.httpStatus,
+        失败原因: selected.errorMessage
+      }"
+      @close="selected = null"
+    />
 
     <footer v-if="total > 0" class="usage-logs__footer">
       <span>共 {{ total }} 条调用记录</span>
@@ -103,7 +132,7 @@
         :page-size="pageSize"
         :total="total"
         layout="prev, pager, next"
-        small
+        size="small"
         @current-change="changePage"
       />
     </footer>
@@ -111,53 +140,46 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAiUsageLogsApi, type AiUsageLogItem } from '@/api/modules/ai'
 import AppIcon from '@/components/AppIcon.vue'
+import AdminLogDetailDialog from '@/components/admin/AdminLogDetailDialog.vue'
 import CompactDateRangePicker, { type DateRangeValue } from '@/components/CompactDateRangePicker.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
-
-const SCENE_OPTIONS = [
-  { label: 'AI 助教对话', value: 'ASSISTANT_CHAT' },
-  { label: '资料总结', value: 'SUMMARY' },
-  { label: '智能出题', value: 'QUIZ_GENERATE' },
-  { label: '简答题判分', value: 'PRACTICE_GRADE' },
-  { label: '文本向量化', value: 'EMBEDDING' },
-  { label: '连通性测试', value: 'CONNECTION_TEST' }
-]
+import { SCENE_OPTIONS } from './usageScenes'
 
 const route = useRoute()
 const router = useRouter()
 
-const parseUserIdQuery = (raw: unknown): number | undefined => {
-  if (raw === undefined || raw === null || raw === '') return undefined
-  const num = Number(raw)
-  return Number.isInteger(num) && num >= 0 ? num : undefined
-}
-
-const dateRange = ref<DateRangeValue>({
-  days: 7,
-  startDate: '',
-  endDate: '',
-  presetKey: '7d'
+const queryText = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+const dateRange = computed<DateRangeValue>(() => {
+  const startDate = queryText(route.query.startDate)
+  const endDate = queryText(route.query.endDate)
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/
+  if (datePattern.test(startDate) && datePattern.test(endDate) && startDate <= endDate) {
+    return { startDate, endDate, days: 0 }
+  }
+  const days = Number(route.query.days)
+  return { days: [1, 7, 30].includes(days) ? days : 7, startDate: '', endDate: '' }
 })
 
-const filters = reactive({
-  bizScene: '',
-  status: '',
-  keyword: '',
-  userId: parseUserIdQuery(route.query.userId),
-  username: typeof route.query.username === 'string' ? route.query.username : ''
+const filters = reactive({ status: '', keyword: '' })
+const modelName = computed(() => queryText(route.query.modelName))
+const bizScene = computed(() => SCENE_OPTIONS.find(s => s.value === route.query.bizScene)?.value || '')
+const userId = computed(() => {
+  const raw = queryText(route.query.userId)
+  return /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : undefined
 })
 
 const filterUserLabel = computed(() => {
-  if (filters.userId === 0) return '系统 / 匿名调用'
-  if (filters.username) return `${filters.username} (#${filters.userId})`
-  return `UID #${filters.userId}`
+  if (userId.value === 0) return '系统 / 匿名调用'
+  const username = queryText(route.query.username)
+  return username ? `${username} (#${userId.value})` : `UID #${userId.value}`
 })
 
 const logs = ref<AiUsageLogItem[]>([])
+const selected = ref<AiUsageLogItem | null>(null)
 const current = ref(1)
 const pageSize = 15
 const total = ref(0)
@@ -167,9 +189,14 @@ const error = ref('')
 const formatTime = (raw: string) => (raw ? raw.replace('T', ' ').slice(0, 19) : '—')
 const formatInt = (n: number) => (n || 0).toLocaleString('zh-CN')
 const formatCost = (c: number) => (c >= 0.01 ? c.toFixed(4) : c.toFixed(6))
-const formatLatency = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`)
+const formatLatency = (ms: number) => {
+  if (!Number.isFinite(ms)) return '—'
+  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`
+}
 
+let logRequest = 0
 async function loadLogs() {
+  const request = ++logRequest
   loading.value = true
   error.value = ''
   try {
@@ -180,18 +207,20 @@ async function loadLogs() {
       days: range.startDate && range.endDate ? undefined : range.days || 7,
       startDate: range.startDate || undefined,
       endDate: range.endDate || undefined,
-      bizScene: filters.bizScene || undefined,
+      modelName: modelName.value || undefined,
+      bizScene: bizScene.value || undefined,
       status: filters.status || undefined,
       keyword: filters.keyword.trim() || undefined,
-      userId: filters.userId
+      userId: userId.value
     })
+    if (request !== logRequest) return
     const page = res.data.data
     logs.value = page.records || []
     total.value = page.total || 0
   } catch (err) {
-    error.value = getErrorMessage(err, '无法加载 AI 调用日志')
+    if (request === logRequest) error.value = getErrorMessage(err, '无法加载 AI 调用日志')
   } finally {
-    loading.value = false
+    if (request === logRequest) loading.value = false
   }
 }
 
@@ -200,8 +229,16 @@ function reloadFirstPage() {
   void loadLogs()
 }
 
-function handleDateRangeChange() {
-  reloadFirstPage()
+function replaceFilter(values: Record<string, string | undefined>) {
+  void router.replace({ path: route.path, query: { ...route.query, ...values } })
+}
+
+function handleDateRangeChange(range: DateRangeValue) {
+  replaceFilter({
+    days: range.days ? String(range.days) : undefined,
+    startDate: range.startDate || undefined,
+    endDate: range.endDate || undefined
+  })
 }
 
 function changePage(p: number) {
@@ -209,32 +246,16 @@ function changePage(p: number) {
   void loadLogs()
 }
 
-function clearUserFilter() {
-  filters.userId = undefined
-  filters.username = ''
-  const nextQuery = { ...route.query }
-  delete nextQuery.userId
-  delete nextQuery.username
-  void router.replace({ path: route.path, query: nextQuery })
-  reloadFirstPage()
-}
-
 watch(
-  () => [route.query.userId, route.query.username] as const,
-  ([rawUid, rawUsername]) => {
-    const parsed = parseUserIdQuery(rawUid)
-    const uname = typeof rawUsername === 'string' ? rawUsername : ''
-    if (parsed !== filters.userId || uname !== filters.username) {
-      filters.userId = parsed
-      filters.username = uname
-      reloadFirstPage()
-    }
-  }
+  [userId, modelName, bizScene, () => dateRange.value.days, () => dateRange.value.startDate, () => dateRange.value.endDate],
+  () => {
+    selected.value = null
+    logs.value = []
+    total.value = 0
+    reloadFirstPage()
+  },
+  { immediate: true }
 )
-
-onMounted(() => {
-  void loadLogs()
-})
 </script>
 
 <style scoped>
@@ -358,6 +379,17 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.usage-logs__table tbody tr {
+  cursor: pointer;
+}
+
+.usage-logs__table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  background: var(--panel);
+  box-shadow: -1px 0 var(--line);
 }
 
 .usage-logs__table tbody tr:hover td {

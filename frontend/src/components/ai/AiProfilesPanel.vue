@@ -122,7 +122,7 @@
             </div>
             <div>
               <dt>接口地址</dt>
-              <dd class="is-url" :title="`${item.baseUrl}${item.apiPath}`">{{ item.baseUrl }}{{ item.apiPath }}</dd>
+              <dd class="is-url" :title="item.endpoint">{{ item.endpoint || '接口地址无效' }}</dd>
             </div>
             <div v-if="item.inputPricePerMillion > 0 || item.outputPricePerMillion > 0">
               <dt>参考单价</dt>
@@ -137,6 +137,7 @@
           <p
             v-if="testResults[item.id]"
             class="profile-item__test"
+            role="status"
             :class="{ 'is-err': !testResults[item.id].ok }"
           >
             {{ testResults[item.id].message }}
@@ -290,6 +291,7 @@ import {
   type AiProfileType
 } from '@/api/modules/ai'
 import AppIcon from '@/components/AppIcon.vue'
+import { joinAiEndpointUrl } from '@/utils/aiEndpoint'
 import { confirmDanger } from '@/utils/confirm'
 import { getErrorMessage } from '@/utils/errorMessage'
 
@@ -331,11 +333,9 @@ const testResults = reactive<Record<number, { ok: boolean; message: string }>>({
 
 const chatCount = computed(() => profiles.value.filter((p) => p.profileType === 'CHAT').length)
 const embeddingCount = computed(() => profiles.value.filter((p) => p.profileType === 'EMBEDDING').length)
-const filteredProfiles = computed(() =>
-  typeFilter.value === 'ALL'
-    ? profiles.value
-    : profiles.value.filter((p) => p.profileType === typeFilter.value)
-)
+const filteredProfiles = computed(() => profiles.value
+  .filter((p) => typeFilter.value === 'ALL' || p.profileType === typeFilter.value)
+  .map((p) => ({ ...p, endpoint: joinAiEndpointUrl(p.baseUrl || '', p.apiPath || '') })))
 
 const dialogVisible = ref(false)
 const dialogSaving = ref(false)
@@ -500,6 +500,7 @@ async function submitDialog() {
     }
     if (editingId.value) {
       await updateAiProfileApi(editingId.value, payload)
+      delete testResults[editingId.value]
       ElMessage.success('配置档案已更新')
     } else {
       await createAiProfileApi(payload)
@@ -553,11 +554,13 @@ async function handleTest(item: AiModelProfileItem) {
       ok: true,
       message: `连接成功 · ${d.latencyMs}ms · ${d.replyPreview || '响应正常'}`
     }
+    ElMessage.success(`「${item.name}」连接成功，耗时 ${d.latencyMs} ms`)
   } catch (err) {
     testResults[item.id] = {
       ok: false,
       message: getErrorMessage(err, '连通性测试失败')
     }
+    ElMessage.error(`「${item.name}」连接失败，请查看档案中的错误信息`)
   } finally {
     busyId.value = null
     testingId.value = null

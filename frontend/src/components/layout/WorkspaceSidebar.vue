@@ -52,6 +52,7 @@
               'is-active': activeRailKey === entry.key,
               'is-open': openKey === entry.key
             }"
+            :aria-current="activeRailKey === entry.key ? 'location' : undefined"
             :aria-expanded="openKey === entry.key"
             aria-haspopup="menu"
             @mouseenter="openPopover(entry.key, $event)"
@@ -341,6 +342,7 @@ onBeforeUnmount(() => {
 
 .rail__item.is-active {
   background: var(--nav-active-soft);
+  box-shadow: inset 3px 0 var(--nav-active);
   color: var(--nav-active);
   font-weight: 600;
 }

@@ -381,16 +381,7 @@ import CompactDateRangePicker, { type DateRangeValue } from '@/components/Compac
 import AiUsageChart, { type UsageChartPoint } from './AiUsageChart.vue'
 import AiUserUsagePanel from './AiUserUsagePanel.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
-
-const SCENE_OPTIONS = [
-  { label: 'AI 助教对话', value: 'ASSISTANT_CHAT' },
-  { label: '资料总结', value: 'SUMMARY' },
-  { label: '智能出题', value: 'QUIZ_GENERATE' },
-  { label: '简答题判分', value: 'PRACTICE_GRADE' },
-  { label: '文本向量化', value: 'EMBEDDING' },
-  { label: '学习计划', value: 'STUDY_PLAN' },
-  { label: '连通性测试', value: 'CONNECTION_TEST' }
-]
+import { SCENE_OPTIONS } from './usageScenes'
 
 const dateRange = ref<DateRangeValue>({
   days: 7,
@@ -471,7 +462,7 @@ const maxSceneCalls = computed(() => Math.max(1, ...(overview.value?.byScene || 
 const sceneShare = (calls: number) => Math.max(4, Math.min(100, Math.round((calls / maxSceneCalls.value) * 100)))
 
 async function loadOverview() {
-  userUsageRefreshKey.value += 1
+  const request = ++userUsageRefreshKey.value
   loading.value = true
   error.value = ''
   try {
@@ -483,11 +474,11 @@ async function loadOverview() {
       modelName: filters.modelName || undefined,
       bizScene: filters.bizScene || undefined
     })
-    overview.value = res.data.data
+    if (request === userUsageRefreshKey.value) overview.value = res.data.data
   } catch (err) {
-    error.value = getErrorMessage(err, '无法加载 AI 用量分析')
+    if (request === userUsageRefreshKey.value) error.value = getErrorMessage(err, '无法加载 AI 用量分析')
   } finally {
-    loading.value = false
+    if (request === userUsageRefreshKey.value) loading.value = false
   }
 }
 

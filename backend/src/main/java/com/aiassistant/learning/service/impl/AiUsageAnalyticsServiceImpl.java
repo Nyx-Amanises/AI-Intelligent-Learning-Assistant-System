@@ -241,7 +241,7 @@ public class AiUsageAnalyticsServiceImpl implements AiUsageAnalyticsService {
                 .filter(Objects::nonNull)
                 .toList());
         List<AiUsageLogVO> records = page.getRecords().stream()
-                .map(item -> toLogVO(item, userMap.get(item.getUserId())))
+                .map(item -> toLogVO(item, item.getUserId() == null ? null : userMap.get(item.getUserId())))
                 .toList();
         return PageVO.<AiUsageLogVO>builder()
                 .current(page.getCurrent())

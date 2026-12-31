@@ -26,8 +26,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { resolveAiConfigTab } from '@/config/navigation'
 import PageBackButton from '@/components/layout/PageBackButton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import AiProfilesPanel from '@/components/ai/AiProfilesPanel.vue'
@@ -55,23 +56,8 @@ const TAB_META: Record<TabKey, { title: string; subtitle: string }> = {
 const route = useRoute()
 const userStore = useUserStore()
 
-const resolveInitialTab = (): TabKey => {
-  if (route.hash === '#vector-model' || route.query.tab === 'profiles') return 'profiles'
-  if (route.query.tab === 'logs') return 'logs'
-  return 'usage'
-}
-
-const activeTab = ref<TabKey>(resolveInitialTab())
+const activeTab = computed<TabKey>(() => resolveAiConfigTab(route) || 'profiles')
 const activeTabMeta = computed(() => TAB_META[activeTab.value])
-
-watch(
-  () => [route.hash, route.query.tab] as const,
-  ([hash, tab]) => {
-    if (hash === '#vector-model' || tab === 'profiles') activeTab.value = 'profiles'
-    else if (tab === 'logs') activeTab.value = 'logs'
-    else activeTab.value = 'usage'
-  }
-)
 </script>
 
 <style scoped>

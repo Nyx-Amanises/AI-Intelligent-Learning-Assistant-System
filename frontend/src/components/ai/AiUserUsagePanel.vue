@@ -3,7 +3,7 @@
     <div class="user-usage__toolbar">
       <div class="user-usage__title-group">
         <h2>用户 Token 用量排行</h2>
-        <span>统计当前筛选时间窗内每位用户的 Token 消耗、预估费用与高频使用场景</span>
+        <span>模型按 Token 消耗排名，场景按调用次数独立排名</span>
       </div>
 
       <div class="user-usage__controls">
@@ -38,11 +38,12 @@
         <thead>
           <tr>
             <th>用户</th>
-            <th>总 Token（输入 / 输出 / 缓存）</th>
+            <th>总 Token</th>
             <th>占比</th>
             <th>预估费用</th>
-            <th>调用次数 / 成功率</th>
-            <th>主用模型 / 高频场景</th>
+            <th>调用次数</th>
+            <th>用量最高的模型</th>
+            <th>最常用的场景</th>
             <th>最近调用</th>
             <th>操作</th>
           </tr>
@@ -61,16 +62,19 @@
                 <div class="user-cell__meta">
                   <div class="user-cell__name">
                     <strong>{{ row.nickname || row.username }}</strong>
-                    <span v-if="row.roleCode === 'ADMIN'" class="role-badge is-admin">管理员</span>
+                    <span v-if="row.roleCode === 'ADMIN'" class="role-badge is-admin" title="管理员">
+                      <AppIcon v-if="(row.nickname || row.username).trim() === '管理员'" name="shield-check" :size="14" />
+                      <template v-else>管理员</template>
+                    </span>
                     <span v-if="row.status === 0" class="role-badge is-disabled">已禁用</span>
                   </div>
-                  <small>
-                    @{{ row.username }}<template v-if="row.userId"> · #{{ row.userId }}</template>
+                  <small v-if="row.userId">
+                    <template v-if="row.nickname && row.nickname !== row.username">@{{ row.username }} · </template>#{{ row.userId }}
                   </small>
                 </div>
               </div>
             </td>
-            <td class="is-mono">
+            <td class="usage-breakdown">
               <div class="token-stack">
                 <strong>{{ formatCompactTokens(row.totalTokens) }}</strong>
                 <small>
@@ -88,21 +92,17 @@
               </div>
             </td>
             <td class="is-mono">${{ formatCost(row.estimatedCost) }}</td>
-            <td class="is-mono">
+            <td class="usage-breakdown">
               <div class="token-stack">
                 <strong>{{ row.calls.toLocaleString('zh-CN') }} 次</strong>
                 <small>成功 {{ row.successRate.toFixed(1) }}% · 均耗 {{ formatLatency(row.avgLatencyMs) }}</small>
               </div>
             </td>
+            <td class="model-name">{{ row.topModel || '—' }}</td>
+            <td>{{ row.topSceneLabel || '—' }}</td>
+            <td>{{ formatDateTime(row.lastCallAt || undefined) }}</td>
             <td>
-              <div class="token-stack">
-                <strong>{{ row.topModel || '—' }}</strong>
-                <small>{{ row.topSceneLabel || '—' }}</small>
-              </div>
-            </td>
-            <td class="is-mono">{{ formatDateTime(row.lastCallAt || undefined) }}</td>
-            <td>
-              <el-button link type="primary" size="small" @click="openUserLogs(row)">查看明细</el-button>
+              <el-button link type="primary" size="small" :disabled="loading" @click="openUserLogs(row)">查看明细</el-button>
             </td>
           </tr>
         </tbody>
@@ -116,7 +116,7 @@
         :page-size="pageSize"
         :total="total"
         layout="prev, pager, next"
-        small
+        size="small"
         @current-change="changePage"
       />
     </footer>
@@ -127,6 +127,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getAiUserUsagePageApi, type AiUserUsageItem } from '@/api/modules/ai'
+import AppIcon from '@/components/AppIcon.vue'
 import type { DateRangeValue } from '@/components/CompactDateRangePicker.vue'
 import { resolveAvatarUrl } from '@/utils/avatar'
 import { getErrorMessage } from '@/utils/errorMessage'
@@ -181,7 +182,9 @@ const formatLatency = (ms: number) => {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`
 }
 
+let usageRequest = 0
 async function loadUserUsage() {
+  const request = ++usageRequest
   loading.value = true
   error.value = ''
   try {
@@ -197,13 +200,14 @@ async function loadUserUsage() {
       keyword: keyword.value.trim() || undefined,
       sortBy: sortBy.value
     })
+    if (request !== usageRequest) return
     const payload = res.data.data
     rows.value = payload.records || []
     total.value = payload.total || 0
   } catch (err) {
-    error.value = getErrorMessage(err, '无法加载用户 Token 用量数据')
+    if (request === usageRequest) error.value = getErrorMessage(err, '无法加载用户 Token 用量数据')
   } finally {
-    loading.value = false
+    if (request === usageRequest) loading.value = false
   }
 }
 
@@ -218,15 +222,17 @@ function changePage(page: number) {
 }
 
 function openUserLogs(row: AiUserUsageItem) {
-  const query: Record<string, string> = { tab: 'logs' }
-  if (row.userId != null) {
-    query.userId = String(row.userId)
+  const query: Record<string, string> = { tab: 'logs', userId: String(row.userId ?? 0) }
+  const { startDate, endDate, days } = props.dateRange
+  if (startDate && endDate) {
+    query.startDate = startDate
+    query.endDate = endDate
   } else {
-    query.userId = '0'
+    query.days = String(days || 7)
   }
-  if (row.username) {
-    query.username = row.username
-  }
+  if (row.username) query.username = row.username
+  if (props.modelName) query.modelName = props.modelName
+  if (props.bizScene) query.bizScene = props.bizScene
   void router.push({ path: '/ai-config', query })
 }
 
@@ -329,6 +335,23 @@ onMounted(() => {
   background: var(--panel-hover);
 }
 
+.user-usage__table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  background: var(--panel);
+  box-shadow: -1px 0 var(--line);
+}
+
+.usage-breakdown {
+  font-variant-numeric: tabular-nums;
+  min-width: 105px;
+}
+
+.model-name {
+  min-width: 98px;
+  overflow-wrap: anywhere;
+}
+
 .user-cell {
   display: flex;
   align-items: center;
@@ -355,6 +378,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 
 .user-cell__name {
@@ -374,6 +398,8 @@ onMounted(() => {
 }
 
 .role-badge {
+  display: inline-flex;
+  white-space: nowrap;
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 11px;
@@ -440,5 +466,27 @@ onMounted(() => {
   margin-top: 16px;
   color: var(--muted);
   font-size: 12.5px;
+}
+
+@media (max-width: 1280px) {
+  .user-usage__table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .user-cell {
+    min-width: 138px;
+    gap: 6px;
+  }
+
+  .share-cell {
+    min-width: 60px;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 3px;
+  }
+
+  .share-track {
+    flex: none;
+  }
 }
 </style>

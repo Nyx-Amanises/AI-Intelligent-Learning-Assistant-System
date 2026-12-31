@@ -35,6 +35,21 @@ class AiModelProfileAndUsageTest {
     }
 
     @Test
+    void pageLogsAcceptsPageContainingOnlySystemCalls() {
+        AiUsageLogMapper mapper = mock(AiUsageLogMapper.class);
+        var service = new AiUsageAnalyticsServiceImpl(mapper, mock(SysUserMapper.class));
+        Page<AiUsageLog> page = new Page<>(1, 15, 1);
+        AiUsageLog call = new AiUsageLog();
+        call.setBizScene("EMBEDDING");
+        page.setRecords(List.of(call));
+        when(mapper.selectPage(any(), any())).thenReturn(page);
+
+        var logs = service.pageLogs(1, 15, 7, null, null, null, null, null, null, null, 0L);
+
+        assertEquals("system", logs.getRecords().get(0).getUsername());
+    }
+
+    @Test
     void apiKeyMaskerShowsHeadAndTailWithoutExposingPlaintextOrAllStars() {
         String key = "sk-12ab34567890abcdef89cd";
         String masked = ApiKeyMasker.mask(key);

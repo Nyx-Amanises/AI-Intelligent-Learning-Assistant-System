@@ -83,9 +83,10 @@ export const isMaterialHubRoute = (route: Pick<RouteLocationNormalizedLoaded, 'p
 
 export const resolveAiConfigTab = (route: Pick<RouteLocationNormalizedLoaded, 'path' | 'query' | 'hash'>) => {
   if (route.path !== '/ai-config') return ''
-  if (route.hash === '#vector-model' || route.query.tab === 'profiles') return 'profiles'
+  if (route.hash === '#vector-model') return 'profiles'
+  if (route.query.tab === 'usage') return 'usage'
   if (route.query.tab === 'logs') return 'logs'
-  return 'usage'
+  return 'profiles'
 }
 
 export const navigationSections: NavigationSection[] = [

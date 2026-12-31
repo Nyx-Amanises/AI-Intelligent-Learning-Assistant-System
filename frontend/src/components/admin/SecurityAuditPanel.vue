@@ -58,11 +58,12 @@
             <th>操作主体</th>
             <th>来源 IP</th>
             <th>请求路径</th>
-            <th>详情</th>
+            <th>事件摘要</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in logs" :key="row.id">
+          <tr v-for="row in logs" :key="row.id" @click="selected = row">
             <td class="is-mono">{{ formatDateTime(row.createdAt) }}</td>
             <td>
               <span class="event-chip">{{ formatEventType(row.eventType) }}</span>
@@ -81,10 +82,27 @@
             <td class="is-mono">{{ row.clientIp || '—' }}</td>
             <td class="path-cell" :title="row.requestPath || ''">{{ row.requestPath || '—' }}</td>
             <td class="detail-cell" :title="row.detail || ''">{{ row.detail || '—' }}</td>
+            <td><el-button link type="primary" size="small" @click.stop="selected = row">查看详情</el-button></td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <AdminLogDetailDialog
+      v-if="selected"
+      :title="`安全审计详情 #${selected.id}`"
+      :fields="{
+        时间: formatDateTime(selected.createdAt, { withSeconds: true }),
+        事件类型: formatEventType(selected.eventType),
+        结果: AUDIT_RESULT_LABELS[selected.result] || selected.result,
+        操作主体: selected.username || '匿名 / 未登录',
+        用户编号: selected.userId,
+        '来源 IP': selected.clientIp,
+        请求路径: selected.requestPath,
+        详情: selected.detail
+      }"
+      @close="selected = null"
+    />
 
     <footer v-if="total > 0" class="audit-logs__footer">
       <span>共 {{ total }} 条安全审计记录</span>
@@ -93,7 +111,7 @@
         :page-size="pageSize"
         :total="total"
         layout="prev, pager, next"
-        small
+        size="small"
         @current-change="changePage"
       />
     </footer>
@@ -112,6 +130,7 @@ import {
   type SecurityAuditPagePayload
 } from '@/api/modules/admin'
 import AppIcon from '@/components/AppIcon.vue'
+import AdminLogDetailDialog from './AdminLogDetailDialog.vue'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatDateTime } from '@/utils/format'
 
@@ -122,6 +141,7 @@ const filters = reactive({
 })
 
 const logs = ref<SecurityAuditLogItem[]>([])
+const selected = ref<SecurityAuditLogItem | null>(null)
 const loading = ref(false)
 const error = ref('')
 const current = ref(1)
@@ -243,6 +263,17 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.audit-logs__table tbody tr {
+  cursor: pointer;
+}
+
+.audit-logs__table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  background: var(--panel);
+  box-shadow: -1px 0 var(--line);
 }
 
 .audit-logs__table tbody tr:hover td {

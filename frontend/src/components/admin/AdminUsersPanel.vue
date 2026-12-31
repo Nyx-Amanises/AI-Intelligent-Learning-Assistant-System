@@ -105,7 +105,7 @@
                   </div>
                 </div>
               </td>
-              <td>{{ row.email || '未绑定' }}</td>
+              <td class="email-cell">{{ row.email || '未绑定' }}</td>
               <td>
                 <span class="role-chip" :class="row.roleCode === 'ADMIN' ? 'is-admin' : ''">
                   {{ row.roleCode === 'ADMIN' ? '管理员' : '普通用户' }}
@@ -125,7 +125,7 @@
                   {{ row.status === 1 ? '正常' : '已禁用' }}
                 </span>
               </td>
-              <td class="is-mono">{{ formatDateTime(row.lastLoginTime) }}</td>
+              <td>{{ formatDateTime(row.lastLoginTime) }}</td>
               <td>
                 <div class="action-row">
                   <el-button link type="primary" size="small" @click="openUserUsageLogs(row)">用量明细</el-button>
@@ -171,7 +171,7 @@
           :page-size="pageSize"
           :total="total"
           layout="prev, pager, next"
-          small
+          size="small"
           @current-change="changePage"
         />
       </footer>
@@ -487,6 +487,18 @@ onMounted(() => {
   background: var(--panel-hover);
 }
 
+.admin-panel__table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  background: var(--panel);
+  box-shadow: -1px 0 var(--line);
+}
+
+.email-cell {
+  min-width: 112px;
+  overflow-wrap: anywhere;
+}
+
 .user-cell {
   display: flex;
   align-items: center;
@@ -510,6 +522,7 @@ onMounted(() => {
 }
 
 .user-cell__meta {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -607,6 +620,22 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   white-space: nowrap;
+}
+
+.action-row :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+@media (max-width: 1280px) {
+  .admin-panel__table :is(th, td) {
+    padding-inline: 6px;
+  }
+}
+
+@media (max-width: 760px) {
+  .action-row {
+    flex-direction: column;
+  }
 }
 
 .admin-panel__footer {
