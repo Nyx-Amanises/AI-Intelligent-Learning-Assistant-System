@@ -31,6 +31,8 @@ export interface PendingTurnState {
 export interface AssistantStreamOptions {
   sessionDetail: Ref<AssistantSessionDetail | null>
   activeSessionId: Ref<number | null>
+  /** 尚未创建会话时，也要按当前书籍隔离输入和附件。 */
+  homeDraftKey?: Readonly<Ref<string | null>>
   sessionSwitching?: Readonly<Ref<boolean>>
   sessionPage: { current: number }
   loadSessionPage: (selectFallback: boolean) => Promise<void>
@@ -70,13 +72,15 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   // 联网搜索永久自动按需检测（后端 AssistantWebSearchService.planQuery 自动判断是否需要检索网页）
   const webSearch = ref(true)
   const sendingMessage = ref(false)
+  const sendingHomeKey = ref<string | null>(null)
   const switching = () => Boolean(options.sessionSwitching?.value)
   const addAttachmentFiles = (files: FileList | File[]) => {
     if (!switching()) addFiles(files)
   }
   type Draft = { text: string; files: AssistantAttachment[] }
   const savedDrafts = ref<Draft[]>([])
-  const parked = new Map<number | null, { current: Draft; saved: Draft[] }>()
+  type DraftKey = number | string | null
+  const parked = new Map<DraftKey, { current: Draft; saved: Draft[] }>()
   let inFlightDraft: Draft | undefined
   const releaseDraft = (draft: Draft) => releaseAttachments(draft.files)
   const takeDraft = (): Draft => {
@@ -106,7 +110,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     const draft = savedDrafts.value.shift()
     if (draft) releaseDraft(draft)
   }
-  const releaseSessionDrafts = (id: number | null) => {
+  const releaseSessionDrafts = (id: DraftKey) => {
     const group = parked.get(id)
     if (!group) return
     releaseDraft(group.current)
@@ -235,9 +239,11 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
   }
 
   // 仅在详情真正切换后转移草稿。自动创建首个会话时，后续输入也属于该会话。
-  watch(() => sessionDetail.value?.id ?? null, (id, previous) => {
+  const draftKey = computed(() => sessionDetail.value?.id ??
+    (sendingMessage.value ? sendingHomeKey.value : options.homeDraftKey?.value ?? null))
+  watch(draftKey, (id, previous) => {
     liveAnnouncement.value = ''
-    if (previous === null && sendingMessage.value) return
+    if (typeof previous !== 'number' && typeof id === 'number' && sendingMessage.value) return
     if (draftMessage.value || attachments.value.length || savedDrafts.value.length) {
       parked.set(previous, { current: takeDraft(), saved: savedDrafts.value })
       savedDrafts.value = []
@@ -594,6 +600,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     const materialIds = [...new Set(readyList.map((file) => file.materialId as number))]
     if (!explicit) inFlightDraft = takeDraft()
     let shouldRestoreDraft = true
+    sendingHomeKey.value = options.homeDraftKey?.value ?? null
     sendingMessage.value = true
     let detail = sessionDetail.value
     const controller = new AbortController()
@@ -604,7 +611,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       (!detail || (sessionDetail.value?.id === detail.id && activeSessionId.value === detail.id))
 
     try {
-      const readerResourceId = !detail?.id && !materialIds.length && options.shouldBindCurrentPage()
+      const creating = !detail?.id
+      const readerResourceId = creating && !materialIds.length && options.shouldBindCurrentPage()
         ? options.resolveMessageContext?.()?.resourceId
         : undefined
       if (!detail?.id) {
@@ -673,7 +681,8 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         context = { materialIds, contextType: 'MATERIALS' }
       } else if (materialIds.length === 1) {
         context = { materialIds, materialId: materialIds[0], contextType: 'MATERIAL', contextId: materialIds[0] }
-      } else if (detail.currentContextType !== 'MATERIALS') {
+      } else if (!creating && detail.currentContextType !== 'MATERIALS') {
+        // 首次发送时已在创建请求中绑定教材，不能再用等待期间切到的另一本书覆盖它。
         context = options.resolveMessageContext?.()
       }
 

@@ -236,11 +236,22 @@ class RetrievalServiceImplTest {
     }
 
     @Test
-    void degradesToTextSearchWhenMaterialHasNoVectorsYet() {
+    void emptyVectorResponseDoesNotProveAnIndexWasNeverBuilt() {
         when(embeddings.embedTexts(anyList(), isNull())).thenReturn(new EmbeddingBatchResult("emb", List.of(List.of(0.1))));
         when(vectorStore.searchMaterialSegments(eq(USER_ID), eq(MATERIAL_ID), anyList(), anyInt())).thenReturn(List.of());
 
-        assertTextFallback(service.retrieve(USER_ID, MATERIAL_ID, "光合作用的场所", 2), "尚未建立向量索引");
+        assertTextFallback(service.retrieve(USER_ID, MATERIAL_ID, "光合作用的场所", 2), "未返回可用片段");
+    }
+
+    @Test
+    void missingIndexForOneOfSeveralMaterialsDoesNotInvokeTheEmbeddingProvider() {
+        when(materials.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                attachment(42L, "生物必修1"), attachment(43L, "生物必修2")));
+        RetrievalResult result = service.retrieveAcrossMaterials(USER_ID, List.of(42L, 43L),
+                "光合作用的场所", 2, RetrievalService.STRATEGY_VECTOR_RERANK);
+        assertTrue(result.degraded());
+        assertTrue(result.degradeReason().contains("未完整建立"));
+        verifyNoInteractions(embeddings, vectorStore);
     }
 
     @Test
@@ -463,7 +474,12 @@ class RetrievalServiceImplTest {
 
         assertTrue(result.degraded());
         assertEquals("TEXT", result.strategy());
-        assertEquals("emb", result.embeddingModel());
+        if (Set.of("UNKNOWN", "PENDING", "MISSING_VECTOR").contains(issue)) {
+            assertNull(result.embeddingModel());
+            verifyNoInteractions(embeddings);
+        } else {
+            assertEquals("emb", result.embeddingModel());
+        }
         assertFalse(result.mockEmbedding());
         verifyNoInteractions(vectorStore);
     }

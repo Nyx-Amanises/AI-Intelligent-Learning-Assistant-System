@@ -24,6 +24,9 @@ public interface AssistantService {
      */
     PageVO<AssistantSessionPageVO> pageSessions(Long userId, Long current, Long size);
 
+    /** 按个人资料或公共教材查找最近的伴读对话。没有历史记录时返回 null。 */
+    AssistantSessionDetailVO getLatestReaderSession(Long userId, Long materialId, Long resourceId);
+
     /**
      * 查询会话详情。
      */

@@ -113,7 +113,7 @@
               :mobile-open="mobileSidebarOpen"
               :sidebar-inert="isCompactLayout ? !mobileSidebarOpen : desktopSidebarCollapsed"
                 @create="createFromSidebar"
-              @refresh="loadSessionPage(true)"
+              @refresh="loadSessionPage(!readerHost)"
               @select="selectSession"
               @command="handleSessionCommand"
               @toggle-selection-mode="setSelectionMode"
@@ -171,7 +171,7 @@
                 @expand-sidebar="desktopSidebarCollapsed = false"
                 @search-sessions="handleExpandAndSearch"
                 @create-session="createFromSidebar"
-                @refresh="loadSessionPage(true)"
+                @refresh="loadSessionPage(!readerHost)"
                 @close="closePanel"
                 @toggle-maximize="togglePanelMaximize"
                 @drag-start="startPanelDrag"
@@ -183,7 +183,10 @@
                 <span v-else>当前处于演示模式，如需连接真实模型请联系管理员在后台配置。</span>
               </div>
 
-              <div v-if="sessionSwitching" class="assistant-draft-notice" role="status">正在加载对话…</div>
+              <div v-if="waitingForReader" class="assistant-draft-notice" role="status">
+                {{ sendingMessage ? '上一段对话仍在生成' : '正在处理上一段对话' }}，完成后将切换到当前书籍。
+              </div>
+              <div v-else-if="sessionSwitching" class="assistant-draft-notice" role="status">正在加载对话…</div>
               <div v-else-if="savedDrafts.length" class="assistant-draft-notice" role="status">
                 <span>本对话另有 {{ savedDrafts.length }} 条草稿，刷新页面后清除。</span>
                 <el-button text type="primary" :disabled="sendingMessage || hasPendingAttachments" @click="swapSavedDraft">
@@ -291,7 +294,7 @@ import type { AssistantThreadAnchor } from '@/components/assistant/AssistantThre
 import AssistantDeleteDialog from '@/components/assistant/AssistantDeleteDialog.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { useAssistantPageBinding } from '@/composables/useAssistantPageBinding'
-import { activeReaderContext } from '@/composables/useReaderAssistantContext'
+import { activeReaderContext, patchActiveReaderMaterialId } from '@/composables/useReaderAssistantContext'
 import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { useAssistantSessions } from '@/composables/useAssistantSessions'
 import { useAssistantStream } from '@/composables/useAssistantStream'
@@ -584,6 +587,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelReaderSession()
   readerObserver?.disconnect()
   stopPanelDrag()
   stopPanelResize()
@@ -636,14 +640,6 @@ const {
     }
     if (reader) {
       readerSidebarCollapsed.value = true
-      const ctx = activeReaderContext.value
-      if (ctx && !sendingMessage.value) {
-        const matchesCurrentBook =
-          Boolean(ctx.materialId) && sessionDetail.value?.currentMaterialId === ctx.materialId
-        if (!matchesCurrentBook) {
-          resetSessionState()
-        }
-      }
       // Element Plus hides dialogs after their leave transition and can keep their content mounted.
       readerObserver = new MutationObserver(() => {
         if (!reader.isConnected || !isSurfaceVisible(reader)) closePanel()
@@ -703,7 +699,8 @@ const {
   historyError,
   loadEarlierMessages,
   sessionActionBusy,
-  resetSessionState,
+  resumeReaderSession,
+  cancelReaderSession,
   resetAccountSessions,
   loadSessionPage,
   loadSessionDetail,
@@ -720,7 +717,15 @@ const {
   onDeleted: (id) => releaseSessionDrafts(id)
 })
 
-const composerLocked = computed(() => sessionSwitching.value || deleting.value)
+const waitingForReader = ref(false)
+const composerLocked = computed(() => sessionSwitching.value || deleting.value || waitingForReader.value)
+// 翻页、切章和公共教材自动导入时书的身份不变，不应重载对话。
+const readerBook = computed(() => {
+  const reader = activeReaderContext.value
+  if (!visible.value || !readerHost.value || !reader) return null
+  const id = reader.source === 'resource' ? reader.resourceId : reader.materialId
+  return id ? `${reader.source}:${id}` : null
+})
 const {
   draftMessage,
   savedDrafts,
@@ -751,6 +756,7 @@ const {
   abortStreamingIfNeeded
 } = useAssistantStream({
   sessionDetail,
+  homeDraftKey: readerBook,
   activeSessionId,
   sessionSwitching: composerLocked,
   sessionPage,
@@ -768,7 +774,36 @@ const {
   requestScroll: (force) => conversationRef.value?.scrollToBottom(force)
 })
 
+let readerResume: Promise<void> | null = null
+watch([readerBook, sendingMessage, deleting], ([book, sending, removing], [previousBook]) => {
+  if (book === previousBook && !waitingForReader.value) return
+  waitingForReader.value = false
+  cancelReaderSession()
+  readerResume = null
+  const reader = activeReaderContext.value
+  if (!book || !reader || !userStore.token) return
+  const materialId = reader.materialId ?? reader.linkedMaterialId
+  if (materialId && sessionDetail.value?.currentContextType === 'MATERIAL' &&
+    sessionDetail.value.currentMaterialId === materialId) return
+  if (sending || removing) {
+    waitingForReader.value = true
+    return
+  }
+  if (book === previousBook && sessionSwitching.value) return
+  const query = reader.source === 'resource' && reader.resourceId
+    ? { resourceId: reader.resourceId }
+    : materialId ? { materialId } : null
+  if (!query) return
+  readerResume = resumeReaderSession(query).then((detail) => {
+    if (detail && book === readerBook.value && 'resourceId' in query) {
+      patchActiveReaderMaterialId(query.resourceId, detail.currentMaterialId, false)
+    }
+  })
+})
+
 watch(() => userStore.token, () => {
+  waitingForReader.value = false
+  readerResume = null
   resetStreamState()
   resetAccountSessions()
 }, { flush: 'sync' })
@@ -982,6 +1017,10 @@ const openWithPrompt = async (prompt?: string) => {
   const trimmed = prompt?.trim()
   if (!trimmed) return
   await nextTick()
+  // 划词提问也会首次打开面板，等续聊结束后再把选中内容填入正确的输入框。
+  const pending = readerResume
+  if (pending) await pending
+  if (!visible.value || pending !== readerResume) return
   fillPrompt(trimmed)
 }
 

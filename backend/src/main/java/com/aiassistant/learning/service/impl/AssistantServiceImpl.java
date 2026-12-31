@@ -211,6 +211,15 @@ public class AssistantServiceImpl implements AssistantService {
                 .build();
     }
 
+    @Override
+    public AssistantSessionDetailVO getLatestReaderSession(Long userId, Long materialId, Long resourceId) {
+        if ((materialId == null) == (resourceId == null) || (materialId != null ? materialId : resourceId) <= 0) {
+            throw new BusinessException("请指定一个有效的资料或教材编号");
+        }
+        AssistantSession session = assistantSessionMapper.selectLatestReaderSession(userId, materialId, resourceId);
+        return session == null ? null : loadMessagePage(session, 30, null);
+    }
+
     /**
      * 查询会话详情。
      */

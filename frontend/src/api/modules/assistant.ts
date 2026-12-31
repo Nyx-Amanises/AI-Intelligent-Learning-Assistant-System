@@ -270,6 +270,11 @@ export const createAssistantSessionApi = (data: AssistantSessionCreatePayload) =
 export const getAssistantSessionPageApi = (params: Record<string, unknown>) =>
   http.get('/assistant/sessions/page', { params })
 
+export type ReaderSessionQuery = { materialId: number } | { resourceId: number }
+
+export const getLatestReaderSessionApi = (params: ReaderSessionQuery, signal: AbortSignal) =>
+  http.get<{ data: AssistantSessionDetail | null }>('/assistant/sessions/reader-latest', { params, signal, timeout: 10000 })
+
 export const getAssistantSessionDetailApi = (sessionId: number, messageLimit = 30, beforeMessageId?: number) =>
   http.get(`/assistant/sessions/${sessionId}`, {
     params: { messageLimit, beforeMessageId }

@@ -22,7 +22,8 @@
         <button
           type="button"
           class="material-library-detail__back"
-          :aria-label="returnToHome ? '返回找资料' : returnToResources ? '返回找资料' : '返回我的资料'"
+          :aria-label="backLabel"
+          :title="backLabel"
           @click="closeDetail()"
         >
           <MobileIcon name="back" :size="22" />
@@ -54,10 +55,12 @@
           :title="detail.title"
           :resource-id="detail.resourceId || undefined"
           :initial-page="readerStartPage"
+          :back-label="backLabel"
           prefer-original
           show-back
           @close="closeDetail()"
           @progress="readingProgress = $event"
+          @total-pages="readerTotalPages = $event"
           @page-change="emit('page-change', $event)"
         >
           <template #toolbar-end>
@@ -314,6 +317,7 @@ const props = defineProps<{
   isMobileViewport: boolean
   returnToHome: boolean
   returnToResources: boolean
+  returnToAssistant?: boolean
   actionLoadingId: number | null
 }>()
 
@@ -337,10 +341,18 @@ const { setContext: setReaderContext, clearContext: clearReaderContext } = useRe
 const userStore = useUserStore()
 const materialReader = ref<HTMLElement>()
 const readerStartPage = computed(() => props.startPage)
+const readerTotalPages = ref(0)
+const backLabel = computed(() => props.returnToAssistant ? '返回助手对话'
+  : props.returnToHome || props.returnToResources ? '返回找资料' : '返回我的资料')
 const readingProgress = ref(0)
 
+watch([() => props.modelValue, () => props.detail?.id, () => props.detail?.documentUrl], () => {
+  readerTotalPages.value = 0
+})
+
 watch(
-  () => [props.modelValue, props.detail?.id, props.detail?.title, props.detail?.resourceId, props.detail?.description, readerStartPage.value] as const,
+  () => [props.modelValue, props.detail?.id, props.detail?.title, props.detail?.resourceId, props.detail?.description,
+    readerStartPage.value, readerTotalPages.value] as const,
   ([open]) => {
     if (!open || !props.detail) {
       clearReaderContext()
@@ -352,6 +364,8 @@ watch(
       resourceId: props.detail.resourceId ?? undefined,
       title: props.detail.title,
       summary: props.detail.description || undefined,
+      totalPages: readerTotalPages.value || undefined,
+      jumpToPage: (page) => emit('page-change', page),
       currentPage: readerStartPage.value && readerStartPage.value > 0 ? readerStartPage.value : undefined
     })
   },

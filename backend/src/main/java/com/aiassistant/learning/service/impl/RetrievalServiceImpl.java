@@ -109,7 +109,13 @@ public class RetrievalServiceImpl implements RetrievalService {
             return degradeToText(material, queryText, resolvedLimit, "向量检索服务未启用", null);
         }
 
-        // RAG 的第一步是把问题转换成向量，后续才能和资料分段向量做相似度搜索。
+        // 先查分块状态。未建好索引的资料无需调用向量模型，也不能把原因归为服务失败。
+        List<MaterialSegment> indexedSegments = loadIndexMetadata(List.of(materialId));
+        String unavailable = indexUnavailableReason(indexedSegments, 1);
+        if (unavailable != null) {
+            return degradeToText(material, queryText, resolvedLimit, unavailable, null);
+        }
+
         TextEmbeddingService.EmbeddingBatchResult embedding;
         List<Double> queryVector;
         try {
@@ -121,11 +127,6 @@ public class RetrievalServiceImpl implements RetrievalService {
             return degradeToText(material, queryText, resolvedLimit, "向量模型调用失败", exception);
         }
 
-        List<MaterialSegment> indexedSegments = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
-                .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getSegmentNo,
-                        MaterialSegment::getEmbeddingStatus, MaterialSegment::getEmbeddingModel,
-                        MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId)
-                .eq(MaterialSegment::getMaterialId, materialId));
         String invalidIndexReason = validateIndex(indexedSegments, embedding);
         if (invalidIndexReason != null) {
             return degradeAfterEmbedding(material, queryText, resolvedLimit, invalidIndexReason, embedding);
@@ -152,7 +153,7 @@ public class RetrievalServiceImpl implements RetrievalService {
             return degradeAfterEmbedding(material, queryText, resolvedLimit, "向量数据库查询失败", embedding);
         }
         if (candidates.isEmpty()) {
-            return degradeAfterEmbedding(material, queryText, resolvedLimit, "该资料尚未建立向量索引", embedding);
+            return degradeAfterEmbedding(material, queryText, resolvedLimit, "向量索引未返回可用片段", embedding);
         }
         Set<Long> currentSegmentIds = indexedSegments.stream().map(MaterialSegment::getId)
                 .collect(java.util.stream.Collectors.toSet());
@@ -299,6 +300,13 @@ public class RetrievalServiceImpl implements RetrievalService {
                     true, "向量检索服务未启用，已改用跨资料 BM25 文本检索", false, null);
         }
 
+        List<MaterialSegment> indexedMeta = loadIndexMetadata(targetIds);
+        String unavailable = indexUnavailableReason(indexedMeta, targetIds.size());
+        if (unavailable != null) {
+            return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
+                    true, unavailable + "，已改用跨资料 BM25 文本检索", false, null);
+        }
+
         TextEmbeddingService.EmbeddingBatchResult embedding;
         List<Double> queryVector;
         try {
@@ -312,11 +320,6 @@ public class RetrievalServiceImpl implements RetrievalService {
                     true, "向量模型调用失败，已改用跨资料 BM25 文本检索", false, null);
         }
 
-        List<MaterialSegment> indexedMeta = materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
-                .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getSegmentNo,
-                        MaterialSegment::getEmbeddingStatus, MaterialSegment::getEmbeddingModel,
-                        MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId)
-                .in(MaterialSegment::getMaterialId, targetIds));
         String invalidReason = validateIndex(indexedMeta, embedding);
         if (invalidReason != null) {
             return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
@@ -376,7 +379,7 @@ public class RetrievalServiceImpl implements RetrievalService {
         }
         if (candidates.isEmpty()) {
             return retrieveTextAcrossMaterials(targetIds, titleMap, scopeTitle, queryText, resolvedLimit,
-                    true, "目标资料尚未建立向量索引，已改用跨资料 BM25 文本检索", embedding.mock(), embedding.modelName());
+                    true, "向量索引未返回可用片段，已改用跨资料 BM25 文本检索", embedding.mock(), embedding.modelName());
         }
 
         Set<Long> currentSegmentIds = indexedMeta.stream().map(MaterialSegment::getId)
@@ -451,8 +454,17 @@ public class RetrievalServiceImpl implements RetrievalService {
         return remapped;
     }
 
-    private String validateIndex(List<MaterialSegment> segments, TextEmbeddingService.EmbeddingBatchResult query) {
-        if (segments.isEmpty() || segments.stream().anyMatch(segment -> !"SUCCESS".equals(segment.getEmbeddingStatus())
+    private List<MaterialSegment> loadIndexMetadata(List<Long> materialIds) {
+        return materialSegmentMapper.selectList(new LambdaQueryWrapper<MaterialSegment>()
+                .select(MaterialSegment::getId, MaterialSegment::getMaterialId, MaterialSegment::getSegmentNo,
+                        MaterialSegment::getEmbeddingStatus, MaterialSegment::getEmbeddingModel,
+                        MaterialSegment::getEmbeddingMode, MaterialSegment::getVectorId)
+                .in(MaterialSegment::getMaterialId, materialIds));
+    }
+
+    private String indexUnavailableReason(List<MaterialSegment> segments, int materialCount) {
+        if (segments.stream().map(MaterialSegment::getMaterialId).distinct().count() < materialCount
+                || segments.stream().anyMatch(segment -> !"SUCCESS".equals(segment.getEmbeddingStatus())
                 || !StringUtils.hasText(segment.getVectorId()))) {
             return "资料向量索引未完整建立，请先完成所有分块的向量化";
         }
@@ -460,6 +472,10 @@ public class RetrievalServiceImpl implements RetrievalService {
                 Objects.toString(segment.getEmbeddingMode(), "UNKNOWN")))) {
             return "历史索引未记录向量来源，请重新生成向量索引";
         }
+        return null;
+    }
+
+    private String validateIndex(List<MaterialSegment> segments, TextEmbeddingService.EmbeddingBatchResult query) {
         String queryMode = query.mock() ? "MOCK" : "LIVE";
         if (segments.stream().anyMatch(segment -> !queryMode.equals(segment.getEmbeddingMode()))) {
             return "查询向量与资料索引的模拟/真实模式不一致，请重新生成向量索引";

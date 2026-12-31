@@ -95,6 +95,28 @@ beforeEach(() => {
 })
 
 describe('收藏与按页提取习题', () => {
+  it('手动刷新期间显示忙碌状态，失败时不误报刷新成功', async () => {
+    const view = await openResources(resource)
+    let done!: (data: unknown) => void
+    api.resources.mockReturnValueOnce(new Promise(resolve => { done = resolve }))
+    const refresh = view.get('button[aria-label="刷新资源"]')
+    await refresh.trigger('click')
+    expect(refresh.attributes('aria-busy')).toBe('true')
+    expect(refresh.attributes('disabled')).toBeDefined()
+    expect(api.success).not.toHaveBeenCalled()
+    done(response({ records: [resource], total: 1 }))
+    await flushPromises()
+    expect(refresh.attributes('aria-busy')).toBe('false')
+    expect(api.success).toHaveBeenCalledWith('资源已刷新')
+    api.resources.mockRejectedValueOnce(new Error('断网'))
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(api.error).toHaveBeenCalledWith(expect.stringContaining('刷新失败'))
+    expect(api.success).toHaveBeenCalledTimes(1)
+    expect(refresh.attributes('disabled')).toBeUndefined()
+    view.unmount()
+  })
+
   it('文字识别进度在网络中断后退避重试并同步已导入资料', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const item = { ...resource, ocrStatus: 'PROCESSING' as const }

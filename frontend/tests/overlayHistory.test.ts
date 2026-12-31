@@ -68,6 +68,70 @@ beforeEach(() => {
 })
 
 describe('阅读器和工作台的浏览器历史', () => {
+  it('资源列表换页回顶，关闭详情和阅读器时按列表原位置恢复，翻书不触发列表回顶', async () => {
+    const { global } = await setup('/resources')
+    const view = shallowMount(ResourceDiscoveryView, { global })
+    await flushPromises()
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    view.getComponent({ name: 'ElPagination' }).vm.$emit('current-change', 2)
+    await flushPromises()
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }))
+    scroll.mockClear()
+    const source = view.getComponent(ResourceSourceDrawer)
+    const grid = view.get('ul.resource-grid').element
+    const getTop = vi.spyOn(grid, 'getBoundingClientRect')
+    const position = vi.spyOn(window, 'scrollY', 'get')
+    for (const event of ['info', 'open']) {
+      position.mockReturnValue(1200)
+      getTop.mockReturnValue({ top: -1000 } as DOMRect)
+      view.getComponent(ResourceCard).vm.$emit(event, book)
+      await flushPromises()
+      if (event === 'open') {
+        source.vm.$emit('update:startPage', 19)
+        await flushPromises()
+      }
+      position.mockReturnValue(0)
+      getTop.mockReturnValue({ top: 350 } as DOMRect)
+      source.vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(scroll).not.toHaveBeenCalled()
+      source.vm.$emit('closed')
+      expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 1350 }))
+      scroll.mockClear()
+    }
+    view.unmount()
+  })
+
+  it('清空搜索词时保留课程筛选，取消防抖中的旧搜索', async () => {
+    const { router, global } = await setup('/resources?keyword=abc&subject=math')
+    const ElInput = { name: 'ElInput', template: '<div><slot name="suffix" /></div>', methods: { focus: vi.fn() } }
+    const view = shallowMount(ResourceDiscoveryView, {
+      global: { ...global, stubs: { ...stubs, ElInput } }
+    })
+    await flushPromises()
+    view.getComponent({ name: 'ElInput' }).vm.$emit('update:modelValue', 'xyz')
+    await view.get('button[aria-label="清空搜索词"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ subject: 'math' })
+    expect(view.find('button[aria-label="清空搜索词"]').exists()).toBe(false)
+    expect(api.resources).toHaveBeenCalledTimes(2)
+    view.unmount()
+  })
+
+  it('资料信息在卡片内展开，可收起且保留操作区', async () => {
+    const { global } = await setup('/materials?view=library')
+    const view = shallowMount(MaterialView, { global })
+    await flushPromises()
+    const button = view.get('.material-row__info-btn')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    await button.trigger('click')
+    expect(button.attributes('aria-expanded')).toBe('true')
+    expect(view.get('.record-row__actions + .material-info-card').isVisible()).toBe(true)
+    await button.trigger('keydown', { key: 'Escape' })
+    expect(view.find('.material-info-card').exists()).toBe(false)
+    view.unmount()
+  })
+
   it('从列表第 3 页打开书，翻页只替换当前记录，后退逐层关闭详情和阅读器，前进回到第 17 页', async () => {
     const path = '/resources?keyword=abc&page=3'
     const { router, global } = await setup(path)

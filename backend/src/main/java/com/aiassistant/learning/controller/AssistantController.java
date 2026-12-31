@@ -74,6 +74,14 @@ public class AssistantController {
         return ApiResponse.success(assistantService.pageSessions(userId, current, size));
     }
 
+    @GetMapping("/reader-latest")
+    public ApiResponse<AssistantSessionDetailVO> getLatestReaderSession(
+            @RequestParam(required = false) Long materialId,
+            @RequestParam(required = false) Long resourceId
+    ) {
+        return ApiResponse.success(assistantService.getLatestReaderSession(UserContext.getCurrentUserId(), materialId, resourceId));
+    }
+
     /**
      * 查询会话详情，包含最近若干条消息。
      */

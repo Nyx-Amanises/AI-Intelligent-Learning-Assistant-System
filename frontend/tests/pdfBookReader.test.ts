@@ -44,6 +44,23 @@ afterEach(() => {
 })
 
 describe('PDF 阅读器缩放与文档恢复', () => {
+  it('返回按钮的读屏名称和悬停提示都与打开来源一致', async () => {
+    indexedPdfSource.mockResolvedValue({ url })
+    getDocument.mockReturnValue(documentTask())
+    const wrapper = mountReader()
+    try {
+      await wrapper.setProps({ showBack: true })
+      expect(wrapper.get('[aria-label="返回资源列表"]').attributes('title')).toBe('返回资源列表')
+      await wrapper.setProps({ backLabel: '返回我的资料' })
+      const back = wrapper.get('[aria-label="返回我的资料"]')
+      expect(back.attributes('title')).toBe('返回我的资料')
+      await back.trigger('click')
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('切换整页、放大再重置时只重绘页面，过期渲染不影响新画布与翻页', async () => {
     const cancel = vi.fn()
     let rejectOld!: (err: Error) => void

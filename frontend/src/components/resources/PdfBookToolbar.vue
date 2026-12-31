@@ -5,8 +5,8 @@
         v-if="showBack"
         type="button"
         class="book-reader__icon-btn"
-        aria-label="返回资源列表"
-        title="返回"
+        :aria-label="backLabel || '返回资源列表'"
+        :title="backLabel || '返回资源列表'"
         @click="emit('close')"
       >
         <MobileIcon name="back" :size="20" />
@@ -232,6 +232,7 @@ export interface PdfChapterItem {
 const props = defineProps<{
   title: string
   showBack?: boolean
+  backLabel?: string
   resourceId?: number
   loading: boolean
   chapters: PdfChapterItem[]

@@ -11,6 +11,7 @@
       v-model:page-input="pageInput"
       :title="title"
       :show-back="showBack"
+      :back-label="backLabel"
       :resource-id="resourceId"
       :loading="loading"
       :chapters="chapters"
@@ -215,6 +216,7 @@ const props = defineProps<{
   resourceId?: number
   initialPage?: number
   showBack?: boolean
+  backLabel?: string
 }>()
 
 const emit = defineEmits<{

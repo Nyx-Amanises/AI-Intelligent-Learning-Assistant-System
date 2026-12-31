@@ -8,12 +8,15 @@ export interface ActiveReaderContext {
   source: 'resource' | 'material'
   resourceId?: number
   materialId?: number
+  /** 已有关联只用于续聊和引用定位。公共 PDF 提问前仍须通过幂等导入确认 OCR 和页码。 */
+  linkedMaterialId?: number
   title: string
   subject?: string
   author?: string
   summary?: string
   currentPage?: number
   totalPages?: number
+  jumpToPage?: (page: number) => void
   chapterTitle?: string
   importable?: boolean
 }
@@ -31,9 +34,14 @@ export const useReaderAssistantContext = () => {
       clearContext()
       return
     }
+    const previous = activeReaderContextState.value
+    const sameResource = activeOwnerToken === ownerToken && previous?.source === 'resource' &&
+      context.source === 'resource' && context.resourceId && context.resourceId === previous.resourceId
     activeOwnerToken = ownerToken
     activeReaderContextState.value = {
       ...context,
+      // 自动导入后列表可能尚未刷新，翻页不能冲掉刚确认的关联。
+      linkedMaterialId: context.linkedMaterialId ?? (sameResource ? previous.linkedMaterialId : undefined),
       title: context.title.trim()
     }
   }
@@ -52,14 +60,13 @@ export const useReaderAssistantContext = () => {
 }
 
 /** 公共资源经后端自动导入绑定为个人资料后，回填 materialId，避免同书重复导入。 */
-export const patchActiveReaderMaterialId = (resourceId: number | undefined, materialId: number | undefined) => {
+export const patchActiveReaderMaterialId = (resourceId: number | undefined, materialId: number | undefined, imported = true) => {
   if (!materialId || !Number.isSafeInteger(materialId) || materialId <= 0) return
   const current = activeReaderContextState.value
-  if (!current) return
-  if (resourceId && current.resourceId && current.resourceId !== resourceId) return
-  if (current.materialId === materialId) return
+  if (!resourceId || current?.source !== 'resource' || current.resourceId !== resourceId) return
   activeReaderContextState.value = {
     ...current,
-    materialId
+    linkedMaterialId: materialId,
+    ...(imported ? { materialId } : {})
   }
 }

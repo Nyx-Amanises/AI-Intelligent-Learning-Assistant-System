@@ -90,6 +90,38 @@ class AssistantHistoryDatabaseTest {
     }
 
     @Test
+    void latestReaderSessionResolvesOnlyOwnedBooksWithHistoryAndIgnoresPinsAndOtherContexts() {
+        jdbc.execute("""
+                CREATE TABLE study_material (id BIGINT PRIMARY KEY, user_id BIGINT, deleted INT);
+                CREATE TABLE study_resource_user (user_id BIGINT, resource_id BIGINT, material_id BIGINT);
+                INSERT INTO study_material VALUES (91,7,0), (92,8,0), (93,7,1);
+                INSERT INTO study_resource_user VALUES (7,501,91), (8,501,92), (7,502,92), (8,503,91), (7,504,93);
+                UPDATE assistant_session SET current_context_type='MATERIAL', status='ACTIVE', current_material_id=91,
+                    last_message_at='2026-12-20 12:00:00';
+                UPDATE assistant_session SET last_message_at=NULL WHERE id=2;
+                UPDATE assistant_session SET current_material_id=92 WHERE id=3;
+                UPDATE assistant_session SET pinned=1, last_message_at='2026-12-19 12:00:00' WHERE id=4;
+                INSERT INTO assistant_session (id,user_id,status,current_context_type,current_material_id,last_message_at)
+                    VALUES (5,7,'ACTIVE','QUESTION_SET',91,CURRENT_TIMESTAMP),
+                        (6,7,'ARCHIVED','MATERIAL',91,CURRENT_TIMESTAMP), (7,7,'ACTIVE','MATERIAL',92,CURRENT_TIMESTAMP),
+                        (8,7,'ACTIVE','MATERIAL',93,CURRENT_TIMESTAMP), (9,8,'ACTIVE','MATERIAL',91,CURRENT_TIMESTAMP);
+                """);
+        var session = service.getLatestReaderSession(7L, 91L, null);
+        assertEquals(1L, session.getId());
+        assertEquals(4, session.getMessages().size());
+        assertEquals(3, session.getRecentToolCalls().size());
+        assertEquals(1L, service.getLatestReaderSession(7L, null, 501L).getId());
+        assertEquals(3L, service.getLatestReaderSession(8L, null, 501L).getId());
+        assertNull(service.getLatestReaderSession(7L, 92L, null));
+        assertNull(service.getLatestReaderSession(7L, null, 502L));
+        assertNull(service.getLatestReaderSession(7L, null, 503L));
+        assertNull(service.getLatestReaderSession(7L, null, 504L));
+        assertThrows(BusinessException.class, () -> service.getLatestReaderSession(7L, 91L, 501L));
+        assertThrows(BusinessException.class, () -> service.getLatestReaderSession(7L, null, null));
+        assertThrows(BusinessException.class, () -> service.getLatestReaderSession(7L, null, 0L));
+    }
+
+    @Test
     void cursorIsExclusiveStableDuringNewWritesAndKeepsParentToolCallsAcrossPages() {
         var latest = service.getSessionDetail(7L, 1L, 2);
         assertTrue(latest.isHasMoreMessages());

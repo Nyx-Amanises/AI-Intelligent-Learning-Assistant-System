@@ -4,10 +4,12 @@ import {
   type AssistantSessionCreatePayload,
   type AssistantSessionDetail,
   type AssistantSessionPageItem,
+  type ReaderSessionQuery,
   createAssistantSessionApi,
   deleteAssistantSessionApi,
   getAssistantSessionDetailApi,
   getAssistantSessionPageApi,
+  getLatestReaderSessionApi,
   renameAssistantSessionApi,
   updateAssistantSessionPinnedApi
 } from '@/api/modules/assistant'
@@ -74,8 +76,11 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   const historyError = ref('')
   let navigationId = 0
   let accountVersion = 0
+  let readerRequest: AbortController | null = null
 
   const beginNavigation = (blank = false) => {
+    readerRequest?.abort()
+    readerRequest = null
     navigationId++
     loadingHistory.value = false
     historyError.value = ''
@@ -89,6 +94,8 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     creatingBlank.value = false
   }
   const cancelNavigation = () => {
+    readerRequest?.abort()
+    readerRequest = null
     loadingHistory.value = false
     historyError.value = ''
     endNavigation(++navigationId)
@@ -127,6 +134,35 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     selectedSessionIds.value = []
     deletedSessionIds.clear()
     selectionMode.value = false
+  }
+
+  const cancelReaderSession = () => {
+    if (readerRequest) cancelNavigation()
+  }
+
+  /** 与手动切换和新建共用导航序号，晚到的续聊响应不能夺走用户的新选择。 */
+  const resumeReaderSession = async (query: ReaderSessionQuery) => {
+    if (deleting.value || (activeSessionId.value && options.isStreamingSession(activeSessionId.value))) return
+    resetSessionState()
+    const requestId = beginNavigation()
+    readerRequest = new AbortController()
+    try {
+      const { data } = await getLatestReaderSessionApi(query, readerRequest.signal)
+      const row = data.data
+      if (requestId !== navigationId || !row || deleting.value || deletedSessionIds.has(row.id)) return
+      if (row.currentContextType !== 'MATERIAL' || !row.currentMaterialId ||
+        ('materialId' in query && row.currentMaterialId !== query.materialId)) return
+      const detail = normalizeSessionDetail(row)
+      activeSessionId.value = detail.id
+      sessionDetail.value = detail
+      options.onDetailLoaded(detail)
+      return detail
+    } catch (error) {
+      if (requestId === navigationId) ElMessage.warning(getErrorMessage(error, '暂时无法恢复这本书的对话，请稍后重试'))
+    } finally {
+      if (requestId === navigationId) readerRequest = null
+      endNavigation(requestId)
+    }
   }
 
   const loadSessionDetail = async (sessionId: number, refreshLatest = false) => {
@@ -483,6 +519,8 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     syncSessionDetail,
     resetSessionState,
     resetAccountSessions,
+    resumeReaderSession,
+    cancelReaderSession,
     loadSessionPage,
     loadSessionDetail,
     selectSession,

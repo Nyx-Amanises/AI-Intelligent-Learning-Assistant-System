@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantMessage, AssistantStreamOptions } from '@/api/modules/assistant'
 import { useAssistantSessions } from '@/composables/useAssistantSessions'
@@ -8,6 +8,7 @@ import { useAssistantStream } from '@/composables/useAssistantStream'
 const api = vi.hoisted(() => ({
   stream: vi.fn<(options: AssistantStreamOptions) => Promise<void>>(),
   detail: vi.fn(),
+  reader: vi.fn(),
   page: vi.fn(),
   create: vi.fn(),
   remove: vi.fn(),
@@ -18,6 +19,7 @@ const api = vi.hoisted(() => ({
 vi.mock('element-plus', () => ({ ElMessage: { warning: api.warning, error: vi.fn(), success: vi.fn() } }))
 vi.mock('@/api/modules/assistant', () => ({
   streamAssistantMessageApi: api.stream, getAssistantSessionDetailApi: api.detail,
+  getLatestReaderSessionApi: api.reader,
   getAssistantSessionPageApi: api.page, createAssistantSessionApi: api.create,
   deleteAssistantSessionApi: api.remove
 }))
@@ -50,6 +52,7 @@ function done(options: AssistantStreamOptions, sessionId = options.sessionId) {
 const revoke = vi.fn()
 let dispose: () => void
 function setup() {
+  const homeDraftKey = ref<string | null>(null)
   let stream!: ReturnType<typeof useAssistantStream>
   const sessions = useAssistantSessions({
     resolveBoundPayload: () => null, beforeSwitch: () => stream.abortStreamingIfNeeded(),
@@ -62,7 +65,7 @@ function setup() {
   const host = mount(defineComponent({
     setup() {
       stream = useAssistantStream({
-        ...sessions, shouldBindCurrentPage: () => true,
+        ...sessions, homeDraftKey, shouldBindCurrentPage: () => true,
         resolveMessageContext: () => ({ resourceId: 123 }), requestScroll: vi.fn()
       })
       return () => null
@@ -71,7 +74,7 @@ function setup() {
   dispose = () => host.unmount()
   stream.draftMessage.value = '当前输入'
   stream.attachments.value = [{ ...attachment }]
-  return { stream, sessions }
+  return { stream, sessions, homeDraftKey }
 }
 beforeEach(() => {
   vi.resetAllMocks()
@@ -86,6 +89,93 @@ afterEach(() => {
 })
 
 describe('会话切换和草稿归属', () => {
+  it('只按当前书恢复单资料会话，不使用列表中的置顶或其他练习对话', async () => {
+    const { sessions, stream } = setup()
+    const book = { ...detail(77, [oldQuestion]), currentContextType: 'MATERIAL', currentMaterialId: 17 }
+    api.reader.mockResolvedValueOnce(response(book))
+    await sessions.resumeReaderSession({ materialId: 17 })
+    expect(sessions.activeSessionId.value).toBe(77)
+    expect(stream.draftMessage.value).toBe('')
+    api.reader.mockResolvedValueOnce(response(book))
+    await sessions.resumeReaderSession({ materialId: 18 })
+    expect(sessions.sessionDetail.value).toBeNull()
+    api.reader.mockResolvedValueOnce(response({ ...book, currentContextType: 'QUESTION_SET' }))
+    await sessions.resumeReaderSession({ materialId: 17 })
+    expect(sessions.sessionDetail.value).toBeNull()
+    api.reader.mockResolvedValueOnce(response(null))
+    await sessions.resumeReaderSession({ resourceId: 58 })
+    expect(sessions.sessionDetail.value).toBeNull()
+    expect(api.create).not.toHaveBeenCalled()
+    await sessions.selectSession(1)
+    expect(stream.draftMessage.value).toBe('当前输入')
+  })
+
+  it('手动新建、换书、关闭面板或换账号后，迟到的续聊请求失效', async () => {
+    const { sessions } = setup()
+    const book = { ...detail(77), currentContextType: 'MATERIAL', currentMaterialId: 17 }
+    const slow = deferred<unknown>()
+    api.reader.mockReturnValue(slow.promise)
+    const first = sessions.resumeReaderSession({ materialId: 17 })
+    const second = sessions.resumeReaderSession({ resourceId: 53 })
+    expect(api.reader.mock.calls[0][1].aborted).toBe(true)
+    sessions.cancelReaderSession()
+    expect(api.reader.mock.calls[1][1].aborted).toBe(true)
+    const third = sessions.resumeReaderSession({ materialId: 17 })
+    sessions.resetAccountSessions()
+    expect(api.reader.mock.calls[2][1].aborted).toBe(true)
+    const last = sessions.resumeReaderSession({ materialId: 17 })
+    api.create.mockResolvedValueOnce(response(detail(9)))
+    await sessions.createSession(true)
+    expect(api.reader.mock.calls[3][1].aborted).toBe(true)
+    slow.resolve(response(book))
+    await Promise.all([first, second, third, last])
+    expect(sessions.sessionDetail.value?.id).toBe(9)
+    expect(sessions.sessionSwitching.value).toBe(false)
+  })
+
+  it('尚未发送问题的两本教材和首页也分别保留草稿', () => {
+    const { sessions, stream, homeDraftKey } = setup()
+    sessions.resetSessionState()
+    stream.draftMessage.value = '首页问题'
+    homeDraftKey.value = 'resource:1'
+    expect(stream.draftMessage.value).toBe('')
+    stream.draftMessage.value = '第一本'
+    homeDraftKey.value = 'material:1'
+    expect(stream.draftMessage.value).toBe('')
+    homeDraftKey.value = 'resource:1'
+    expect(stream.draftMessage.value).toBe('第一本')
+    homeDraftKey.value = null
+    expect(stream.draftMessage.value).toBe('首页问题')
+  })
+
+  it('首条消息在创建会话期间换书，不用新书重绑原提问，建会话失败也只退还原书草稿', async () => {
+    const { sessions, stream, homeDraftKey } = setup()
+    sessions.resetSessionState()
+    homeDraftKey.value = 'material:18'
+    stream.draftMessage.value = '第二本未发'
+    homeDraftKey.value = 'material:17'
+    stream.draftMessage.value = '第一本问题'
+    const failed = deferred<unknown>()
+    api.create.mockReturnValueOnce(failed.promise)
+    const first = stream.sendMessage()
+    homeDraftKey.value = 'material:18'
+    failed.resolve(response(null))
+    await first
+    expect(stream.draftMessage.value).toBe('第二本未发')
+    homeDraftKey.value = 'material:17'
+    expect(stream.draftMessage.value).toBe('第一本问题')
+    const success = deferred<unknown>()
+    api.create.mockReturnValueOnce(success.promise)
+    const second = stream.sendMessage()
+    homeDraftKey.value = 'material:18'
+    success.resolve(response({ ...detail(24), currentContextType: 'MATERIAL', currentMaterialId: 17 }))
+    await second
+    expect(api.stream.mock.calls[0][0].data).toMatchObject({ contentText: '第一本问题' })
+    expect(api.stream.mock.calls[0][0].data.resourceId).toBeUndefined()
+    sessions.resetSessionState()
+    expect(stream.draftMessage.value).toBe('第二本未发')
+  })
+
   it('切换中禁止发送、插话和重发，重新点击当前会话撤销慢请求', async () => {
     const { stream, sessions } = setup()
     const request = deferred<unknown>()

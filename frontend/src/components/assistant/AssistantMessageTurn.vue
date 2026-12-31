@@ -276,6 +276,9 @@
           <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
         </svg>
       </button>
+      <span v-if="isSpeaking" class="assistant-turn__speech-state" role="status">
+        {{ speechStarted ? '正在朗读' : '准备朗读…' }}
+      </span>
       <RouterLink
         v-if="savedNoteId"
         class="assistant-turn__action-link"
@@ -384,6 +387,14 @@ const hasNoteableContent = computed(() => stripInlineCardMarkers(displayText.val
 const savingNote = ref(false)
 const savedNoteId = ref<number | null>(null)
 const copied = ref(false)
+let copiedTimer: number | undefined
+let copyAttempt = 0
+
+const clearCopyFeedback = () => {
+  copyAttempt++
+  window.clearTimeout(copiedTimer)
+  copied.value = false
+}
 
 const toolSteps = computed(() => (isUser.value ? [] : extractMessageToolSteps(props.message)))
 const hasRunningToolStep = computed(() => toolSteps.value.some((step) => step.status === 'RUNNING'))
@@ -397,13 +408,21 @@ const isSearchTool = (toolName?: string) =>
 
 const ttsSupported = ref(false)
 const isSpeaking = ref(false)
+const speechStarted = ref(false)
 let activeUtterance: SpeechSynthesisUtterance | null = null
+let speechStartTimer: number | undefined
 
-const stopSpeaking = () => {
-  if (!isSpeaking.value && !activeUtterance) return
+const finishSpeaking = () => {
+  window.clearTimeout(speechStartTimer)
   activeUtterance = null
+  speechStarted.value = false
   isSpeaking.value = false
   clearActiveTtsStop(stopSpeaking)
+}
+
+const stopSpeaking = () => {
+  if (!activeUtterance) return
+  finishSpeaking()
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel()
@@ -438,25 +457,35 @@ const toggleSpeakReply = () => {
     if (preferred) {
       utterance.voice = preferred
     }
+    utterance.onstart = () => {
+      if (activeUtterance !== utterance) return
+      window.clearTimeout(speechStartTimer)
+      speechStarted.value = true
+    }
     utterance.onend = () => {
       if (activeUtterance !== utterance) return
-      activeUtterance = null
-      isSpeaking.value = false
-      clearActiveTtsStop(stopSpeaking)
+      if (!speechStarted.value) ElMessage.warning('未能启动朗读，请检查系统语音设置')
+      finishSpeaking()
     }
-    utterance.onerror = () => {
+    utterance.onerror = (event) => {
       if (activeUtterance !== utterance) return
-      activeUtterance = null
-      isSpeaking.value = false
-      clearActiveTtsStop(stopSpeaking)
+      finishSpeaking()
+      const error = event?.error
+      if (error === 'canceled' || error === 'interrupted') return
+      ElMessage.warning(error === 'language-unavailable' || error === 'voice-unavailable'
+        ? '缺少可用的中文语音，请检查系统语音设置'
+        : error === 'not-allowed' ? '浏览器未允许朗读，请检查网站的声音权限' : '朗读失败，请检查系统语音设置后重试')
     }
     activeUtterance = utterance
     isSpeaking.value = true
+    speechStartTimer = window.setTimeout(() => {
+      if (activeUtterance !== utterance || speechStarted.value) return
+      stopSpeaking()
+      ElMessage.warning('朗读未响应，请检查浏览器声音权限和系统语音设置')
+    }, 8000)
     window.speechSynthesis.speak(utterance)
   } catch {
-    activeUtterance = null
-    isSpeaking.value = false
-    clearActiveTtsStop(stopSpeaking)
+    finishSpeaking()
     ElMessage.warning('语音朗读启动失败，请稍后重试')
   }
 }
@@ -466,6 +495,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearCopyFeedback()
   stopSpeaking()
 })
 
@@ -473,6 +503,7 @@ watch(
   () => props.message.id,
   () => {
     stepsExpanded.value = false
+    clearCopyFeedback()
     stopSpeaking()
   },
   { immediate: true }
@@ -503,14 +534,20 @@ const clarificationSpec = computed(() => (isUser.value ? null : extractClarifica
 const copyReply = async () => {
   const text = stripInlineCardMarkers(displayText.value)
   if (!text) return
+  const attempt = ++copyAttempt
   try {
     await navigator.clipboard.writeText(text)
+    if (attempt !== copyAttempt) return
+    window.clearTimeout(copiedTimer)
     copied.value = true
-    window.setTimeout(() => {
+    ElMessage.success('回复已复制')
+    copiedTimer = window.setTimeout(() => {
       copied.value = false
     }, 1800)
   } catch {
-    ElMessage.warning('浏览器不支持自动复制，请手动选中复制')
+    if (attempt !== copyAttempt) return
+    clearCopyFeedback()
+    ElMessage.warning('复制失败，请检查剪贴板权限或手动选中复制')
   }
 }
 
@@ -897,6 +934,11 @@ const evidence = computed(() => (isUser.value ? null : parseRagEvidence(props.to
   background: color-mix(in srgb, #1a73e8 12%, var(--panel));
   color: #1a73e8;
   animation: assistant-think-pulse 1.3s ease-in-out infinite;
+}
+
+.assistant-turn__speech-state {
+  color: var(--brand);
+  font-size: 12px;
 }
 
 .assistant-turn__icon-btn.is-disliked {

@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ElMessage } from 'element-plus'
 import AssistantMessageTurn from '@/components/assistant/AssistantMessageTurn.vue'
 import { toSpeakableText } from '@/utils/assistantSpeech'
 import { extractMessageToolSteps, extractMessageTotalDurationMs, formatDurationText } from '@/utils/assistantTypewriter'
@@ -18,8 +19,9 @@ class FakeUtterance {
   lang = ''
   rate = 1
   voice: SpeechSynthesisVoice | null = null
+  onstart: (() => void) | null = null
   onend: (() => void) | null = null
-  onerror: (() => void) | null = null
+  onerror: ((event: { error: string }) => void) | null = null
 
   constructor(text: string) {
     this.text = text
@@ -31,6 +33,7 @@ let cancelSpy: ReturnType<typeof vi.fn>
 let speakSpy: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
+  vi.clearAllMocks()
   spokenUtterances = []
   cancelSpy = vi.fn()
   speakSpy = vi.fn((u: FakeUtterance) => {
@@ -39,6 +42,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   delete (window as unknown as Record<string, unknown>).speechSynthesis
   delete (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance
 })
@@ -106,6 +111,60 @@ describe('toSpeakableText 与 reasoningJson 恢复工具', () => {
 })
 
 describe('AssistantMessageTurn 持久化步骤条、总耗时与 TTS 朗读', () => {
+  const mountReply = () => mount(AssistantMessageTurn, {
+    global: { stubs: { RouterLink: true, LearningNoteContent: true } },
+    props: { message: { id: 90, role: 'ASSISTANT', contentText: '测试内容' }, streaming: false, toolCalls: [], memories: [] }
+  })
+
+  it('复制成功明确提示，连续复制时旧计时器不清空新状态，失败不显示成功', async () => {
+    vi.useFakeTimers()
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    const wrapper = mountReply()
+    try {
+      await wrapper.get('[aria-label="复制回复"]').trigger('click')
+      expect(copy).toHaveBeenCalledWith('测试内容')
+      expect(ElMessage.success).toHaveBeenCalledWith('回复已复制')
+      await vi.advanceTimersByTimeAsync(1000)
+      await wrapper.get('[aria-label="已复制"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.find('[aria-label="已复制"]').exists()).toBe(true)
+      copy.mockRejectedValueOnce(new Error('denied'))
+      await wrapper.get('[aria-label="已复制"]').trigger('click')
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[aria-label="复制回复"]').exists()).toBe(true)
+      expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('剪贴板权限'))
+      expect(ElMessage.success).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('朗读异步失败和无响应会提示，用户停止后忽略旧回调', async () => {
+    vi.useFakeTimers()
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance })
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speak: speakSpy, cancel: cancelSpy } })
+    const wrapper = mountReply()
+    try {
+      await wrapper.vm.$nextTick()
+      await wrapper.get('[aria-label="朗读回复"]').trigger('click')
+      expect(wrapper.text()).toContain('准备朗读')
+      spokenUtterances[0].onerror?.({ error: 'language-unavailable' })
+      await wrapper.vm.$nextTick()
+      expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('中文语音'))
+      await wrapper.get('[aria-label="朗读回复"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('朗读未响应'))
+      await wrapper.get('[aria-label="朗读回复"]').trigger('click')
+      await wrapper.get('[aria-label="停止朗读"]').trigger('click')
+      spokenUtterances[2].onerror?.({ error: 'audio-busy' })
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(ElMessage.warning).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[aria-label="朗读回复"]').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('刷新后无内存 toolSteps 也能展示折叠步骤条和总耗时标签，并支持 TTS 朗读切换', async () => {
     Object.defineProperty(window, 'SpeechSynthesisUtterance', {
       configurable: true,
@@ -173,6 +232,9 @@ describe('AssistantMessageTurn 持久化步骤条、总耗时与 TTS 朗读', ()
     expect(spokenUtterances[0].text).toBe('牛顿第二定律表明 F=ma。')
     expect(spokenUtterances[0].lang).toBe('zh-CN')
     expect(wrapper.get('button[aria-label="停止朗读"]').classes()).toContain('is-speaking')
+    spokenUtterances[0].onstart?.()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('正在朗读')
 
     // 模拟播放完毕恢复图标状态
     spokenUtterances[0].onend?.()

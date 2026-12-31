@@ -9,15 +9,25 @@
 
     <form class="resource-search" role="search" @submit.prevent="submitSearch">
       <el-input
+        ref="searchInput"
         v-model="keywordInput"
-        clearable
         maxlength="100"
         placeholder="搜索课程、书名、作者或 ISBN"
         aria-label="搜索课程、教材或复习资料"
-        @clear="submitSearch"
+        @keydown.esc="clearKeyword"
       >
         <template #prefix><AppIcon name="search" :size="18" /></template>
         <template #suffix>
+          <button
+            v-if="keywordInput"
+            type="button"
+            class="resource-search__clear"
+            aria-label="清空搜索词"
+            @mousedown.prevent
+            @click="clearKeyword"
+          >
+            <AppIcon name="close" :size="15" />
+          </button>
           <span v-if="!loading && !loadError" class="resource-search__count" role="status">{{ total }}条</span>
         </template>
       </el-input>
@@ -81,9 +91,10 @@
             <button
               class="resource-icon-button"
               type="button"
-              aria-label="刷新资源"
+              :aria-label="refreshing ? '正在刷新资源' : '刷新资源'"
+              :aria-busy="refreshing"
               :disabled="loading"
-              @click="loadResources"
+              @click="loadResources(true)"
             >
               <AppIcon name="refresh" :size="18" />
             </button>
@@ -156,12 +167,12 @@
       </div>
     </div>
     <EmptyState v-else-if="loadError" class="resource-empty" variant="error" title="暂时无法加载">
-      <el-button class="resource-soft-button" @click="loadResources">重新加载</el-button>
+      <el-button class="resource-soft-button" @click="loadResources()">重新加载</el-button>
     </EmptyState>
     <EmptyState v-else-if="!resources.length" class="resource-empty" icon="book-open" :title="emptyTitle">
       <el-button v-if="hasSearchContext" class="resource-soft-button" @click="clearSearch">清除搜索</el-button>
     </EmptyState>
-    <ul v-else class="resource-grid" aria-label="资源列表">
+    <ul v-else ref="resourceGrid" class="resource-grid" aria-label="资源列表">
       <ResourceCard
         v-for="item in resources"
         :key="item.id"
@@ -301,6 +312,7 @@ const { openLoginPrompt } = useLoginPrompt()
 
 const keyword = computed(() => stringQuery(route.query.keyword).trim().slice(0, 100))
 const keywordInput = ref(keyword.value)
+const searchInput = ref<{ focus: () => void }>()
 const knowledgePoint = computed(() => stringQuery(route.query.knowledgePoint).trim())
 const subject = computed(() => stringQuery(route.query.subject).trim())
 const resourceKind = computed(
@@ -394,8 +406,10 @@ const knowledgePointHint = computed(() => {
 })
 
 const resources = ref<ResourceVO[]>([])
+const resourceGrid = ref<HTMLElement>()
 const total = ref(0)
 const loading = ref(true)
+const refreshing = ref(false)
 const loadError = ref(false)
 const sourceVisible = ref(false)
 const detail = ref<ResourceVO | null>(null)
@@ -471,6 +485,13 @@ const updateQuery = async (patch: LocationQueryRaw) => {
 }
 
 const submitSearch = () => updateQuery({ keyword: keywordInput.value.trim() || undefined, page: undefined })
+const clearKeyword = () => {
+  if (!keywordInput.value) return
+  cancelSearch()
+  keywordInput.value = ''
+  searchInput.value?.focus()
+  return submitSearch()
+}
 const changeTab = (tab: ResourceTab) => {
   if (tab === 'admin' && !userStore.isAdmin) return
   sourceVisible.value = false
@@ -522,13 +543,14 @@ const clearSearch = () =>
     page: undefined
   })
 
-const loadResources = async () => {
+const loadResources = async (manualRefresh = false) => {
   if (disposed) return
   if (keywordInput.value.trim() !== keyword.value) {
     await submitSearch()
     return
   }
   const requestId = listRequest.begin()
+  refreshing.value = manualRefresh
   loading.value = true
   loadError.value = false
   const requestVersion = mutationVersion
@@ -570,10 +592,17 @@ const loadResources = async () => {
       }
       resources.value = (data.records || []).map((item) => hydrateResource(item, requestVersion))
     }
+    if (manualRefresh) ElMessage.success('资源已刷新')
   } catch {
-    if (!disposed && listRequest.isLatest(requestId)) loadError.value = true
+    if (!disposed && listRequest.isLatest(requestId)) {
+      loadError.value = true
+      if (manualRefresh) ElMessage.error('刷新失败，请稍后重试')
+    }
   } finally {
-    if (!disposed && listRequest.isLatest(requestId)) loading.value = false
+    if (!disposed && listRequest.isLatest(requestId)) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
@@ -879,9 +908,19 @@ const toggleReaderInfo = (open: boolean) => {
 
 const { requestReturnToAssistant } = useAssistantReturn()
 
-// 浏览器后退同样会触发弹窗的 closed 事件。这里只释放数据，不再额外导航。
+// 首次阅读会在列表上方插入「最近阅读」，只恢复原 scrollY 会把用户正在浏览的卡片推下去。
+let listPosition: { key: string; gridTop: number; scrollY: number } | undefined
+
+// 浏览器后退同样会触发弹窗的 closed 事件。待弹窗退出后再校正位置，不额外导航。
 const closeSource = () => {
   if (sourceVisible.value) return
+  const position = listPosition
+  listPosition = undefined
+  if (position && route.path === '/resources' && position.key === listKey.value && resourceGrid.value) {
+    const delta = resourceGrid.value.getBoundingClientRect().top - position.gridTop
+    const top = position.scrollY === 0 ? 0 : Math.max(0, window.scrollY + delta)
+    if (Math.abs(top - window.scrollY) >= 1) window.scrollTo({ top, behavior: 'auto' })
+  }
   detailRequest.invalidate()
   detail.value = null
   detailTargetId.value = null
@@ -1060,6 +1099,7 @@ watch(
       return
     }
     listRequest.invalidate()
+    refreshing.value = false
     loading.value = true
     searchTimer = setTimeout(() => {
       void submitSearch()
@@ -1071,12 +1111,18 @@ watch(
 watch(
   listKey,
   () => {
+    if (route.path !== '/resources') return
     cancelSearch()
     keywordInput.value = keyword.value
     void loadResources()
   },
   { immediate: true, flush: 'sync' }
 )
+
+// currentPage 只表示列表分页，打开阅读器、翻书或关闭资料详情都不回顶。
+watch(currentPage, () => {
+  if (route.path === '/resources' && !linkedResourceId.value) window.scrollTo({ top: 0, behavior: 'auto' })
+})
 
 watch(
   () => userStore.isAdmin,
@@ -1122,6 +1168,9 @@ watch(
     if (!id) {
       if (previousId) sourceVisible.value = false
       return
+    }
+    if (!previousId && resourceGrid.value) {
+      listPosition = { key: listKey.value, gridTop: resourceGrid.value.getBoundingClientRect().top, scrollY: window.scrollY }
     }
     readerStartPage.value = linkedBookPage.value
     detailInitialInfo.value = route.query.info === '1'
@@ -1271,6 +1320,22 @@ onUnmounted(() => {
 .resource-upload-btn:active {
   transform: scale(0.96);
 }
+.resource-search__clear {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.resource-search__clear:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
 .resource-search__count {
   flex-shrink: 0;
   padding-left: 4px;
@@ -1409,6 +1474,9 @@ onUnmounted(() => {
 .resource-icon-button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+.resource-icon-button[aria-busy='true'] .app-icon {
+  animation: zx-spin 0.9s linear infinite;
 }
 .resource-context {
   display: flex;

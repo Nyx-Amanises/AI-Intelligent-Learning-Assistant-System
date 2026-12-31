@@ -43,12 +43,12 @@
       </div>
       <div v-else-if="retrievalResult" class="list-stack material-library-retrieval__result">
         <el-alert
-          v-if="retrievalResult.degraded"
-          type="warning"
+          v-if="fallbackNotice"
+          :type="fallbackNotice.warning ? 'warning' : 'info'"
           :closable="false"
           show-icon
-          title="向量检索暂时不可用，改用了文本检索"
-          :description="retrievalResult.degradeReason || '可以稍后再试，或检查向量模型配置。'"
+          :title="fallbackNotice.title"
+          :description="fallbackNotice.description"
         />
         <el-alert
           v-else-if="retrievalResult.mockEmbedding"
@@ -86,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   previewAcrossMaterialsRetrievalApi,
@@ -97,6 +97,7 @@ import { RAG_STRATEGY_LABELS, type RagRetrievalStrategy } from '@/api/modules/ra
 import type { MaterialPageItem } from '@/api/modules/material'
 import { getErrorMessage } from '@/utils/errorMessage'
 import { formatSegmentMeta } from '@/utils/format'
+import { retrievalNotice } from '@/utils/retrievalNotice'
 import { formatRetrievalMode, formatSegmentScores } from './materialHelpers'
 
 const props = defineProps<{
@@ -110,6 +111,7 @@ const emit = defineEmits<{
 
 const retrievalLoading = ref(false)
 const retrievalResult = ref<RetrievalPreviewPayload | null>(null)
+const fallbackNotice = computed(() => retrievalNotice(retrievalResult.value))
 const retrievalError = ref('')
 const retrievalForm = reactive({
   materialId: 0,
@@ -120,12 +122,21 @@ const retrievalForm = reactive({
   limit: 3
 })
 
+let previewRequest = 0
+function clearPreview() {
+  previewRequest++
+  retrievalLoading.value = false
+  retrievalResult.value = null
+  retrievalError.value = ''
+}
+
+watch([() => retrievalForm.scope, () => retrievalForm.strategy], clearPreview)
+
 watch(
   [() => props.modelValue, () => props.material],
   ([visible, row]) => {
+    clearPreview()
     if (!visible || !row) return
-    retrievalResult.value = null
-    retrievalError.value = ''
     retrievalForm.materialId = row.id
     retrievalForm.materialTitle = row.title
     retrievalForm.scope = 'SINGLE'
@@ -145,6 +156,7 @@ const runRetrievalPreview = async () => {
     ElMessage.warning('请输入问题')
     return
   }
+  const request = ++previewRequest
   retrievalLoading.value = true
   retrievalError.value = ''
   try {
@@ -160,15 +172,17 @@ const runRetrievalPreview = async () => {
             limit: retrievalForm.limit,
             strategy: retrievalForm.strategy
           })
+    if (request !== previewRequest) return
     retrievalResult.value = res.data.data as RetrievalPreviewPayload
     if (!retrievalResult.value.segments.length) {
       ElMessage.info('没有找到相关片段，换个更具体的问法试试')
     }
   } catch (error) {
+    if (request !== previewRequest) return
     retrievalResult.value = null
     retrievalError.value = getErrorMessage(error, '检索没有完成，请稍后重试。')
   } finally {
-    retrievalLoading.value = false
+    if (request === previewRequest) retrievalLoading.value = false
   }
 }
 </script>

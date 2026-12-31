@@ -3,9 +3,13 @@
     <div class="assistant-citations__head">
       <span class="assistant-citations__title">参考来源</span>
       <span v-if="evidence.materialTitle" class="assistant-citations__material">《{{ evidence.materialTitle }}》</span>
-      <span v-if="evidence.degraded" class="assistant-citations__badge assistant-citations__badge--warn"
-        >文本检索（已降级）</span
+      <span
+        v-if="friendlyDegradeNotice"
+        class="assistant-citations__badge"
+        :class="{ 'assistant-citations__badge--warn': friendlyDegradeNotice.warning }"
       >
+        {{ friendlyDegradeNotice.title }}
+      </span>
       <span v-else-if="evidence.mockEmbedding" class="assistant-citations__badge">Mock 演示向量</span>
       <RouterLink v-if="evidence.materialId" class="assistant-citations__open" :to="materialLink"
         >打开资料<AppIcon name="arrow-up-right" :size="13"
@@ -19,20 +23,24 @@
       检索到的片段与问题相关度较低，回答可能缺少资料依据，建议对照原文核实。
     </p>
     <p
-      v-if="evidence.degraded && friendlyDegradeNotice"
+      v-if="friendlyDegradeNotice"
       class="assistant-citations__notice assistant-citations__notice--muted"
     >
-      {{ friendlyDegradeNotice }}
+      {{ friendlyDegradeNotice.description }}
     </p>
 
     <ol v-if="evidence.citations.length" class="assistant-citations__list">
       <li v-for="citation in evidence.citations" :key="citation.segmentId ?? citation.index">
         <details>
-          <summary>
+          <summary @click="jumpOnExpand($event, citation)">
             <span class="assistant-citations__index">[{{ citation.index }}]</span>
             <span class="assistant-citations__location">{{ citation.locationText }}</span>
+            <span v-if="citationPage(citation)" class="assistant-citations__jump">定位原页</span>
           </summary>
           <p class="assistant-citations__excerpt">{{ citation.contentText || '（该片段没有正文）' }}</p>
+          <p v-if="matchesPdf(citation) && !citationPage(citation)" class="assistant-citations__notice assistant-citations__notice--muted">
+            该片段没有有效页码，无法定位到 PDF 原页。
+          </p>
           <RouterLink
             v-if="!evidence.materialId && citation.materialId"
             class="assistant-citations__open"
@@ -47,8 +55,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import type { AssistantRagEvidence } from '@/api/modules/assistant'
+import type { AssistantCitation, AssistantRagEvidence } from '@/api/modules/assistant'
+import { activeReaderContext } from '@/composables/useReaderAssistantContext'
 import AppIcon from '@/components/AppIcon.vue'
+import { retrievalNotice } from '@/utils/retrievalNotice'
 
 /**
  * 助手回答下方的「参考来源」：资料名、页码、段落都来自检索结果，
@@ -58,25 +68,32 @@ const props = defineProps<{
   evidence: AssistantRagEvidence
 }>()
 
+const matchesPdf = (citation: AssistantCitation) => {
+  const reader = activeReaderContext.value
+  const id = citation.materialId ?? props.evidence.materialId
+  return Boolean(reader?.jumpToPage && reader.totalPages && id &&
+    id === (reader.materialId ?? reader.linkedMaterialId) &&
+    (!props.evidence.materialId || props.evidence.materialId === id))
+}
+
+const citationPage = (citation: AssistantCitation) => {
+  const page = citation.pageNo
+  return matchesPdf(citation) && page && Number.isSafeInteger(page) && page > 0 &&
+    page <= (activeReaderContext.value?.totalPages ?? 0) ? page : undefined
+}
+
+const jumpOnExpand = (event: MouseEvent, citation: AssistantCitation) => {
+  if ((event.currentTarget as HTMLElement).closest('details')?.open) return
+  const page = citationPage(citation)
+  if (page) activeReaderContext.value?.jumpToPage?.(page)
+}
+
 const materialLink = computed(() => ({
   path: '/materials',
   query: { materialId: String(props.evidence.materialId) }
 }))
 
-const friendlyDegradeNotice = computed(() => {
-  const raw = props.evidence.degradeReason?.trim()
-  if (!raw) return ''
-  if (raw.includes('尚未建立向量索引') || raw.includes('未完整建立') || raw.includes('所有分块的向量化')) {
-    return '该资料的语义索引尚未就绪，当前已通过原文关键词检索；前往「我的资料」生成向量索引后可获得更精准的语义检索。'
-  }
-  if (raw.includes('旧分块') || raw.includes('模型不一致') || raw.includes('模式不一致') || raw.includes('历史索引')) {
-    return '该资料的语义索引需要更新，当前已通过原文关键词检索；可在「我的资料」中重新生成向量索引。'
-  }
-  if (raw.includes('向量模型调用失败') || raw.includes('向量数据库查询失败') || raw.includes('向量检索服务未启用')) {
-    return '语义检索服务暂不可用，当前已自动切换为原文关键词检索。'
-  }
-  return raw.endsWith('。') ? raw : `${raw}。`
-})
+const friendlyDegradeNotice = computed(() => retrievalNotice(props.evidence))
 </script>
 
 <style scoped>
@@ -177,6 +194,17 @@ const friendlyDegradeNotice = computed(() => {
 .assistant-citations__location {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.assistant-citations__jump {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--brand);
+  font-size: 12px;
+}
+
+details[open] .assistant-citations__jump {
+  display: none;
 }
 
 .assistant-citations__excerpt {

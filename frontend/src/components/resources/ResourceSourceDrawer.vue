@@ -1018,12 +1018,14 @@ watch(
       resourceId: props.detail.id,
       // 旧 PDF 即使已有资料 ID 也需要经幂等导入确认 OCR 与页码，避免向助手绑定占位副本。
       materialId: documentUrl.value ? undefined : props.detail.materialId ?? undefined,
+      linkedMaterialId: props.detail.materialId ?? undefined,
       title: props.detail.title,
       subject: props.detail.subject,
       author: props.detail.author,
       summary: props.detail.summary,
       currentPage: readerPage.value && readerPage.value > 0 ? readerPage.value : undefined,
       totalPages: readerTotalPages.value > 0 ? readerTotalPages.value : undefined,
+      jumpToPage: (page) => { readerPage.value = page },
       chapterTitle: hasInlineText.value && chapters.value.length > 1 ? activeChapter.value?.title : undefined,
       importable: props.detail.resourceType === 'INTERNAL' && props.detail.status === 'PUBLISHED'
     })
