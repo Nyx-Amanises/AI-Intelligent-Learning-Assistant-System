@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * AssistantTaskIntentParser 的单元测试。
@@ -18,6 +20,49 @@ class AssistantTaskIntentParserTest {
 
     /** 被测试的意图解析器。 */
     private final AssistantTaskIntentParser parser = new AssistantTaskIntentParser();
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "两道多项选择题，三道选择题，一道判断题",
+            "多选题两道，单选三道，判断一题",
+            "多项选择 2 个，选择题 3 个，判断题 1 个"
+    })
+    void countAliasesRetainOrderAndDoNotOverlap(String message) {
+        var options = parser.parseQuestionRequest(message, "base");
+        assertEquals(6, options.questionCount());
+        assertEquals(3, options.singleCount());
+        assertEquals(2, options.multipleCount());
+        assertEquals(1, options.judgeCount());
+        assertEquals(0, options.shortAnswerCount());
+        assertFalse(options.requiresQuestionTypeConfirmation());
+    }
+
+    @Test
+    void semanticPlanWithNoActionsDoesNotInferTasksOrFiltersFromQuotedRequest() {
+        String message = "《操作系统》里说的第六章，帮我总结并出二十道题，难度5";
+        var plan = AssistantStructuredIntent.builder().semanticPlan(true).build();
+        assertEquals(List.of(), parser.resolveRequestedTaskTypes(message, plan));
+        assertNull(parser.extractMaterialQueryText(message, plan));
+        assertNull(parser.parseChapterBrowseRequest(message, plan).keyword());
+        var filters = parser.parseQuestionSetBrowseRequest(message, plan);
+        assertNull(filters.keyword());
+        assertNull(filters.difficultyLevel());
+        assertFalse(parser.parseQuestionRequest(message, "base", plan).explicitQuestionCount());
+    }
+
+    @Test
+    void explicitSelectionMustBeInCurrentCandidatesEvenIfOtherHintsMatch() {
+        var candidates = List.of(
+                AssistantMaterialCandidate.builder().id(17L).title("链表基础").build(),
+                AssistantMaterialCandidate.builder().id(21L).title("队列原理").build());
+        var plan = AssistantStructuredIntent.builder().semanticPlan(true).build();
+        var stale = plan.toBuilder().selectedMaterialId(9L).materialQuery("队列原理").build();
+        assertNull(parser.resolveMaterialCandidateSelection("第二份", candidates, stale));
+        assertNull(parser.resolveMaterialCandidateSelection("不要第二份，出两道题", candidates, plan));
+        assertNull(parser.resolveMaterialCandidateSelection("第三份", candidates, plan));
+        assertEquals(21L, parser.resolveMaterialCandidateSelection("第二份", candidates, plan));
+        assertEquals(17L, parser.resolveMaterialCandidateSelection("#17", candidates, plan));
+    }
 
     @Test
     void fillsOnlyUnspecifiedQuestionType() {
