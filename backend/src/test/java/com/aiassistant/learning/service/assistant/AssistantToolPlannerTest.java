@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
+import com.aiassistant.learning.entity.AssistantSession;
 import com.aiassistant.learning.service.AiChatService;
 import com.aiassistant.learning.service.AiChatService.ChatMessage;
 import com.aiassistant.learning.service.AiConfigService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -28,6 +30,62 @@ class AssistantToolPlannerTest {
     private final AiConfigService aiConfigService = Mockito.mock(AiConfigService.class);
     /** JSON 工具，用于解析 planner 返回的 JSON 文本。 */
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"QUESTION_CONFIG", "ACTION_CONFIRMATION", "MATERIAL_SELECTION"})
+    void dispatchOnlyOffersApplicablePendingFields(String action) {
+        configureModel();
+        var session = new AssistantSession();
+        session.setCurrentMaterialId(40L);
+        session.setPendingActionType(action);
+        session.setPendingActionPayloadJson("""
+                {"materialId":40,"actionId":"private-preview","tasks":[{"taskType":"SUMMARY","temperature":0.7}],
+                 "materialCandidates":[{"id":3,"title":"候选甲"},{"id":6,"materialId":7,"title":"冲突候选"},
+                                       {"materialId":"9","title":"候选丙"},{"id":11,"materialId":11,"title":"候选丁"}]}
+                """);
+        var planner = new AssistantToolPlanner(aiChatService, aiConfigService,
+                new AssistantToolRegistry(List.of(fakeTool("task.submit_summary"), fakeTool("material.search"))), objectMapper);
+        when(aiChatService.chatWithTools(Mockito.anyString(), Mockito.anyList(), Mockito.anyList(),
+                Mockito.anyString(), Mockito.anyDouble())).thenAnswer(invocation -> {
+            List<ChatMessage> messages = invocation.getArgument(1);
+            String context = messages.get(0).content();
+            List<AiChatService.ToolDefinition> definitions = invocation.getArgument(2);
+            var dispatch = definitions.stream().filter(tool -> "dispatch_assistant_plan".equals(tool.name()))
+                    .findFirst().orElseThrow();
+            JsonNode schema = objectMapper.valueToTree(dispatch.parametersSchema());
+            JsonNode fields = schema.path("properties");
+            assertFalse(schema.path("additionalProperties").asBoolean(true));
+            assertEquals(action != null, fields.has("pendingDecision"));
+            assertEquals(action != null, dispatch.parametersSchema().get("required") instanceof List<?> required
+                    && required.contains("pendingDecision"));
+            boolean choosing = "MATERIAL_SELECTION".equals(action);
+            assertEquals(choosing, fields.has("selectedMaterialId"));
+            assertEquals(choosing, context.contains("候选甲"));
+            if (choosing) {
+                assertEquals("[3,9,11]", fields.at("/selectedMaterialId/enum").toString());
+                assertFalse(context.contains("冲突候选"));
+                assertTrue(context.contains("{},{\"id\":9,\"title\":\"候选丙\"}"));
+                assertTrue(context.contains("toolCalls 为空"));
+            } else if (action != null) {
+                assertTrue(context.contains("仅传变更字段"));
+                assertTrue(context.contains("\"temperature\":0.7"));
+            }
+            assertFalse(context.contains("private-preview"));
+            assertFalse(fields.has("missingSlots"));
+            assertTrue(fields.has("clarificationPrompt"));
+            assertTrue(fields.at("/replyStrategy/enum").toString().contains("ASK_CLARIFICATION"));
+            assertEquals(objectMapper.valueToTree(List.of("material.search", "task.submit_summary")),
+                    fields.at("/toolCalls/items/properties/toolName/enum"));
+            return new AiChatService.ToolChatResult("""
+                    {"interactionMode":"CHAT","replyStrategy":"ASK_CLARIFICATION","clarificationPrompt":"要改哪项？"}
+                    """, List.of(), "stop");
+        });
+
+        var result = planner.plan(session, "我需要改一下", "gpt-test", null);
+
+        assertEquals("要改哪项？", result.getClarificationPrompt());
+    }
 
     /**
      * 验证 planner 可以解析模型返回的 JSON，并过滤掉未注册的危险工具。

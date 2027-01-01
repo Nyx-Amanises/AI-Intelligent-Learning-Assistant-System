@@ -41,7 +41,7 @@ class AssistantTaskConfirmationWorkflowTest {
         when(actions.createPreview(eq(7L), same(session), eq(9L), anyList())).thenAnswer(call -> {
             List<AssistantPlannedTask> tasks = call.getArgument(3);
             state.savePendingAction(session, "ACTION_CONFIRMATION", AssistantPendingActionPayload.builder()
-                    .actionId("new-preview").materialId(9L).tasks(tasks).build());
+                    .actionId("new-preview").materialId(9L).materialTitle("Hello 算法").tasks(tasks).build());
             return AssistantActionVO.builder().actionId("new-preview").sessionId(42L).revision(1L).status("PENDING")
                     .materialId(9L).tasks(tasks).build();
         });
@@ -106,6 +106,27 @@ class AssistantTaskConfirmationWorkflowTest {
         assertTrue(payload.getTasks().get(1).getRequiresQuestionTypeConfirmation());
         assertFalse(result.useModel());
         verifyNoInteractions(actions);
+    }
+
+    @Test
+    void invalidMergedQuestionCountKeepsTheEntireOriginalPreview() {
+        var task = question(false);
+        task.setQuestionCount(10);
+        task.setSingleCount(10);
+        task.setMultipleCount(0);
+        saveAction(List.of(summary(), task));
+        String original = session.getPendingActionPayloadJson();
+        for (int total : List.of(0, 55)) {
+            var edit = AssistantStructuredIntent.builder().semanticPlan(true).summaryType("OUTLINE").difficultyLevel(4);
+            if (total == 0) edit.singleCount(0);
+            else edit.multipleCount(45);
+            var result = semanticReply("总结改成提纲，再调整一下题型和难度", edit.build(), "CONTINUE");
+            assertTrue(result.replyText().contains("合计 " + total + " 道"), result.replyText());
+            assertTrue(result.replyText().contains("原确认卡已保留"));
+            assertEquals("ACTION_CONFIRMATION", session.getPendingActionType());
+            assertEquals(original, session.getPendingActionPayloadJson());
+        }
+        verifyNoInteractions(actions, search);
     }
 
     @Test
@@ -226,6 +247,73 @@ class AssistantTaskConfirmationWorkflowTest {
         assertEquals(5, payload.getTasks().get(1).getDifficultyLevel());
         verify(actions).createPreview(anyLong(), any(), anyLong(), anyList());
         verifyNoMoreInteractions(actions);
+    }
+
+    @Test
+    void repeatedTitleStillAllowsSuccessiveTemperatureAndSummaryEdits() {
+        var original = summary();
+        original.setSummaryType("EXAM");
+        saveAction(List.of(original));
+
+        semanticReply("总结的温度改成 0.2", AssistantStructuredIntent.builder().semanticPlan(true)
+                .materialQuery("Hello 算法").temperature(0.2).summaryType("EXAM").saveAsNote(true).build(), "CONTINUE");
+        var first = state.readPendingActionPayload(session);
+        assertEquals("new-preview", first.getActionId());
+        assertEquals(0.2, first.getTasks().get(0).getTemperature());
+
+        semanticReply("刚刚选错了，应该是大纲，不是考试重点", AssistantStructuredIntent.builder().semanticPlan(true)
+                .materialQuery("《Hello 算法》").summaryType("OUTLINE").build(), "CONTINUE");
+        var second = state.readPendingActionPayload(session).getTasks().get(0);
+        assertEquals("OUTLINE", second.getSummaryType());
+        assertEquals(0.2, second.getTemperature());
+        assertTrue(second.getSaveAsNote());
+        assertEquals("test", second.getModelName());
+        verify(actions, times(2)).createPreview(eq(7L), same(session), eq(9L), anyList());
+        verifyNoMoreInteractions(actions);
+        verifyNoInteractions(search);
+    }
+
+    @Test
+    void repeatedTitleAllowsQuestionTypeEditWithoutChangingQuantityOrScope() {
+        var task = question(false);
+        task.setQuestionCount(10);
+        task.setSingleCount(10);
+        task.setMultipleCount(0);
+        task.setKnowledgePoints(List.of("链表"));
+        saveAction(List.of(task));
+
+        semanticReply("题量照旧，给我全部换成多选题", AssistantStructuredIntent.builder().semanticPlan(true)
+                .materialQuery("Hello 算法").exclusiveQuestionType("MULTIPLE").build(), "CONTINUE");
+
+        var payload = state.readPendingActionPayload(session);
+        assertEquals("new-preview", payload.getActionId());
+        var updated = payload.getTasks().get(0);
+        assertEquals(10, updated.getQuestionCount());
+        assertEquals(10, updated.getMultipleCount());
+        assertEquals(0, updated.getSingleCount());
+        assertEquals(3, updated.getDifficultyLevel());
+        assertEquals(List.of("链表"), updated.getKnowledgePoints());
+        verify(actions).createPreview(eq(7L), same(session), eq(9L), anyList());
+        verifyNoMoreInteractions(actions);
+        verifyNoInteractions(search);
+    }
+
+    @Test
+    void conflictingOrUnverifiedMaterialKeepsCardUntilAnExplicitSwitch() {
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).materialQuery("Hello 算法 第二版")
+                .summaryType("OUTLINE").build();
+        for (String title : new String[]{"Hello 算法", null}) {
+            state.savePendingAction(session, "ACTION_CONFIRMATION", AssistantPendingActionPayload.builder()
+                    .actionId("old-preview").materialId(9L).materialTitle(title).tasks(List.of(summary())).build());
+            String original = session.getPendingActionPayloadJson();
+            var reply = semanticReply("改为提纲", intent, "CONTINUE");
+            assertTrue(reply.replyText().contains("换一份资料"));
+            assertEquals(original, session.getPendingActionPayloadJson());
+        }
+        var switched = semanticReply("改用《Hello 算法 第二版》重新总结", intent, "INTERRUPT");
+        assertFalse(switched.handled());
+        assertNull(session.getPendingActionType());
+        verifyNoInteractions(search, actions);
     }
 
     @Test
@@ -382,6 +470,22 @@ class AssistantTaskConfirmationWorkflowTest {
     }
 
     @Test
+    void ordinalSelectionCannotBypassConflictingCandidateIdsOrShiftPositions() {
+        session.setCurrentMaterialId(null);
+        session.setPendingActionType("MATERIAL_SELECTION");
+        session.setPendingActionPayloadJson("""
+                {"materialCandidates":[{"id":2,"materialId":3,"title":"错误编号"},{"materialId":9,"title":"算法"}]}
+                """);
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).build();
+        semanticReply("第一份", intent, "CONTINUE");
+        assertNull(session.getCurrentMaterialId());
+        assertEquals("MATERIAL_SELECTION", session.getPendingActionType());
+        semanticReply("第二份", intent, "CONTINUE");
+        assertEquals(9L, session.getCurrentMaterialId());
+        verifyNoInteractions(actions, search);
+    }
+
+    @Test
     void materialSelectionKeepsTheWholeMixedRequestUntilAConfirmationCardIsReady() {
         state.savePendingAction(session, "MATERIAL_SELECTION", AssistantPendingActionPayload.builder()
                 .tasks(List.of(summary(), question(false)))
@@ -404,7 +508,7 @@ class AssistantTaskConfirmationWorkflowTest {
 
     private void saveAction(List<AssistantPlannedTask> tasks) {
         state.savePendingAction(session, "ACTION_CONFIRMATION", AssistantPendingActionPayload.builder()
-                .actionId("old-preview").materialId(9L).tasks(tasks).build());
+                .actionId("old-preview").materialId(9L).materialTitle("Hello 算法").tasks(tasks).build());
     }
 
     private AssistantPlannedTask summary() {

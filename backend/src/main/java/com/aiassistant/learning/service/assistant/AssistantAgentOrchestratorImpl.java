@@ -125,6 +125,21 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
                                            List<ChatMessage> history, Consumer<ToolStepEvent> stepListener) {
         List<ChatMessage> historySnapshot = List.copyOf(history == null ? List.of() : history);
         AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "RUNNING", "正在分析问题与规划步骤…", 0);
+        AssistantPendingActionPayload pendingPayload = sessionState.readPendingActionPayload(session);
+        // 有固定预览时，单纯的文字确认或取消只能展示原卡。无需请求模型，也不调用决定接口。
+        if (session != null && "ACTION_CONFIRMATION".equals(session.getPendingActionType())
+                && pendingPayload != null && StringUtils.hasText(pendingPayload.getActionId())) {
+            String decision = AssistantPendingActionHandler.cardDecisionText(userMessage);
+            if (decision != null) {
+                var reminder = pendingActionHandler.confirmationReminder(pendingPayload);
+                var plan = AssistantToolPlan.builder().planned(true).interactionMode("TASK_CONFIG_REPLY")
+                        .pendingDecision(decision).replyStrategy("DIRECT_REPLY").directReply(reminder.replyText()).build();
+                AssistantToolExecutionSupport.emitStep(stepListener, "r0-plan", "plan", "SUCCESS", "等待卡片按钮确认", 0);
+                AssistantToolExecutionSupport.emitCompletedSteps(stepListener, reminder.executions(), 1);
+                return buildPreparedResult(session, userMessage, List.of(), List.of(), reminder, plan, reminder.planSnapshot(),
+                        AssistantInteractionMode.TASK_CONFIG_REPLY, modelName, historySnapshot, 1, false);
+            }
+        }
         List<MemorySnippet> memories = assistantMemoryService.findRelevantMemories(
                 userId, session == null ? null : session.getId(), userMessage, 3);
         List<MemoryUsage> usedMemories = memories.stream()
@@ -151,7 +166,6 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         structuredIntent.setExcludeMaterials(excluded);
         if (optOut) toolPlan.setExcludeMaterials(true);
         structuredIntent.setKeepBinding(group || excluded || toolPlan.getToolCalls().size() > 1);
-        AssistantPendingActionPayload pendingPayload = sessionState.readPendingActionPayload(session);
         AssistantPendingDecision pendingDecision = toolPlan.isSemantic()
                 ? AssistantPendingDecision.builder().decision(toolPlan.getPendingDecision())
                         .interactionMode(toolPlan.getInteractionMode()).confidence(toolPlan.getConfidence()).build()
@@ -479,6 +493,7 @@ public class AssistantAgentOrchestratorImpl implements AssistantAgentOrchestrato
         reasoning.put("planningMillis", toolPlan.getPlanningMillis());
         if (toolPlan.isPlannerUnavailable()) reasoning.put("plannerUnavailable", true);
         if (toolPlan.getConfidence() != null) reasoning.put("planConfidence", toolPlan.getConfidence());
+        if (toolPlan.getValidationReason() != null) reasoning.put("validationReason", toolPlan.getValidationReason());
         reasoning.put("toolFailures", executions.stream().filter(e -> "FAILED".equals(
                 AssistantToolExecutionSupport.resolveStepStatus(e))).count());
         if (usedAutonomousReact) {

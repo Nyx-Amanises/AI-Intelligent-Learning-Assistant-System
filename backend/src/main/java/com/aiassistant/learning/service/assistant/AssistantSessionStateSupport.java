@@ -125,7 +125,8 @@ public class AssistantSessionStateSupport {
             return null;
         }
         try {
-            return objectMapper.readValue(session.getPendingActionPayloadJson(), AssistantPendingActionPayload.class);
+            var snapshot = AssistantPendingActionPayload.readSnapshot(objectMapper, session.getPendingActionPayloadJson());
+            return objectMapper.treeToValue(snapshot, AssistantPendingActionPayload.class);
         } catch (Exception ignored) {
             return null;
         }

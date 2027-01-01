@@ -782,7 +782,8 @@ public class AssistantTaskIntentParser {
             for (int i = 0; i < counts.length; i++) counts[i] = firstNonNull(requested[i], remainder[i]);
         }
         if (total < 1 || total > QUESTION_LIMIT) {
-            return new QuestionConfigResolution(false, task, "请减小题量或重新分配题型，每次至少生成 1 道题。");
+            return new QuestionConfigResolution(false, task,
+                    "各题型合计 %d 道，每次可出 1 到 %d 道题，请调整题量。".formatted(total, QUESTION_LIMIT));
         }
         task.setQuestionCount(total);
         task.setSingleCount(counts[0]);

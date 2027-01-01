@@ -26,13 +26,17 @@ import com.aiassistant.learning.service.assistant.tool.MaterialSearchAssistantTo
 import com.aiassistant.learning.service.assistant.tool.QuestionGenerateTaskAssistantTool;
 import com.aiassistant.learning.service.assistant.tool.SummaryTaskAssistantTool;
 import com.aiassistant.learning.vo.material.MaterialPageVO;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -1008,7 +1012,8 @@ class AssistantAgentOrchestratorImplTest {
         when(aiChatService.chatWithTools(Mockito.anyString(), Mockito.anyList(), Mockito.anyList(),
                 Mockito.anyString(), Mockito.anyDouble())).thenReturn(new AiChatService.ToolChatResult(null, List.of(
                 new AiChatService.ToolCallRequest("plan", "dispatch_assistant_plan", json)), "tool_calls"));
-        return newOrchestrator(registry, Mockito.mock(MaterialSearchAssistantTool.class));
+        return newOrchestrator(registry, registry.findTool("material.search") instanceof MaterialSearchAssistantTool search
+                ? search : Mockito.mock(MaterialSearchAssistantTool.class));
     }
 
     private AssistantSession group() {
@@ -1102,8 +1107,9 @@ class AssistantAgentOrchestratorImplTest {
         verifyNoInteractions(structuredIntentExtractor, pendingDecisionPlanner);
     }
 
-    @Test
-    void singlePlanCarriesPendingEditsWithoutReparsingNegatedOptions() {
+    @ParameterizedTest
+    @ValueSource(strings = {"不要考试重点，分层列一列，也别存", "确认前改成提纲，不要保存笔记"})
+    void singlePlanCarriesPendingEditsWithoutReparsingNegatedOptions(String phrase) {
         var agent = semantic("""
                 {"interactionMode":"TASK_CONFIG_REPLY","replyStrategy":"EXECUTE_TOOLS",
                  "pendingDecision":"CONTINUE","confidence":0.95,"toolCalls":[
@@ -1115,7 +1121,7 @@ class AssistantAgentOrchestratorImplTest {
                 {"actionId":"private-id","materialId":7,"tasks":[{"taskType":"SUMMARY","summaryType":"EXAM",
                  "temperature":0.2,"saveAsNote":true,"modelName":"original"}]}
                 """);
-        var result = agent.prepare(1L, session, "不要考试重点，分层列一列，也别存", "gpt-test");
+        var result = agent.prepare(1L, session, phrase, "gpt-test");
         assertEquals("action.confirm", result.toolExecutions().get(0).toolName());
         verify(actionService).createPreview(eq(1L), eq(session), eq(7L), Mockito.argThat(tasks -> {
             var task = tasks.get(0);
@@ -1126,6 +1132,146 @@ class AssistantAgentOrchestratorImplTest {
             return input.contains("EXAM") && !input.contains("private-id");
         }), Mockito.anyList(), Mockito.anyString(), Mockito.anyDouble());
         verifyNoInteractions(pendingDecisionPlanner, structuredIntentExtractor);
+    }
+
+    /** 用语料标注模拟模型已提取的改动，验证后端执行契约；不衡量线上模型的识别准确率。 */
+    static List<Arguments> cardEditCases() throws Exception {
+        List<Arguments> cases = new ArrayList<>();
+        int groups = 0;
+        try (var input = AssistantAgentOrchestratorImplTest.class.getResourceAsStream("/assistant/intent-zh.json")) {
+            for (JsonNode group : new ObjectMapper().readTree(input)) {
+                if (!List.of("SUMMARY_CARD", "QUESTION_CARD").contains(group.path("context").asText())
+                        || !"TASK_CONFIG_REPLY".equals(group.path("mode").asText())
+                        || !"EXECUTE_TOOLS".equals(group.path("strategy").asText())) continue;
+                groups++;
+                for (JsonNode phrase : group.path("phrases")) {
+                    cases.add(Arguments.of(group.path("group").asText(), phrase.asText(), group.path("calls").get(0)));
+                }
+            }
+        }
+        assertEquals(11, groups);
+        assertEquals(35, cases.size());
+        return cases;
+    }
+
+    private AssistantSession pendingCard(AssistantPlannedTask task) throws Exception {
+        var session = materialSession(7L);
+        session.setPendingActionType("ACTION_CONFIRMATION");
+        session.setPendingActionPayloadJson(objectMapper.writeValueAsString(Map.of(
+                "actionId", "original", "materialId", 7, "materialTitle", "Hello 算法", "tasks", List.of(task))));
+        return session;
+    }
+
+    private AssistantPlannedTask originalQuestionTask() {
+        return AssistantPlannedTask.builder().taskType("QUESTION_GENERATE").modelName("original-model")
+                .questionCount(10).singleCount(10).multipleCount(0).judgeCount(0).shortAnswerCount(0)
+                .difficultyLevel(3).knowledgePoints(List.of("链表")).requiresQuestionTypeConfirmation(false).build();
+    }
+
+    @Test
+    void successiveQuestionEditsMergeAgainstLatestPreviewAndAConflictPreservesIt() throws Exception {
+        var session = pendingCard(originalQuestionTask());
+        Mockito.doAnswer(inv -> {
+            var tasks = inv.<List<AssistantPlannedTask>>getArgument(3);
+            String id = "preview-" + tasks.get(0).getQuestionCount();
+            session.setPendingActionType("ACTION_CONFIRMATION");
+            session.setPendingActionPayloadJson(objectMapper.writeValueAsString(Map.of(
+                    "actionId", id, "materialId", 7, "materialTitle", "Hello 算法", "tasks", tasks)));
+            return com.aiassistant.learning.vo.assistant.AssistantActionVO.builder().actionId(id).tasks(tasks).build();
+        }).when(actionService).createPreview(eq(1L), eq(session), eq(7L), Mockito.anyList());
+        String edit = """
+                {"interactionMode":"TASK_CONFIG_REPLY","replyStrategy":"EXECUTE_TOOLS","selectedMaterialId":7,
+                 "toolCalls":[{"toolName":"task.submit_question_generate","arguments":%s}]}
+                """;
+        var tool = fakeSuccessTool("task.submit_question_generate", "禁止直接提交");
+        semantic(edit.formatted("{\"difficultyLevel\":4}"), tool)
+                .prepare(1L, session, "有点简单，往上加一级，题量题型都别动。", "gpt-test");
+        assertEquals("ACTION_CONFIRMATION", session.getPendingActionType());
+        assertEquals(4, objectMapper.readTree(session.getPendingActionPayloadJson()).at("/tasks/0/difficultyLevel").asInt());
+        semantic(edit.formatted("{\"questionCount\":12}"), tool)
+                .prepare(1L, session, "我想多练五题，哦不，多练两题就够了，其他照旧。", "gpt-test");
+        var second = objectMapper.readValue(session.getPendingActionPayloadJson(), AssistantPendingActionPayload.class);
+        var updated = second.getTasks().get(0);
+        assertEquals(12, updated.getSingleCount());
+        assertEquals(4, updated.getDifficultyLevel());
+        assertEquals(List.of("链表"), updated.getKnowledgePoints());
+        String beforeConflict = session.getPendingActionPayloadJson();
+        var conflict = semantic(edit.formatted("{\"questionCount\":10,\"singleCount\":8,\"judgeCount\":6}"), tool)
+                .prepare(1L, session, "总数必须是十道，必须包含八道单选和六道判断。", "gpt-test");
+        assertEquals("INVALID_TASK_ARGUMENTS", objectMapper.readTree(conflict.reasoningJson()).path("validationReason").asText());
+        assertEquals(beforeConflict, session.getPendingActionPayloadJson());
+        assertTrue(conflict.toolExecutions().isEmpty());
+        verify(actionService, Mockito.times(2)).createPreview(eq(1L), eq(session), eq(7L), Mockito.anyList());
+        Mockito.verifyNoMoreInteractions(actionService);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("cardEditCases")
+    void editsWithEchoedMaterialAndMissingDecisionOnlyRefreshThePreview(
+            String group, String phrase, JsonNode labeledCall) throws Exception {
+        var expected = group.startsWith("summary_")
+                ? AssistantPlannedTask.builder().taskType("SUMMARY").modelName("original-model")
+                        .summaryType("summary_standard".equals(group) ? "OUTLINE" : "EXAM")
+                        .temperature(0.7).saveAsNote(true).build()
+                : originalQuestionTask();
+        var session = pendingCard(expected);
+        switch (group) {
+            case "summary_outline" -> expected.setSummaryType("OUTLINE");
+            case "summary_standard" -> expected.setSummaryType("STANDARD");
+            case "summary_no_note" -> expected.setSaveAsNote(false);
+            case "summary_temperature" -> expected.setTemperature(0.2);
+            case "summary_two_changes" -> { expected.setSummaryType("OUTLINE"); expected.setSaveAsNote(false); }
+            case "question_count" -> { expected.setQuestionCount(16); expected.setSingleCount(16); }
+            case "question_exclusive" -> { expected.setSingleCount(0); expected.setMultipleCount(10); }
+            case "question_difficulty" -> expected.setDifficultyLevel(4);
+            case "question_scope" -> expected.setKnowledgePoints(List.of("栈", "队列"));
+            case "question_whole_book" -> expected.setKnowledgePoints(List.of());
+            case "question_mix" -> { expected.setSingleCount(6); expected.setJudgeCount(4); }
+            default -> throw new AssertionError(group);
+        }
+        JsonNode call = labeledCall.deepCopy();
+        ((ObjectNode) call.path("arguments")).put("materialQuery", "Hello 算法");
+        var agent = semantic(objectMapper.writeValueAsString(Map.of(
+                "interactionMode", "TASK_CONFIG_REPLY", "replyStrategy", "EXECUTE_TOOLS",
+                "selectedMaterialId", 7, "toolCalls", List.of(call))),
+                fakeSuccessTool(call.path("toolName").asText(), "禁止直接提交"));
+
+        var result = agent.prepare(1L, session, phrase, "gpt-test");
+
+        assertFalse(result.useModel());
+        assertEquals(1, result.toolExecutions().size(), result.fallbackReply());
+        var execution = result.toolExecutions().get(0);
+        assertEquals("action.confirm", execution.toolName());
+        assertEquals("WAITING", execution.status());
+        assertEquals("preview-test", objectMapper.readTree(execution.toolArgsJson()).path("actionId").asText());
+        assertEquals("ACTION_CONFIRMATION", session.getPendingActionType());
+        verify(actionService).createPreview(1L, session, 7L, List.of(expected));
+        Mockito.verifyNoMoreInteractions(actionService);
+        verifyNoInteractions(structuredIntentExtractor, pendingDecisionPlanner, studyMaterialService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"确认执行", "好，就照这张卡来", "设置没问题，确认吧", "取消", "先不做了，取消吧",
+            "取消这次总结", "这张总结卡不用执行了"})
+    void textDecisionShowsTheOriginalCardWithoutConsultingTheModel(String phrase) throws Exception {
+        var session = pendingCard(originalQuestionTask());
+        var payload = session.getPendingActionPayloadJson();
+        var agent = semantic("""
+                {"interactionMode":"CHAT","replyStrategy":"ASK_CLARIFICATION","clarificationPrompt":"请具体说明"}
+                """, fakeSuccessTool("task.submit_question_generate", "禁止直接提交"));
+
+        var result = agent.prepare(1L, session, phrase, "gpt-test");
+
+        assertFalse(result.useModel());
+        assertEquals(1, result.toolExecutions().size(), result.fallbackReply());
+        var execution = result.toolExecutions().get(0);
+        assertEquals("action.confirm", execution.toolName());
+        assertEquals("WAITING", execution.status());
+        assertEquals("original", objectMapper.readTree(execution.toolArgsJson()).path("actionId").asText());
+        assertEquals("TASK_CONFIG_REPLY", objectMapper.readTree(result.reasoningJson()).path("interactionMode").asText());
+        assertEquals("ACTION_CONFIRMATION", session.getPendingActionType());
+        assertEquals(payload, session.getPendingActionPayloadJson());
+        verifyNoInteractions(aiChatService, actionService, structuredIntentExtractor, pendingDecisionPlanner, studyMaterialService);
     }
 
     @Test
@@ -1198,8 +1344,7 @@ class AssistantAgentOrchestratorImplTest {
     void locatingOneMaterialPreservesCandidatesForTheNextTurn() {
         var search = Mockito.mock(MaterialSearchAssistantTool.class);
         when(search.name()).thenReturn("material.search");
-        var registry = new AssistantToolRegistry(List.of(search));
-        semantic("""
+        var agent = semantic("""
                 {"interactionMode":"MATERIAL_BROWSE","replyStrategy":"EXECUTE_TOOLS","toolCalls":[
                  {"toolName":"material.search","arguments":{"queryText":"算法"}}]}
                 """, search);
@@ -1209,9 +1354,52 @@ class AssistantAgentOrchestratorImplTest {
                 {"candidates":[{"materialId":7,"title":"算法上"},{"materialId":12,"title":"算法下"}]}
                 """, "请选择", null, now, now));
         var session = new AssistantSession();
-        newOrchestrator(registry, search).prepare(1L, session, "定位到我的算法讲义", "gpt-test");
+        agent.prepare(1L, session, "定位到我的算法讲义", "gpt-test");
         assertEquals("MATERIAL_SELECTION", session.getPendingActionType());
         assertTrue(session.getPendingActionPayloadJson().contains("算法下"));
+    }
+
+    @Test
+    void searchOffersCandidatesBeforeAskingWhichMaterialToUse() throws Exception {
+        var agent = semantic("""
+                {"interactionMode":"MATERIAL_BROWSE","replyStrategy":"EXECUTE_TOOLS",
+                 "missingSlots":["目标资料（需从检索结果中选定一份）"],
+                 "toolCalls":[{"toolName":"material.search","arguments":{"queryText":"计算机"}}]}
+                """, new MaterialSearchAssistantTool(studyMaterialService, taskIntentParser, objectMapper));
+        when(studyMaterialService.searchAssistantMaterials(1L, "计算机", 5))
+                .thenReturn(List.of(material(7L, "计算机网络"), material(12L, "计算机组成原理")));
+        var session = new AssistantSession();
+
+        var result = agent.prepare(1L, session, "帮我定位到计算机那份资料", "gpt-test");
+
+        verify(studyMaterialService).searchAssistantMaterials(1L, "计算机", 5);
+        assertFalse(result.useModel());
+        assertEquals(1, result.toolExecutions().size(), result.fallbackReply());
+        assertEquals("material.search", result.toolExecutions().get(0).toolName());
+        assertTrue(result.fallbackReply().contains("计算机网络"));
+        assertTrue(result.fallbackReply().contains("计算机组成原理"));
+        assertNull(session.getCurrentMaterialId());
+        assertEquals("MATERIAL_SELECTION", session.getPendingActionType());
+        var payload = objectMapper.readValue(session.getPendingActionPayloadJson(), AssistantPendingActionPayload.class);
+        assertEquals(List.of(7L, 12L), payload.getMaterialCandidates().stream().map(AssistantMaterialCandidate::getId).toList());
+    }
+
+    @Test
+    void searchDoesNotIgnoreAnUnrelatedMissingSlot() {
+        var agent = semantic("""
+                {"interactionMode":"MATERIAL_BROWSE","replyStrategy":"EXECUTE_TOOLS",
+                 "missingSlots":["目标资料（需从检索结果中选定一份）","unknownRequiredSlot"],
+                 "toolCalls":[{"toolName":"material.search","arguments":{"queryText":"计算机"}}]}
+                """, new MaterialSearchAssistantTool(studyMaterialService, taskIntentParser, objectMapper));
+        var session = new AssistantSession();
+
+        var result = agent.prepare(1L, session, "帮我定位到计算机那份资料", "gpt-test");
+
+        assertFalse(result.useModel());
+        assertTrue(result.toolExecutions().isEmpty());
+        assertNull(session.getPendingActionType());
+        assertNull(session.getCurrentMaterialId());
+        verifyNoInteractions(studyMaterialService);
     }
 
     @Test

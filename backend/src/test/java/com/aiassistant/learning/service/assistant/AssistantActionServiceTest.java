@@ -53,13 +53,15 @@ class AssistantActionServiceTest {
         when(tasks.submitSummaryTask(eq(7L), eq(11L), any())).thenReturn(AiTaskDetailVO.builder().id(901L).build());
         when(tasks.submitQuestionGenerateTask(eq(7L), eq(11L), any())).thenReturn(AiTaskDetailVO.builder().id(902L).build());
     }
-    @Test void previewCopiesConfigurationWithoutCreatingTasks() {
+    @Test void previewCopiesConfigurationWithoutCreatingTasks() throws Exception {
         AssistantPlannedTask task = summary();
         var result = service.createPreview(7L, session, 11L, List.of(task));
         task.setSummaryType("EXAM");
         assertEquals("STANDARD", service.pending(7L, 42L).getTasks().get(0).getSummaryType());
         assertEquals("PENDING", result.getStatus());
         assertEquals("网络原理", result.getMaterialTitle());
+        assertEquals("网络原理", json.readValue(session.getPendingActionPayloadJson(),
+                AssistantPendingActionPayload.class).getMaterialTitle());
         assertTrue(result.getExpiresAt().isAfter(LocalDateTime.now()));
         assertTrue(session.getPendingActionPayloadJson().contains(result.getActionId()));
         verifyNoInteractions(tasks, messages);

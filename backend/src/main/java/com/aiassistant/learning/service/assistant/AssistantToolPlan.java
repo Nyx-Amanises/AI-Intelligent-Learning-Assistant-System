@@ -30,6 +30,8 @@ public class AssistantToolPlan {
     private String pendingDecision;
     private Long selectedMaterialId;
     private Double confidence;
+    /** 服务端拒绝计划时记录的固定原因码，不包含模型原文。 */
+    private String validationReason;
     private long planningMillis;
     /** 本轮规划服务未响应，不再为同一消息串行发起额外的意图推理。 */
     private boolean plannerUnavailable;

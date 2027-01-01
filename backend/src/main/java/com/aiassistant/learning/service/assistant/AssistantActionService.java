@@ -73,7 +73,7 @@ public class AssistantActionService {
         actions.insert(action);
         session.setPendingActionType("ACTION_CONFIRMATION");
         session.setPendingActionPayloadJson(write(AssistantPendingActionPayload.builder()
-                .actionId(action.getActionId()).materialId(materialId).tasks(snapshot)
+                .actionId(action.getActionId()).materialId(materialId).materialTitle(action.getMaterialTitle()).tasks(snapshot)
                 .promptText("请核对动作卡片，再点击“确认执行”或“取消”。")
                 .build()));
         savePending(session);
