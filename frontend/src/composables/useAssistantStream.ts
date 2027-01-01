@@ -34,7 +34,6 @@ export interface AssistantStreamOptions {
   /** 尚未创建会话时，也要按当前书籍隔离输入和附件。 */
   homeDraftKey?: Readonly<Ref<string | null>>
   sessionSwitching?: Readonly<Ref<boolean>>
-  sessionPage: { current: number }
   loadSessionPage: (selectFallback: boolean) => Promise<void>
   loadSessionDetail: (sessionId: number, refreshLatest?: boolean) => Promise<void>
   createSession: (
@@ -52,10 +51,33 @@ export interface AssistantStreamOptions {
 
 const EMPTY_TOOL_CALLS: AssistantToolCall[] = []
 const EMPTY_MEMORIES: AssistantRelevantMemory[] = []
+const EMPTY_REPLY_NOTICE = '问题已发送，但未收到回复正文。请重新打开会话查看，或重新生成回复。'
+
+// SSE 的 JSON 来自网络。只有确认完整的消息对属于本轮，才能释放发送前的草稿与附件。
+function matchesPendingTurn(
+  event: AssistantStreamEvent,
+  sessionId: number,
+  expectedQuestionId?: number,
+  regenerating = false
+) {
+  if (event.type !== 'session' && event.type !== 'done') return true
+  const payload = event.type === 'done' ? event.reply : event
+  if (payload?.sessionId !== sessionId) return false
+  const question = payload.userMessage
+  if (!question) return event.type === 'session'
+  if (!Number.isSafeInteger(question.id) || question.id <= 0 || !isUserMessage(question.role)) return false
+  if (expectedQuestionId !== undefined && question.id !== expectedQuestionId) return false
+  if (event.type === 'session') return true
+  const answer = event.reply.assistantMessage
+  if (!answer || !Number.isSafeInteger(answer.id) || answer.id <= 0 || answer.id === question.id) return false
+  if (answer.role !== 'ASSISTANT') return false
+  // 旧版普通回复可能没有父消息编号。重新生成时必须有明确关联。
+  return (!regenerating && answer.replyToMessageId == null) || answer.replyToMessageId === question.id
+}
 
 /** 发送消息与流式回复：乐观消息、增量渲染、停止 / 超时收尾、工具调用与记忆轨迹。 */
 export const useAssistantStream = (options: AssistantStreamOptions) => {
-  const { sessionDetail, activeSessionId, sessionPage } = options
+  const { sessionDetail, activeSessionId } = options
 
   const draftMessage = ref('')
   const draftCount = computed(() => draftMessage.value.length)
@@ -67,6 +89,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     addFiles,
     releaseAttachments,
     removeAttachment,
+    retryAttachment,
     clearAttachments
   } = useAssistantAttachments()
   // 联网搜索永久自动按需检测（后端 AssistantWebSearchService.planQuery 自动判断是否需要检索网页）
@@ -580,7 +603,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
       return false
     }
     if (readyAttachments.value.length !== attachments.value.length) {
-      ElMessage.warning('请先移除解析失败的附件，再发送消息')
+      ElMessage.warning('请先重试或移除失败的附件，再发送消息')
       return false
     }
     return true
@@ -658,6 +681,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
 
       let streamErrorMessage = ''
       let finalReply: AssistantChatReply | null = null
+      let missingReplyText = false
       let contentArrived = false
 
       stopTypewriterQueues()
@@ -698,11 +722,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
         signal: controller.signal,
         onEvent: (event) => {
           if (!isCurrentRun() || controller.signal.aborted || finalReply || streamErrorMessage) return
-          if ((event.type === 'session' && (event.sessionId !== sessionId ||
-                (sourceId && event.userMessage && event.userMessage.id !== sourceId))) ||
-            (event.type === 'done' && (event.reply?.sessionId !== sessionId ||
-                (sourceId && (event.reply.userMessage?.id !== sourceId ||
-                  event.reply.assistantMessage?.replyToMessageId !== sourceId))))) {
+          if (!matchesPendingTurn(event, sessionId, pendingTurn.value?.actualUserId, Boolean(sourceId))) {
             streamErrorMessage = '回复与当前会话不匹配，请刷新后重试'
             return
           }
@@ -732,13 +752,19 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
               }
               activeContentQueue?.push(event.delta)
               break
-            case 'done':
+            case 'done': {
               activeThinkingQueue?.flushImmediate()
               finishThinkingClock()
-              finalReply = event.reply
-              shouldRestoreDraft = !event.reply?.assistantMessage || event.reply.assistantMessage.messageType === 'ERROR'
+              // 消息对已经确认落库。正文缺失时保留原问题，重试沿用原问题 ID，避免重复发送。
+              const answer = event.reply.assistantMessage
+              missingReplyText = typeof answer.contentText !== 'string' || !answer.contentText.trim()
+              finalReply = missingReplyText
+                ? { ...event.reply, assistantMessage: { ...answer, messageType: 'ERROR', contentText: EMPTY_REPLY_NOTICE } }
+                : event.reply
+              shouldRestoreDraft = !missingReplyText && answer.messageType === 'ERROR'
               settleDraft(shouldRestoreDraft)
               break
+            }
             case 'error':
               stopTypewriterQueues()
               streamErrorMessage = event.message || '助手流式生成失败'
@@ -790,8 +816,9 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
           ? Math.max(0, Date.now() - turnStartedAt)
           : undefined
       applyReply(resolvedReply, collectedToolSteps, fallbackDurationMs)
-      liveAnnouncement.value = shouldRestoreDraft ? '本次回复失败，已保留草稿' : `${ASSISTANT_NAME}已回复完成`
-      sessionPage.current = 1
+      liveAnnouncement.value = missingReplyText
+        ? EMPTY_REPLY_NOTICE
+        : shouldRestoreDraft ? '本次回复失败，已保留草稿' : `${ASSISTANT_NAME}已回复完成`
       await options.loadSessionPage(false)
       if (!isCurrentRun()) {
         return
@@ -905,6 +932,7 @@ export const useAssistantStream = (options: AssistantStreamOptions) => {
     hasPendingAttachments,
     addAttachmentFiles,
     removeAttachment,
+    retryAttachment,
     clearAttachments,
     sendingMessage,
     pendingTurn,

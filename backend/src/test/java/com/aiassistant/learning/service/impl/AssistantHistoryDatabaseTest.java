@@ -74,6 +74,21 @@ class AssistantHistoryDatabaseTest {
     }
 
     @Test
+    void listOnlyReadsSummaryColumnsWithoutPendingActionPayloadOrBindings() {
+        jdbc.execute("ALTER TABLE assistant_session DROP COLUMN pending_action_payload_json");
+        jdbc.execute("ALTER TABLE assistant_session DROP COLUMN current_material_ids");
+        jdbc.update("UPDATE assistant_session SET pinned=1, current_context_type='MATERIAL', current_context_id=91 WHERE id=1");
+
+        var first = service.pageSessions(7L, 1L, 30L).getRecords().get(0);
+        assertEquals(1L, first.getId());
+        assertEquals("主会话", first.getTitle());
+        assertEquals(1, first.getPinned());
+        assertEquals("MATERIAL", first.getCurrentContextType());
+        assertEquals(91L, first.getCurrentContextId());
+        assertEquals("新回复", first.getLastMessagePreview());
+    }
+
+    @Test
     void latestPreviewsAreBoundedAndNeverMixUsersOrSessions() {
         String longBody = "内容".repeat(500);
         jdbc.update("UPDATE assistant_message SET content_text=? WHERE id=16", longBody);

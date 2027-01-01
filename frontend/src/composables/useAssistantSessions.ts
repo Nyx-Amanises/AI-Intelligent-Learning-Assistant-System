@@ -4,6 +4,7 @@ import {
   type AssistantSessionCreatePayload,
   type AssistantSessionDetail,
   type AssistantSessionPageItem,
+  type AssistantSessionPagePayload,
   type ReaderSessionQuery,
   createAssistantSessionApi,
   deleteAssistantSessionApi,
@@ -51,12 +52,15 @@ export const mergeUniqueById = <T extends { id: number }>(current: T[], incoming
 export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   const sessionPage = reactive({
     current: 1,
-    size: 100,
+    size: 30,
     total: 0,
     pages: 0,
     records: [] as AssistantSessionPageItem[]
   })
   const sessionPageLoading = ref(false)
+  const hasMoreSessions = computed(() =>
+    sessionPage.current < sessionPage.pages && sessionPage.records.length < sessionPage.total
+  )
   const creatingBlank = ref(false)
   const deleting = ref(false)
   const selectionMode = ref(false)
@@ -76,6 +80,8 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   const historyError = ref('')
   let navigationId = 0
   let accountVersion = 0
+  // 列表前段来自已请求的页，尾部可能另有刷新时保留的当前会话和多选项。
+  let fetchedCount = 0
   let readerRequest: AbortController | null = null
 
   const beginNavigation = (blank = false) => {
@@ -129,6 +135,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     resetSessionState()
     sessionPageRequest.invalidate()
     sessionPageLoading.value = false
+    fetchedCount = 0
     Object.assign(sessionPage, { current: 1, total: 0, pages: 0, records: [] })
     pendingDeleteIds.value = []
     selectedSessionIds.value = []
@@ -258,24 +265,39 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     if (!sessionSwitching.value && sessionDetail.value?.id === sessionId) options.afterSelect()
   }
 
-  const loadSessionPage = async (selectFallback: boolean, afterDeletion = false) => {
-    if (deleting.value && !afterDeletion) return
+  const applySessionPage = (page: AssistantSessionPagePayload, current: number) => {
+    if (page.current != null && page.current !== current) throw new Error('对话列表已变化，请重新刷新')
+    const incoming = (page.records || []).filter(item => !deletedSessionIds.has(item.id))
+    const total = page.total ?? incoming.length
+    const pages = page.pages ?? Math.ceil(total / sessionPage.size)
+    const previous = current > 1 ? sessionPage.records.slice(0, fetchedCount) : []
+    const records = mergeUniqueById(previous, incoming)
+    const retained = current > 1 ? sessionPage.records.slice(fetchedCount) : sessionPage.records
+    fetchedCount = records.length
+    if (current < pages) {
+      // 重新加载到保留的行时，以服务端返回的最新位置和内容为准。
+      const retainedIds = new Set([
+        activeSessionId.value, renamingSessionId.value, pinningSessionId.value,
+        ...selectedSessionIds.value, ...pendingDeleteIds.value
+      ])
+      const fresh = new Set(records.map(item => item.id))
+      for (const item of retained) {
+        if ((current > 1 || retainedIds.has(item.id)) && !fresh.has(item.id)) records.push(item)
+      }
+    }
+    Object.assign(sessionPage, { current, total, pages, records })
+    if (selectionMode.value && !deleting.value) updateSelection(selectedSessionIds.value)
+  }
+
+  const requestSessionPage = async (current: number, selectFallback: boolean) => {
     const requestId = sessionPageRequest.begin()
     const navigation = navigationId
     sessionPageLoading.value = true
     try {
-      const res = await getAssistantSessionPageApi({
-        current: sessionPage.current,
-        size: sessionPage.size
-      })
-      const data = res.data.data
+      const res = await getAssistantSessionPageApi({ current, size: sessionPage.size })
       if (!sessionPageRequest.isLatest(requestId)) return
-      sessionPage.current = data.current || sessionPage.current
-      sessionPage.size = data.size || sessionPage.size
-      sessionPage.total = data.total || 0
-      sessionPage.pages = data.pages || 0
-      sessionPage.records = (data.records || []).filter((item: AssistantSessionPageItem) => !deletedSessionIds.has(item.id))
-      if (navigation !== navigationId || sessionSwitching.value ||
+      applySessionPage(res.data.data, current)
+      if (current > 1 || navigation !== navigationId || sessionSwitching.value ||
         (activeSessionId.value && options.isStreamingSession(activeSessionId.value))) return
 
       if (!sessionPage.records.length) {
@@ -296,7 +318,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
         return
       }
 
-      if (selectFallback) {
+      if (selectFallback && (!activeSessionId.value || sessionPage.pages <= 1)) {
         await selectSession(sessionPage.records[0].id)
       }
     } catch (error) {
@@ -305,6 +327,16 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
     } finally {
       if (sessionPageRequest.isLatest(requestId)) sessionPageLoading.value = false
     }
+  }
+
+  const loadSessionPage = async (selectFallback: boolean, afterDeletion = false) => {
+    if (deleting.value && !afterDeletion) return
+    await requestSessionPage(1, selectFallback)
+  }
+
+  const loadMoreSessions = async () => {
+    if (sessionPageLoading.value || deleting.value || !hasMoreSessions.value) return
+    await requestSessionPage(sessionPage.current + 1, false)
   }
 
   /**
@@ -324,7 +356,6 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
       const detail = normalizeSessionDetail(res.data.data as AssistantSessionDetail)
       activeSessionId.value = detail.id
       sessionDetail.value = detail
-      sessionPage.current = 1
       await loadSessionPage(false)
       if (requestId !== navigationId) return null
       options.afterSelect()
@@ -365,7 +396,7 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
       })
       nextTitle = String(result.value || '').trim()
     } catch (error) {
-      if (error === 'cancel' || error === 'close') {
+      if (version !== accountVersion || error === 'cancel' || error === 'close') {
         return
       }
       ElMessage.error('打开重命名窗口失败')
@@ -382,9 +413,9 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
       if (version !== accountVersion) return
       syncSessionDetail(res.data.data as AssistantSessionDetail, 'title')
       await loadSessionPage(false)
-      ElMessage.success('会话名称已更新')
+      if (version === accountVersion) ElMessage.success('会话名称已更新')
     } catch (error) {
-      ElMessage.error(getErrorMessage(error, '修改会话名称失败'))
+      if (version === accountVersion) ElMessage.error(getErrorMessage(error, '修改会话名称失败'))
     } finally {
       if (version === accountVersion) renamingSessionId.value = null
     }
@@ -399,9 +430,9 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
       if (version !== accountVersion) return
       syncSessionDetail(res.data.data as AssistantSessionDetail, 'pinned')
       await loadSessionPage(false)
-      ElMessage.success(pinned ? '已置顶聊天' : '已取消置顶')
+      if (version === accountVersion) ElMessage.success(pinned ? '已置顶聊天' : '已取消置顶')
     } catch (error) {
-      ElMessage.error(getErrorMessage(error, '修改置顶状态失败'))
+      if (version === accountVersion) ElMessage.error(getErrorMessage(error, '修改置顶状态失败'))
     } finally {
       if (version === accountVersion) pinningSessionId.value = null
     }
@@ -465,7 +496,8 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
           firstError ||= getErrorMessage(error, '删除失败，请稍后重试')
         }
       }
-      if (!sessionPage.records.length && sessionPage.current > 1) sessionPage.current--
+      // 删除会使后续页提前。刷新失败时下次从头重试，避免跳过补到页尾的记录。
+      if (removed) sessionPage.current = 0
       await loadSessionPage(false, true)
       if (version !== accountVersion) return
       pendingDeleteIds.value = failed
@@ -497,6 +529,8 @@ export const useAssistantSessions = (options: AssistantSessionsOptions) => {
   return {
     sessionPage,
     sessionPageLoading,
+    hasMoreSessions,
+    loadMoreSessions,
     sessionSwitching,
     loadingHistory,
     historyError,

@@ -19,8 +19,8 @@
           type="button"
           class="assistant-icon-btn"
           :class="{ 'is-active': searchOpen }"
-          aria-label="搜索历史对话"
-          title="搜索对话"
+          :aria-label="searchLabel"
+          :title="searchLabel"
           @click="toggleSearch"
         >
           <AppIcon name="search" :size="17" />
@@ -79,8 +79,8 @@
         ref="searchInputRef"
         v-model="searchKeyword"
         type="text"
-        placeholder="搜索对话标题…"
-        aria-label="搜索历史对话"
+        :placeholder="searchLabel + '…'"
+        :aria-label="searchLabel"
       />
       <button
         v-if="searchKeyword"
@@ -95,8 +95,8 @@
 
     <div class="assistant-session-scroll">
       <div v-if="loading && !sessions.length" class="assistant-sidebar__empty" role="status">正在加载对话…</div>
-      <div v-else-if="!groupedSessions.length" class="assistant-sidebar__empty">
-        {{ searchKeyword.trim() ? '未找到匹配的历史对话' : '还没有对话，发送消息即可开始。' }}
+      <div v-else-if="!groupedSessions.length" class="assistant-sidebar__empty" role="status">
+        {{ emptyMessage }}
       </div>
       <div v-else class="assistant-session-groups">
         <section v-for="(group, groupIndex) in groupedSessions" :key="group.label" class="assistant-session-group">
@@ -230,6 +230,16 @@
           </div>
         </section>
       </div>
+      <button
+        v-if="hasMore"
+        type="button"
+        class="assistant-session-more"
+        :disabled="loading || deleting"
+        @click="emit('load-more')"
+      >
+        {{ loading ? '正在加载…' : searchKeyword.trim() ? '加载更多并继续搜索' : '加载更多对话' }}
+        <span>（{{ sessions.length }}/{{ total }}）</span>
+      </button>
     </div>
 
     <!-- 多选批量删除操作栏 -->
@@ -248,7 +258,7 @@
           >
             <AppIcon v-if="allVisibleSelected" name="check" :size="12" />
           </span>
-          <span>{{ allVisibleSelected ? '取消全选' : '全选' }}</span>
+          <span>{{ selectAllLabel }}</span>
         </button>
         <span class="assistant-batch-bar__count">已选 {{ selectedIds.length }} 条</span>
       </div>
@@ -289,7 +299,7 @@
       <button
         type="button"
         class="assistant-icon-btn"
-        :disabled="loading"
+        :disabled="loading || deleting"
         aria-label="刷新对话列表"
         title="刷新列表"
         @click="emit('refresh')"
@@ -315,6 +325,7 @@ const props = withDefaults(
   defineProps<{
     sessions: AssistantSessionPageItem[]
     total: number
+    hasMore: boolean
     activeSessionId: number | null
     loading: boolean
     creating: boolean
@@ -343,6 +354,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (event: 'create'): void
   (event: 'refresh'): void
+  (event: 'load-more'): void
   (event: 'select', sessionId: number): void
   (event: 'command', item: AssistantSessionPageItem, command: AssistantSessionCommand): void
   (event: 'toggle-selection-mode', enabled: boolean): void
@@ -357,6 +369,11 @@ const rootRef = ref<HTMLElement | null>(null)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const searchOpen = ref(false)
 const searchKeyword = ref('')
+const searchLabel = computed(() => props.hasMore ? '搜索已加载的对话标题' : '搜索对话标题')
+const emptyMessage = computed(() => {
+  if (!searchKeyword.value.trim()) return '还没有对话，发送消息即可开始。'
+  return props.hasMore ? '已加载的对话中没有匹配项' : '未找到匹配的历史对话'
+})
 const avatarLoadFailed = ref(false)
 
 const displayName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '学习者')
@@ -384,6 +401,11 @@ const isSelected = (id: number) => selectedSet.value.has(id)
 const allVisibleSelected = computed(
   () => visibleSessionIds.value.length > 0 && visibleSessionIds.value.every((id) => selectedSet.value.has(id))
 )
+const selectAllLabel = computed(() => {
+  if (allVisibleSelected.value) return '取消全选'
+  if (searchKeyword.value.trim()) return '全选搜索结果'
+  return props.hasMore ? '全选已加载' : '全选'
+})
 
 const groupedSessions = computed(() => {
   const now = new Date()
@@ -422,6 +444,12 @@ const groupedSessions = computed(() => {
 })
 
 const openMenuSessionId = ref<number | null>(null)
+
+watch(() => userStore.token, () => {
+  searchOpen.value = false
+  searchKeyword.value = ''
+  openMenuSessionId.value = null
+})
 
 const handleMenuVisibleChange = (sessionId: number, open: boolean) => {
   if (open) {
@@ -660,6 +688,28 @@ defineExpose({ rootRef, focusSearch })
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.assistant-session-more {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.assistant-session-more:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-secondary);
+}
+
+.assistant-session-more:disabled {
+  cursor: default;
+  opacity: 0.65;
 }
 
 .assistant-session-group__head {

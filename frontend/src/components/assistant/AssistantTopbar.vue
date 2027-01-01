@@ -110,8 +110,8 @@
           <button
             type="button"
             class="assistant-dock-btn"
-            aria-label="搜索历史对话"
-            title="搜索对话"
+            aria-label="搜索已加载的对话标题"
+            title="搜索已加载的对话标题"
             @click="emit('search-sessions')"
           >
             <AppIcon name="search" :size="16" />

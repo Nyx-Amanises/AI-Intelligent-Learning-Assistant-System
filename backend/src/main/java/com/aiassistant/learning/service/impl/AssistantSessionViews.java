@@ -44,6 +44,10 @@ final class AssistantSessionViews {
         Page<AssistantSession> page = assistantSessionMapper.selectPage(
                 new Page<>(current, size),
                 new LambdaQueryWrapper<AssistantSession>()
+                        .select(AssistantSession::getId, AssistantSession::getTitle, AssistantSession::getStatus,
+                                AssistantSession::getPinned, AssistantSession::getCurrentContextType,
+                                AssistantSession::getCurrentContextId, AssistantSession::getLastMessageAt,
+                                AssistantSession::getCreatedAt)
                         .eq(AssistantSession::getUserId, userId)
                         .orderByDesc(AssistantSession::getPinned)
                         .orderByDesc(AssistantSession::getLastMessageAt)

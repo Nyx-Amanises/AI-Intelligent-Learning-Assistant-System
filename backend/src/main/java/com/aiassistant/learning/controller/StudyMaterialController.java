@@ -65,7 +65,8 @@ public class StudyMaterialController {
     /**
      * 上传文件资料。
      *
-     * <p>上传时自动解析，扫描版 PDF 可转入后台 OCR。通过解析状态接口确认结果。</p>
+     * <p>上传时自动解析，扫描版 PDF 可转入后台 OCR。返回资料 ID 后通过解析状态接口确认结果，
+     * 上传成功不代表解析已经完成，无需再调用解析接口。</p>
      *
      * @param file 前端 multipart/form-data 表单中的文件
      * @return 新创建资料的 ID
@@ -76,6 +77,7 @@ public class StudyMaterialController {
         return ApiResponse.success("上传资料成功", studyMaterialService.uploadMaterial(userId, file));
     }
 
+    /** 只读查询解析进度或失败原因。仅 SUCCESS 表示资料可用。 */
     @GetMapping("/{id}/parse-status")
     public ApiResponse<StudyMaterialService.ParseStatus> parseStatus(@PathVariable Long id) {
         return ApiResponse.success(studyMaterialService.getParseStatus(UserContext.getCurrentUserId(), id));
@@ -150,12 +152,13 @@ public class StudyMaterialController {
     }
 
     /**
-     * 解析上传的资料文件。
+     * 手动重试解析或调整分段参数。
      *
-     * <p>解析会读取文件内容并切分成多个片段，为后续总结、检索和向量化做准备。</p>
+     * <p>重新解析会重建分段。扫描版 PDF 可能仅提交了后台 OCR 任务，
+     * 客户端应通过解析状态接口确认最终结果。</p>
      *
      * @param id 资料 ID
-     * @return 解析成功提示
+     * @return 解析请求已受理的提示
      */
     @PostMapping("/{id}/parse")
     public ApiResponse<Void> parse(@PathVariable Long id,

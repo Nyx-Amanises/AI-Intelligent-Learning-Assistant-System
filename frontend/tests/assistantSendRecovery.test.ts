@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantSessionDetail, AssistantStreamOptions } from '@/api/modules/assistant'
+import type { AssistantChatReply, AssistantSessionDetail, AssistantStreamOptions } from '@/api/modules/assistant'
 import { useAssistantStream } from '@/composables/useAssistantStream'
 
 const stream = vi.hoisted(() => vi.fn<(options: AssistantStreamOptions) => Promise<void>>())
@@ -34,7 +34,7 @@ function setup(empty = false) {
   const host = mount(defineComponent({
     setup() {
       api = useAssistantStream({
-        sessionDetail, activeSessionId: ref(empty ? null : 9), sessionPage: { current: 1 },
+        sessionDetail, activeSessionId: ref(empty ? null : 9),
         createSession, loadSessionPage, loadSessionDetail: vi.fn(), shouldBindCurrentPage: () => true,
         resolveMessageContext: () => ({ resourceId: 77, contextType: 'RESOURCE' }), requestScroll: vi.fn()
       })
@@ -95,6 +95,84 @@ describe('助手发送与附件恢复', () => {
     expect(api.sendingMessage.value).toBe(false)
     expect(sessionDetail.value?.messages.some((m) => m.id < 0)).toBeFalsy()
     expect(revoke).not.toHaveBeenCalled()
+  })
+
+  it('服务端确认前断网，原样恢复 4000 字草稿和附件，手动重发沿用原资料编号', async () => {
+    const { api, sessionDetail } = setup()
+    const draft = '  ' + '原文\n'.repeat(1332) + '  '
+    api.draftMessage.value = draft
+    stream.mockRejectedValueOnce(new Error('网络断开')).mockImplementationOnce(async (options) => done(options))
+    await api.sendMessage()
+    expect(api.draftMessage.value).toBe(draft)
+    expect(api.attachments.value).toEqual([file(8), file(4)])
+    expect(sessionDetail.value?.messages).toHaveLength(0)
+    expect(stream).toHaveBeenCalledTimes(1)
+    expect(revoke).not.toHaveBeenCalled()
+    await api.sendMessage()
+    expect(stream.mock.calls[1][0].data).toMatchObject({ contentText: draft.trim(), materialIds: [8, 4] })
+    expect(api.draftMessage.value).toBe('')
+    expect(revoke).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['无用户消息', '无正式回复编号', '回复关联错误'])('不完整的 done（%s）不能释放草稿和附件', async mode => {
+    const { api, sessionDetail } = setup()
+    stream.mockImplementation(async options => {
+      const reply = {
+        sessionId: 9,
+        userMessage: mode === '无用户消息' ? null : userMessage,
+        assistantMessage: {
+          role: 'ASSISTANT',
+          id: mode === '无正式回复编号' ? 0 : 32,
+          replyToMessageId: mode === '回复关联错误' ? 999 : userMessage.id
+        }
+      } as AssistantChatReply
+      options.onEvent({ type: 'done', reply })
+    })
+    await api.sendMessage()
+    expect(api.draftMessage.value).toBe(' 对比 ')
+    expect(api.attachments.value).toEqual([file(8), file(4)])
+    expect(sessionDetail.value?.messages).toEqual([])
+    expect(revoke).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { contentText: undefined, sessionFirst: false },
+    { contentText: '', sessionFirst: true },
+    { contentText: '  \n', sessionFirst: false }
+  ])('已确认的问题收到空回复（%j），保留原问题和重试入口，不再填回发送框', async ({ contentText, sessionFirst }) => {
+    const { api, sessionDetail } = setup()
+    const question = {
+      ...userMessage,
+      replay: { contentText: '对比', contextType: 'MATERIALS', materialIds: [8, 4] }
+    }
+    stream.mockImplementationOnce(async options => {
+      if (sessionFirst) options.onEvent({ type: 'session', sessionId: 9, userMessage: question })
+      options.onEvent({ type: 'done', reply: {
+        sessionId: 9, userMessage: question, toolCalls: [], usedMemories: [],
+        assistantMessage: { id: 32, role: 'ASSISTANT', replyToMessageId: question.id, contentText }
+      } })
+    })
+    await api.sendMessage()
+    expect(stream).toHaveBeenCalledTimes(1)
+    expect(api.draftMessage.value).toBe('')
+    expect(api.attachments.value).toEqual([])
+    expect(api.savedDrafts.value).toEqual([])
+    expect(revoke).toHaveBeenCalledTimes(2)
+    expect(sessionDetail.value?.messages).toHaveLength(2)
+    expect(sessionDetail.value?.messages[0]).toMatchObject(question)
+    expect(sessionDetail.value?.messages[1]).toMatchObject({
+      messageType: 'ERROR', replyToMessageId: question.id, contentText: expect.stringContaining('回复正文')
+    })
+    expect(api.liveAnnouncement.value).toContain('回复正文')
+    stream.mockImplementationOnce(async options => {
+      options.onEvent({ type: 'done', reply: {
+        sessionId: 9, userMessage: question, toolCalls: [], usedMemories: [],
+        assistantMessage: { id: 33, role: 'ASSISTANT', replyToMessageId: question.id, contentText: '重试成功' }
+      } })
+    })
+    await api.regenerateMessage(question)
+    expect(stream.mock.calls[1][0].data).toMatchObject({ regenerateFromMessageId: question.id, materialIds: [8, 4] })
+    expect(sessionDetail.value?.messages.filter(message => message.role === 'USER')).toHaveLength(1)
   })
 
   it('已确认用户消息后断开，保留已发记录与失败提示，不覆盖下一轮输入和附件', async () => {

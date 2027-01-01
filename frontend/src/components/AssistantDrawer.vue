@@ -58,6 +58,7 @@
               ref="sidebarComponentRef"
               :sessions="sessionPage.records"
               :total="sessionPage.total"
+              :has-more="hasMoreSessions"
               :active-session-id="activeSessionId"
               :loading="sessionPageLoading"
               :creating="creatingBlank"
@@ -72,6 +73,7 @@
               :sidebar-inert="isCompactLayout ? !mobileSidebarOpen : desktopSidebarCollapsed"
               @create="createFromSidebar"
               @refresh="loadSessionPage(!readerHost)"
+              @load-more="loadMoreSessions"
               @select="selectSession"
               @command="handleSessionCommand"
               @toggle-selection-mode="setSelectionMode"
@@ -153,6 +155,7 @@
                 :sending="sendingMessage"
                 @add-files="addAttachmentFiles"
                 @remove-attachment="removeAttachment"
+                @retry-attachment="retryAttachment"
                 @send="sendMessage"
                 @pick-prompt="fillPrompt"
               />
@@ -185,6 +188,7 @@
                 :restore-anchor="savedReturnAnchor"
                 @add-files="addAttachmentFiles"
                 @remove-attachment="removeAttachment"
+                @retry-attachment="retryAttachment"
                 @send="handleSendMessage"
                 @steer="handleSteerMessage"
                 @stop="stopStreaming"
@@ -324,6 +328,8 @@ const {
 const {
   sessionPage,
   sessionPageLoading,
+  hasMoreSessions,
+  loadMoreSessions,
   creatingBlank,
   deleting,
   selectionMode,
@@ -382,6 +388,7 @@ const {
   hasPendingAttachments,
   addAttachmentFiles,
   removeAttachment,
+  retryAttachment,
   sendingMessage,
   pendingTurn,
   liveAnnouncement,
@@ -403,7 +410,6 @@ const {
   homeDraftKey: readerBook,
   activeSessionId,
   sessionSwitching: composerLocked,
-  sessionPage,
   loadSessionPage,
   loadSessionDetail,
   createSession,

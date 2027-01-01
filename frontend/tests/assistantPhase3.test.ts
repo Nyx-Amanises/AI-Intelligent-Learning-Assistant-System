@@ -280,7 +280,6 @@ describe('useAssistantStream tool_step 归并与 steerMessage 竞态保护', () 
         streamApi = useAssistantStream({
           sessionDetail,
           activeSessionId,
-          sessionPage: { current: 1 },
           loadSessionPage: vi.fn().mockResolvedValue(undefined),
           loadSessionDetail: vi.fn().mockResolvedValue(undefined),
           createSession: vi.fn().mockResolvedValue(sessionDetail.value),

@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   api.uploadMaterialApi.mockReset().mockResolvedValue({ data: { data: 10 } })
   api.getMaterialParseStatusApi.mockReset()
+  api.parseMaterialApi.mockReset().mockResolvedValue({ data: { code: 200 } })
 })
 
 afterEach(() => {
@@ -126,6 +127,100 @@ describe('助手附件上传和解析', () => {
     expect(state.readyAttachments.value).toHaveLength(0)
     expect(state.hasPendingAttachments.value).toBe(false)
     expect(api.parseMaterialApi).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+    state.wrapper.unmount()
+  })
+
+  it('点击重试后复查原资料，仍失败时只重试一次，等待后台 OCR 完成才允许发送', async () => {
+    const state = mountAttachments()
+    api.getMaterialParseStatusApi
+      .mockResolvedValueOnce(status('FAILED', '识别队列已满'))
+      .mockResolvedValueOnce(status('FAILED', '识别队列已满'))
+      .mockResolvedValueOnce(status('PROCESSING', '正在识别第 2 页'))
+      .mockResolvedValueOnce(status('SUCCESS'))
+    state.addFiles([file()])
+    await vi.advanceTimersByTimeAsync(0)
+    const item = state.attachments.value[0]
+    const composer = mount(AssistantComposer, {
+      props: { modelValue: '总结', attachments: state.attachments.value, onRetryAttachment: state.retryAttachment }
+    })
+    expect(composer.text()).toContain('识别队列已满')
+    expect(api.parseMaterialApi).not.toHaveBeenCalled()
+    const button = composer.get('button[aria-label="重试解析 讲义.pdf"]')
+    await button.trigger('click')
+    void state.retryAttachment(item.id)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.parseMaterialApi).toHaveBeenCalledTimes(1)
+    expect(api.parseMaterialApi).toHaveBeenCalledWith(10, undefined, expect.any(AbortSignal))
+    expect(composer.text()).toContain('正在识别第 2 页')
+    expect(composer.get('button[aria-label="发送消息"]').attributes('disabled')).toBeDefined()
+    expect(state.readyAttachments.value).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(state.readyAttachments.value).toEqual([item])
+    expect(item.error).toBeUndefined()
+    expect(api.uploadMaterialApi).toHaveBeenCalledTimes(1)
+    expect(composer.get('button[aria-label="发送消息"]').attributes('disabled')).toBeUndefined()
+    composer.unmount()
+    state.wrapper.unmount()
+  })
+
+  it('网络异常后的重新查询只读状态，避免重传和重复解析已恢复的资料', async () => {
+    const state = mountAttachments()
+    api.getMaterialParseStatusApi.mockRejectedValue(new Error('网络异常'))
+    state.addFiles([file()])
+    await vi.advanceTimersByTimeAsync(6000)
+    const item = state.attachments.value[0]
+    const composer = mount(AssistantComposer, {
+      props: { modelValue: '', attachments: state.attachments.value, onRetryAttachment: state.retryAttachment }
+    })
+    api.getMaterialParseStatusApi.mockResolvedValueOnce(status('FAILED', '原件解析失败'))
+    await composer.get('button[aria-label="重新查询解析状态 讲义.pdf"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(composer.text()).toContain('原件解析失败')
+    api.getMaterialParseStatusApi.mockResolvedValueOnce(status('SUCCESS'))
+    await state.retryAttachment(item.id)
+    expect(state.readyAttachments.value).toEqual([item])
+    expect(api.parseMaterialApi).not.toHaveBeenCalled()
+    expect(api.uploadMaterialApi).toHaveBeenCalledTimes(1)
+    composer.unmount()
+    state.wrapper.unmount()
+  })
+
+  it('手动重试仍失败时展示新原因，不循环触发解析', async () => {
+    const state = mountAttachments()
+    api.getMaterialParseStatusApi.mockResolvedValue(status('FAILED', '解析失败'))
+    api.parseMaterialApi.mockRejectedValueOnce(new Error('后台 OCR 队列已满'))
+    state.addFiles([file()])
+    await vi.advanceTimersByTimeAsync(0)
+    const item = state.attachments.value[0]
+    await state.retryAttachment(item.id)
+    expect(item).toMatchObject({ status: 'error', error: '后台 OCR 队列已满' })
+    await state.retryAttachment(item.id)
+    expect(api.parseMaterialApi).toHaveBeenCalledTimes(2)
+    expect(api.uploadMaterialApi).toHaveBeenCalledTimes(1)
+    expect(state.readyAttachments.value).toHaveLength(0)
+    expect(vi.getTimerCount()).toBe(0)
+    state.wrapper.unmount()
+  })
+
+  it('重试中移除附件会撤销请求，已移除条目不再轮询或显示错误', async () => {
+    const state = mountAttachments()
+    api.getMaterialParseStatusApi.mockResolvedValue(status('FAILED', '识别失败'))
+    let finish!: () => void
+    api.parseMaterialApi.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+    state.addFiles([file()])
+    await vi.advanceTimersByTimeAsync(0)
+    const id = state.attachments.value[0].id
+    const pending = state.retryAttachment(id)
+    await vi.advanceTimersByTimeAsync(0)
+    const signal = api.parseMaterialApi.mock.calls[0][2]
+    state.removeAttachment(id)
+    expect(signal.aborted).toBe(true)
+    finish()
+    await pending
+    expect(api.error).toHaveBeenCalledTimes(1)
+    expect(api.getMaterialParseStatusApi).toHaveBeenCalledTimes(2)
+    expect(state.attachments.value).toHaveLength(0)
     expect(vi.getTimerCount()).toBe(0)
     state.wrapper.unmount()
   })

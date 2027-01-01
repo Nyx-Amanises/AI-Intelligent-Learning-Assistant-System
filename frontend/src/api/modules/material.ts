@@ -85,8 +85,8 @@ export const uploadMaterialCoverApi = (id: number, file: File) => {
 
 export const resetMaterialCoverApi = (id: number) => http.delete<MaterialCoverResponse>(`/material/${id}/cover`)
 
-export const parseMaterialApi = (id: number, data?: { chunkSize: number; chunkOverlap: number }) =>
-  http.post(`/material/${id}/parse`, data)
+export const parseMaterialApi = (id: number, data?: { chunkSize: number; chunkOverlap: number }, signal?: AbortSignal) =>
+  http.post(`/material/${id}/parse`, data, { signal })
 
 export const deleteMaterialApi = (id: number) => http.delete(`/material/${id}`)
 

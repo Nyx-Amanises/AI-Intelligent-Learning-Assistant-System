@@ -47,6 +47,7 @@
         @update:web-search="emit('update:webSearch', $event)"
         @add-files="emit('add-files', $event)"
         @remove-attachment="emit('remove-attachment', $event)"
+        @retry-attachment="emit('retry-attachment', $event)"
         @send="emit('send')"
         @steer="emit('steer')"
         @stop="emit('stop')"
@@ -105,6 +106,7 @@ const emit = defineEmits<{
   (event: 'update:webSearch', value: boolean): void
   (event: 'add-files', files: FileList | File[]): void
   (event: 'remove-attachment', id: string): void
+  (event: 'retry-attachment', id: string): void
   (event: 'send'): void
   (event: 'steer'): void
   (event: 'stop'): void

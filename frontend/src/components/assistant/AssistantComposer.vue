@@ -37,6 +37,16 @@
           <small v-else>已就绪</small>
         </span>
         <button
+          v-if="item.status === 'error' && item.materialId"
+          type="button"
+          class="composer-attachment__retry"
+          :disabled="disabled"
+          :aria-label="`${item.parseFailed ? '重试解析' : '重新查询解析状态'} ${item.name}`"
+          @click="emit('retry-attachment', item.id)"
+        >
+          {{ item.parseFailed ? '重试解析' : '重新查询' }}
+        </button>
+        <button
           type="button"
           class="composer-attachment__remove"
           :disabled="disabled"
@@ -329,6 +339,7 @@ const emit = defineEmits<{
   (event: 'update:webSearch', value: boolean): void
   (event: 'add-files', files: FileList | File[]): void
   (event: 'remove-attachment', id: string): void
+  (event: 'retry-attachment', id: string): void
   (event: 'send'): void
   (event: 'steer'): void
   (event: 'stop'): void
@@ -362,7 +373,7 @@ const effortTriggerLabel = computed(() => {
 })
 
 const attachmentBlockReason = computed(() => {
-  if (props.attachments.some((item) => item.status === 'error')) return '请先移除失败的附件'
+  if (props.attachments.some((item) => item.status === 'error')) return '请先重试或移除失败的附件'
   if (props.hasPendingAttachments || props.attachments.some((item) => item.status !== 'ready')) {
     return '请等待附件解析完成'
   }
@@ -630,6 +641,7 @@ defineExpose({
 }
 
 .composer-attachment.is-error {
+  max-width: min(310px, 100%);
   border-color: color-mix(in srgb, var(--red, #ef4444) 45%, var(--line));
 }
 
@@ -678,6 +690,22 @@ defineExpose({
 
 .composer-attachment.is-error .composer-attachment__meta small {
   color: var(--red, #ef4444);
+}
+
+.composer-attachment__retry {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.composer-attachment__retry:hover {
+  background: var(--panel);
 }
 
 .composer-attachment__remove {
