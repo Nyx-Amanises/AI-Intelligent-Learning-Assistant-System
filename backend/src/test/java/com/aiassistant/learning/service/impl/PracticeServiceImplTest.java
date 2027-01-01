@@ -57,6 +57,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.BeanUtils;
@@ -226,6 +227,103 @@ class PracticeServiceImplTest {
             assertEquals(6, sources.get(0).getPageNo());
         }
         verify(retrievalService).retrieveMaterialSegments(eq(USER_ID), eq(MATERIAL_ID), anyString(), any());
+    }
+
+    @Test
+    void detailDistinguishesAnUnsubmittedPaperFromAnswersWaitingForReview() {
+        PracticeSession session = inProgressSession();
+        when(sessions.selectOne(any())).thenReturn(session);
+        when(questionItems.selectList(any())).thenReturn(List.of(
+                single(1L, "A", 5), question(3L, "SHORT", "参考答案", 10)));
+
+        var draft = service.getPracticeDetail(USER_ID, session.getId()).getAnswers();
+        assertEquals("规则判定：待提交", draft.get(0).getReviewLabel());
+        assertEquals("AI 判分：待提交", draft.get(1).getReviewLabel());
+        assertNull(draft.get(1).getObtainedScore());
+        assertTrue(draft.get(1).getSourceSegments().isEmpty());
+
+        service.submitPractice(USER_ID, submitRequest(answer(1L, "a"), answer(3L, "学生答案")));
+        when(sessions.selectPendingReviews(USER_ID, List.of(session.getId()))).thenReturn(List.of(
+                new PracticeSessionMapper.PendingReview(session.getId(), 1, 74L, "FAILED")));
+        PracticeDetailVO detail = service.getPracticeDetail(USER_ID, session.getId());
+
+        assertEquals(5, detail.getObtainedScore());
+        assertEquals("AI_PENDING", detail.getAnswers().get(1).getReviewMode());
+        assertEquals("AI 评分中", detail.getAnswers().get(1).getReviewLabel());
+        assertEquals(74L, detail.getReviewTaskId());
+        assertEquals("FAILED", detail.getReviewTaskStatus());
+        assertTrue(detail.isReviewRetryable());
+        verify(tasks).submitPracticeReviewTask(USER_ID, session.getId());
+        verifyNoInteractions(retrievalService, aiChatService, aiConfigService);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"not-json", "[]", "[{\"contentText\":\"部分可读\"},null]"})
+    void missingOrCorruptReviewEvidenceNeverTriggersANewSearch(String snapshot) {
+        PracticeSession session = submittedSessionWithPendingShortAnswer("参考答案", "学生答案");
+        PracticeAnswer saved = storedAnswers.get(0);
+        saved.setReviewMode("AI");
+        saved.setObtainedScore(8);
+        saved.setIsCorrect(1);
+        saved.setReviewComment("原评语");
+        saved.setSourceSegmentsJson(snapshot);
+
+        PracticeAnswerVO answer = service.getPracticeDetail(USER_ID, session.getId()).getAnswers().get(0);
+
+        assertTrue(answer.getSourceSegments().isEmpty());
+        assertEquals("AI 判分：8/10", answer.getReviewLabel());
+        assertEquals("原评语", answer.getReviewComment());
+        verifyNoInteractions(retrievalService, aiChatService, aiConfigService, tasks);
+    }
+
+    @Test
+    void invalidModelReplyKeepsTheSameRankedExcerptsWhenFallingBackToRules() {
+        PracticeSession session = submittedSessionWithPendingShortAnswer("光合作用", "光合作用");
+        when(aiConfigService.getResolvedConfig()).thenReturn(config(true, false, "test-key"));
+        when(retrievalService.retrieveMaterialSegments(any(), any(), any(), any())).thenReturn(List.of(
+                new RetrievedSegment(11L, 1, 1, "目录", "附录索引", "", 0.99),
+                new RetrievedSegment(12L, 2, 6, "概念", "光合作用的定义", "", 0.8),
+                new RetrievedSegment(13L, 3, 7, "原理", "光合作用的过程", "", 0.8)));
+        when(aiChatService.chat(anyString(), anyString(), anyString(), anyDouble()))
+                .thenReturn("{\"correct\":false,\"comment\":\"缺少分值\"}");
+
+        assertTrue(service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L).isEmpty());
+        PracticeAnswerVO answer = service.getPracticeDetail(USER_ID, session.getId()).getAnswers().get(0);
+
+        assertEquals("RULE", answer.getReviewMode());
+        assertEquals("规则评分：10/10", answer.getReviewLabel());
+        assertTrue(answer.getReviewComment().contains("AI 判分失败"));
+        var sources = answer.getSourceSegments();
+        assertEquals(2, sources.size());
+        assertEquals(12L, sources.get(0).getSegmentId());
+        assertEquals(13L, sources.get(1).getSegmentId());
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(aiChatService).chat(anyString(), prompt.capture(), anyString(), anyDouble());
+        assertTrue(prompt.getValue().contains(sources.get(0).getContentText()));
+        assertTrue(prompt.getValue().contains(sources.get(1).getContentText()));
+        assertFalse(prompt.getValue().contains("附录索引"));
+        verify(retrievalService).retrieveMaterialSegments(eq(USER_ID), eq(MATERIAL_ID), anyString(), any());
+        verifyNoMoreInteractions(retrievalService);
+    }
+
+    @Test
+    void unavailableEvidenceStillAllowsModelReviewWithoutSearchingAgainOnRead() {
+        PracticeSession session = submittedSessionWithPendingShortAnswer("参考答案", "学生答案");
+        when(aiConfigService.getResolvedConfig()).thenReturn(config(true, false, "test-key"));
+        when(retrievalService.retrieveMaterialSegments(any(), any(), any(), any()))
+                .thenThrow(new BusinessException("检索暂不可用"));
+        when(aiChatService.chat(anyString(), anyString(), anyString(), anyDouble()))
+                .thenReturn("{\"score\":6}");
+
+        assertEquals(List.of("test-model"), service.reviewPendingShortAnswersNow(USER_ID, session.getId(), 74L));
+        PracticeAnswerVO answer = service.getPracticeDetail(USER_ID, session.getId()).getAnswers().get(0);
+
+        assertEquals("AI 判分：6/10", answer.getReviewLabel());
+        assertEquals(1, answer.getIsCorrect());
+        assertTrue(answer.getSourceSegments().isEmpty());
+        verify(retrievalService).retrieveMaterialSegments(eq(USER_ID), eq(MATERIAL_ID), anyString(), any());
+        verifyNoMoreInteractions(retrievalService);
     }
 
     @Test

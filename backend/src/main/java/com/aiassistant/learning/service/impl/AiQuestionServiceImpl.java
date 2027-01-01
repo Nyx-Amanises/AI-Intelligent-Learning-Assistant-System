@@ -2,7 +2,6 @@ package com.aiassistant.learning.service.impl;
 
 import com.aiassistant.learning.common.exception.BusinessException;
 import com.aiassistant.learning.common.util.GenerationModes;
-import com.aiassistant.learning.common.util.MultipleChoiceAnswers;
 import com.aiassistant.learning.common.util.QuestionKnowledgeScope;
 import com.aiassistant.learning.common.util.QuestionSetSources;
 import com.aiassistant.learning.context.UserContext;
@@ -22,9 +21,7 @@ import com.aiassistant.learning.service.AiConfigService;
 import com.aiassistant.learning.service.AiQuestionService;
 import com.aiassistant.learning.service.RetrievalService;
 import com.aiassistant.learning.service.StudyMaterialService;
-import com.aiassistant.learning.service.VectorStoreService.RetrievedSegment;
 import com.aiassistant.learning.service.ai.AiUsageContext;
-import com.aiassistant.learning.service.impl.QuestionExtractHelper.ExtractedQuestionEntry;
 import com.aiassistant.learning.service.impl.QuestionExtractTemplateCache.CachedExtractHit;
 import com.aiassistant.learning.service.impl.QuestionMockGenerator.GeneratedQuestion;
 import com.aiassistant.learning.service.impl.QuestionMockGenerator.GeneratedQuestionBatch;
@@ -36,18 +33,11 @@ import com.aiassistant.learning.vo.rag.RetrievedSegmentVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -61,60 +51,13 @@ import org.springframework.util.StringUtils;
 /**
  * AI 题目生成服务实现类。
  *
- * <p>它会从资料中挑选适合出题的片段，调用 AI 生成 JSON，再把题集和题目保存到数据库。</p>
+ * <p>协调出题范围、分批调用和落库流程。模型调用与响应校验完成后再开启保存事务。</p>
  */
 @Service
 public class AiQuestionServiceImpl implements AiQuestionService {
 
     /** 单次出题数量上限。 */
     private static final int MAX_QUESTION_COUNT = 50;
-    /** 单次大模型调用最大出题数，超过后自动分批生成避免输出截断。 */
-    private static final int MAX_QUESTIONS_PER_BATCH = 20;
-    /** 语义检索最多召回的片段数。 */
-    private static final int QUESTION_RETRIEVAL_LIMIT = 14;
-    /** 语义检索失败时，兜底最多选取的片段数。 */
-    private static final int QUESTION_FALLBACK_SEGMENT_LIMIT = 14;
-    /** 大题量（>20 道）出题时最多召回/选取的片段数。 */
-    private static final int QUESTION_LARGE_SEGMENT_LIMIT = 24;
-    /** 大题量 Map-Reduce 模式下最多保留的上下文片段数。 */
-    private static final int QUESTION_MAP_REDUCE_SEGMENT_LIMIT = 20;
-    /** 发送给单次大模型的上下文最大字符数，避免提示词过长。 */
-    private static final int QUESTION_MAX_CONTEXT_CHARS = 12000;
-    /** 大题量（>20 道）或 Map-Reduce 模式下的总上下文最大字符数。 */
-    private static final int QUESTION_MAP_REDUCE_MAX_CONTEXT_CHARS = 22000;
-    /** 触发 Map-Reduce 分批并发出题的最小题量。 */
-    private static final int MAP_REDUCE_MIN_QUESTIONS = 8;
-    /** 触发 Map-Reduce 分批并发出题的最小上下文片段数。 */
-    private static final int MAP_REDUCE_MIN_SEGMENTS = 6;
-    /** 触发知识点混合检索增强的资料最小分段数。 */
-    private static final int HYBRID_SCOPE_MIN_SEGMENTS = 20;
-    /** 历史出题片段去重回溯的最近题集数。 */
-    private static final int RECENT_HISTORY_SET_LIMIT = 10;
-    /** 能代表“高价值出题内容”的关键词。 */
-    private static final List<String> QUESTION_PRIORITY_TERMS = List.of(
-            "核心", "重点", "考点", "关键", "总结", "概念", "原理", "定义", "流程", "步骤", "区别", "对比",
-            "结构", "架构", "特性", "特点", "作用", "用途", "应用场景", "最佳实践", "易错", "注意事项",
-            "命令", "配置", "参数", "生命周期", "依赖关系", "安全", "性能", "优化"
-    );
-    /** 低价值片段关键词，这类内容通常不适合拿来出题。 */
-    private static final List<String> QUESTION_LOW_SIGNAL_TERMS = List.of(
-            "参考文档", "参考链接", "参考资料", "附录", "模板", "目录", "索引", "版权", "鸣谢",
-            "官方网址", "官网", "github", "http", "https", "www", "mdpress"
-    );
-    /** 结构化表达关键词，通常说明片段适合作为题目考点。 */
-    private static final List<String> QUESTION_STRUCTURE_TERMS = List.of(
-            "包括", "分为", "特点", "优点", "缺点", "作用", "用途", "步骤", "流程",
-            "分类", "原则", "区别", "对比", "注意", "实践", "命令", "配置", "参数"
-    );
-    /** 题干中不希望出现的套话前缀。 */
-    private static final List<String> STEM_FILLER_PREFIXES = List.of(
-            "根据资料，", "根据资料", "根据学习资料，", "根据学习资料", "根据资料内容，", "根据资料内容",
-            "根据材料，", "根据材料", "根据认证指南，", "根据认证指南", "根据学习阶段划分，", "根据学习阶段划分",
-            "根据容器与虚拟机的对比，", "根据容器与虚拟机的对比", "根据知识点依赖关系，", "根据知识点依赖关系",
-            "资料中提到，", "资料中提到", "资料中指出，", "资料中指出", "资料中写明，", "资料中写明",
-            "材料中提到，", "材料中提到", "材料中指出，", "材料中指出", "依据材料，", "依据材料",
-            "依据资料，", "依据资料", "结合资料，", "结合资料"
-    );
 
     /** 学习资料服务。 */
     private final StudyMaterialService studyMaterialService;
@@ -130,9 +73,9 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     private final AiConfigService aiConfigService;
     /** AI 对话服务。 */
     private final AiChatService aiChatService;
-    /** 语义检索服务。 */
-    private final RetrievalService retrievalService;
-    /** 解析 AI 返回 JSON 的工具。 */
+    private final QuestionContextSelector contextSelector;
+    private final QuestionResponseParser responseParser;
+    /** 保存题集的出题配置和来源快照。 */
     private final ObjectMapper objectMapper;
     /** 编程式事务模板：模型调用完成后，只用一个短事务保存题集。 */
     private final TransactionTemplate transactionTemplate;
@@ -184,11 +127,13 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         this.aiGenerationRecordMapper = aiGenerationRecordMapper;
         this.aiConfigService = aiConfigService;
         this.aiChatService = aiChatService;
-        this.retrievalService = retrievalService;
+        this.contextSelector = new QuestionContextSelector(retrievalService, questionSetMapper, objectMapper);
+        this.responseParser = new QuestionResponseParser(objectMapper);
         this.objectMapper = objectMapper;
         this.questionBatchExecutor = questionBatchExecutor != null ? questionBatchExecutor : Runnable::run;
         this.extractTemplateCache = new QuestionExtractTemplateCache(questionTemplateMapper, objectMapper);
-        this.extractHelper = new QuestionExtractHelper(aiConfigService, aiChatService, this.questionBatchExecutor, questionImageService);
+        this.extractHelper = new QuestionExtractHelper(
+                aiConfigService, aiChatService, this.questionBatchExecutor, questionImageService, responseParser);
     }
 
     /**
@@ -352,27 +297,12 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                         (uid, ansMatId) -> {
                             getOwnedMaterial(uid, ansMatId);
                             return listMaterialSegments(ansMatId);
-                        },
-                        this::sortQuestionContextSegments)
+                        })
                 : List.of();
         List<MaterialSegment> contextSegments = extractMode
-                ? extractHelper.resolveExtractContextSegments(scopedPool, questionPlan.totalCount(), this::sortQuestionContextSegments)
-                : (knowledgePoints.isEmpty()
-                        ? resolveQuestionContextSegments(
-                                userId,
-                                material,
-                                scopedPool,
-                                questionPlan,
-                                chapterTitles
-                        )
-                        : resolveScopedKnowledgeSegments(
-                                userId,
-                                material,
-                                scopedPool,
-                                knowledgePoints,
-                                questionPlan.totalCount(),
-                                mockMode
-                        ));
+                ? extractHelper.resolveExtractContextSegments(scopedPool, questionPlan.totalCount())
+                : contextSelector.select(userId, material, scopedPool, questionPlan.totalCount(),
+                        chapterTitles, knowledgePoints, mockMode);
         String inputText = extractMode
                 ? extractHelper.buildExtractUserPrompt(material, contextSegments, answerKeySegments, questionPlan.totalCount(),
                         request.getStartPage(), request.getEndPage(), chapterTitles, Map.of())
@@ -385,7 +315,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         GeneratedQuestionBatch generated = extractMode
                 ? extractHelper.callExtractAiOrMock(
                         userId, material, contextSegments, answerKeySegments, questionPlan, difficultyLevel, modelName,
-                        request.getStartPage(), request.getEndPage(), chapterTitles, buildExtractCallbacks())
+                        request.getStartPage(), request.getEndPage(), chapterTitles)
                 : callAiOrMock(
                         userId,
                         material,
@@ -400,7 +330,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                 );
         List<GeneratedQuestion> generatedQuestions = generated.questions();
         if (!extractMode) {
-            validateKnowledgeCoverage(generatedQuestions, knowledgePoints);
+            responseParser.validateKnowledgeCoverage(generatedQuestions, knowledgePoints);
         }
         int responseTimeMs = (int) Duration.between(start, LocalDateTime.now()).toMillis();
 
@@ -572,104 +502,6 @@ public class AiQuestionServiceImpl implements AiQuestionService {
         }
     }
 
-    private QuestionExtractHelper.ExtractCallbacks buildExtractCallbacks() {
-        return new QuestionExtractHelper.ExtractCallbacks() {
-            @Override
-            public List<List<MaterialSegment>> partitionSegments(List<MaterialSegment> items, int parts) {
-                return partitionList(items, parts);
-            }
-
-            @Override
-            public int[] distributeCount(int total, int buckets, int offset) {
-                return AiQuestionServiceImpl.this.distributeCount(total, buckets, offset);
-            }
-
-            @Override
-            public List<ExtractedQuestionEntry> parseExtractedQuestions(
-                    String content,
-                    int maxCount,
-                    boolean requireNonEmpty
-            ) {
-                return AiQuestionServiceImpl.this.parseExtractedQuestions(content, maxCount, requireNonEmpty);
-            }
-
-            @Override
-            public String normalizeSignalText(String text) {
-                return AiQuestionServiceImpl.this.normalizeSignalText(text);
-            }
-        };
-    }
-
-    /**
-     * 解析原题提取结果：不强制固定题型配比，容错过滤个别残缺项，保留所有合法原题。
-     */
-    private List<ExtractedQuestionEntry> parseExtractedQuestions(String content, int maxCount, boolean requireNonEmpty) {
-        try {
-            String normalized = normalizeJsonContent(content);
-            GeneratedQuestionSetPayload payload = objectMapper.readValue(normalized, GeneratedQuestionSetPayload.class);
-            if (payload == null || payload.questions == null || payload.questions.isEmpty()) {
-                if (requireNonEmpty) {
-                    throw new BusinessException("未能从该习题集提取出有效题目，请调整页码范围或重试");
-                }
-                return List.of();
-            }
-            List<ExtractedQuestionEntry> extracted = new ArrayList<>();
-            for (GeneratedQuestionPayload item : payload.questions) {
-                if (extracted.size() >= maxCount) break;
-                if (item == null || !StringUtils.hasText(item.stemText)) continue;
-                String questionType = normalizeQuestionType(item.questionType);
-                if (!Set.of("SINGLE", "MULTIPLE", "JUDGE", "SHORT_ANSWER").contains(questionType)) {
-                    questionType = "SHORT_ANSWER";
-                }
-                try {
-                    if ("MULTIPLE".equals(questionType)
-                            && (!StringUtils.hasText(item.optionA) || !StringUtils.hasText(item.optionB)
-                            || !StringUtils.hasText(item.optionC) || !StringUtils.hasText(item.optionD))) {
-                        continue;
-                    }
-                    String optionA = "JUDGE".equals(questionType) ? "正确" : trimToNull(item.optionA);
-                    String optionB = "JUDGE".equals(questionType) ? "错误" : trimToNull(item.optionB);
-                    String optionC = "JUDGE".equals(questionType) || "SHORT_ANSWER".equals(questionType) ? null : trimToNull(item.optionC);
-                    String optionD = "JUDGE".equals(questionType) || "SHORT_ANSWER".equals(questionType) ? null : trimToNull(item.optionD);
-                    String correctAnswer = normalizeCorrectAnswer(questionType, item.correctAnswer);
-                    if ("SINGLE".equals(questionType)) {
-                        String selectedOption = switch (correctAnswer) {
-                            case "A" -> optionA;
-                            case "B" -> optionB;
-                            case "C" -> optionC;
-                            case "D" -> optionD;
-                            default -> null;
-                        };
-                        if (!StringUtils.hasText(selectedOption)) continue;
-                    }
-                    GeneratedQuestion q = new GeneratedQuestion(
-                            questionType,
-                            sanitizeQuestionStem(item.stemText, questionType),
-                            optionA,
-                            optionB,
-                            optionC,
-                            optionD,
-                            correctAnswer,
-                            trimToNull(item.answerAnalysis),
-                            trimToNull(item.knowledgePoint),
-                            item.score == null || item.score <= 0 ? ("SHORT_ANSWER".equals(questionType) ? 10 : 5) : item.score
-                    );
-                    extracted.add(new ExtractedQuestionEntry(q, item.pageNo));
-                } catch (BusinessException ignored) {
-                    // 单道残缺原题跳过，不影响整卷其余合法原题。
-                }
-            }
-            if (extracted.isEmpty() && requireNonEmpty) {
-                throw new BusinessException("未能从该习题集提取出符合格式的有效题目，请调整页码范围后重试");
-            }
-            return extracted;
-        } catch (BusinessException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new BusinessException(500, "解析习题提取结果失败: " + exception.getMessage());
-        }
-    }
-
     /** 根据 AI 配置决定使用真实模型还是 Mock 题目；大题量长上下文自动走 Map-Reduce 分批并发生成。 */
     private GeneratedQuestionBatch callAiOrMock(
             Long userId,
@@ -694,14 +526,14 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             return new GeneratedQuestionBatch(questions, GenerationModes.MOCK);
         }
 
-        if (shouldUseMapReduce(questionPlan, segments, knowledgePoints)) {
+        if (QuestionBatches.shouldUseMapReduce(questionPlan, segments, knowledgePoints)) {
             List<GeneratedQuestion> merged = generateQuestionsMapReduce(
                     userId, material, segments, questionPlan, difficultyLevel, modelName,
                     knowledgePoints, startPage, endPage, chapterTitles);
             return new GeneratedQuestionBatch(merged, GenerationModes.LIVE);
         }
 
-        List<QuestionPlan> batches = splitQuestionPlanIntoBatches(questionPlan, MAX_QUESTIONS_PER_BATCH);
+        List<QuestionPlan> batches = QuestionBatches.splitBySize(questionPlan);
         List<GeneratedQuestion> merged = new ArrayList<>(questionPlan.totalCount());
         List<String> existingStems = new ArrayList<>();
         for (QuestionPlan batchPlan : batches) {
@@ -709,7 +541,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                     material, segments, batchPlan, difficultyLevel, knowledgePoints,
                     startPage, endPage, chapterTitles, existingStems);
             String content = aiChatService.chat(buildQuestionSystemPrompt(), userPrompt, modelName, 0.4);
-            List<GeneratedQuestion> batchQuestions = parseGeneratedQuestions(content, batchPlan);
+            List<GeneratedQuestion> batchQuestions = responseParser.parseGenerated(content, batchPlan);
             merged.addAll(batchQuestions);
             for (GeneratedQuestion item : batchQuestions) {
                 if (StringUtils.hasText(item.stemText())) {
@@ -718,20 +550,6 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             }
         }
         return new GeneratedQuestionBatch(merged, GenerationModes.LIVE);
-    }
-
-    private boolean shouldUseMapReduce(
-            QuestionPlan questionPlan,
-            List<MaterialSegment> segments,
-            List<String> knowledgePoints
-    ) {
-        if (questionPlan.totalCount() < MAP_REDUCE_MIN_QUESTIONS || segments.size() < MAP_REDUCE_MIN_SEGMENTS) {
-            return false;
-        }
-        if (!knowledgePoints.isEmpty() && knowledgePoints.size() < 2) {
-            return false;
-        }
-        return true;
     }
 
     /**
@@ -756,12 +574,12 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             batchCount = Math.min(batchCount, knowledgePoints.size());
         }
 
-        List<QuestionPlan> batchPlans = splitQuestionPlan(totalPlan, batchCount);
+        List<QuestionPlan> batchPlans = QuestionBatches.splitByBatchCount(totalPlan, batchCount);
         List<List<String>> batchKnowledgePoints = knowledgePoints.isEmpty()
-                ? null : partitionList(knowledgePoints, batchPlans.size());
+                ? null : QuestionBatches.partition(knowledgePoints, batchPlans.size());
         List<List<MaterialSegment>> batchSegments = knowledgePoints.isEmpty()
-                ? partitionList(segments, batchPlans.size())
-                : buildScopedBatchSegments(segments, batchKnowledgePoints);
+                ? QuestionBatches.partition(segments, batchPlans.size())
+                : QuestionBatches.buildScopedBatchSegments(segments, batchKnowledgePoints);
 
         String systemPrompt = buildQuestionSystemPrompt();
         String inheritedScene = AiUsageContext.currentSceneOrDefault(AiUsageContext.SCENE_QUIZ_GENERATE);
@@ -783,7 +601,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
                         String userPrompt = buildQuestionUserPrompt(
                                 material, subSegments, subPlan, difficultyLevel, subPoints, startPage, endPage, chapterTitles);
                         String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.4);
-                        return parseGeneratedQuestions(content, subPlan);
+                        return responseParser.parseGenerated(content, subPlan);
                     });
                 } finally {
                     if (previousUser == null) {
@@ -811,371 +629,7 @@ public class AiQuestionServiceImpl implements AiQuestionService {
             }
             throw new BusinessException(500, "并发生成题目失败，请重试");
         }
-        return normalizeQuestionsByPlan(merged, totalPlan);
-    }
-
-    private List<QuestionPlan> splitQuestionPlan(QuestionPlan plan, int batchCount) {
-        int[] singles = distributeCount(plan.singleCount(), batchCount, 0);
-        int[] multiples = distributeCount(plan.multipleCount(), batchCount, 1);
-        int[] judges = distributeCount(plan.judgeCount(), batchCount, 2);
-        int[] shorts = distributeCount(plan.shortAnswerCount(), batchCount, 3);
-        List<QuestionPlan> result = new ArrayList<>(batchCount);
-        for (int i = 0; i < batchCount; i++) {
-            int total = singles[i] + multiples[i] + judges[i] + shorts[i];
-            if (total > 0) {
-                result.add(new QuestionPlan(singles[i], multiples[i], judges[i], shorts[i], total));
-            }
-        }
-        return result;
-    }
-
-    private int[] distributeCount(int total, int buckets, int offset) {
-        int[] counts = new int[buckets];
-        if (total <= 0 || buckets <= 0) {
-            return counts;
-        }
-        int base = total / buckets;
-        int rem = total % buckets;
-        for (int i = 0; i < buckets; i++) {
-            counts[i] = base;
-        }
-        for (int i = 0; i < rem; i++) {
-            counts[(i + offset) % buckets]++;
-        }
-        return counts;
-    }
-
-    private <T> List<List<T>> partitionList(List<T> items, int parts) {
-        int actualParts = Math.max(1, Math.min(parts, items.size()));
-        List<List<T>> result = new ArrayList<>(actualParts);
-        int size = items.size();
-        for (int i = 0; i < actualParts; i++) {
-            int from = (int) Math.floor((double) i * size / actualParts);
-            int to = (int) Math.floor((double) (i + 1) * size / actualParts);
-            if (to <= from) {
-                to = Math.min(size, from + 1);
-            }
-            result.add(items.subList(from, to));
-        }
-        return result;
-    }
-
-    private List<List<MaterialSegment>> buildScopedBatchSegments(
-            List<MaterialSegment> allScopedSegments,
-            List<List<String>> batchKnowledgePoints
-    ) {
-        List<List<MaterialSegment>> result = new ArrayList<>(batchKnowledgePoints.size());
-        for (List<String> points : batchKnowledgePoints) {
-            Set<String> pointSet = new HashSet<>(points);
-            List<MaterialSegment> matched = allScopedSegments.stream()
-                    .filter(seg -> seg != null && pointSet.contains(seg.getKeywords()))
-                    .toList();
-            result.add(matched.isEmpty() ? allScopedSegments : matched);
-        }
-        return result;
-    }
-
-    /** 将超过单批上限的出题计划均衡拆分，确保各批题型合计严格等于原计划。 */
-    private List<QuestionPlan> splitQuestionPlanIntoBatches(QuestionPlan plan, int maxPerBatch) {
-        int total = plan.totalCount();
-        if (total <= maxPerBatch) {
-            return List.of(plan);
-        }
-        int batchCount = (total + maxPerBatch - 1) / maxPerBatch;
-        int[] remaining = {plan.singleCount(), plan.multipleCount(), plan.judgeCount(), plan.shortAnswerCount()};
-        int[][] batches = new int[batchCount][4];
-        int[] targets = new int[batchCount];
-        int base = total / batchCount;
-        int extra = total % batchCount;
-        for (int i = 0; i < batchCount; i++) {
-            targets[i] = base + (i < extra ? 1 : 0);
-        }
-        int cursor = 0;
-        for (int typeIdx = 0; typeIdx < 4; typeIdx++) {
-            while (remaining[typeIdx] > 0) {
-                if (sumRow(batches[cursor]) < targets[cursor]) {
-                    batches[cursor][typeIdx]++;
-                    remaining[typeIdx]--;
-                }
-                cursor = (cursor + 1) % batchCount;
-            }
-        }
-        List<QuestionPlan> plans = new ArrayList<>(batchCount);
-        for (int i = 0; i < batchCount; i++) {
-            int bTotal = sumRow(batches[i]);
-            if (bTotal > 0) {
-                plans.add(new QuestionPlan(batches[i][0], batches[i][1], batches[i][2], batches[i][3], bTotal));
-            }
-        }
-        return plans;
-    }
-
-    private int sumRow(int[] row) {
-        return row[0] + row[1] + row[2] + row[3];
-    }
-
-    /**
-     * 为指定知识点选择证据片段：先做精确/标题/频次与目录降权筛选，长资料再叠加 BM25+向量混合检索补充语义依据。
-     */
-    private List<MaterialSegment> resolveScopedKnowledgeSegments(
-            Long userId,
-            StudyMaterial material,
-            List<MaterialSegment> scopedPool,
-            List<String> knowledgePoints,
-            int questionCount,
-            boolean mockMode
-    ) {
-        int maxPerPoint = (!mockMode && scopedPool.size() > QUESTION_FALLBACK_SEGMENT_LIMIT) ? 2 : 1;
-        List<MaterialSegment> exactSelected = new ArrayList<>(
-                QuestionKnowledgeScope.selectSegments(scopedPool, knowledgePoints, maxPerPoint));
-        if (mockMode || scopedPool.size() <= HYBRID_SCOPE_MIN_SEGMENTS) {
-            return List.copyOf(exactSelected);
-        }
-
-        Map<Long, MaterialSegment> allowedById = new HashMap<>();
-        for (MaterialSegment segment : scopedPool) {
-            if (segment != null && segment.getId() != null) {
-                allowedById.put(segment.getId(), segment);
-            }
-        }
-        Set<Long> selectedIds = new HashSet<>();
-        for (MaterialSegment segment : exactSelected) {
-            if (segment.getId() != null) {
-                selectedIds.add(segment.getId());
-            }
-        }
-
-        int charBudget = questionCount >= MAP_REDUCE_MIN_QUESTIONS
-                ? QUESTION_MAP_REDUCE_MAX_CONTEXT_CHARS : QUESTION_MAX_CONTEXT_CHARS;
-        int currentChars = exactSelected.stream()
-                .mapToInt(seg -> seg.getContentText() == null ? 0 : seg.getContentText().length())
-                .sum();
-
-        for (String point : knowledgePoints) {
-            if (currentChars >= charBudget) {
-                break;
-            }
-            try {
-                RetrievalService.RetrievalResult result = retrievalService.retrieve(
-                        userId, material.getId(), point, 4, RetrievalService.STRATEGY_HYBRID_RRF);
-                if (result == null || result.segments() == null) {
-                    continue;
-                }
-                int addedForPoint = 0;
-                for (RetrievedSegment hit : result.segments()) {
-                    if (addedForPoint >= 1 || currentChars >= charBudget) {
-                        break;
-                    }
-                    if (hit == null || hit.segmentId() == null || selectedIds.contains(hit.segmentId())) {
-                        continue;
-                    }
-                    MaterialSegment allowed = allowedById.get(hit.segmentId());
-                    if (allowed == null || !StringUtils.hasText(allowed.getContentText())) {
-                        continue;
-                    }
-                    if (computeQuestionContextScore(allowed) < 0D) {
-                        continue;
-                    }
-                    MaterialSegment copy = new MaterialSegment();
-                    copy.setId(allowed.getId());
-                    copy.setMaterialId(allowed.getMaterialId());
-                    copy.setSegmentNo(allowed.getSegmentNo());
-                    copy.setPageNo(allowed.getPageNo());
-                    copy.setSectionTitle(allowed.getSectionTitle());
-                    copy.setKeywords(point);
-                    copy.setContentText(allowed.getContentText());
-                    exactSelected.add(copy);
-                    selectedIds.add(allowed.getId());
-                    currentChars += copy.getContentText().length();
-                    addedForPoint++;
-                }
-            } catch (Exception ignored) {
-                // 混合检索不可用时保留精确匹配证据，不阻断出题。
-            }
-        }
-        return List.copyOf(exactSelected);
-    }
-
-    /**
-     * 为出题任务选择上下文片段。
-     * 长资料采用「全书/范围分层分桶抽样 + 历史出题片段降权 + 语义检索融合」，保证覆盖均匀且反复出题不撞车。
-     */
-    private List<MaterialSegment> resolveQuestionContextSegments(
-            Long userId,
-            StudyMaterial material,
-            List<MaterialSegment> scopedSegments,
-            QuestionPlan questionPlan,
-            List<String> chapterTitles
-    ) {
-        int segmentLimit = resolveQuestionContextSegmentLimit(questionPlan.totalCount());
-        Map<Long, Integer> recentUsage = scopedSegments.size() > segmentLimit
-                ? loadRecentlyUsedSegmentCounts(userId, material.getId())
-                : Map.of();
-
-        Map<Long, Double> semanticScoreById = new HashMap<>();
-        List<RetrievedSegment> retrievedSegments = List.of();
-        try {
-            retrievedSegments = retrievalService.retrieveMaterialSegments(
-                    userId,
-                    material.getId(),
-                    buildQuestionRetrievalQuery(material, chapterTitles),
-                    Math.max(QUESTION_RETRIEVAL_LIMIT, segmentLimit)
-            );
-            if (retrievedSegments != null) {
-                for (RetrievedSegment retrieved : retrievedSegments) {
-                    if (retrieved != null && retrieved.segmentId() != null && retrieved.score() != null) {
-                        semanticScoreById.put(retrieved.segmentId(), retrieved.score());
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-            retrievedSegments = List.of();
-        }
-
-        // 长资料/多段范围：直接在目标分段池上按全书顺序分桶抽样，兼顾语义分、结构价值分与历史去重。
-        if (scopedSegments.size() > segmentLimit) {
-            return selectStratifiedQuestionContextSegments(
-                    scopedSegments, semanticScoreById, recentUsage, questionPlan.totalCount());
-        }
-
-        if (retrievedSegments == null || retrievedSegments.isEmpty()) {
-            return buildFallbackQuestionContextSegments(scopedSegments, questionPlan.totalCount());
-        }
-
-        Set<Long> allowedIds = new HashSet<>();
-        for (MaterialSegment seg : scopedSegments) {
-            if (seg != null && seg.getId() != null) {
-                allowedIds.add(seg.getId());
-            }
-        }
-        List<RetrievedSegment> filteredRetrieved = retrievedSegments.stream()
-                .filter(hit -> hit != null && (hit.segmentId() == null || allowedIds.isEmpty() || allowedIds.contains(hit.segmentId())))
-                .toList();
-        if (filteredRetrieved.isEmpty()) {
-            return buildFallbackQuestionContextSegments(scopedSegments, questionPlan.totalCount());
-        }
-        return selectQuestionContextFromRetrievedSegments(filteredRetrieved, questionPlan.totalCount());
-    }
-
-    /**
-     * 读取用户在该资料下最近若干次已发布题集用过的片段频次，供重复出题降权。
-     */
-    private Map<Long, Integer> loadRecentlyUsedSegmentCounts(Long userId, Long materialId) {
-        try {
-            List<QuestionSet> recentSets = questionSetMapper.selectList(new LambdaQueryWrapper<QuestionSet>()
-                    .select(QuestionSet::getSourceSegmentsJson)
-                    .eq(QuestionSet::getUserId, userId)
-                    .eq(QuestionSet::getMaterialId, materialId)
-                    .eq(QuestionSet::getStatus, "PUBLISHED")
-                    .orderByDesc(QuestionSet::getId)
-                    .last("limit " + RECENT_HISTORY_SET_LIMIT));
-            if (recentSets == null || recentSets.isEmpty()) {
-                return Map.of();
-            }
-            Map<Long, Integer> counts = new HashMap<>();
-            for (QuestionSet set : recentSets) {
-                List<RetrievedSegmentVO> sources = QuestionSetSources.decode(objectMapper, set.getSourceSegmentsJson());
-                for (RetrievedSegmentVO source : sources) {
-                    if (source != null && source.getSegmentId() != null) {
-                        counts.merge(source.getSegmentId(), 1, Integer::sum);
-                    }
-                }
-            }
-            return counts;
-        } catch (Exception ignored) {
-            return Map.of();
-        }
-    }
-
-    private int resolveQuestionRetrievalLimit(int questionCount) {
-        if (questionCount <= 20) {
-            return QUESTION_RETRIEVAL_LIMIT;
-        }
-        return Math.min(QUESTION_LARGE_SEGMENT_LIMIT, QUESTION_RETRIEVAL_LIMIT + (questionCount - 20 + 2) / 3);
-    }
-
-    /**
-     * 全书分层分桶抽样：将目标分段池按原文顺序均匀切分为多个区段，每区段轮转挑选高分且未在近期出过题的片段。
-     */
-    private List<MaterialSegment> selectStratifiedQuestionContextSegments(
-            List<MaterialSegment> scopedSegments,
-            Map<Long, Double> semanticScoreById,
-            Map<Long, Integer> recentUsage,
-            int questionCount
-    ) {
-        int segmentLimit = resolveQuestionContextSegmentLimit(questionCount);
-        List<MaterialSegment> validSegments = scopedSegments.stream()
-                .filter(seg -> seg != null && StringUtils.hasText(seg.getContentText()))
-                .toList();
-        if (validSegments.isEmpty()) {
-            return List.of();
-        }
-
-        int bucketCount = Math.min(segmentLimit, Math.max(4, Math.min(8, validSegments.size() / 4)));
-        List<List<QuestionContextCandidate>> buckets = new ArrayList<>(bucketCount);
-        for (int b = 0; b < bucketCount; b++) {
-            int from = (int) Math.floor((double) b * validSegments.size() / bucketCount);
-            int to = (int) Math.floor((double) (b + 1) * validSegments.size() / bucketCount);
-            List<QuestionContextCandidate> bucketCandidates = new ArrayList<>();
-            for (int idx = from; idx < to; idx++) {
-                MaterialSegment seg = validSegments.get(idx);
-                double semScore = seg.getId() == null ? 0D : semanticScoreById.getOrDefault(seg.getId(), 0D);
-                int usedCount = seg.getId() == null ? 0 : recentUsage.getOrDefault(seg.getId(), 0);
-                double historyPenalty = Math.min(0.75D, usedCount * 0.32D);
-                double rankScore = semScore * 0.65D + computeQuestionContextScore(seg) - historyPenalty;
-                bucketCandidates.add(new QuestionContextCandidate(seg, rankScore, idx));
-            }
-            bucketCandidates.sort(Comparator.comparingDouble(QuestionContextCandidate::rankScore).reversed()
-                    .thenComparingInt(QuestionContextCandidate::originalIndex));
-            buckets.add(bucketCandidates);
-        }
-
-        List<MaterialSegment> selected = new ArrayList<>();
-        pickFromBucketsRoundRobin(selected, buckets, segmentLimit, true);
-        pickFromBucketsRoundRobin(selected, buckets, segmentLimit, false);
-        if (selected.isEmpty()) {
-            selected.add(validSegments.get(0));
-        }
-        return trimQuestionContextSegments(sortQuestionContextSegments(selected), questionCount);
-    }
-
-    private void pickFromBucketsRoundRobin(
-            List<MaterialSegment> selected,
-            List<List<QuestionContextCandidate>> buckets,
-            int segmentLimit,
-            boolean strict
-    ) {
-        boolean progressed = true;
-        int[] pointers = new int[buckets.size()];
-        while (selected.size() < segmentLimit && progressed) {
-            progressed = false;
-            for (int b = 0; b < buckets.size() && selected.size() < segmentLimit; b++) {
-                List<QuestionContextCandidate> bucket = buckets.get(b);
-                while (pointers[b] < bucket.size()) {
-                    MaterialSegment candidate = bucket.get(pointers[b]++).segment();
-                    if (!isQuestionContextDuplicate(candidate, selected, strict)) {
-                        selected.add(candidate);
-                        progressed = true;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * 构造语义检索查询词（仅保留主题与概念锚点，移除题量/题型/难度等控制指令噪音）。
-     */
-    private String buildQuestionRetrievalQuery(StudyMaterial material, List<String> chapterTitles) {
-        StringBuilder query = new StringBuilder();
-        if (material != null && StringUtils.hasText(material.getTitle())) {
-            query.append(material.getTitle().trim()).append(' ');
-        }
-        if (chapterTitles != null && !chapterTitles.isEmpty()) {
-            query.append(String.join(" ", chapterTitles)).append(' ');
-        }
-        query.append("核心概念 关键原理 重要定义 流程步骤 对比区别 典型应用 易错点");
-        return query.toString().trim();
+        return responseParser.normalizeQuestionsByPlan(merged, totalPlan);
     }
 
     /**
@@ -1383,354 +837,6 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     }
 
     /**
-     * 语义检索失败时，根据启发式分数从全部片段里选上下文。
-     */
-    private List<MaterialSegment> buildFallbackQuestionContextSegments(List<MaterialSegment> allSegments, int questionCount) {
-        if (allSegments == null || allSegments.isEmpty()) {
-            return List.of();
-        }
-
-        List<QuestionContextCandidate> candidates = new ArrayList<>();
-        for (int index = 0; index < allSegments.size(); index++) {
-            MaterialSegment segment = allSegments.get(index);
-            if (segment == null || !StringUtils.hasText(segment.getContentText())) {
-                continue;
-            }
-            candidates.add(new QuestionContextCandidate(segment, computeQuestionContextScore(segment), index));
-        }
-        if (candidates.isEmpty()) {
-            return List.of();
-        }
-        return selectPriorityQuestionContextSegments(candidates, questionCount);
-    }
-
-    /**
-     * 控制上下文片段数量和总长度，防止模型输入过长。
-     */
-    private List<MaterialSegment> trimQuestionContextSegments(List<MaterialSegment> segments, int questionCount) {
-        if (segments == null || segments.isEmpty()) {
-            return List.of();
-        }
-
-        int segmentLimit = resolveQuestionContextSegmentLimit(questionCount);
-        int maxContextChars = questionCount >= MAP_REDUCE_MIN_QUESTIONS
-                ? QUESTION_MAP_REDUCE_MAX_CONTEXT_CHARS : QUESTION_MAX_CONTEXT_CHARS;
-        List<MaterialSegment> trimmed = new ArrayList<>();
-        int totalChars = 0;
-        for (MaterialSegment segment : segments) {
-            if (segment == null || !StringUtils.hasText(segment.getContentText())) {
-                continue;
-            }
-            int segmentChars = segment.getContentText().length();
-            if (!trimmed.isEmpty()
-                    && (trimmed.size() >= segmentLimit || totalChars + segmentChars > maxContextChars)) {
-                break;
-            }
-            trimmed.add(segment);
-            totalChars += segmentChars;
-        }
-        return trimmed.isEmpty() ? segments.stream().limit(Math.min(segmentLimit, segments.size())).toList() : trimmed;
-    }
-
-    /**
-     * 将向量检索结果转换成候选片段并重新排序。
-     */
-    private List<MaterialSegment> selectQuestionContextFromRetrievedSegments(
-            List<RetrievedSegment> retrievedSegments,
-            int questionCount
-    ) {
-        List<QuestionContextCandidate> candidates = new ArrayList<>();
-        for (int index = 0; index < retrievedSegments.size(); index++) {
-            RetrievedSegment retrievedSegment = retrievedSegments.get(index);
-            MaterialSegment segment = toContextSegment(retrievedSegment);
-            double semanticScore = retrievedSegment.score() == null ? 0D : retrievedSegment.score();
-            double rankScore = semanticScore * 0.82D + computeQuestionContextScore(segment);
-            candidates.add(new QuestionContextCandidate(segment, rankScore, index));
-        }
-        return selectPriorityQuestionContextSegments(candidates, questionCount);
-    }
-
-    /**
-     * 从候选片段中优先选择高分、非重复、非相邻的内容。
-     */
-    private List<MaterialSegment> selectPriorityQuestionContextSegments(
-            List<QuestionContextCandidate> candidates,
-            int questionCount
-    ) {
-        if (candidates == null || candidates.isEmpty()) {
-            return List.of();
-        }
-
-        int segmentLimit = resolveQuestionContextSegmentLimit(questionCount);
-        List<QuestionContextCandidate> sortedCandidates = candidates.stream()
-                .sorted(Comparator.comparingDouble(QuestionContextCandidate::rankScore).reversed()
-                        .thenComparingInt(QuestionContextCandidate::originalIndex))
-                .toList();
-
-        List<MaterialSegment> selected = new ArrayList<>();
-        appendQuestionContextCandidates(selected, sortedCandidates, segmentLimit, true);
-        appendQuestionContextCandidates(selected, sortedCandidates, segmentLimit, false);
-        if (selected.isEmpty()) {
-            selected.add(sortedCandidates.get(0).segment());
-        }
-        return trimQuestionContextSegments(sortQuestionContextSegments(selected), questionCount);
-    }
-
-    /**
-     * 追加候选片段；strict=true 时会更严格地避免同章节重复。
-     */
-    private void appendQuestionContextCandidates(
-            List<MaterialSegment> selected,
-            List<QuestionContextCandidate> sortedCandidates,
-            int segmentLimit,
-            boolean strict
-    ) {
-        for (QuestionContextCandidate candidate : sortedCandidates) {
-            if (selected.size() >= segmentLimit) {
-                return;
-            }
-            MaterialSegment segment = candidate.segment();
-            if (segment == null || !StringUtils.hasText(segment.getContentText())) {
-                continue;
-            }
-            if (isQuestionContextDuplicate(segment, selected, strict)) {
-                continue;
-            }
-            selected.add(segment);
-        }
-    }
-
-    /**
-     * 根据题目数量推导上下文片段上限。
-     */
-    private int resolveQuestionContextSegmentLimit(int questionCount) {
-        if (questionCount > 20) {
-            return Math.min(QUESTION_LARGE_SEGMENT_LIMIT, Math.max(16, questionCount));
-        }
-        if (questionCount >= MAP_REDUCE_MIN_QUESTIONS) {
-            return Math.min(QUESTION_MAP_REDUCE_SEGMENT_LIMIT, Math.max(12, questionCount * 2));
-        }
-        return Math.max(6, Math.min(QUESTION_FALLBACK_SEGMENT_LIMIT, Math.max(8, questionCount * 3)));
-    }
-
-    /**
-     * 计算片段适合出题的分数。
-     */
-    private double computeQuestionContextScore(MaterialSegment segment) {
-        if (segment == null) {
-            return 0D;
-        }
-
-        String title = trimToNull(segment.getSectionTitle());
-        String content = trimToNull(segment.getContentText());
-        String normalizedTitle = normalizeSignalText(title);
-        String normalizedContent = normalizeSignalText(content);
-        if (!StringUtils.hasText(normalizedContent)) {
-            return Double.NEGATIVE_INFINITY;
-        }
-
-        double score = 0.22D;
-        score += scoreSignalHits(normalizedTitle, QUESTION_PRIORITY_TERMS, 0.18D, 0.92D);
-        score += scoreSignalHits(normalizedContent, QUESTION_PRIORITY_TERMS, 0.08D, 0.76D);
-        score += computeQuestionStructureScore(content);
-
-        int contentLength = normalizedContent.length();
-        if (contentLength >= 80 && contentLength <= 900) {
-            score += 0.14D;
-        } else if (contentLength >= 40 && contentLength <= 1400) {
-            score += 0.08D;
-        } else if (contentLength < 40) {
-            score -= 0.18D;
-        } else if (contentLength > 1800) {
-            score -= 0.10D;
-        }
-
-        score -= scoreSignalHits(normalizedTitle, QUESTION_LOW_SIGNAL_TERMS, 0.26D, 1.0D);
-        score -= scoreSignalHits(normalizedContent, QUESTION_LOW_SIGNAL_TERMS, 0.10D, 0.64D);
-        if (looksLikeDenseReference(content)) {
-            score -= 0.22D;
-        }
-        return score;
-    }
-
-    /**
-     * 统计文本中命中关键词的得分。
-     */
-    private double scoreSignalHits(String normalizedText, List<String> signals, double hitWeight, double maxScore) {
-        if (!StringUtils.hasText(normalizedText) || signals == null || signals.isEmpty()) {
-            return 0D;
-        }
-        double score = 0D;
-        for (String signal : signals) {
-            String normalizedSignal = normalizeSignalText(signal);
-            if (StringUtils.hasText(normalizedSignal) && normalizedText.contains(normalizedSignal)) {
-                score += hitWeight;
-                if (score >= maxScore) {
-                    return maxScore;
-                }
-            }
-        }
-        return Math.min(score, maxScore);
-    }
-
-    /**
-     * 根据列表、冒号和结构词判断片段是否具有清晰结构。
-     */
-    private double computeQuestionStructureScore(String content) {
-        if (!StringUtils.hasText(content)) {
-            return 0D;
-        }
-        double score = scoreSignalHits(normalizeSignalText(content), QUESTION_STRUCTURE_TERMS, 0.05D, 0.28D);
-        int listMarkerHits = 0;
-        for (String marker : List.of("1.", "2.", "3.", "4.", "一、", "二、", "三、", "①", "②", "③", "◦", "•", "- ")) {
-            if (content.contains(marker)) {
-                listMarkerHits++;
-            }
-        }
-        if (listMarkerHits >= 2) {
-            score += 0.10D;
-        } else if (listMarkerHits == 1) {
-            score += 0.04D;
-        }
-        if (content.contains("：") || content.contains(":")) {
-            score += 0.04D;
-        }
-        return Math.min(score, 0.42D);
-    }
-
-    /**
-     * 判断片段是否像参考链接堆积内容。
-     */
-    private boolean looksLikeDenseReference(String content) {
-        if (!StringUtils.hasText(content)) {
-            return false;
-        }
-        String normalized = content.toLowerCase(Locale.ROOT);
-        int urlHits = 0;
-        for (String token : List.of("http://", "https://", "www.", "github.com", "docs.", "built with mdpress")) {
-            if (normalized.contains(token)) {
-                urlHits++;
-            }
-        }
-        return urlHits >= 2;
-    }
-
-    /**
-     * 判断候选片段是否和已选片段重复。
-     */
-    private boolean isQuestionContextDuplicate(MaterialSegment candidate, List<MaterialSegment> selected, boolean strict) {
-        String candidateKey = buildSegmentKey(candidate);
-        String candidateSectionKey = normalizeSectionKey(candidate.getSectionTitle());
-        for (MaterialSegment existing : selected) {
-            if (buildSegmentKey(existing).equals(candidateKey)) {
-                return true;
-            }
-            if (isAdjacentQuestionSegment(candidate, existing)) {
-                return true;
-            }
-            if (strict
-                    && StringUtils.hasText(candidateSectionKey)
-                    && candidateSectionKey.equals(normalizeSectionKey(existing.getSectionTitle()))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 判断两个片段是否相邻，避免上下文被连续片段占满。
-     */
-    private boolean isAdjacentQuestionSegment(MaterialSegment left, MaterialSegment right) {
-        if (left == null || right == null) {
-            return false;
-        }
-        if (left.getSegmentNo() == null || right.getSegmentNo() == null) {
-            return false;
-        }
-        if (left.getPageNo() != null && right.getPageNo() != null && !left.getPageNo().equals(right.getPageNo())) {
-            return false;
-        }
-        return Math.abs(left.getSegmentNo() - right.getSegmentNo()) <= 1;
-    }
-
-    /**
-     * 构造片段去重用的 key。
-     */
-    private String buildSegmentKey(MaterialSegment segment) {
-        if (segment == null) {
-            return "";
-        }
-        if (segment.getId() != null) {
-            return "id:" + segment.getId();
-        }
-        return (segment.getPageNo() == null ? "-" : segment.getPageNo())
-                + "#"
-                + (segment.getSegmentNo() == null ? "-" : segment.getSegmentNo())
-                + "#"
-                + normalizeSignalText(trimForComparison(segment.getContentText(), 48));
-    }
-
-    /**
-     * 按页码和片段序号排序，保证展示顺序符合资料原文。
-     */
-    private List<MaterialSegment> sortQuestionContextSegments(List<MaterialSegment> segments) {
-        return segments.stream()
-                .sorted(Comparator
-                        .comparingInt((MaterialSegment segment) -> segment.getPageNo() == null ? Integer.MAX_VALUE : segment.getPageNo())
-                        .thenComparingInt(segment -> segment.getSegmentNo() == null ? Integer.MAX_VALUE : segment.getSegmentNo()))
-                .toList();
-    }
-
-    /**
-     * 标题归一化，供同章节去重使用。
-     */
-    private String normalizeSectionKey(String title) {
-        return normalizeSignalText(title);
-    }
-
-    /**
-     * 截取一小段文本用于比较。
-     */
-    private String trimForComparison(String text, int maxLength) {
-        String normalized = trimToNull(text);
-        if (!StringUtils.hasText(normalized)) {
-            return "";
-        }
-        return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength);
-    }
-
-    /**
-     * 将文本转成适合关键词匹配的形式。
-     */
-    private String normalizeSignalText(String text) {
-        if (!StringUtils.hasText(text)) {
-            return "";
-        }
-        return text.toLowerCase(Locale.ROOT)
-                .replaceAll("[\\s\\p{Punct}，。！？；：、“”‘’（）()【】《》<>·—…-]+", "");
-    }
-
-    /**
-     * 将向量检索结果转换成前端片段展示对象。
-     */
-    public static List<RetrievedSegmentVO> toRetrievedSegmentVOList(List<RetrievedSegment> segments) {
-        if (segments == null || segments.isEmpty()) {
-            return List.of();
-        }
-        return segments.stream()
-                .map(segment -> RetrievedSegmentVO.builder()
-                        .segmentId(segment.segmentId())
-                        .segmentNo(segment.segmentNo())
-                        .pageNo(segment.pageNo())
-                        .sectionTitle(segment.sectionTitle())
-                        .contentText(segment.contentText())
-                        .keywords(segment.keywords())
-                        .score(segment.score())
-                        .build())
-                .toList();
-    }
-
-    /**
      * 将资料片段转换成前端片段展示对象。
      */
     private List<RetrievedSegmentVO> toRetrievedSegmentVOListFromMaterialSegments(List<MaterialSegment> segments) {
@@ -1750,325 +856,14 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     }
 
     /**
-     * 按题型计划筛选 AI 返回结果，确保最终题型数量符合要求。
-     */
-    private List<GeneratedQuestion> normalizeQuestionsByPlan(List<GeneratedQuestion> questions, QuestionPlan questionPlan) {
-        Map<String, List<GeneratedQuestion>> grouped = new LinkedHashMap<>();
-        grouped.put("SINGLE", new ArrayList<>());
-        grouped.put("MULTIPLE", new ArrayList<>());
-        grouped.put("JUDGE", new ArrayList<>());
-        grouped.put("SHORT_ANSWER", new ArrayList<>());
-
-        for (GeneratedQuestion question : questions) {
-            String type = normalizeQuestionType(question.questionType());
-            List<GeneratedQuestion> bucket = grouped.get(type);
-            if (bucket != null) {
-                bucket.add(new GeneratedQuestion(
-                        type,
-                        question.stemText(),
-                        question.optionA(),
-                        question.optionB(),
-                        question.optionC(),
-                        question.optionD(),
-                        question.correctAnswer(),
-                        question.answerAnalysis(),
-                        question.knowledgePoint(),
-                        question.score()
-                ));
-            }
-        }
-
-        List<GeneratedQuestion> normalized = new ArrayList<>();
-        appendQuestionsByType(normalized, grouped.get("SINGLE"), questionPlan.singleCount(), "单选题");
-        appendQuestionsByType(normalized, grouped.get("MULTIPLE"), questionPlan.multipleCount(), "多选题");
-        appendQuestionsByType(normalized, grouped.get("JUDGE"), questionPlan.judgeCount(), "判断题");
-        appendQuestionsByType(normalized, grouped.get("SHORT_ANSWER"), questionPlan.shortAnswerCount(), "简答题");
-        return normalized;
-    }
-
-    /**
-     * 按题型追加指定数量的题目。
-     */
-    private void appendQuestionsByType(
-            List<GeneratedQuestion> target,
-            List<GeneratedQuestion> source,
-            int expectedCount,
-            String label
-    ) {
-        if (expectedCount <= 0) {
-            return;
-        }
-        if (source == null || source.size() < expectedCount) {
-            throw new BusinessException("AI 未按要求返回足够的" + label + "数量，请重试");
-        }
-        target.addAll(source.subList(0, expectedCount));
-    }
-
-    /**
-     * 统一题型名称，兼容模型返回 SHORT 这类简写。
-     */
-    private String normalizeQuestionType(String questionType) {
-        String normalized = StringUtils.hasText(questionType) ? questionType.trim().toUpperCase() : "";
-        return switch (normalized) {
-            case "MULTI" -> "MULTIPLE";
-            case "SHORT" -> "SHORT_ANSWER";
-            default -> normalized;
-        };
-    }
-
-    /**
-     * 解析 AI 返回的 JSON，并转换成内部题目对象。
-     */
-    private List<GeneratedQuestion> parseGeneratedQuestions(String content, QuestionPlan questionPlan) {
-        try {
-            String normalized = normalizeJsonContent(content);
-            GeneratedQuestionSetPayload payload = objectMapper.readValue(normalized, GeneratedQuestionSetPayload.class);
-            if (payload == null || payload.questions == null || payload.questions.isEmpty()) {
-                throw new BusinessException("AI 未返回有效题目");
-            }
-
-            List<GeneratedQuestion> questions = new ArrayList<>();
-            Map<String, Integer> remainingByType = new LinkedHashMap<>();
-            remainingByType.put("SINGLE", questionPlan.singleCount());
-            remainingByType.put("MULTIPLE", questionPlan.multipleCount());
-            remainingByType.put("JUDGE", questionPlan.judgeCount());
-            remainingByType.put("SHORT_ANSWER", questionPlan.shortAnswerCount());
-            for (GeneratedQuestionPayload item : payload.questions) {
-                if (item == null) {
-                    continue;
-                }
-                String questionType = normalizeQuestionType(item.questionType);
-                // 先按题型额度筛选，再校验答案；额外题目不能占掉其他题型，也不能让已满足的计划失败。
-                int remaining = remainingByType.getOrDefault(questionType, 0);
-                if (remaining <= 0 || !StringUtils.hasText(item.stemText)) {
-                    continue;
-                }
-                if ("MULTIPLE".equals(questionType)
-                        && (!StringUtils.hasText(item.optionA) || !StringUtils.hasText(item.optionB)
-                        || !StringUtils.hasText(item.optionC) || !StringUtils.hasText(item.optionD))) {
-                    throw new BusinessException("AI 返回的多选题缺少选项，请重试");
-                }
-                String correctAnswer = normalizeCorrectAnswer(questionType, item.correctAnswer);
-                if ("SINGLE".equals(questionType)) {
-                    String selectedOption = switch (correctAnswer) {
-                        case "A" -> item.optionA;
-                        case "B" -> item.optionB;
-                        case "C" -> item.optionC;
-                        case "D" -> item.optionD;
-                        default -> null;
-                    };
-                    if (!StringUtils.hasText(selectedOption)) {
-                        throw new BusinessException("AI 返回的单选题答案对应选项不存在，请重试");
-                    }
-                }
-                questions.add(new GeneratedQuestion(
-                        questionType,
-                        sanitizeQuestionStem(item.stemText, questionType),
-                        trimToNull(item.optionA),
-                        trimToNull(item.optionB),
-                        trimToNull(item.optionC),
-                        trimToNull(item.optionD),
-                        correctAnswer,
-                        trimToNull(item.answerAnalysis),
-                        trimToNull(item.knowledgePoint),
-                        item.score == null || item.score <= 0 ? 5 : item.score
-                ));
-                remainingByType.put(questionType, remaining - 1);
-                if (remainingByType.values().stream().allMatch(count -> count == 0)) {
-                    break;
-                }
-            }
-
-            if (questions.isEmpty()) {
-                throw new BusinessException("AI 返回的题目无法解析");
-            }
-            return normalizeQuestionsByPlan(questions, questionPlan);
-        } catch (BusinessException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new BusinessException(500, "解析 AI 出题结果失败: " + exception.getMessage());
-        }
-    }
-
-    /**
-     * 去掉模型可能额外包裹的 Markdown 代码块。
-     */
-    private String normalizeJsonContent(String content) {
-        String normalized = content == null ? "" : content.trim();
-        if (normalized.startsWith("```json")) {
-            normalized = normalized.substring(7).trim();
-        } else if (normalized.startsWith("```")) {
-            normalized = normalized.substring(3).trim();
-        }
-        if (normalized.endsWith("```")) {
-            normalized = normalized.substring(0, normalized.length() - 3).trim();
-        }
-        return normalized;
-    }
-
-    /**
-     * 去空格，空字符串统一转成 null。
-     */
-    private String trimToNull(String value) {
-        return StringUtils.hasText(value) ? value.trim() : null;
-    }
-
-    /**
      * 解析题集标题，前端未传时使用资料标题生成默认标题。
      */
     private String resolveQuestionSetTitle(StudyMaterial material, QuestionGenerateRequest request) {
-        String requestedTitle = request == null ? null : trimToNull(request.getTitle());
+        String requestedTitle = request == null || !StringUtils.hasText(request.getTitle())
+                ? null : request.getTitle().trim();
         if (!StringUtils.hasText(requestedTitle)) {
             requestedTitle = (material == null ? "学习资料" : material.getTitle()) + " - AI练习题";
         }
         return requestedTitle.length() <= 200 ? requestedTitle : requestedTitle.substring(0, 200);
-    }
-
-    /**
-     * 精确解析整段正确答案；未知或互相矛盾的内容不能默认为正确答案。
-     */
-    private String normalizeCorrectAnswer(String questionType, String value) {
-        if ("MULTIPLE".equals(questionType)) {
-            String answer = MultipleChoiceAnswers.normalize(value);
-            if (answer == null || !answer.contains(",")) {
-                throw new BusinessException("AI 返回的多选题答案无效，必须包含至少两个不同的 A-D 选项，请重试");
-            }
-            return answer;
-        }
-        String normalized = trimToNull(value);
-        if (!StringUtils.hasText(normalized)) {
-            throw new BusinessException("AI 返回的题目缺少正确答案，请重试");
-        }
-
-        if ("SINGLE".equals(questionType)) {
-            String answer = unwrapAnswerMarker(normalized).toUpperCase(Locale.ROOT);
-            if (answer.matches("[A-D]")) {
-                return answer;
-            }
-            throw new BusinessException("AI 返回的单选题答案无效，必须明确指定一个 A-D 选项，请重试");
-        }
-
-        if ("JUDGE".equals(questionType)) {
-            return switch (unwrapAnswerMarker(normalized).toLowerCase(Locale.ROOT)) {
-                case "正确", "对", "是", "真", "true", "t", "yes", "correct", "1", "√", "✓", "✔" -> "正确";
-                case "错误", "错", "不正确", "不对", "否", "假", "false", "f", "no", "incorrect", "wrong", "0", "×", "✗", "✘" -> "错误";
-                default -> throw new BusinessException("AI 返回的判断题答案无效，必须明确表示正确或错误，请重试");
-            };
-        }
-
-        return normalized.length() > 1000 ? normalized.substring(0, 1000) : normalized;
-    }
-
-    /** 只移除明确的答案前缀和成对括号，不从解释句、多个标记或否定句中猜答案。 */
-    private String unwrapAnswerMarker(String value) {
-        String marker = Normalizer.normalize(value, Normalizer.Form.NFKC).trim();
-        marker = marker.replaceFirst(
-                "(?i)^(?:(?:correct\\s+answer|answer)\\s*[:=]\\s*|(?:正确答案|参考答案|答案)\\s*(?:[:=]|为|是)\\s*)", "").trim();
-        if (marker.endsWith("。") || marker.endsWith(".")) {
-            marker = marker.substring(0, marker.length() - 1).trim();
-        }
-        if ((marker.startsWith("(") && marker.endsWith(")"))
-                || (marker.startsWith("[") && marker.endsWith("]"))
-                || (marker.startsWith("【") && marker.endsWith("】"))) {
-            marker = marker.substring(1, marker.length() - 1).trim();
-        }
-        return marker;
-    }
-
-    /**
-     * 清理题干中的“根据资料”等套话，让题目更像正常练习题。
-     */
-    private String sanitizeQuestionStem(String stemText, String questionType) {
-        String sanitized = trimToNull(stemText);
-        if (!StringUtils.hasText(sanitized)) {
-            return sanitized;
-        }
-
-        String original = sanitized;
-        sanitized = sanitized.replaceFirst("^第\\s*\\d+\\s*题[：:]\\s*", "").trim();
-        sanitized = sanitized.replaceFirst("^\\d{1,3}\\s*[.、．]\\s*(?=[^\\d.\\s])", "").trim();
-        sanitized = sanitized.replaceFirst("^(请)?(?:根据|依据|结合)(?:学习)?(?:资料|材料|本文|文档)(?:内容)?[，,：: ]*", "").trim();
-        sanitized = sanitized.replaceFirst("^(?:资料|材料)(?:中)?(?:提到|指出|写明|说明|提及|显示)[，,：: ]*", "").trim();
-        for (String prefix : STEM_FILLER_PREFIXES) {
-            if (sanitized.startsWith(prefix)) {
-                sanitized = sanitized.substring(prefix.length()).trim();
-                break;
-            }
-        }
-        sanitized = sanitized.replaceFirst("^下列哪一项是资料中(?:给出|提到|列出)的", "下列哪一项是");
-        sanitized = sanitized.replaceFirst("^请根据[^，,：:]{0,12}简要", "请简要");
-        if (!StringUtils.hasText(sanitized)) {
-            sanitized = original;
-        }
-        if ("JUDGE".equals(questionType) && sanitized.endsWith("？")) {
-            sanitized = sanitized.substring(0, sanitized.length() - 1).trim() + "。";
-        }
-        return sanitized;
-    }
-
-    /** 选定范围时，返回的知识点标签必须合法，且不能遗漏任何选定知识点。 */
-    private void validateKnowledgeCoverage(List<GeneratedQuestion> questions, List<String> knowledgePoints) {
-        if (knowledgePoints.isEmpty()) {
-            return;
-        }
-        List<String> covered = new ArrayList<>();
-        for (GeneratedQuestion question : questions) {
-            if (!knowledgePoints.contains(question.knowledgePoint())) {
-                throw new BusinessException("AI 返回了所选范围以外的知识点，请重新生成");
-            }
-            covered.add(question.knowledgePoint());
-        }
-        if (!covered.containsAll(knowledgePoints)) {
-            throw new BusinessException("AI 未覆盖全部所选知识点，请重新生成");
-        }
-    }
-
-    /**
-     * 将检索片段转换成资料片段对象。
-     */
-    private MaterialSegment toContextSegment(RetrievedSegment segment) {
-        MaterialSegment materialSegment = new MaterialSegment();
-        materialSegment.setId(segment.segmentId());
-        materialSegment.setSegmentNo(segment.segmentNo());
-        materialSegment.setPageNo(segment.pageNo());
-        materialSegment.setSectionTitle(segment.sectionTitle());
-        materialSegment.setContentText(segment.contentText());
-        materialSegment.setKeywords(segment.keywords());
-        return materialSegment;
-    }
-
-    /**
-     * 出题上下文候选片段。
-     */
-    private record QuestionContextCandidate(
-            MaterialSegment segment,
-            double rankScore,
-            int originalIndex
-    ) {
-    }
-
-    /**
-     * AI 返回 JSON 的外层结构。
-     */
-    private static class GeneratedQuestionSetPayload {
-        public String title;
-        public List<GeneratedQuestionPayload> questions;
-    }
-
-    /**
-     * AI 返回 JSON 中的单道题结构。
-     */
-    private static class GeneratedQuestionPayload {
-        public String questionType;
-        public Integer pageNo;
-        public String stemText;
-        public String optionA;
-        public String optionB;
-        public String optionC;
-        public String optionD;
-        public String correctAnswer;
-        public String answerAnalysis;
-        public String knowledgePoint;
-        public Integer score;
     }
 }

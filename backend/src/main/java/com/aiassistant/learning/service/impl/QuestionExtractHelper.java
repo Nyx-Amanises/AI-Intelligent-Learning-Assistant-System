@@ -11,6 +11,7 @@ import com.aiassistant.learning.service.ai.AiUsageContext;
 import com.aiassistant.learning.service.impl.QuestionMockGenerator.GeneratedQuestion;
 import com.aiassistant.learning.service.impl.QuestionMockGenerator.GeneratedQuestionBatch;
 import com.aiassistant.learning.service.impl.QuestionMockGenerator.QuestionPlan;
+import com.aiassistant.learning.service.impl.QuestionResponseParser.ExtractedQuestionEntry;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,7 +23,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.util.StringUtils;
@@ -46,17 +46,20 @@ final class QuestionExtractHelper {
     private final AiChatService aiChatService;
     private final Executor questionBatchExecutor;
     private final QuestionImageService questionImageService;
+    private final QuestionResponseParser responseParser;
 
     QuestionExtractHelper(
             AiConfigService aiConfigService,
             AiChatService aiChatService,
             Executor questionBatchExecutor,
-            QuestionImageService questionImageService
+            QuestionImageService questionImageService,
+            QuestionResponseParser responseParser
     ) {
         this.aiConfigService = aiConfigService;
         this.aiChatService = aiChatService;
         this.questionBatchExecutor = questionBatchExecutor != null ? questionBatchExecutor : Runnable::run;
         this.questionImageService = questionImageService;
+        this.responseParser = responseParser;
     }
 
     /**
@@ -67,8 +70,7 @@ final class QuestionExtractHelper {
             List<MaterialSegment> allMaterialSegments,
             List<MaterialSegment> scopedPool,
             Long answerMaterialId,
-            BiFunction<Long, Long, List<MaterialSegment>> externalSegmentLoader,
-            Function<List<MaterialSegment>, List<MaterialSegment>> segmentSorter
+            BiFunction<Long, Long, List<MaterialSegment>> externalSegmentLoader
     ) {
         List<MaterialSegment> collected = new ArrayList<>();
         int charBudget = 6000;
@@ -79,7 +81,7 @@ final class QuestionExtractHelper {
             if (externalSegments == null || externalSegments.isEmpty()) {
                 throw new BusinessException("所选参考答案资料尚未解析或无文本内容");
             }
-            for (MaterialSegment seg : segmentSorter.apply(externalSegments)) {
+            for (MaterialSegment seg : QuestionContextSelector.sortByPosition(externalSegments)) {
                 if (seg == null || !StringUtils.hasText(seg.getContentText())) continue;
                 int len = seg.getContentText().length();
                 if (!collected.isEmpty() && usedChars + len > charBudget) break;
@@ -89,7 +91,7 @@ final class QuestionExtractHelper {
             return List.copyOf(collected);
         }
 
-        List<MaterialSegment> orderedAll = segmentSorter.apply(allMaterialSegments);
+        List<MaterialSegment> orderedAll = QuestionContextSelector.sortByPosition(allMaterialSegments);
         Set<Long> scopedIds = new HashSet<>();
         for (MaterialSegment s : scopedPool) {
             if (s != null && s.getId() != null) scopedIds.add(s.getId());
@@ -111,7 +113,7 @@ final class QuestionExtractHelper {
             }
         }
         if (!tailCandidates.isEmpty()) {
-            for (MaterialSegment seg : segmentSorter.apply(tailCandidates)) {
+            for (MaterialSegment seg : QuestionContextSelector.sortByPosition(tailCandidates)) {
                 if (seg.getId() != null && scopedIds.contains(seg.getId()) && scopedPool.size() <= 8) {
                     continue;
                 }
@@ -203,15 +205,14 @@ final class QuestionExtractHelper {
     /** 原题提取模式：按原文顺序保留完整连续片段，以字符预算为主避免短题分段过早截断后续页。 */
     List<MaterialSegment> resolveExtractContextSegments(
             List<MaterialSegment> scopedPool,
-            int targetCount,
-            Function<List<MaterialSegment>, List<MaterialSegment>> segmentSorter
+            int targetCount
     ) {
         if (scopedPool == null || scopedPool.isEmpty()) {
             return List.of();
         }
         int segmentCap = Math.max(EXTRACT_SEGMENT_CAP, targetCount * 3);
         int charBudget = targetCount >= MAP_REDUCE_MIN_QUESTIONS ? 32000 : 16000;
-        List<MaterialSegment> ordered = segmentSorter.apply(scopedPool);
+        List<MaterialSegment> ordered = QuestionContextSelector.sortByPosition(scopedPool);
         List<MaterialSegment> selected = new ArrayList<>();
         int totalChars = 0;
         for (MaterialSegment segment : ordered) {
@@ -225,7 +226,7 @@ final class QuestionExtractHelper {
             selected.add(segment);
             totalChars += len;
         }
-        return selected.isEmpty() ? List.of(ordered.get(0)) : segmentSorter.apply(selected);
+        return selected.isEmpty() ? List.of(ordered.get(0)) : List.copyOf(selected);
     }
 
     /** 原题提取模式的 AI/Mock 调用，支持大题量分块并发提取与配图兜底。 */
@@ -239,8 +240,7 @@ final class QuestionExtractHelper {
             String modelName,
             Integer startPage,
             Integer endPage,
-            List<String> chapterTitles,
-            ExtractCallbacks callbacks
+            List<String> chapterTitles
     ) {
         AiConfigService.ResolvedAiConfig config = aiConfigService.getResolvedConfig();
         if (!Boolean.TRUE.equals(config.enabled())) {
@@ -260,8 +260,8 @@ final class QuestionExtractHelper {
         if (targetCount >= 12 && segments.size() >= MAP_REDUCE_MIN_SEGMENTS) {
             int batchCount = Math.min(4, Math.max(2, (int) Math.ceil(targetCount / 10.0D)));
             batchCount = Math.min(batchCount, Math.max(2, segments.size() / 2));
-            List<List<MaterialSegment>> segmentBatches = callbacks.partitionSegments(segments, batchCount);
-            int[] quotas = callbacks.distributeCount(targetCount, segmentBatches.size(), 0);
+            List<List<MaterialSegment>> segmentBatches = QuestionBatches.partition(segments, batchCount);
+            int[] quotas = QuestionBatches.distributeCount(targetCount, segmentBatches.size(), 0);
             String inheritedScene = AiUsageContext.currentSceneOrDefault(AiUsageContext.SCENE_QUIZ_GENERATE);
             Long inheritedUserId = UserContext.getCurrentUserId() != null ? UserContext.getCurrentUserId() : userId;
 
@@ -278,7 +278,7 @@ final class QuestionExtractHelper {
                                     material, subSegments, answerKeySegments, subQuota,
                                     startPage, endPage, chapterTitles, pageImages);
                             String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
-                            return callbacks.parseExtractedQuestions(content, subQuota, false);
+                            return responseParser.parseExtracted(content, subQuota, false);
                         });
                     } finally {
                         if (previousUser == null) UserContext.clear();
@@ -292,7 +292,7 @@ final class QuestionExtractHelper {
                 CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
                 for (CompletableFuture<List<ExtractedQuestionEntry>> future : futures) {
                     for (ExtractedQuestionEntry entry : future.join()) {
-                        String stemKey = callbacks.normalizeSignalText(entry.question().stemText());
+                        String stemKey = QuestionContextSelector.normalizeSignalText(entry.question().stemText());
                         if (StringUtils.hasText(stemKey) && seenStems.add(stemKey)) {
                             rawExtracted.add(entry);
                             if (rawExtracted.size() >= targetCount) break;
@@ -313,11 +313,11 @@ final class QuestionExtractHelper {
             String userPrompt = buildExtractUserPrompt(
                     material, segments, answerKeySegments, targetCount, startPage, endPage, chapterTitles, pageImages);
             String content = aiChatService.chat(systemPrompt, userPrompt, modelName, 0.2);
-            rawExtracted = callbacks.parseExtractedQuestions(content, targetCount, true);
+            rawExtracted = responseParser.parseExtracted(content, targetCount, true);
         }
 
         List<GeneratedQuestion> finalQuestions = attachFallbackDiagramsIfNeeded(
-                userId, material, segments, rawExtracted, modelName, callbacks);
+                userId, material, segments, rawExtracted, modelName);
         return new GeneratedQuestionBatch(finalQuestions, GenerationModes.LIVE);
     }
 
@@ -445,8 +445,7 @@ final class QuestionExtractHelper {
             StudyMaterial material,
             List<MaterialSegment> segments,
             List<ExtractedQuestionEntry> entries,
-            String modelName,
-            ExtractCallbacks callbacks
+            String modelName
     ) {
         if (entries == null || entries.isEmpty()) {
             return List.of();
@@ -469,7 +468,7 @@ final class QuestionExtractHelper {
             if (resolvedCount < 6 && needsDiagramFallback(stem)) {
                 Integer targetPage = entry.pageNo() != null && entry.pageNo() > 0
                         ? entry.pageNo()
-                        : inferQuestionPageNo(stem, segments, fallbackDefaultPage, callbacks);
+                        : inferQuestionPageNo(stem, segments, fallbackDefaultPage);
                 if (targetPage != null && targetPage > 0) {
                     QuestionImageService.QuestionImageAsset asset = questionImageService
                             .resolveFallbackDiagramForQuestion(userId, material, targetPage, stem, modelName, pageCache);
@@ -497,29 +496,18 @@ final class QuestionExtractHelper {
     private static Integer inferQuestionPageNo(
             String stemText,
             List<MaterialSegment> segments,
-            Integer defaultPage,
-            ExtractCallbacks callbacks
+            Integer defaultPage
     ) {
-        String normalizedStem = callbacks.normalizeSignalText(stemText);
+        String normalizedStem = QuestionContextSelector.normalizeSignalText(stemText);
         if (StringUtils.hasText(normalizedStem)) {
             String probe = normalizedStem.length() > 14 ? normalizedStem.substring(0, 14) : normalizedStem;
             for (MaterialSegment segment : segments) {
                 if (segment == null || segment.getPageNo() == null) continue;
-                if (callbacks.normalizeSignalText(segment.getContentText()).contains(probe)) {
+                if (QuestionContextSelector.normalizeSignalText(segment.getContentText()).contains(probe)) {
                     return segment.getPageNo();
                 }
             }
         }
         return defaultPage;
-    }
-
-    record ExtractedQuestionEntry(GeneratedQuestion question, Integer pageNo) {
-    }
-
-    interface ExtractCallbacks {
-        List<List<MaterialSegment>> partitionSegments(List<MaterialSegment> items, int parts);
-        int[] distributeCount(int total, int buckets, int offset);
-        List<ExtractedQuestionEntry> parseExtractedQuestions(String content, int maxCount, boolean requireNonEmpty);
-        String normalizeSignalText(String text);
     }
 }
