@@ -269,6 +269,8 @@ const exporting = ref(false)
 let failedImages: File[] = []
 let imageUploadController: AbortController | null = null
 let version = 0
+// 记录服务端已确认的归档。保存期间用户可能继续修改表单，不能用实时选择推断旧归档。
+let savedNotebookId: number | null | undefined
 let clientKey = ''
 let activeKey = 0
 let draftKey = ''
@@ -485,6 +487,7 @@ async function loadNotebooks() {
 }
 function applyNote(note: PersonalNote) {
   noteId.value = note.id
+  savedNotebookId = note.notebookId
   version = note.version
   clientKey = note.clientKey || clientKey
   source.value = {
@@ -522,6 +525,7 @@ async function initialize() {
   conflict.value = restored.value = false
   showOutline.value = !compact.value
   noteId.value = null
+  savedNotebookId = undefined
   version = 0
   try {
     clientKey = safeRandomUuid()
@@ -573,6 +577,7 @@ async function initialize() {
         removeDraft()
         if (!current.id) {
           noteId.value = null
+          savedNotebookId = undefined
           version = 0
           clientKey = safeRandomUuid()
           source.value = current.context || { sourceType: 'GENERAL' }
@@ -665,7 +670,8 @@ async function performSave(): Promise<boolean> {
         if (savedKey && draftKey !== savedKey && !readStorage(savedKey)) trackDraft(savedKey)
       } else persistDraft()
       notifySaved()
-      catalog.saved(result)
+      catalog.saved(result, savedNotebookId)
+      savedNotebookId = result.notebookId
     }
     return key === activeKey
   } catch (error) {
@@ -793,6 +799,7 @@ async function deleteCurrentNote() {
 async function saveCopy() {
   if (saving.value || deleting.value) return
   noteId.value = null
+  savedNotebookId = undefined
   version = 0
   clientKey = safeRandomUuid()
   if (!ownsDraftSnapshot()) {

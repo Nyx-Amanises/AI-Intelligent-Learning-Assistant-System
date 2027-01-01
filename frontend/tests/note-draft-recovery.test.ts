@@ -340,6 +340,52 @@ describe('笔记文档校验与本地草稿恢复', () => {
     }
   })
 
+  it.each([8, 0])('筛选目录 %s 时忽略其他笔记本的自动保存，移入和移出仍刷新当前页', async filter => {
+    vi.useFakeTimers()
+    vi.stubGlobal('innerWidth', 1440)
+    mockGetNotebooksApi.mockResolvedValue({ data: { data: [{ id: 6, name: '高数' }, { id: 8, name: '英语' }] } })
+    mockGetNoteApi.mockResolvedValue(noteResponse(buildServerNote({ notebookId: 6 })))
+    mockGetNoteCatalogApi.mockResolvedValue(catalogResponse(77, '其他文档', 72))
+    mockUpdateNoteApi.mockImplementation((_id, payload) =>
+      Promise.resolve(noteResponse(buildServerNote({ ...payload, version: payload.version + 1 })))
+    )
+    useNoteWorkspace().openNote(42)
+    const wrapper = mountNoteDrawer()
+    try {
+      await flushPromises()
+      await wrapper.get('[aria-label="筛选目录笔记本"]').setValue(String(filter))
+      await wrapper.get('[aria-label="筛选左侧目录文档"]').setValue('高数')
+      await vi.advanceTimersByTimeAsync(300)
+      await wrapper.get('.note-catalog-pager button:last-child').trigger('click')
+      await flushPromises()
+      const query = { notebookId: filter, keyword: '高数', pageNum: 2, pageSize: 30 }
+      expect(mockGetNoteCatalogApi).toHaveBeenLastCalledWith(query, expect.any(AbortSignal))
+      mockGetNoteCatalogApi.mockClear()
+
+      for (const title of ['课堂笔记', '课后习题']) {
+        await wrapper.get('.note-title-input').setValue(title)
+        await vi.advanceTimersByTimeAsync(750)
+      }
+      expect(mockUpdateNoteApi).toHaveBeenCalledTimes(2)
+      expect(mockGetNoteCatalogApi).not.toHaveBeenCalled()
+
+      const archive = wrapper.get<HTMLSelectElement>('[aria-label="归档到笔记本"]')
+      await archive.setValue(filter === 0 ? archive.element.options[0].value : String(filter))
+      await vi.advanceTimersByTimeAsync(750)
+      expect(mockGetNoteCatalogApi).toHaveBeenCalledTimes(1)
+      expect(mockGetNoteCatalogApi).toHaveBeenLastCalledWith(query, expect.any(AbortSignal))
+      await archive.setValue('6')
+      await vi.advanceTimersByTimeAsync(750)
+      expect(mockGetNoteCatalogApi).toHaveBeenCalledTimes(2)
+      expect(mockGetNoteCatalogApi).toHaveBeenLastCalledWith(query, expect.any(AbortSignal))
+      expect(mockGetNotebooksApi).toHaveBeenCalledTimes(1)
+      expect(mockGetNoteApi).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('连续输入即时写草稿但不反复触发全库计数，关闭编辑器再合并刷新主列表', async () => {
     vi.useFakeTimers()
     vi.stubGlobal('innerWidth', 1440)

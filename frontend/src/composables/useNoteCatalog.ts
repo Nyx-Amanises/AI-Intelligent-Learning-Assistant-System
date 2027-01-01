@@ -59,9 +59,13 @@ export function useNoteCatalog(enabled: Readonly<Ref<boolean>>) {
     })
   }, { immediate: true })
 
-  function saved(note: NoteCatalogItem) {
+  function saved(note: NoteCatalogItem, previousNotebookId?: number | null) {
     if (!enabled.value) return
     const item = notes.value.find(row => row.id === note.id)
+    // null 筛选全部，0 筛选随手记。旧归档未知时仍核对目录，防止漏掉跨本移动。
+    const filter = notebook.value
+    if (!item && filter !== null && previousNotebookId !== undefined &&
+      filter !== (previousNotebookId ?? 0) && filter !== (note.notebookId ?? 0)) return
     // 搜索会匹配正文，置顶/归档或跨页移动会影响边界，只在这些情况下重新核对目录。
     if (!item || loading.value || keyword.value.trim() || page.value !== 1 ||
       item.favorite !== note.favorite || item.notebookId !== note.notebookId) {
