@@ -52,49 +52,7 @@
             tabindex="-1"
             @keydown="handleAssistantEscape"
           >
-            <template v-if="!isCompactLayout && !panelMaximized">
-              <div
-                class="assistant-resize-handle assistant-resize-handle--e"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('e', $event)"
-              />
-              <div
-                class="assistant-resize-handle assistant-resize-handle--w"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('w', $event)"
-              />
-              <div
-                class="assistant-resize-handle assistant-resize-handle--s"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('s', $event)"
-              />
-              <div
-                class="assistant-resize-handle assistant-resize-handle--n"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('n', $event)"
-              />
-              <div
-                class="assistant-resize-handle assistant-resize-handle--se"
-                title="拖动调整窗口大小"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('se', $event)"
-              />
-              <div
-                class="assistant-resize-handle assistant-resize-handle--sw"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('sw', $event)"
-              />
-              <div
-                class="assistant-resize-handle assistant-resize-handle--ne"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('ne', $event)"
-              />
-              <div
-                class="assistant-resize-handle assistant-resize-handle--nw"
-                aria-hidden="true"
-                @pointerdown="startPanelResize('nw', $event)"
-              />
-            </template>
+            <AssistantResizeHandles v-if="!isCompactLayout && !panelMaximized" @resize="startPanelResize" />
             <div v-if="mobileSidebarOpen" class="assistant-mobile-scrim" @click="closeMobileSidebar" />
             <AssistantSessionSidebar
               ref="sidebarComponentRef"
@@ -112,7 +70,7 @@
               :collapsed="!isCompactLayout && desktopSidebarCollapsed"
               :mobile-open="mobileSidebarOpen"
               :sidebar-inert="isCompactLayout ? !mobileSidebarOpen : desktopSidebarCollapsed"
-                @create="createFromSidebar"
+              @create="createFromSidebar"
               @refresh="loadSessionPage(!readerHost)"
               @select="selectSession"
               @command="handleSessionCommand"
@@ -123,37 +81,7 @@
               @close-mobile="closeMobileSidebar"
             />
 
-            <main
-              class="assistant-main"
-              :class="{ 'assistant-main--file-drag': fileDragActive }"
-              :inert="isCompactLayout && mobileSidebarOpen"
-              @dragenter.prevent="handlePanelDragEnter"
-              @dragover.prevent
-              @dragleave.prevent="handlePanelDragLeave"
-              @drop.capture="resetPanelDrag"
-              @drop.prevent="handlePanelDrop"
-            >
-              <Transition name="fade-drop">
-                <div v-if="fileDragActive" class="assistant-drop-mask" aria-hidden="true">
-                  <div class="assistant-drop-mask__card">
-                    <svg
-                      width="28"
-                      height="28"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="M12 16V4m0 0-4 4m4-4 4 4" />
-                      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-                    </svg>
-                    <strong>松开即可上传文件或图片</strong>
-                    <span>支持 PDF、Word、PPT、TXT、Markdown 及常见图片</span>
-                  </div>
-                </div>
-              </Transition>
+            <AssistantDropZone :inert="isCompactLayout && mobileSidebarOpen" @add-files="addAttachmentFiles">
               <AssistantTopbar
                 ref="topbarRef"
                 :title="sessionDetail ? sessionDetail.title || '新对话' : ASSISTANT_NAME"
@@ -189,14 +117,25 @@
               <div v-else-if="sessionSwitching" class="assistant-draft-notice" role="status">正在加载对话…</div>
               <div v-else-if="savedDrafts.length" class="assistant-draft-notice" role="status">
                 <span>本对话另有 {{ savedDrafts.length }} 条草稿，刷新页面后清除。</span>
-                <el-button text type="primary" :disabled="sendingMessage || hasPendingAttachments" @click="swapSavedDraft">
+                <el-button
+                  text
+                  type="primary"
+                  :disabled="sendingMessage || hasPendingAttachments"
+                  @click="swapSavedDraft"
+                >
                   {{ draftMessage || attachments.length ? '交换草稿' : '恢复草稿' }}
                 </el-button>
                 <el-button text @click="discardSavedDraft">丢弃一条</el-button>
               </div>
               <div v-if="sessionDetail?.currentContextType === 'MATERIALS'" class="assistant-draft-notice">
                 <span>正在对 {{ sessionDetail.currentMaterialIds?.length }} 份附件提问。上传新附件可替换本组。</span>
-                <el-button text type="primary" :disabled="sendingMessage || sessionSwitching" @click="createSession(false)">新建普通对话</el-button>
+                <el-button
+                  text
+                  type="primary"
+                  :disabled="sendingMessage || sessionSwitching"
+                  @click="createSession(false)"
+                  >新建普通对话</el-button
+                >
               </div>
               <AssistantHome
                 v-if="!sessionDetail || !sessionDetail.messages.length"
@@ -259,7 +198,7 @@
                 @refresh-action="refreshAction"
                 @anchor-restored="savedReturnAnchor = null"
               />
-            </main>
+            </AssistantDropZone>
           </div>
         </AssistantFocusTrap>
       </div>
@@ -278,12 +217,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { ElMessage, useZIndex } from 'element-plus'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import AssistantFocusTrap from 'element-plus/es/components/focus-trap/index.mjs'
 import { getAiConfigApi } from '@/api/modules/ai'
 import { type AssistantMessage, updateAssistantMessageFeedbackApi } from '@/api/modules/assistant'
 import { getErrorMessage } from '@/utils/errorMessage'
+import { appendAssistantPrompt, assistantQuickPrompts } from '@/utils/assistantPrompts'
 import { useUserStore } from '@/stores/user'
 import AssistantMark from '@/components/assistant/AssistantMark.vue'
 import AssistantSessionSidebar from '@/components/assistant/AssistantSessionSidebar.vue'
@@ -292,6 +232,8 @@ import AssistantHome from '@/components/assistant/AssistantHome.vue'
 import AssistantConversation from '@/components/assistant/AssistantConversation.vue'
 import type { AssistantThreadAnchor } from '@/components/assistant/AssistantThread.vue'
 import AssistantDeleteDialog from '@/components/assistant/AssistantDeleteDialog.vue'
+import AssistantResizeHandles from '@/components/assistant/AssistantResizeHandles.vue'
+import AssistantDropZone from '@/components/assistant/AssistantDropZone.vue'
 import { ASSISTANT_NAME } from '@/config/brand'
 import { useAssistantPageBinding } from '@/composables/useAssistantPageBinding'
 import { activeReaderContext, patchActiveReaderMaterialId } from '@/composables/useReaderAssistantContext'
@@ -299,8 +241,7 @@ import { useAssistantReturn } from '@/composables/useAssistantReturn'
 import { useAssistantSessions } from '@/composables/useAssistantSessions'
 import { useAssistantStream } from '@/composables/useAssistantStream'
 import { useAssistantActions } from '@/composables/useAssistantActions'
-import { useModalShell } from '@/composables/useModalShell'
-import { isSurfaceVisible, topVisibleDialog } from '@/utils/dialogSurface'
+import { useAssistantPanel } from '@/composables/useAssistantPanel'
 
 const props = withDefaults(
   defineProps<{
@@ -335,346 +276,49 @@ const mobileMenuRef = computed(() => topbarRef.value?.menuButtonRef ?? null)
 
 const aiMockMode = ref(false)
 const aiConfigChecking = ref(false)
-const readerHost = shallowRef<HTMLElement | null>(null)
-const readerSidebarCollapsed = ref(true)
-const modalSidebarCollapsed = ref(false)
-const desktopSidebarCollapsed = computed({
-  get: () => (readerHost.value ? readerSidebarCollapsed.value : modalSidebarCollapsed.value),
-  set: (value) => {
-    if (readerHost.value) readerSidebarCollapsed.value = value
-    else modalSidebarCollapsed.value = value
-  }
-})
-let readerObserver: MutationObserver | undefined
 const savedReturnAnchor = ref<AssistantThreadAnchor | null>(null)
-const { nextZIndex } = useZIndex()
-const overlayZIndex = ref(0)
-const viewport = reactive({ height: 0, width: 0, top: 0, left: 0 })
-type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
-
-const panelOffset = reactive({ x: 0, y: 0 })
-const panelSize = reactive<{ width: number | null; height: number | null }>({ width: null, height: null })
-const panelDragging = ref(false)
-const panelResizing = ref(false)
-const panelMaximized = ref(false)
-/** 从左侧导航栏进入的全屏 AI 工作台模式：保留左侧 82px 导航栏且禁止缩小窗口。 */
-const workspaceDocked = ref(false)
-const PANEL_MIN_WIDTH = 560
-const PANEL_MIN_HEIGHT = 440
-const PANEL_PAD = 16
-let panelDragOrigin: { pointerId: number; startX: number; startY: number; originX: number; originY: number } | null =
-  null
-let panelResizeOrigin: {
-  pointerId: number
-  direction: ResizeDirection
-  startX: number
-  startY: number
-  originWidth: number
-  originHeight: number
-  originX: number
-  originY: number
-} | null = null
-const overlayStyle = computed(() => {
-  if (workspaceDocked.value && !isCompactLayout.value) {
-    const sidebarWidth = document.querySelector<HTMLElement>('.workspace-sidebar')?.getBoundingClientRect().width || 82
-    return {
-      zIndex: 42,
-      top: `${viewport.top}px`,
-      left: `${viewport.left + sidebarWidth}px`,
-      width: `${Math.max(0, viewport.width - sidebarWidth)}px`,
-      height: `${viewport.height}px`
-    }
-  }
-  // 移动端通过底栏打开 AI 助教时，保留下方 4 格导航栏，不遮挡切换入口
-  if (workspaceDocked.value && viewport.width <= 760 && !readerHost.value) {
-    const bottomNavHeight = document.querySelector<HTMLElement>('.bottom-nav')?.getBoundingClientRect().height || 62
-    return {
-      zIndex: 35,
-      top: `${viewport.top}px`,
-      left: `${viewport.left}px`,
-      width: `${viewport.width}px`,
-      height: `${Math.max(0, viewport.height - bottomNavHeight)}px`
-    }
-  }
-  return {
-    zIndex: overlayZIndex.value,
-    top: `${viewport.top}px`,
-    left: `${viewport.left}px`,
-    width: `${viewport.width}px`,
-    height: `${viewport.height}px`
-  }
-})
-const panelStyle = computed(() => {
-  if (isCompactLayout.value || panelMaximized.value) return undefined
-  const style: Record<string, string> = {}
-  if (panelSize.width) style.width = `${panelSize.width}px`
-  if (panelSize.height) style.height = `${panelSize.height}px`
-  if (panelOffset.x !== 0 || panelOffset.y !== 0) {
-    style.transform = `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)`
-  }
-  return Object.keys(style).length ? style : undefined
-})
-
-const clampPanelOffset = (nextX: number, nextY: number, widthOverride?: number, heightOverride?: number) => {
-  const panel = panelRef.value
-  const pw = widthOverride ?? panel?.offsetWidth ?? 900
-  const ph = heightOverride ?? panel?.offsetHeight ?? 760
-  const vw = viewport.width || window.innerWidth
-  const vh = viewport.height || window.innerHeight
-  // 阅读浮窗以右侧为原点，普通弹窗以视口中心为原点。
-  const maxShiftX = Math.max(0, (vw - pw) / 2 - PANEL_PAD)
-  const maxShiftY = Math.max(0, (vh - ph) / 2 - PANEL_PAD)
-  return {
-    x: readerHost.value
-      ? Math.min(0, Math.max(-2 * maxShiftX, nextX))
-      : Math.min(maxShiftX, Math.max(-maxShiftX, nextX)),
-    y: Math.min(maxShiftY, Math.max(-maxShiftY, nextY))
-  }
-}
-
-const onPanelPointerMove = (event: PointerEvent) => {
-  if (!panelDragOrigin || event.pointerId !== panelDragOrigin.pointerId) return
-  const clamped = clampPanelOffset(
-    panelDragOrigin.originX + (event.clientX - panelDragOrigin.startX),
-    panelDragOrigin.originY + (event.clientY - panelDragOrigin.startY)
-  )
-  panelOffset.x = clamped.x
-  panelOffset.y = clamped.y
-}
-
-const stopPanelDrag = () => {
-  if (!panelDragOrigin) return
-  panelDragOrigin = null
-  panelDragging.value = false
-  window.removeEventListener('pointermove', onPanelPointerMove)
-  window.removeEventListener('pointerup', stopPanelDrag)
-  window.removeEventListener('pointercancel', stopPanelDrag)
-}
-
-const startPanelDrag = (event: PointerEvent) => {
-  if (isCompactLayout.value || panelMaximized.value || !event.isPrimary || event.button !== 0) return
-  panelDragOrigin = {
-    pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    originX: panelOffset.x,
-    originY: panelOffset.y
-  }
-  panelDragging.value = true
-  window.addEventListener('pointermove', onPanelPointerMove)
-  window.addEventListener('pointerup', stopPanelDrag)
-  window.addEventListener('pointercancel', stopPanelDrag)
-}
-
-const onPanelResizeMove = (event: PointerEvent) => {
-  if (!panelResizeOrigin || event.pointerId !== panelResizeOrigin.pointerId) return
-  const vw = viewport.width || window.innerWidth
-  const vh = viewport.height || window.innerHeight
-  const maxW = Math.max(PANEL_MIN_WIDTH, vw - PANEL_PAD * 2)
-  const maxH = Math.max(PANEL_MIN_HEIGHT, vh - PANEL_PAD * 2)
-  const minW = Math.min(PANEL_MIN_WIDTH, maxW)
-  const minH = Math.min(PANEL_MIN_HEIGHT, maxH)
-  const dx = event.clientX - panelResizeOrigin.startX
-  const dy = event.clientY - panelResizeOrigin.startY
-  const dir = panelResizeOrigin.direction
-
-  let nextWidth = panelResizeOrigin.originWidth
-  let nextHeight = panelResizeOrigin.originHeight
-  let nextX = panelResizeOrigin.originX
-  let nextY = panelResizeOrigin.originY
-
-  if (dir.includes('e')) {
-    const rawW = Math.min(maxW, Math.max(minW, panelResizeOrigin.originWidth + dx))
-    nextX = panelResizeOrigin.originX + (rawW - panelResizeOrigin.originWidth) * (readerHost.value ? 1 : 0.5)
-    nextWidth = rawW
-  } else if (dir.includes('w')) {
-    const rawW = Math.min(maxW, Math.max(minW, panelResizeOrigin.originWidth - dx))
-    nextX = panelResizeOrigin.originX - (rawW - panelResizeOrigin.originWidth) * (readerHost.value ? 0 : 0.5)
-    nextWidth = rawW
-  }
-
-  if (dir.includes('s')) {
-    const rawH = Math.min(maxH, Math.max(minH, panelResizeOrigin.originHeight + dy))
-    nextY = panelResizeOrigin.originY + (rawH - panelResizeOrigin.originHeight) / 2
-    nextHeight = rawH
-  } else if (dir.includes('n')) {
-    const rawH = Math.min(maxH, Math.max(minH, panelResizeOrigin.originHeight - dy))
-    nextY = panelResizeOrigin.originY - (rawH - panelResizeOrigin.originHeight) / 2
-    nextHeight = rawH
-  }
-
-  panelSize.width = Math.round(nextWidth)
-  panelSize.height = Math.round(nextHeight)
-  const clamped = clampPanelOffset(nextX, nextY, panelSize.width, panelSize.height)
-  panelOffset.x = clamped.x
-  panelOffset.y = clamped.y
-}
-
-const stopPanelResize = () => {
-  if (!panelResizeOrigin) return
-  panelResizeOrigin = null
-  panelResizing.value = false
-  window.removeEventListener('pointermove', onPanelResizeMove)
-  window.removeEventListener('pointerup', stopPanelResize)
-  window.removeEventListener('pointercancel', stopPanelResize)
-}
-
-const startPanelResize = (direction: ResizeDirection, event: PointerEvent) => {
-  if (isCompactLayout.value || panelMaximized.value || !event.isPrimary || event.button !== 0 || !panelRef.value) return
-  event.preventDefault()
-  event.stopPropagation()
-  panelResizeOrigin = {
-    pointerId: event.pointerId,
-    direction,
-    startX: event.clientX,
-    startY: event.clientY,
-    originWidth: panelRef.value.offsetWidth,
-    originHeight: panelRef.value.offsetHeight,
-    originX: panelOffset.x,
-    originY: panelOffset.y
-  }
-  panelResizing.value = true
-  window.addEventListener('pointermove', onPanelResizeMove)
-  window.addEventListener('pointerup', stopPanelResize)
-  window.addEventListener('pointercancel', stopPanelResize)
-}
-
-const togglePanelMaximize = async () => {
-  stopPanelDrag()
-  stopPanelResize()
-  panelMaximized.value = !panelMaximized.value
-  await nextTick()
-  if (!panelMaximized.value) syncViewport()
-}
-
-const syncViewport = () => {
-  const visual = window.visualViewport
-  viewport.height = visual?.height || window.innerHeight
-  viewport.width = visual?.width || window.innerWidth
-  viewport.top = visual?.offsetTop || 0
-  viewport.left = visual?.offsetLeft || 0
-  if (panelSize.width) {
-    panelSize.width = Math.min(panelSize.width, Math.max(PANEL_MIN_WIDTH, viewport.width - PANEL_PAD * 2))
-  }
-  if (panelSize.height) {
-    panelSize.height = Math.min(panelSize.height, Math.max(PANEL_MIN_HEIGHT, viewport.height - PANEL_PAD * 2))
-  }
-  if (!panelMaximized.value && (panelOffset.x !== 0 || panelOffset.y !== 0)) {
-    const clamped = clampPanelOffset(
-      panelOffset.x,
-      panelOffset.y,
-      panelSize.width ?? undefined,
-      panelSize.height ?? undefined
-    )
-    panelOffset.x = clamped.x
-    panelOffset.y = clamped.y
-  }
-}
-
-const handleWindowEscape = (event: KeyboardEvent) => {
-  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-  if (!visible.value || !workspaceDocked.value) return
-  if (panelRef.value?.contains(document.activeElement)) return
-  handleAssistantEscape(event)
-}
-
-onMounted(() => {
-  syncViewport()
-  window.addEventListener('resize', syncViewport)
-  window.addEventListener('keydown', handleWindowEscape)
-  window.visualViewport?.addEventListener('resize', syncViewport)
-  window.visualViewport?.addEventListener('scroll', syncViewport)
-})
-
-onBeforeUnmount(() => {
-  cancelReaderSession()
-  readerObserver?.disconnect()
-  stopPanelDrag()
-  stopPanelResize()
-  window.removeEventListener('resize', syncViewport)
-  window.removeEventListener('keydown', handleWindowEscape)
-  window.visualViewport?.removeEventListener('resize', syncViewport)
-  window.visualViewport?.removeEventListener('scroll', syncViewport)
-})
-
 const greetingName = computed(() => userStore.profile?.nickname || userStore.profile?.username || '同学')
 
 const { currentBinding } = useAssistantPageBinding()
 
+onBeforeUnmount(() => cancelReaderSession())
+
 const {
+  readerHost,
+  desktopSidebarCollapsed,
+  panelMaximized,
+  workspaceDocked,
+  panelDragging,
+  panelResizing,
+  viewport,
+  overlayStyle,
+  overlayZIndex,
+  panelStyle,
   isCompactLayout,
   mobileSidebarOpen,
   openPanel,
   closePanel,
   openMobileSidebar,
   closeMobileSidebar,
-  handlePanelKeydown
-} = useModalShell({
+  handlePanelKeydown,
+  trapPanelFocus,
+  startPanelDrag,
+  startPanelResize,
+  togglePanelMaximize,
+  openWithMode,
+  openFloatingPanel
+} = useAssistantPanel({
   visible,
   panelRef,
   sidebarRef,
   launcherRef: focusLauncherRef,
   mobileMenuRef,
-  externalFocusTrap: true,
-  isModal: () => !readerHost.value && !workspaceDocked.value,
+  onEscape: (event) => handleAssistantEscape(event),
   onOpen: () => {
-    const requestedMax = pendingOpenMaximized
-    pendingOpenMaximized = null
-    const { element } = topVisibleDialog()
-    const reader =
-      !requestedMax && element?.matches('.resource-source-dialog, .material-detail-dialog') ? element : null
-    if (reader || readerHost.value) {
-      panelSize.width = null
-      panelSize.height = null
-      panelMaximized.value = false
-    }
-    readerHost.value = reader
-    if (requestedMax === true && !reader) {
-      workspaceDocked.value = true
-      panelMaximized.value = true
-    } else {
-      workspaceDocked.value = false
-      if (!reader && requestedMax !== null) {
-        panelMaximized.value = requestedMax
-      }
-    }
-    if (reader) {
-      readerSidebarCollapsed.value = true
-      // Element Plus hides dialogs after their leave transition and can keep their content mounted.
-      readerObserver = new MutationObserver(() => {
-        if (!reader.isConnected || !isSurfaceVisible(reader)) closePanel()
-      })
-      for (
-        let ancestor: HTMLElement | null = reader;
-        ancestor && ancestor !== document.documentElement;
-        ancestor = ancestor.parentElement
-      ) {
-        readerObserver.observe(ancestor, {
-          childList: true,
-          attributes: true,
-          attributeFilter: ['style', 'class', 'hidden']
-        })
-      }
-    }
-    overlayZIndex.value = nextZIndex()
-    panelOffset.x = 0
-    panelOffset.y = 0
-    syncViewport()
-    mobileSidebarOpen.value = false
     // 布局持续挂载，收起后保留会话、未发送草稿以及正在生成的回复。
     void loadAiConfigNotice()
     if (!sessionPageLoading.value) void loadSessionPage(false)
   }
-})
-
-const trapPanelFocus = computed(() => (!readerHost.value && !workspaceDocked.value) || mobileSidebarOpen.value)
-watch(visible, (open) => {
-  if (open) return
-  workspaceDocked.value = false
-  readerObserver?.disconnect()
-  readerObserver = undefined
-  stopPanelDrag()
-  stopPanelResize()
 })
 
 const {
@@ -765,7 +409,8 @@ const {
   createSession,
   shouldBindCurrentPage: () => currentBinding.value.bindable,
   resolveMessageContext: () => {
-    if (!readerHost.value || !currentBinding.value.bindable || sessionDetail.value?.currentContextType === 'MATERIALS') return null
+    if (!readerHost.value || !currentBinding.value.bindable || sessionDetail.value?.currentContextType === 'MATERIALS')
+      return null
     const payload = currentBinding.value.payload
     const boundMaterialId = sessionDetail.value?.currentMaterialId
     if (payload.materialId && boundMaterialId === payload.materialId) return null
@@ -783,16 +428,23 @@ watch([readerBook, sendingMessage, deleting], ([book, sending, removing], [previ
   const reader = activeReaderContext.value
   if (!book || !reader || !userStore.token) return
   const materialId = reader.materialId ?? reader.linkedMaterialId
-  if (materialId && sessionDetail.value?.currentContextType === 'MATERIAL' &&
-    sessionDetail.value.currentMaterialId === materialId) return
+  if (
+    materialId &&
+    sessionDetail.value?.currentContextType === 'MATERIAL' &&
+    sessionDetail.value.currentMaterialId === materialId
+  )
+    return
   if (sending || removing) {
     waitingForReader.value = true
     return
   }
   if (book === previousBook && sessionSwitching.value) return
-  const query = reader.source === 'resource' && reader.resourceId
-    ? { resourceId: reader.resourceId }
-    : materialId ? { materialId } : null
+  const query =
+    reader.source === 'resource' && reader.resourceId
+      ? { resourceId: reader.resourceId }
+      : materialId
+        ? { materialId }
+        : null
   if (!query) return
   readerResume = resumeReaderSession(query).then((detail) => {
     if (detail && book === readerBook.value && 'resourceId' in query) {
@@ -801,12 +453,16 @@ watch([readerBook, sendingMessage, deleting], ([book, sending, removing], [previ
   })
 })
 
-watch(() => userStore.token, () => {
-  waitingForReader.value = false
-  readerResume = null
-  resetStreamState()
-  resetAccountSessions()
-}, { flush: 'sync' })
+watch(
+  () => userStore.token,
+  () => {
+    waitingForReader.value = false
+    readerResume = null
+    resetStreamState()
+    resetAccountSessions()
+  },
+  { flush: 'sync' }
+)
 
 const actionSessionId = computed(() => (visible.value ? sessionDetail.value?.id || null : null))
 const {
@@ -820,33 +476,9 @@ const {
 
 const busySessionIds = computed(() => sessionPage.records.map((item) => item.id).filter((id) => sessionActionBusy(id)))
 
-const quickPrompts = computed(() => {
-  const sessionContextType = String(sessionDetail.value?.currentContextType || '').toUpperCase()
-  const bindingContextType = String(currentBinding.value.payload.contextType || '').toUpperCase()
-  const contextType = sessionDetail.value?.messages?.length ? sessionContextType : bindingContextType || sessionContextType
-
-  if (contextType === 'MATERIALS') {
-    return ['逐份概括这些附件的核心内容', '比较它们的共同点和差异', '按资料来源整理复习提纲']
-  }
-  if (contextType === 'MATERIAL' || contextType === 'RESOURCE') {
-    return ['这本书主要讲什么？', '帮我梳理核心知识点与章节脉络', '给我一份循序渐进的阅读与复习建议']
-  }
-
-  if (contextType === 'PRACTICE_SESSION') {
-    return ['帮我分析这次练习的薄弱点', '简答题为什么容易丢分', '根据这次练习给我一个复习顺序']
-  }
-
-  if (contextType === 'QUESTION_SET') {
-    return ['这套题主要覆盖了哪些知识点', '这套题的难度分布怎么样', '刷完这套题后下一步怎么复习']
-  }
-
-  return [
-    '帮我找一份 Python 或数据结构教材资料',
-    '帮我完成今日学习打卡并汇总近期学习记录',
-    '分析我的错题本高频错因并推荐对应课程资源',
-    '看看我近 7 天的学习统计与薄弱知识点'
-  ]
-})
+const quickPrompts = computed(() =>
+  assistantQuickPrompts(sessionDetail.value, currentBinding.value.payload.contextType)
+)
 
 const loadAiConfigNotice = async () => {
   if (aiConfigChecking.value) {
@@ -871,9 +503,8 @@ const createFromSidebar = async () => {
 
 const fillPrompt = (prompt: string) => {
   if (composerLocked.value) return
-  const existing = draftMessage.value
-  const combined = existing.trim() && existing.trim() !== prompt ? `${existing}\n\n${prompt}` : prompt
-  if (combined.length > 4000) {
+  const combined = appendAssistantPrompt(draftMessage.value, prompt)
+  if (combined === null) {
     ElMessage.warning('输入框已有较长草稿，请先发送或整理草稿后再引用。')
     return
   }
@@ -967,29 +598,12 @@ const handleAssistantEscape = (event?: KeyboardEvent) => {
 }
 
 const openingPractice = ref(false)
-let pendingOpenMaximized: boolean | null = null
-
-const openWithMode = (maximized: boolean) => {
-  if (visible.value) {
-    if (maximized && !readerHost.value) {
-      workspaceDocked.value = true
-      panelMaximized.value = true
-    } else if (!maximized) {
-      workspaceDocked.value = false
-      panelMaximized.value = false
-    }
-    return
-  }
-  pendingOpenMaximized = maximized
-  openPanel()
-}
 
 const openPracticeAnalysis = async (practiceSessionId: number) => {
   if (openingPractice.value) return
   if (sendingMessage.value) {
     ElMessage.info('助手正在回复，请先停止生成，再分析这次练习。')
-    pendingOpenMaximized = false
-    openPanel()
+    openFloatingPanel()
     return
   }
   if (currentBinding.value.payload.practiceSessionId !== practiceSessionId) {
@@ -998,8 +612,7 @@ const openPracticeAnalysis = async (practiceSessionId: number) => {
   }
   openingPractice.value = true
   try {
-    pendingOpenMaximized = false
-    openPanel()
+    openFloatingPanel()
     await nextTick()
     if (currentBinding.value.payload.practiceSessionId !== practiceSessionId) return
     const detail = await createSession(true, true)
@@ -1012,8 +625,7 @@ const openPracticeAnalysis = async (practiceSessionId: number) => {
 }
 
 const openWithPrompt = async (prompt?: string) => {
-  pendingOpenMaximized = false
-  openPanel()
+  openFloatingPanel()
   const trimmed = prompt?.trim()
   if (!trimmed) return
   await nextTick()
@@ -1037,32 +649,6 @@ const restoreConversation = async (
   await nextTick()
   if (sessionId && sessionDetail.value?.id !== sessionId) {
     await selectSession(sessionId)
-  }
-}
-
-const fileDragActive = ref(false)
-let fileDragDepth = 0
-
-const handlePanelDragEnter = (event: DragEvent) => {
-  if (!event.dataTransfer?.types?.includes('Files')) return
-  fileDragDepth++
-  fileDragActive.value = true
-}
-
-const handlePanelDragLeave = () => {
-  fileDragDepth = Math.max(0, fileDragDepth - 1)
-  if (fileDragDepth === 0) fileDragActive.value = false
-}
-
-const resetPanelDrag = () => {
-  fileDragDepth = 0
-  fileDragActive.value = false
-}
-
-const handlePanelDrop = (event: DragEvent) => {
-  const files = event.dataTransfer?.files
-  if (files && files.length > 0) {
-    addAttachmentFiles(files)
   }
 }
 
@@ -1196,79 +782,6 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
   transition: none !important;
   user-select: none;
 }
-.assistant-resize-handle {
-  position: absolute;
-  z-index: 6;
-  touch-action: none;
-}
-.assistant-resize-handle--n {
-  top: 0;
-  right: 12px;
-  left: 12px;
-  height: 6px;
-  cursor: ns-resize;
-}
-.assistant-resize-handle--s {
-  right: 12px;
-  bottom: 0;
-  left: 12px;
-  height: 6px;
-  cursor: ns-resize;
-}
-.assistant-resize-handle--e {
-  top: 12px;
-  right: 0;
-  bottom: 12px;
-  width: 6px;
-  cursor: ew-resize;
-}
-.assistant-resize-handle--w {
-  top: 12px;
-  bottom: 12px;
-  left: 0;
-  width: 6px;
-  cursor: ew-resize;
-}
-.assistant-resize-handle--nw {
-  top: 0;
-  left: 0;
-  width: 14px;
-  height: 14px;
-  cursor: nwse-resize;
-}
-.assistant-resize-handle--ne {
-  top: 0;
-  right: 0;
-  width: 14px;
-  height: 14px;
-  cursor: nesw-resize;
-}
-.assistant-resize-handle--sw {
-  bottom: 0;
-  left: 0;
-  width: 14px;
-  height: 14px;
-  cursor: nesw-resize;
-}
-.assistant-resize-handle--se {
-  right: 0;
-  bottom: 0;
-  width: 16px;
-  height: 16px;
-  cursor: nwse-resize;
-}
-.assistant-resize-handle--se::after {
-  content: '';
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 7px;
-  height: 7px;
-  border-right: 2px solid color-mix(in srgb, var(--muted) 55%, transparent);
-  border-bottom: 2px solid color-mix(in srgb, var(--muted) 55%, transparent);
-  border-bottom-right-radius: 2px;
-  pointer-events: none;
-}
 
 /* 子组件里的按钮也统一使用品牌色焦点环。 */
 .assistant-panel :deep(button:focus-visible),
@@ -1289,62 +802,6 @@ defineExpose({ openWithMode, openPracticeAnalysis, openWithPrompt, restoreConver
   padding: 12px 24px 18px;
   background: var(--panel);
   overflow: hidden;
-}
-
-.assistant-drop-mask {
-  position: absolute;
-  inset: 12px;
-  z-index: 45;
-  display: grid;
-  place-items: center;
-  border: 2px dashed color-mix(in srgb, #1a73e8 65%, var(--line));
-  border-radius: 22px;
-  background: color-mix(in srgb, #eef5ff 86%, transparent);
-  backdrop-filter: blur(6px);
-  pointer-events: none;
-}
-
-.assistant-drop-mask__card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 20px 28px;
-  border-radius: 18px;
-  background: var(--panel);
-  color: #1a73e8;
-  box-shadow: 0 12px 32px -12px rgb(26 115 232 / 24%);
-  text-align: center;
-}
-
-.assistant-drop-mask__card strong {
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.assistant-drop-mask__card span {
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-:global(html[data-theme='dark'] .assistant-drop-mask) {
-  background: rgb(17 24 39 / 78%);
-  border-color: rgb(138 180 248 / 65%);
-}
-
-:global(html[data-theme='dark'] .assistant-drop-mask__card) {
-  color: #8ab4f8;
-}
-
-.fade-drop-enter-active,
-.fade-drop-leave-active {
-  transition: opacity 0.14s ease;
-}
-
-.fade-drop-enter-from,
-.fade-drop-leave-to {
-  opacity: 0;
 }
 
 .assistant-draft-notice {

@@ -1,0 +1,27 @@
+.reader-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-decoration: none;
+  cursor: pointer;
+}
+.reader-action-btn:hover:not(:disabled) {
+  background: rgb(0 0 0 / 6%);
+  color: var(--text);
+}
+.reader-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.resource-source-dialog button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}

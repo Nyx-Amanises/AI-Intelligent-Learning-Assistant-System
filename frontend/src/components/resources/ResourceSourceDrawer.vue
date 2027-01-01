@@ -38,398 +38,48 @@
       @total-pages="readerTotalPages = $event"
     >
       <template #toolbar-end>
-        <button
-          v-if="
-            !isAdminTab &&
-            detail.resourceType === 'INTERNAL' &&
-            detail.status === 'PUBLISHED' &&
-            detail.resourceKind === 'EXERCISE_SET'
-          "
-          type="button"
-          class="reader-quick-study-btn"
-          :disabled="importingId !== null || !readerPage || !readerTotalPages"
-          aria-label="将习题集转为可在线作答的题集"
-          title="默认提取当前页，可在下一步调整页码或改选章节"
-          @click="emit('quick-study', detail, 'extract', readerPage)"
-        >
-          <AppIcon name="quiz" :size="15" />
-          <span>{{ importingId === detail.id ? '准备中…' : '转为在线题集' }}</span>
-        </button>
-
-        <el-dropdown
-          v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
-          trigger="click"
-          placement="bottom-end"
-          :disabled="importingId !== null"
-          @command="(cmd: string) => handleQuickStudyCommand(cmd, detail!)"
-        >
-          <button
-            type="button"
-            class="reader-quick-study-btn"
-            :disabled="importingId !== null"
-            aria-label="基于本书生成总结或出题"
-            title="基于本书生成学习总结或练习题集"
-          >
-            <AppIcon name="spark" :size="15" />
-            <span>{{ importingId === detail.id ? '准备中…' : 'AI 导学' }}</span>
-          </button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item
-                v-if="detail.resourceKind === 'EXERCISE_SET'"
-                command="extract"
-                :disabled="!readerPage || !readerTotalPages"
-              >
-                <AppIcon name="quiz" :size="15" />
-                <span style="margin-left: 6px">提取原题为在线题集</span>
-              </el-dropdown-item>
-              <el-dropdown-item command="summary">
-                <AppIcon name="summary" :size="15" />
-                <span style="margin-left: 6px">基于本书生成总结</span>
-              </el-dropdown-item>
-              <el-dropdown-item command="quiz">
-                <AppIcon name="quiz" :size="15" />
-                <span style="margin-left: 6px">基于本书生成练习题</span>
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-
-        <a
-          v-if="
-            !isAdminTab &&
-            detail.accessMode !== 'CATALOG_ONLY' &&
-            detail.status === 'PUBLISHED' &&
-            (documentUrl || allowHttpsUrl(detail.downloadUrl))
-          "
-          class="reader-action-btn"
-          :aria-label="documentUrl ? '下载完整 PDF' : '获取完整文件'"
-          :title="documentUrl ? '下载完整 PDF' : '获取完整文件'"
-          :href="documentUrl || allowHttpsUrl(detail.downloadUrl)"
-          :download="documentUrl ? `${detail.title}.pdf` : undefined"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5" />
-          </svg>
-        </a>
-
-        <button
-          v-if="!isAdminTab"
-          type="button"
-          class="reader-action-btn resource-bookmark"
-          :class="{ 'is-active': detail.bookmarked }"
-          :aria-label="detail.bookmarked ? '取消收藏' : '收藏'"
-          :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏'"
-          :aria-pressed="detail.bookmarked"
-          :aria-busy="bookmarkLoading"
-          :disabled="bookmarkLoading"
-          @click="emit('toggle-bookmark', detail)"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            :fill="detail.bookmarked ? 'currentColor' : 'none'"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path
-              d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-            />
-          </svg>
-        </button>
-
-        <span class="resource-reader-assistant-slot" />
-
-        <button
-          type="button"
-          class="reader-action-btn"
-          aria-label="查看资料详情"
-          title="查看资料详情"
-          @click="readerInfo = true"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 10v7M12 6.5v1" />
-          </svg>
-        </button>
+        <ResourceReaderActions
+          :detail="detail"
+          :is-admin-tab="isAdminTab"
+          :importing-id="importingId"
+          :bookmark-loading="bookmarkLoading"
+          :reader-page="readerPage"
+          :document-url="documentUrl"
+          :reader-total-pages="readerTotalPages"
+          @quick-study="forwardQuickStudy"
+          @toggle-bookmark="emit('toggle-bookmark', $event)"
+          @info="readerInfo = true"
+        />
       </template>
     </PdfBookReader>
 
-    <!-- 站内全文/Markdown 沉浸式阅读器（支持大体积完整典籍按章节流畅翻阅，不跳外链） -->
-    <div v-else-if="detail && hasInlineText" ref="textReaderRef" class="resource-text-reader">
-      <header class="resource-text-reader__bar">
-        <div class="resource-text-reader__left">
-          <button
-            type="button"
-            class="reader-action-btn"
-            aria-label="返回资源列表"
-            title="返回资源列表"
-            @click="visible = false"
-          >
-            <MobileIcon name="back" :size="22" />
-          </button>
-          <button
-            v-if="chapters.length > 1"
-            type="button"
-            class="reader-toc-btn"
-            :class="{ 'is-active': tocOpen }"
-            aria-label="展开目录"
-            @click="tocOpen = !tocOpen"
-          >
-            <span>目录</span>
-            <small>{{ currentChapterIndex + 1 }}/{{ chapters.length }}</small>
-          </button>
-          <h2 class="resource-text-reader__title" :title="detail.title">{{ detail.title }}</h2>
-          <span v-if="detail.subject" class="resource-text-reader__badge">{{ detail.subject }}</span>
-        </div>
-
-        <div class="resource-text-reader__actions">
-          <a
-            v-if="fullTextUrl"
-            class="reader-action-btn"
-            aria-label="下载完整文本"
-            title="下载完整文本"
-            :href="fullTextUrl"
-            :download="`${detail.title}.txt`"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5" />
-            </svg>
-          </a>
-
-          <el-dropdown
-            v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
-            trigger="click"
-            placement="bottom-end"
-            :disabled="importingId !== null"
-            @command="(cmd: string) => handleQuickStudyCommand(cmd, detail!)"
-          >
-            <button
-              type="button"
-              class="reader-quick-study-btn"
-              :disabled="importingId !== null"
-              aria-label="基于本书生成总结或出题"
-              title="基于本书生成学习总结或练习题集"
-            >
-              <AppIcon name="spark" :size="15" />
-              <span>{{ importingId === detail.id ? '准备中…' : 'AI 导学' }}</span>
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="summary">
-                  <AppIcon name="summary" :size="15" />
-                  <span style="margin-left: 6px">基于本书生成总结</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="quiz">
-                  <AppIcon name="quiz" :size="15" />
-                  <span style="margin-left: 6px">基于本书生成练习题</span>
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-
-          <button
-            v-if="!isAdminTab && detail.resourceType === 'INTERNAL' && detail.status === 'PUBLISHED'"
-            type="button"
-            class="reader-import-btn"
-            :disabled="importingId !== null"
-            @click="emit('start-learning', detail)"
-          >
-            {{ importingId === detail.id ? '导入中…' : detail.materialId ? '打开我的资料' : '加入我的资料' }}
-          </button>
-
-          <button
-            type="button"
-            class="reader-action-btn"
-            aria-label="记笔记"
-            title="记笔记（可先选中正文摘录）"
-            @mousedown.prevent
-            @click="recordResourceNote"
-          >
-            <MobileIcon name="pencil" :size="18" />
-          </button>
-
-          <button
-            v-if="!isAdminTab"
-            type="button"
-            class="reader-action-btn resource-bookmark"
-            :class="{ 'is-active': detail.bookmarked }"
-            :aria-label="detail.bookmarked ? '取消收藏' : '收藏'"
-            :title="detail.bookmarked ? '取消收藏（保留已导入资料）' : '收藏'"
-            :aria-pressed="detail.bookmarked"
-            :aria-busy="bookmarkLoading"
-            :disabled="bookmarkLoading"
-            @click="emit('toggle-bookmark', detail)"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              :fill="detail.bookmarked ? 'currentColor' : 'none'"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M6 3.5h12v17l-6-4-6 4v-17Z" />
-            </svg>
-          </button>
-
-          <span class="resource-reader-assistant-slot" />
-
-          <button
-            type="button"
-            class="reader-action-btn"
-            aria-label="查看资料详情"
-            title="查看资料详情"
-            @click="readerInfo = true"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 10v7M12 6.5v1" />
-            </svg>
-          </button>
-        </div>
-      </header>
-
-      <div class="resource-text-reader__workspace">
-        <aside v-if="tocOpen && chapters.length > 1" class="resource-text-reader__toc" aria-label="章节目录">
-          <div class="resource-text-reader__toc-head">
-            <strong>目录（共 {{ chapters.length }} 节）</strong>
-            <button type="button" class="reader-action-btn" aria-label="关闭目录" @click="tocOpen = false">
-              <AppIcon name="close" :size="15" />
-            </button>
-          </div>
-          <ol class="resource-text-reader__toc-list">
-            <li v-for="(chapter, idx) in chapters" :key="`${idx}-${chapter.title}`">
-              <button
-                type="button"
-                :class="{ 'is-active': idx === currentChapterIndex }"
-                @click="selectChapter(idx)"
-              >
-                <span>{{ idx + 1 }}.</span>
-                <em>{{ chapter.title }}</em>
-              </button>
-            </li>
-          </ol>
-        </aside>
-
-        <div ref="textScrollRef" class="resource-text-reader__scroll">
-          <div v-if="fullTextLoading" class="resource-text-reader__loading" role="status">
-            <span class="skeleton resource-skeleton-title" />
-            <span class="skeleton resource-skeleton-line" />
-            <span class="skeleton resource-skeleton-line" />
-            <p>正在加载完整全文…</p>
-          </div>
-
-          <EmptyState v-else-if="fullTextError" class="resource-empty" variant="error" title="完整全文加载失败">
-            <el-button class="resource-soft-button" @click="loadFullText">重新加载</el-button>
-          </EmptyState>
-
-          <article
-            v-else
-            class="resource-text-reader__sheet"
-            :data-ai-source-title="detail.title"
-            :data-ai-source-id="detail.id"
-            data-ai-source-type="resource"
-          >
-            <header v-if="currentChapterIndex === 0" class="resource-text-reader__hero">
-              <ResourceCover
-                class="resource-text-reader__cover"
-                :subject="detail.subject"
-                :title="detail.title"
-                :resource-kind="detail.resourceKind"
-                :cover-url="detail.coverUrl"
-              />
-              <div class="resource-text-reader__meta">
-                <h1>{{ detail.title }}</h1>
-                <p class="resource-text-reader__byline">
-                  <span v-if="detail.author">{{ detail.author }}</span>
-                  <span v-if="detail.publisher">{{ detail.publisher }}</span>
-                  <span v-if="volumeLabel">{{ volumeLabel }}</span>
-                </p>
-                <p v-if="detail.summary" class="resource-text-reader__summary">{{ detail.summary }}</p>
-                <ul v-if="detail.knowledgePoints?.length" class="resource-text-reader__tags" aria-label="核心知识点">
-                  <li v-for="point in detail.knowledgePoints.slice(0, 8)" :key="point">{{ point }}</li>
-                </ul>
-              </div>
-            </header>
-
-            <div v-if="chapters.length > 1" class="resource-text-reader__chapter-bar">
-              <span>当前：<strong>{{ activeChapter?.title }}</strong></span>
-              <small>第 {{ currentChapterIndex + 1 }} / {{ chapters.length }} 节</small>
-            </div>
-
-            <div class="resource-text-reader__content">
-              <LearningNoteContent :text="activeChapter?.content || ''" />
-            </div>
-
-            <nav v-if="chapters.length > 1" class="resource-text-reader__pager" aria-label="章节切换">
-              <button
-                type="button"
-                class="reader-pager-btn"
-                :disabled="currentChapterIndex <= 0"
-                @click="selectChapter(currentChapterIndex - 1)"
-              >
-                ← 上一节
-              </button>
-              <span class="reader-pager-info">{{ currentChapterIndex + 1 }} / {{ chapters.length }}</span>
-              <button
-                type="button"
-                class="reader-pager-btn"
-                :disabled="currentChapterIndex >= chapters.length - 1"
-                @click="selectChapter(currentChapterIndex + 1)"
-              >
-                下一节 →
-              </button>
-            </nav>
-          </article>
-        </div>
-      </div>
-    </div>
-
+    <ResourceTextReader
+      v-else-if="detail && hasInlineText"
+      :key="detail.id"
+      v-model:current-chapter-index="currentChapterIndex"
+      :detail="detail"
+      :chapters="chapters"
+      :full-text-loading="fullTextLoading"
+      :full-text-error="fullTextError"
+      @close="closeReader"
+      @reload="loadFullText"
+    >
+      <template #default="{ note }">
+        <ResourceReaderActions
+          :detail="detail"
+          :is-admin-tab="isAdminTab"
+          :importing-id="importingId"
+          :bookmark-loading="bookmarkLoading"
+          :reader-page="readerPage"
+          :full-text-url="fullTextUrl"
+          @note="note"
+          @start-learning="emit('start-learning', $event)"
+          @quick-study="forwardQuickStudy"
+          @toggle-bookmark="emit('toggle-bookmark', $event)"
+          @info="readerInfo = true"
+        />
+      </template>
+    </ResourceTextReader>
   </el-dialog>
 
   <!-- 书内详情使用独立弹窗，底层阅读器保留当前画布、缩放及滚动位置。 -->
@@ -674,30 +324,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, watch } from 'vue'
 import type { ResourceStatus, ResourceVO } from '@/api/modules/resource'
 import AppIcon from '@/components/AppIcon.vue'
-import MobileIcon from '@/components/MobileIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import LearningNoteContent from '@/components/LearningNoteContent.vue'
 import PdfBookReader from './PdfBookReader.vue'
-import ResourceCover from './ResourceCover.vue'
+import ResourceTextReader from './ResourceTextReader.vue'
+import ResourceReaderActions from './ResourceReaderActions.vue'
+import { useResourceReader } from './useResourceReader'
 import { foundationBookReading } from '@/config/foundationBookReading'
 import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
-import { useLoginPrompt } from '@/composables/useLoginPrompt'
-import { useRecentReading } from '@/composables/useRecentReading'
-import { useReaderAssistantContext } from '@/composables/useReaderAssistantContext'
-import { readStorage } from '@/utils/storage'
-import {
-  allowHttpsUrl,
-  formatLicenseLabel,
-  formatReadingLabel,
-  formatResourceVolume,
-  isOpenStaxSourceUrl,
-  resolveOpenBookPdfUrl,
-  resolveOpenBookTextUrl,
-  splitTextIntoChapters
-} from './resourceHelpers'
+import { allowHttpsUrl, formatLicenseLabel, formatReadingLabel } from './resourceHelpers'
 
 const ROOT_SCROLL_LOCK_CLASS = 'resource-reader-scroll-lock'
 
@@ -778,636 +415,38 @@ const readerPage = computed({
 })
 
 const readerInfo = defineModel<boolean>('readerInfo', { default: false })
+const { visible: noteVisible } = useNoteWorkspace()
+const {
+  readingProgress, readerTotalPages, documentUrl, readerDocumentUrl, isOpenStaxBook,
+  fullTextUrl, hasInlineText, isReadingView, chapters, currentChapterIndex,
+  fullTextLoading, fullTextError, loadFullText
+} = useResourceReader(props, visible, readerPage)
+
+const forwardQuickStudy = (item: ResourceVO, target: 'summary' | 'quiz' | 'extract', page?: number) => {
+  emit('quick-study', item, target, page)
+}
+
 const closeReader = () => { visible.value = false }
 const closeInfo = () => {
   if (isReadingView.value) readerInfo.value = false
   else closeReader()
 }
-const readingProgress = ref(0)
-const readerTotalPages = ref(0)
-const textReaderRef = ref<HTMLElement>()
-const textScrollRef = ref<HTMLElement>()
-const fullTextBody = ref('')
-const fullTextLoading = ref(false)
-const fullTextError = ref(false)
-const usingTextPreview = ref(false)
-const currentChapterIndex = ref(0)
-const tocOpen = ref(false)
-let fullTextAbort: AbortController | null = null
-const { createNote, visible: noteVisible } = useNoteWorkspace()
-const history = useRecentReading()
-let readingOwner = history.owner
-const { setContext: setReaderContext, clearContext: clearReaderContext } = useReaderAssistantContext()
 
 const allowNoteFocus = (event: Event) => {
   if (noteVisible.value && window.matchMedia('(min-width: 1100px)').matches) event.stopImmediatePropagation()
 }
-
-const documentUrl = computed(() => resolveOpenBookPdfUrl(props.detail?.documentUrl))
-const readerDocumentUrl = computed(() => {
-  const url = documentUrl.value
-  if (!url) return ''
-  if (url.startsWith('/api/resources/files/')) {
-    const version = `${props.detail?.ocrStatus || 'none'}-${props.detail?.contentLength || 0}`
-    return `${url}?v=${encodeURIComponent(version)}`
-  }
-  return url
-})
-const fullTextUrl = computed(() => resolveOpenBookTextUrl(props.detail?.documentUrl))
-const hasInlineText = computed(() =>
-  Boolean(
-    !documentUrl.value &&
-      props.detail?.resourceType === 'INTERNAL' &&
-      (fullTextUrl.value || props.detail?.contentText?.trim())
-  )
-)
-const canReadInline = computed(() => Boolean(documentUrl.value || hasInlineText.value))
-const isOpenStaxBook = computed(() => isOpenStaxSourceUrl(props.detail?.sourceUrl))
-const isReadingView = computed(() => {
-  if (props.initialInfo) return false
-  if (props.error) return false
-  // 正在从列表点击直接打开阅读时，加载期间也保持全屏阅读态，不先闪出居中小弹窗。
-  if (props.loading && !props.initialInfo) return true
-  return Boolean(props.detail && canReadInline.value)
-})
-const volumeLabel = computed(() => (props.detail ? formatResourceVolume(props.detail)?.label || '' : ''))
-const activeTextSource = computed(() => (fullTextUrl.value ? fullTextBody.value : props.detail?.contentText || ''))
-const chapters = computed(() => splitTextIntoChapters(activeTextSource.value))
-const activeChapter = computed(() => chapters.value[currentChapterIndex.value] ?? chapters.value[0])
-
-const selectChapter = (index: number) => {
-  if (index < 0 || index >= chapters.value.length) return
-  currentChapterIndex.value = index
-  if (window.innerWidth <= 960) tocOpen.value = false
-  if (textScrollRef.value) textScrollRef.value.scrollTop = 0
-}
-
-const loadFullText = async () => {
-  fullTextAbort?.abort()
-  fullTextAbort = null
-  const url = fullTextUrl.value
-  if (!url || !props.modelValue) {
-    fullTextBody.value = ''
-    fullTextLoading.value = false
-    fullTextError.value = false
-    return
-  }
-  const controller = new AbortController()
-  fullTextAbort = controller
-  fullTextLoading.value = true
-  fullTextError.value = false
-  usingTextPreview.value = false
-  fullTextBody.value = ''
-  currentChapterIndex.value = 0
-  try {
-    const resp = await fetch(url, { signal: controller.signal })
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-    const text = await resp.text()
-    if (controller.signal.aborted) return
-    if (!text.trim()) throw new Error('全文为空')
-    fullTextBody.value = text
-  } catch {
-    if (!controller.signal.aborted) {
-      if (props.detail?.contentText?.trim()) {
-        usingTextPreview.value = true
-        fullTextBody.value = props.detail.contentText
-      } else {
-        fullTextError.value = true
-      }
-    }
-  } finally {
-    if (!controller.signal.aborted) fullTextLoading.value = false
-  }
-}
-
-watch(
-  [() => props.modelValue, fullTextUrl, () => props.detail?.id],
-  ([open, url]) => {
-    readingOwner = history.owner
-    usingTextPreview.value = false
-    currentChapterIndex.value = 0
-    readerTotalPages.value = 0
-    tocOpen.value = false
-    if (open && url) {
-      void loadFullText()
-    } else {
-      fullTextAbort?.abort()
-      fullTextBody.value = ''
-      fullTextLoading.value = false
-      fullTextError.value = false
-    }
-  },
-  { immediate: true }
-)
-
-watch(() => history.owner, () => {
-  if (!visible.value) return
-  fullTextAbort?.abort()
-  readerPage.value = undefined
-  visible.value = false
-}, { flush: 'sync' })
-
-// 先等全文分章完成再恢复。取到的节选不代表原始全文，不能用它覆盖原进度。
-watch(
-  [visible, () => props.detail?.id, chapters, fullTextLoading, () => props.loading],
-  ([open, id, list, fetching, loading]) => {
-    if (!open || !id || !hasInlineText.value || fetching || loading || !list.length || usingTextPreview.value) return
-    const chapter = props.isAdminTab ? 1 : history.readPosition(id) ?? 1
-    selectChapter(Math.min(list.length, chapter) - 1)
-  },
-  { immediate: true }
-)
-
-watch(
-  [visible, () => props.detail?.id, isReadingView, readerPage, readerTotalPages, readingProgress,
-    currentChapterIndex, () => chapters.value.length, fullTextLoading, () => props.loading],
-  ([open, id, reading, page, totalPages, progress, chapterIdx, chapterCount, fetching, loading]) => {
-    const item = props.detail
-    if (!open || !id || !reading || !item || props.isAdminTab || loading || readingOwner !== history.owner) return
-    const info = {
-      resourceId: id, title: item.title, subject: item.subject,
-      coverUrl: item.coverUrl ?? undefined, resourceKind: item.resourceKind
-    }
-    if (documentUrl.value && totalPages > 0) {
-      history.recordRecentReading({
-        ...info,
-        currentPage: Math.min(totalPages, page || history.readPosition(documentUrl.value) || 1),
-        totalPages,
-        percent: progress
-      })
-    } else if (hasInlineText.value && !fetching && chapterCount && !usingTextPreview.value) {
-      history.recordRecentReading({
-        ...info,
-        currentChapter: chapterIdx + 1,
-        totalChapters: chapterCount,
-        percent: chapterCount > 1 ? ((chapterIdx + 1) / chapterCount) * 100 : 0
-      })
-    }
-  },
-  { immediate: true, flush: 'post' }
-)
-
-const { openLoginPrompt } = useLoginPrompt()
-
-const handleQuickStudyCommand = (command: string, item: ResourceVO) => {
-  if (command === 'summary' || command === 'quiz') {
-    emit('quick-study', item, command, readerPage.value)
-  } else if (command === 'extract') {
-    emit('quick-study', item, 'extract', readerPage.value)
-  }
-}
-
-const recordResourceNote = () => {
-  if (!props.detail) return
-  if (!readStorage('token')) {
-    openLoginPrompt({
-      title: '登录后记录学习笔记',
-      description: '登录账号后可在阅读时随时记笔记，并自动关联原书摘录。'
-    })
-    return
-  }
-  const selection = window.getSelection()
-  const selected =
-    selection?.anchorNode &&
-    selection.focusNode &&
-    textReaderRef.value?.contains(selection.anchorNode) &&
-    textReaderRef.value.contains(selection.focusNode)
-      ? selection.toString().trim()
-      : ''
-  createNote({
-    sourceType: 'RESOURCE',
-    sourceId: props.detail.id,
-    sourceTitle: props.detail.title,
-    sourceExcerpt: selected.slice(0, 2000)
-  })
-}
-
-watch(
-  [() => props.modelValue, () => props.targetId],
-  () => { readingProgress.value = 0 },
-  { immediate: true }
-)
-
-watch(
-  () =>
-    [
-      props.modelValue,
-      isReadingView.value,
-      props.isAdminTab,
-      props.detail?.id,
-      props.detail?.materialId,
-      props.detail?.ocrStatus,
-      props.detail?.documentUrl,
-      props.detail?.title,
-      props.detail?.subject,
-      props.detail?.author,
-      props.detail?.summary,
-      props.detail?.resourceType,
-      props.detail?.status,
-      readerPage.value,
-      readerTotalPages.value,
-      activeChapter.value?.title
-    ] as const,
-  ([open, reading, adminTab]) => {
-    if (!open || !reading || adminTab || !props.detail) {
-      clearReaderContext()
-      return
-    }
-    setReaderContext({
-      source: 'resource',
-      resourceId: props.detail.id,
-      // 旧 PDF 即使已有资料 ID 也需要经幂等导入确认 OCR 与页码，避免向助手绑定占位副本。
-      materialId: documentUrl.value ? undefined : props.detail.materialId ?? undefined,
-      linkedMaterialId: props.detail.materialId ?? undefined,
-      title: props.detail.title,
-      subject: props.detail.subject,
-      author: props.detail.author,
-      summary: props.detail.summary,
-      currentPage: readerPage.value && readerPage.value > 0 ? readerPage.value : undefined,
-      totalPages: readerTotalPages.value > 0 ? readerTotalPages.value : undefined,
-      jumpToPage: (page) => { readerPage.value = page },
-      chapterTitle: hasInlineText.value && chapters.value.length > 1 ? activeChapter.value?.title : undefined,
-      importable: props.detail.resourceType === 'INTERNAL' && props.detail.status === 'PUBLISHED'
-    })
-  },
-  { immediate: true }
-)
 
 watch([visible, isReadingView], ([isOpen, reading]) => {
   document.documentElement.classList.toggle(ROOT_SCROLL_LOCK_CLASS, Boolean(isOpen && reading))
 }, { immediate: true })
 
 onUnmounted(() => {
-  clearReaderContext()
-  fullTextAbort?.abort()
   document.documentElement.classList.remove(ROOT_SCROLL_LOCK_CLASS)
 })
 </script>
 
+<style scoped src="./resource-reader-states.css"></style>
 <style scoped>
-.reader-action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  text-decoration: none;
-  cursor: pointer;
-}
-.reader-action-btn:hover:not(:disabled) {
-  background: rgb(0 0 0 / 6%);
-  color: var(--text);
-}
-.reader-action-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.reader-quick-study-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 11px;
-  border: 1px solid color-mix(in srgb, var(--nav-active, var(--brand)) 36%, var(--line-strong));
-  border-radius: 999px;
-  background: var(--nav-active-soft, color-mix(in srgb, var(--brand) 10%, var(--panel)));
-  color: var(--nav-active, var(--brand));
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) ease,
-    background-color var(--duration-fast) ease;
-}
-
-.reader-quick-study-btn:hover:not(:disabled) {
-  border-color: var(--nav-active, var(--brand));
-}
-
-.reader-quick-study-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.reader-import-btn {
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--line-strong));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--brand) 9%, var(--panel));
-  color: var(--brand);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) ease,
-    background-color var(--duration-fast) ease;
-}
-.reader-import-btn:hover:not(:disabled) {
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 15%, var(--panel));
-}
-.reader-import-btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-/* 站内全文/Markdown 沉浸式阅读器 */
-.resource-text-reader {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: var(--bg);
-}
-.resource-text-reader__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex: none;
-  height: 52px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-.resource-text-reader__left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-}
-.resource-text-reader__title {
-  margin: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.resource-text-reader__badge {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-.resource-text-reader__actions {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 4px;
-}
-.resource-text-reader__workspace {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-.resource-text-reader__toc {
-  display: flex;
-  flex: 0 0 264px;
-  flex-direction: column;
-  min-height: 0;
-  border-right: 1px solid var(--line);
-  background: var(--panel);
-}
-.resource-text-reader__toc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 10px 10px 16px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
-  font-size: 13px;
-}
-.resource-text-reader__toc-list {
-  flex: 1 1 auto;
-  margin: 0;
-  padding: 8px;
-  overflow-y: auto;
-  list-style: none;
-}
-.resource-text-reader__toc-list button {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-.resource-text-reader__toc-list button:hover {
-  background: var(--bg-secondary);
-  color: var(--text);
-}
-.resource-text-reader__toc-list button.is-active {
-  background: var(--brand-light);
-  color: var(--brand);
-  font-weight: 600;
-}
-.resource-text-reader__toc-list button span {
-  flex: none;
-  color: var(--muted);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-.resource-text-reader__toc-list button em {
-  overflow: hidden;
-  font-style: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.reader-toc-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.reader-toc-btn:hover,
-.reader-toc-btn.is-active {
-  border-color: var(--brand);
-  background: var(--brand-light);
-  color: var(--brand);
-}
-.reader-toc-btn small {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
-}
-.resource-text-reader__scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 28px clamp(20px, 5vw, 56px) 64px;
-  overscroll-behavior: contain;
-  background: var(--panel);
-}
-.resource-text-reader__loading {
-  display: grid;
-  gap: 14px;
-  max-width: 720px;
-  margin: 40px auto;
-  padding: 28px 32px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
-  color: var(--muted);
-  font-size: 13.5px;
-}
-.resource-text-reader__loading p {
-  margin: 4px 0 0;
-}
-.resource-text-reader__chapter-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-  padding: 9px 14px;
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-.resource-text-reader__chapter-bar strong {
-  color: var(--text);
-}
-.resource-text-reader__chapter-bar small {
-  flex: none;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.resource-text-reader__pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 32px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
-}
-.reader-pager-btn {
-  height: 38px;
-  padding: 0 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.reader-pager-btn:hover:not(:disabled) {
-  border-color: var(--brand);
-  background: var(--brand-light);
-  color: var(--brand);
-}
-.reader-pager-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.reader-pager-info {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.resource-text-reader__sheet {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 12px 12px 44px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.resource-text-reader__hero {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  padding-bottom: 24px;
-  margin-bottom: 24px;
-  border-bottom: 1px solid var(--line);
-}
-.resource-text-reader__cover {
-  --resource-cover-width: 82px;
-  border-radius: 6px;
-  box-shadow: var(--shadow-sm);
-}
-.resource-text-reader__meta {
-  flex: 1;
-  min-width: 0;
-}
-.resource-text-reader__meta h1 {
-  margin: 0;
-  color: var(--text);
-  font-size: 22px;
-  font-weight: 650;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.resource-text-reader__byline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-.resource-text-reader__summary {
-  margin: 10px 0 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.75;
-}
-.resource-text-reader__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.resource-text-reader__tags li {
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.resource-text-reader__content {
-  min-width: 0;
-}
 .resource-download-link {
   display: inline-flex;
   align-items: center;
@@ -1472,24 +511,6 @@ onUnmounted(() => {
 .resource-bookmark.is-active {
   color: #ef4444;
 }
-:root .el-button.resource-soft-button {
-  --el-button-text-color: var(--blue);
-  --el-button-bg-color: var(--blue-soft);
-  --el-button-border-color: transparent;
-  --el-button-hover-text-color: var(--blue);
-  --el-button-hover-bg-color: color-mix(in srgb, var(--blue) 15%, var(--panel));
-  --el-button-hover-border-color: transparent;
-  --el-button-active-text-color: var(--blue);
-  --el-button-active-bg-color: color-mix(in srgb, var(--blue) 20%, var(--panel));
-  --el-button-active-border-color: transparent;
-  height: 44px;
-  min-height: 44px;
-  margin: 0;
-  padding-inline: 16px;
-  border-radius: 10px;
-  font-size: 13px;
-  box-shadow: none;
-}
 .resource-link-button {
   display: inline-flex;
   align-items: center;
@@ -1513,28 +534,6 @@ onUnmounted(() => {
 .resource-license-note a:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
-}
-.resource-skeleton-title {
-  display: block;
-  width: 70%;
-  height: 20px;
-}
-.resource-skeleton-line {
-  display: block;
-  width: 94%;
-  height: 13px;
-}
-.resource-empty :deep(.empty-state__icon) {
-  background: var(--panel);
-  color: var(--text-secondary);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow-sm);
-}
-.resource-empty :deep(.empty-state__title) {
-  margin-bottom: 16px;
-  color: var(--text-secondary);
-  font-size: 15px;
-  font-weight: 500;
 }
 :global(:root .el-overlay.resource-source-overlay) {
   backdrop-filter: none;
@@ -1640,34 +639,6 @@ onUnmounted(() => {
     margin: 0;
     border-radius: 0;
   }
-  .resource-text-reader__badge {
-    display: none;
-  }
-  .resource-text-reader__toc {
-    position: fixed;
-    top: 52px;
-    bottom: 0;
-    left: 0;
-    z-index: 20;
-    width: min(290px, 82vw);
-    box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / 18%));
-  }
-  .resource-text-reader__scroll {
-    padding: 12px 12px 48px;
-  }
-  .resource-text-reader__sheet {
-    padding: 20px 16px 28px;
-    border-radius: 12px;
-  }
-  .resource-text-reader__hero {
-    gap: 14px;
-  }
-  .resource-text-reader__cover {
-    --resource-cover-width: 60px;
-  }
-  .resource-text-reader__meta h1 {
-    font-size: 18px;
-  }
 }
 :global(html.resource-reader-scroll-lock) {
   overflow: hidden;
@@ -1770,14 +741,6 @@ onUnmounted(() => {
 .resource-detail-actions > .resource-soft-button,
 .resource-detail-actions > .resource-link-button {
   flex: 1;
-}
-.resource-reader-assistant-slot {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
 }
 .resource-admin-content {
   margin-top: 20px;

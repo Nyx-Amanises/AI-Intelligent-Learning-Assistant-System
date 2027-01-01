@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import ResourceCard from '@/components/resources/ResourceCard.vue'
 import ResourceSourceDrawer from '@/components/resources/ResourceSourceDrawer.vue'
 import { useRecentReading } from '@/composables/useRecentReading'
+import { useNoteWorkspace } from '@/composables/useNoteWorkspace'
 import { useUserStore } from '@/stores/user'
 import { formatResourceVolume, splitTextIntoChapters } from '@/components/resources/resourceHelpers'
 import type { ResourceVO } from '@/api/modules/resource'
@@ -215,6 +216,65 @@ describe('站内教材直接阅读（禁止外跳 GitHub）', () => {
     expect(card.get('.resource-card__stats').text()).toContain('16')
     expect(card.get('.resource-bookmark').classes()).toContain('is-active')
     card.unmount()
+  })
+
+  it('从文本工具栏记录选中摘录，切书后不沿用上一册的选区', async () => {
+    window.localStorage.setItem('token', 'test')
+    const workspace = useNoteWorkspace()
+    const wrapper = mountDrawer(d2lResource)
+    try {
+      const content = wrapper.get('.resource-text-reader__content').element
+      vi.spyOn(window, 'getSelection').mockReturnValue({
+        anchorNode: content, focusNode: content, toString: () => '  选中的正文  '
+      } as Selection)
+      await wrapper.get('button[aria-label="记笔记"]').trigger('click')
+      expect(workspace.request.value?.context).toMatchObject({ sourceId: 88, sourceExcerpt: '选中的正文' })
+      await wrapper.setProps({ detail: { ...d2lResource, id: 89 }, targetId: 89 })
+      await wrapper.get('button[aria-label="记笔记"]').trigger('click')
+      expect(workspace.request.value?.context).toMatchObject({ sourceId: 89, sourceExcerpt: '' })
+    } finally {
+      workspace.visible.value = false
+      workspace.request.value = null
+      wrapper.unmount()
+    }
+  })
+
+  it('仅查看列表详情时不下载托管全文，真正翻开教材时再请求一次', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true, text: async () => '阅读页正文'
+    } as Response)
+    const wrapper = mountDrawer(null)
+    const detail = { ...d2lResource, documentUrl: '/open-books/example/full.txt' }
+    await wrapper.setProps({ detail, targetId: detail.id, initialInfo: true })
+    expect(wrapper.find('.resource-detail').exists()).toBe(true)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    await wrapper.setProps({ initialInfo: false })
+    await flushPromises()
+    expect(wrapper.text()).toContain('阅读页正文')
+    await wrapper.get('button[aria-label="查看资料详情"]').trigger('click')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('切书时取消旧请求，即使旧书随后返回也不会覆盖当前正文和进度', async () => {
+    let done!: (response: Response) => void
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(new Promise(resolve => { done = resolve }))
+      .mockResolvedValueOnce({ ok: true, text: async () => '后一本教材正文' } as Response)
+    const pinia = createPinia()
+    const history = useRecentReading(pinia)
+    const wrapper = mountDrawer({ ...d2lResource, documentUrl: '/open-books/first/full.txt' }, pinia)
+    const signal = fetchSpy.mock.calls[0][1]?.signal
+    const detail = { ...d2lResource, id: 89, documentUrl: '/open-books/second/full.txt' }
+    await wrapper.setProps({ detail, targetId: detail.id })
+    await flushPromises()
+    expect(signal?.aborted).toBe(true)
+    done({ ok: true, text: async () => '迟到的旧教材正文' } as Response)
+    await flushPromises()
+    expect(wrapper.text()).toContain('后一本教材正文')
+    expect(wrapper.text()).not.toContain('迟到的旧教材正文')
+    expect(history.recentReadings.map(item => item.resourceId)).toEqual([89])
+    wrapper.unmount()
   })
 
   it('带 /full.txt 托管路径的百万字完整典籍支持流式加载与按章节翻页', async () => {

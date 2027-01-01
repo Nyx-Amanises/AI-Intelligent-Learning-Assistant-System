@@ -117,6 +117,65 @@ describe('收藏与按页提取习题', () => {
     view.unmount()
   })
 
+  it('收藏完成后才返回的详情保留当前收藏数和资料 ID，同时同步浏览量', async () => {
+    let done!: (payload: unknown) => void
+    const item = { ...resource, bookmarkCount: 5 }
+    api.metadata.mockReturnValueOnce(new Promise(resolve => { done = resolve }))
+    api.bookmark.mockResolvedValueOnce(response({ materialId: 32 }))
+    const view = await openResources(item)
+    const card = view.getComponent(ResourceCard)
+    card.vm.$emit('open', item)
+    await flushPromises()
+    const drawer = view.getComponent(ResourceSourceDrawer)
+    drawer.vm.$emit('toggle-bookmark', item)
+    await flushPromises()
+    done(response({ ...item, viewCount: 100 }))
+    await flushPromises()
+    const expected = { bookmarked: true, bookmarkCount: 6, materialId: 32, viewCount: 100 }
+    expect(card.props('item')).toMatchObject(expected)
+    expect(drawer.props('detail')).toMatchObject(expected)
+    view.unmount()
+  })
+
+  it('用户切换教材后完成的导入不再跳转或修改新教材', async () => {
+    let done!: (payload: unknown) => void
+    const next = { ...resource, id: 88, title: '新教材' }
+    api.metadata.mockResolvedValueOnce(response(resource)).mockResolvedValueOnce(response(next))
+    api.importResource.mockReturnValueOnce(new Promise(resolve => { done = resolve }))
+    const view = await openResources(resource)
+    const card = view.getComponent(ResourceCard)
+    card.vm.$emit('open', resource)
+    await flushPromises()
+    const drawer = view.getComponent(ResourceSourceDrawer)
+    drawer.vm.$emit('start-learning', resource)
+    card.vm.$emit('open', next)
+    await flushPromises()
+    done(response({ materialId: 32 }))
+    await flushPromises()
+    expect(api.push).not.toHaveBeenCalled()
+    expect(drawer.props('detail')?.id).toBe(next.id)
+    expect(drawer.props('detail')?.materialId).toBeUndefined()
+    expect(card.props('item').materialId).toBe(32)
+    view.unmount()
+  })
+
+  it('离开资源页后丢弃仍在途的 OCR 轮询响应', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const item = { ...resource, ocrStatus: 'PROCESSING' as const }
+    let done!: (payload: unknown) => void
+    api.metadata.mockResolvedValueOnce(response(item)).mockReturnValueOnce(new Promise(resolve => { done = resolve }))
+    const view = await openResources(item)
+    view.getComponent(ResourceCard).vm.$emit('open', item)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.metadata).toHaveBeenLastCalledWith(item.id, { recordView: false })
+    view.unmount()
+    done(response({ ...item, ocrStatus: 'COMPLETED' }))
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(api.metadata).toHaveBeenCalledTimes(2)
+    expect(api.success).not.toHaveBeenCalled()
+  })
+
   it('文字识别进度在网络中断后退避重试并同步已导入资料', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const item = { ...resource, ocrStatus: 'PROCESSING' as const }

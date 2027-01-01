@@ -1,0 +1,40 @@
+:root .el-button.resource-soft-button {
+  --el-button-text-color: var(--blue);
+  --el-button-bg-color: var(--blue-soft);
+  --el-button-border-color: transparent;
+  --el-button-hover-text-color: var(--blue);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--blue) 15%, var(--panel));
+  --el-button-hover-border-color: transparent;
+  --el-button-active-text-color: var(--blue);
+  --el-button-active-bg-color: color-mix(in srgb, var(--blue) 20%, var(--panel));
+  --el-button-active-border-color: transparent;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.resource-skeleton-title {
+  display: block;
+  width: 70%;
+  height: 20px;
+}
+.resource-skeleton-line {
+  display: block;
+  width: 94%;
+  height: 13px;
+}
+.resource-empty :deep(.empty-state__icon) {
+  background: var(--panel);
+  color: var(--text-secondary);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.resource-empty :deep(.empty-state__title) {
+  margin-bottom: 16px;
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 500;
+}
