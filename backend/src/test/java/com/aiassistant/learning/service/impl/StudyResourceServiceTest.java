@@ -92,6 +92,45 @@ class StudyResourceServiceTest {
     }
 
     @Test
+    void fallbackSearchPreservesAllPublicFiltersAndOriginalQuery() {
+        ResourcePageQuery query = new ResourcePageQuery();
+        String phrase = "关于链表考研复习资料";
+        query.setKeyword(phrase);
+        query.setSubject("计算机");
+        query.setBookmarkedOnly(true);
+        query.setResourceKind("KNOWLEDGE_CARD");
+        query.setAccessMode("OPEN_RESOURCE");
+        when(resources.countPage(7L, "PUBLISHED", "链表", "计算机", true, "KNOWLEDGE_CARD", "OPEN_RESOURCE"))
+                .thenReturn(1L);
+        when(resources.findPage(7L, "PUBLISHED", "链表", "计算机", true, 0, 12, false, "KNOWLEDGE_CARD", "OPEN_RESOURCE"))
+                .thenReturn(List.of(resource));
+
+        var result = service.page(7L, query);
+
+        assertEquals(phrase, query.getKeyword());
+        assertEquals(1L, result.getTotal());
+        assertEquals(11L, result.getRecords().get(0).getId());
+        InOrder order = inOrder(resources);
+        order.verify(resources).countPage(7L, "PUBLISHED", phrase, "计算机", true, "KNOWLEDGE_CARD", "OPEN_RESOURCE");
+        order.verify(resources).countPage(7L, "PUBLISHED", "链表", "计算机", true, "KNOWLEDGE_CARD", "OPEN_RESOURCE");
+    }
+
+    @Test
+    void emptyAdminSearchDoesNotBroadenKeyword() {
+        prepareAdmin();
+        ResourceAdminPageQuery query = new ResourceAdminPageQuery();
+        String phrase = "关于链表考研复习资料";
+        query.setKeyword(phrase);
+        query.setStatus("DRAFT");
+
+        assertEquals(0L, service.adminPage(7L, query).getTotal());
+
+        verify(resources).countPage(7L, "DRAFT", phrase, null, false, null, null);
+        verify(resources).findPage(7L, "DRAFT", phrase, null, false, 0, 12, true, null, null);
+        verifyNoMoreInteractions(resources);
+    }
+
+    @Test
     void detailIncludesInternalBodyButNeverUsesAnotherUsersAssociation() {
         when(resources.findPublishedById(11L)).thenReturn(resource);
         when(links.findVisibleLinks(7L, List.of(11L))).thenReturn(List.of(link(8L, 11L, 555L)));
