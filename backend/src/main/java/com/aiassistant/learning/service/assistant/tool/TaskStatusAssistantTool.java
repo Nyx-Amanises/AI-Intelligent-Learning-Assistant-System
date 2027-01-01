@@ -36,7 +36,14 @@ public class TaskStatusAssistantTool extends AbstractAssistantTool {
      */
     @Override
     public boolean supports(ToolContext context) {
-        return AssistantToolSupport.resolveTaskId(context.session(), context.userMessage()) != null;
+        Long id = taskId(context);
+        return id != null && id > 0;
+    }
+
+    private Long taskId(ToolContext context) {
+        var intent = context.structuredIntent();
+        if (intent != null && intent.getTaskId() != null) return intent.getTaskId();
+        return AssistantToolSupport.resolveTaskId(context.session(), context.userMessage());
     }
 
     /**
@@ -45,7 +52,7 @@ public class TaskStatusAssistantTool extends AbstractAssistantTool {
     @Override
     public ToolExecutionResult execute(ToolContext context) {
         LocalDateTime startedAt = LocalDateTime.now();
-        Long taskId = AssistantToolSupport.resolveTaskId(context.session(), context.userMessage());
+        Long taskId = taskId(context);
         Map<String, Object> args = Map.of("taskId", taskId);
         try {
             AiTaskDetailVO detail = aiTaskService.getTaskDetail(context.userId(), taskId);

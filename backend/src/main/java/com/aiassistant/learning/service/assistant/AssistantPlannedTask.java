@@ -15,7 +15,15 @@ import java.util.List;
 @AllArgsConstructor
 public class AssistantPlannedTask {
 
-    /** 任务类型：SUMMARY 或 QUESTION_GENERATE。 */
+    /** 固定写入预览。确认时只读取服务端快照。 */
+    private String noteTitle;
+    private String noteContent;
+    private String moodTag;
+    private String studyNote;
+    private Long resourceId;
+    private String resourceTitle;
+
+    /** SUMMARY、QUESTION_GENERATE 或独立的笔记、打卡、资源操作。 */
     private String taskType;
 
     /** 使用的模型名称。 */

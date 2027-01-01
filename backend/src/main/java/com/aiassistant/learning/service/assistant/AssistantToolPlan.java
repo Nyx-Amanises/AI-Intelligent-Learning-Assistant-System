@@ -24,6 +24,16 @@ public class AssistantToolPlan {
     /** 交互模式，例如 TASK_CREATE、STUDY_QA、CHAT。 */
     private String interactionMode;
 
+    /** 由服务端在校验通过后标记。旧版或离线计划仍可降级处理。 */
+    private boolean semantic;
+    private Boolean excludeMaterials;
+    private String pendingDecision;
+    private Long selectedMaterialId;
+    private Double confidence;
+    private long planningMillis;
+    /** 本轮规划服务未响应，不再为同一消息串行发起额外的意图推理。 */
+    private boolean plannerUnavailable;
+
     /** 用户意图的简短描述。 */
     private String intent;
 

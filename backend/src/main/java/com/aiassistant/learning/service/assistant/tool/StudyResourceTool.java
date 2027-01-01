@@ -203,7 +203,7 @@ public class StudyResourceTool extends AbstractAssistantTool {
             return List.of();
         }
         try {
-            ResourceVO detail = studyResourceService.detail(userId, item.getId());
+            ResourceVO detail = studyResourceService.detail(userId, item.getId(), true, false);
             if (detail == null || !StringUtils.hasText(detail.getContentText())) {
                 return List.of();
             }

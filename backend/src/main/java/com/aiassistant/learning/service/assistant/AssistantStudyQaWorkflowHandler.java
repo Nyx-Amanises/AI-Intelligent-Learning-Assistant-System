@@ -110,7 +110,7 @@ public class AssistantStudyQaWorkflowHandler {
                 ? studyQuery.trim()
                 : modeResolver.resolveStudyQaQuery(userMessage, materialQuery);
         String toolMessage = StringUtils.hasText(effectiveQuery) ? effectiveQuery : userMessage;
-        boolean detailOnly = modeResolver.isMaterialDetailQuestion(userMessage);
+        boolean detailOnly = !StringUtils.hasText(studyQuery) && modeResolver.isMaterialDetailQuestion(userMessage);
         boolean bookOverview = !detailOnly && modeResolver.isBookOverviewQuestion(userMessage);
         if (bookOverview) {
             planSnapshot.add(Map.of("toolName", "material.detail", "reason", "读取当前资料的基本信息与章节结构"));

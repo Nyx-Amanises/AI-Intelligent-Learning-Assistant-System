@@ -23,6 +23,11 @@ public interface WrongQuestionService {
      */
     PageVO<WrongQuestionVO> pageWrongQuestions(Long userId, WrongQuestionPageQuery query);
 
+    /** 从同一批筛选结果中提取错题样例和全部命中记录的知识点统计。 */
+    Analysis analyzeWrongQuestions(Long userId, WrongQuestionPageQuery query);
+
+    record Analysis(PageVO<WrongQuestionVO> page, List<WrongQuestionKnowledgePointVO> knowledgePoints) {}
+
     /** 从当前用户的全部可见错题中提供知识点候选，不受分页和关键词影响。 */
     List<WrongQuestionKnowledgePointVO> listKnowledgePoints(Long userId, Long materialId, String questionType);
 

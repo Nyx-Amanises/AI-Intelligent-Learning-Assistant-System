@@ -1,5 +1,6 @@
 package com.aiassistant.learning.service.assistant;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -14,7 +15,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class AssistantMaterialCandidate {
 
-    /** 资料 ID。 */
+    /** 和资料卡片相同，读取候选时兼容 materialId，写回统一使用 id。 */
+    @JsonAlias("materialId")
     private Long id;
 
     /** 资料标题。 */

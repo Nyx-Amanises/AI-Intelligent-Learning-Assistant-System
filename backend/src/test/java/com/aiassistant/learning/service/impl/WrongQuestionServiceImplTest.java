@@ -322,6 +322,37 @@ class WrongQuestionServiceImplTest {
     }
 
     @Test
+    void wrongQuestionAnalysisCountsOnlyMatchingQuestionsAcrossPages() {
+        installBook(List.of(submittedSession(), bookSession(32L, USER_ID, 42L, "SUBMITTED")), List.of(
+                bookAnswer(1L, 31L, 21L, 1), bookAnswer(2L, 31L, 22L, 1), bookAnswer(3L, 31L, 23L, 1),
+                bookAnswer(4L, 31L, 24L, 1), bookAnswer(5L, 32L, 25L, 1), bookAnswer(6L, 31L, 26L, 1)), List.of(
+                bookQuestion(21L, "SINGLE", "递归、遍历、递归", "二叉树先序遍历"),
+                bookQuestion(22L, "SINGLE", "递归", "二叉树的深度"),
+                bookQuestion(23L, "SINGLE", null, "二叉树定义"),
+                bookQuestion(24L, "SINGLE", "哈希冲突", "散列表查找"),
+                bookQuestion(25L, "SINGLE", "其他资料", "二叉树"),
+                bookQuestion(26L, "JUDGE", "其他题型", "二叉树")));
+        WrongQuestionPageQuery query = new WrongQuestionPageQuery();
+        query.setMaterialId(41L);
+        query.setQuestionType("SINGLE");
+        query.setKeyword("二叉树");
+        query.setSize(1L);
+
+        var result = service.analyzeWrongQuestions(USER_ID, query);
+
+        assertEquals(3L, result.page().getTotal());
+        assertEquals(3L, result.page().getPages());
+        assertEquals(23L, result.page().getRecords().get(0).getQuestionId());
+        assertEquals(Map.of("递归", 2L, "遍历", 1L), knowledgeCounts(result.knowledgePoints()));
+        verify(sessions).selectList(any());
+        verify(answers).selectList(any());
+        query.setKeyword("不存在的主题");
+        var empty = service.analyzeWrongQuestions(USER_ID, query);
+        assertEquals(0L, empty.page().getTotal());
+        assertTrue(empty.knowledgePoints().isEmpty());
+    }
+
+    @Test
     void blankAndSeparatorOnlyLabelsShareAnExplicitUnlabeledFilter() {
         installBook(List.of(submittedSession()), List.of(
                 bookAnswer(1L, 31L, 21L, 1), bookAnswer(2L, 31L, 22L, 1),

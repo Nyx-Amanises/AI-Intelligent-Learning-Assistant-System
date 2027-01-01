@@ -158,7 +158,8 @@ public class AssistantPendingDecisionPlanner {
                 .append("questionSetId=").append(session == null ? null : session.getCurrentQuestionSetId()).append(System.lineSeparator())
                 .append("practiceSessionId=").append(session == null ? null : session.getCurrentPracticeSessionId()).append(System.lineSeparator())
                 .append("pendingActionType=").append(session == null ? null : session.getPendingActionType()).append(System.lineSeparator())
-                .append("pendingPayload=").append(toJson(pendingPayload)).append(System.lineSeparator())
+                .append("pendingPayload=").append(AssistantPendingActionPayload.planningContext(
+                        objectMapper, objectMapper.valueToTree(pendingPayload))).append(System.lineSeparator())
                 .append("已有结构化意图=").append(toJson(structuredIntent)).append(System.lineSeparator())
                 .append("已有工具计划=").append(toJson(toolPlan)).append(System.lineSeparator())
                 .append(System.lineSeparator())

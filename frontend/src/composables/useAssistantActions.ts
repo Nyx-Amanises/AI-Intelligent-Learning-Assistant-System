@@ -34,11 +34,11 @@ export const useAssistantActions = (options: { sessionId: Ref<number | null>; se
       const response = await getAssistantPendingActionApi(sessionId)
       if (!mounted || sequence !== requestSequence || options.sessionId.value !== sessionId) return
       const data = response.data.data as AssistantAction | null
-      if (data && data.sessionId !== sessionId) throw new Error('任务预览与当前会话不一致，请重新加载。')
+      if (data && data.sessionId !== sessionId) throw new Error('操作预览与当前会话不一致，请重新加载。')
       action.value = data ? normalize(data) : completedBySession.get(sessionId) || null
     } catch (cause) {
       if (!mounted || sequence !== requestSequence || options.sessionId.value !== sessionId) return
-      error.value = getErrorMessage(cause, '任务确认状态暂时无法加载，请重试。')
+      error.value = getErrorMessage(cause, '操作确认状态暂时无法加载，请重试。')
     } finally {
       if (sequence === requestSequence) loading.value = false
     }
@@ -70,7 +70,7 @@ export const useAssistantActions = (options: { sessionId: Ref<number | null>; se
       const response = await decideAssistantActionApi(sessionId, snapshot.actionId, snapshot.revision, decision)
       const result = normalize(response.data.data as AssistantAction)
       if (result.sessionId !== sessionId || result.actionId !== snapshot.actionId)
-        throw new Error('未能核对本次任务结果，请重新加载状态。')
+        throw new Error('未能核对本次操作结果，请重新加载状态。')
       completedBySession.set(sessionId, result)
       if (!mounted || options.sessionId.value !== sessionId || action.value?.actionId !== snapshot.actionId) return
       requestSequence += 1

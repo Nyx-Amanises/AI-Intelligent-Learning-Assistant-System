@@ -110,7 +110,7 @@ public final class AssistantToolSupport {
             return null;
         }
         Matcher matcher = TASK_ID_PATTERN.matcher(userMessage);
-        return matcher.find() ? Long.parseLong(matcher.group(1)) : null;
+        return matcher.find() ? readPracticeId(matcher.group(1)) : null;
     }
 
     /**

@@ -21,7 +21,7 @@ import org.mockito.ArgumentCaptor;
 
 class AssistantTaskConfirmationWorkflowTest {
     private final ObjectMapper json = new ObjectMapper();
-    private final AssistantTaskIntentParser parser = mock(AssistantTaskIntentParser.class);
+    private final AssistantTaskIntentParser parser = spy(new AssistantTaskIntentParser());
     private final AssistantSessionStateSupport state = new AssistantSessionStateSupport(json, mock(QuestionSetService.class));
     private final MaterialSearchAssistantTool search = mock(MaterialSearchAssistantTool.class);
     private final AssistantActionService actions = mock(AssistantActionService.class);
@@ -37,7 +37,7 @@ class AssistantTaskConfirmationWorkflowTest {
         session.setId(42L);
         session.setUserId(7L);
         session.setCurrentMaterialId(9L);
-        when(parser.buildQuestionConfigPrompt(any())).thenReturn("请补充出题题型与数量");
+        doReturn("请补充出题题型与数量").when(parser).buildQuestionConfigPrompt(any());
         when(actions.createPreview(eq(7L), same(session), eq(9L), anyList())).thenAnswer(call -> {
             List<AssistantPlannedTask> tasks = call.getArgument(3);
             state.savePendingAction(session, "ACTION_CONFIRMATION", AssistantPendingActionPayload.builder()
@@ -145,6 +145,22 @@ class AssistantTaskConfirmationWorkflowTest {
     }
 
     @Test
+    void misclassifiedInterruptCannotInvalidateCardForTextualConfirmationOrCancellation() {
+        saveAction(List.of(summary()));
+        String original = session.getPendingActionPayloadJson();
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).summaryType("EXAM").build();
+        for (String message : List.of("确认执行！", "请取消", "不用了。")) {
+            var result = semanticReply(message, intent, "INTERRUPT");
+            assertTrue(result.handled());
+            assertEquals("action.confirm", result.executions().get(0).toolName());
+            assertTrue(result.replyText().contains("按钮"));
+            assertEquals("ACTION_CONFIRMATION", session.getPendingActionType());
+            assertEquals(original, session.getPendingActionPayloadJson());
+        }
+        verifyNoInteractions(search, actions);
+    }
+
+    @Test
     void newTaskOrDifferentTopicClearsOldPreviewAndReturnsToTheMainRouter() {
         saveAction(List.of(summary(), question(false)));
         var newTask = resolve("另外创建一个总结任务", AssistantInteractionMode.TASK_CREATE);
@@ -183,6 +199,151 @@ class AssistantTaskConfirmationWorkflowTest {
         assertFalse(changed.getSaveAsNote());
         assertEquals("original-model", changed.getModelName());
         assertEquals(0.2, changed.getTemperature());
+    }
+
+    @Test
+    void offlineSummaryCorrectionSkipsNegatedOption() {
+        saveAction(List.of(summary()));
+        resolve("不要考试重点，改成提纲", AssistantInteractionMode.TASK_CONFIG_REPLY);
+        assertEquals("OUTLINE", state.readPendingActionPayload(session).getTasks().get(0).getSummaryType());
+        resolve("不要提纲，改成标准总结", AssistantInteractionMode.TASK_CONFIG_REPLY);
+        assertEquals("STANDARD", state.readPendingActionPayload(session).getTasks().get(0).getSummaryType());
+    }
+
+    @Test
+    void semanticEditAppliesOnlySpecifiedChangesToMixedCard() {
+        saveAction(List.of(summary(), question(false)));
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true)
+                .summaryType("OUTLINE").saveAsNote(false).difficultyLevel(5).build();
+        var result = semanticReply("不要考试重点，也不用把题改成单选，给我个层级结构，别记下来，题再有挑战一点", intent, "CONTINUE");
+        assertTrue(result.handled());
+        var payload = state.readPendingActionPayload(session);
+        assertEquals("new-preview", payload.getActionId());
+        assertEquals("OUTLINE", payload.getTasks().get(0).getSummaryType());
+        assertFalse(payload.getTasks().get(0).getSaveAsNote());
+        assertEquals(0.7, payload.getTasks().get(0).getTemperature());
+        assertEquals(5, payload.getTasks().get(1).getMultipleCount());
+        assertEquals(5, payload.getTasks().get(1).getDifficultyLevel());
+        verify(actions).createPreview(anyLong(), any(), anyLong(), anyList());
+        verifyNoMoreInteractions(actions);
+    }
+
+    @Test
+    void ambiguousReplyOrTextualDecisionCannotReplaceAnExistingCard() {
+        saveAction(List.of(summary()));
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).summaryType("OUTLINE").build();
+        for (String decision : List.of("CANCEL", "CLARIFY")) {
+            var result = semanticReply("要不这份提纲还是算了？", intent, decision);
+            assertTrue(result.handled());
+            assertEquals("old-preview", state.readPendingActionPayload(session).getActionId());
+        }
+        var result = semanticReply("就照这个办", AssistantStructuredIntent.builder().semanticPlan(true).build(), "CONTINUE");
+        assertTrue(result.replyText().contains("按钮"));
+        assertEquals("old-preview", state.readPendingActionPayload(session).getActionId());
+        verifyNoInteractions(actions);
+    }
+
+    @Test
+    void cancellingDraftIsHandledButInterruptingWithNewTopicReturnsToRouter() {
+        for (String kind : List.of("QUESTION_CONFIG", "MATERIAL_SELECTION")) {
+            state.savePendingAction(session, kind, AssistantPendingActionPayload.builder().tasks(List.of(question(true))).build());
+            var cancel = semanticReply("这件事先搁置", AssistantStructuredIntent.empty(), "CANCEL");
+            assertTrue(cancel.handled());
+            assertFalse(cancel.useModel());
+            assertNull(session.getPendingActionType());
+        }
+        saveAction(List.of(summary()));
+        var newTopic = semanticReply("不改提纲了，看看我的练习", AssistantStructuredIntent.empty(), "INTERRUPT");
+        assertFalse(newTopic.handled());
+        assertNull(session.getPendingActionType());
+        verifyNoInteractions(actions);
+    }
+
+    @Test
+    void unresolvedSelectionNeverBindsNegatedOrUnknownCandidate() {
+        state.savePendingAction(session, "MATERIAL_SELECTION", AssistantPendingActionPayload.builder()
+                .materialCandidates(List.of(AssistantMaterialCandidate.builder().id(7L).title("第一本").build(),
+                        AssistantMaterialCandidate.builder().id(8L).title("第二本").build())).build());
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).selectedMaterialId(999L).materialQuery("第一本").build();
+        var result = semanticReply("不要第一本，另一个呢", intent, "CONTINUE");
+        assertTrue(result.handled());
+        assertEquals("MATERIAL_SELECTION", session.getPendingActionType());
+        assertEquals(9L, session.getCurrentMaterialId());
+        intent.setSelectedMaterialId(8L);
+        semanticReply("不要第一本，另一个呢", intent, "CLARIFY");
+        assertEquals("MATERIAL_SELECTION", session.getPendingActionType());
+        semanticReply("不要第一本，另一个呢", intent, "CONTINUE");
+        assertEquals(8L, session.getCurrentMaterialId());
+        assertNull(session.getPendingActionType());
+        verifyNoInteractions(search, actions);
+    }
+
+    @Test
+    void excludedMaterialsBypassOldFollowUpsAndEditsWithoutConsumingThePracticeRequest() {
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).practiceList(true).excludeMaterials(true)
+                .selectedMaterialId(7L).materialQuery("数据库").questionCount(10).exclusiveQuestionType("SINGLE").build();
+        for (String kind : List.of("MATERIAL_SELECTION", "QUESTION_CONFIG", "ACTION_CONFIRMATION")) {
+            var payload = AssistantPendingActionPayload.builder().materialId(7L).tasks(List.of(question(false)))
+                    .materialCandidates(List.of(AssistantMaterialCandidate.builder().id(7L).title("数据库").build()))
+                    .followUpActionType("STUDY_QA").studyQuery("解释数据库事务")
+                    .actionId("ACTION_CONFIRMATION".equals(kind) ? "old-preview" : null).build();
+            state.savePendingAction(session, kind, payload);
+            String original = session.getPendingActionPayloadJson();
+            var result = pending.resolve(7L, session, "不用查资料，帮我看看最近的练习记录", intent,
+                    AssistantInteractionMode.PRACTICE_BROWSE, AssistantPendingDecision.builder().decision("CONTINUE").build());
+            assertFalse(result.handled());
+            assertTrue(result.executions().isEmpty());
+            assertEquals(9L, session.getCurrentMaterialId());
+            assertEquals(kind, session.getPendingActionType());
+            assertEquals(original, session.getPendingActionPayloadJson());
+        }
+        verifyNoInteractions(search, actions);
+        verify(parser, never()).resolveMaterialCandidateSelection(anyString(), anyList(), any());
+        verify(parser, never()).resolveQuestionConfigReply(anyString(), any(), any());
+    }
+
+    @Test
+    void selectingACandidateCanEditBothTaskConfigurationsInTheSameReply() {
+        session.setCurrentMaterialId(null);
+        var task = question(true);
+        task.setKnowledgePoints(List.of("数据库事务"));
+        state.savePendingAction(session, "MATERIAL_SELECTION", AssistantPendingActionPayload.builder()
+                .tasks(List.of(summary(), task))
+                .materialCandidates(List.of(AssistantMaterialCandidate.builder().id(7L).title("第一版").build(),
+                        AssistantMaterialCandidate.builder().id(9L).title("第二版").build())).build());
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).selectedMaterialId(9L)
+                .summaryType("OUTLINE").questionCount(10).exclusiveQuestionType("SINGLE").build();
+
+        var result = semanticReply("选第二份，改成十道单选，总结用提纲", intent, "CONTINUE");
+
+        assertEquals(List.of("material.select", "action.confirm"), result.executions().stream()
+                .map(AssistantTool.ToolExecutionResult::toolName).toList());
+        assertEquals(9L, session.getCurrentMaterialId());
+        var tasks = state.readPendingActionPayload(session).getTasks();
+        assertEquals("OUTLINE", tasks.get(0).getSummaryType());
+        assertTrue(tasks.get(0).getSaveAsNote());
+        assertEquals(10, tasks.get(1).getQuestionCount());
+        assertEquals(10, tasks.get(1).getSingleCount());
+        assertEquals(0, tasks.get(1).getMultipleCount());
+        assertEquals(3, tasks.get(1).getDifficultyLevel());
+        assertEquals(List.of("数据库事务"), tasks.get(1).getKnowledgePoints());
+        verifyNoInteractions(search);
+    }
+
+    @Test
+    void editingDifficultyWhileWaitingForMaterialKeepsTheUnfinishedQuestionConfiguration() {
+        state.savePendingAction(session, "MATERIAL_SELECTION", AssistantPendingActionPayload.builder()
+                .tasks(List.of(question(true)))
+                .materialCandidates(List.of(AssistantMaterialCandidate.builder().id(9L).title("教材").build())).build());
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).difficultyLevel(4).build();
+        semanticReply("难度先改为四级", intent, "CONTINUE");
+        assertEquals("MATERIAL_SELECTION", session.getPendingActionType());
+        var result = semanticReply("第一份", AssistantStructuredIntent.builder().semanticPlan(true)
+                .selectedMaterialId(9L).build(), "CONTINUE");
+        assertEquals("QUESTION_CONFIG", session.getPendingActionType());
+        assertEquals("WAITING", result.executions().get(1).status());
+        assertEquals(4, state.readPendingActionPayload(session).getTasks().get(0).getDifficultyLevel());
+        verifyNoInteractions(search, actions);
     }
 
     @Test
@@ -234,6 +395,11 @@ class AssistantTaskConfirmationWorkflowTest {
 
     private AssistantWorkflowResolution resolve(String message, AssistantInteractionMode mode) {
         return pending.resolve(7L, session, message, AssistantStructuredIntent.empty(), mode, AssistantPendingDecision.unknown());
+    }
+
+    private AssistantWorkflowResolution semanticReply(String message, AssistantStructuredIntent intent, String decision) {
+        return pending.resolve(7L, session, message, intent, AssistantInteractionMode.TASK_CONFIG_REPLY,
+                AssistantPendingDecision.builder().decision(decision).build());
     }
 
     private void saveAction(List<AssistantPlannedTask> tasks) {

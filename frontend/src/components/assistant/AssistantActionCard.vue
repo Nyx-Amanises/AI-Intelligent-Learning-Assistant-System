@@ -2,16 +2,16 @@
   <section
     class="assistant-action-card"
     :class="`assistant-action-card--${displayStatus.toLowerCase()}`"
-    aria-label="任务确认"
+    aria-label="操作确认"
   >
     <header>
       <div>
-        <span class="assistant-action-card__eyebrow">任务预览</span>
-        <h3>{{ displayStatus === 'PENDING' ? '确认后开始生成' : statusLabel }}</h3>
+        <span class="assistant-action-card__eyebrow">{{ generation ? '任务预览' : '操作预览' }}</span>
+        <h3>{{ displayStatus === 'PENDING' ? (generation ? '确认后开始生成' : '请核对以下操作') : statusLabel }}</h3>
       </div>
       <span class="assistant-action-card__status" role="status">{{ statusLabel }}</span>
     </header>
-    <div class="assistant-action-card__material">
+    <div v-if="generation" class="assistant-action-card__material">
       <span>使用资料</span>
       <strong>{{ action.materialTitle || '未提供资料名称' }}</strong>
       <small v-if="action.materialId">资料 #{{ action.materialId }}</small>
@@ -59,7 +59,37 @@
               <dd>{{ task.knowledgePoints?.length ? task.knowledgePoints.join('、') : '整份资料' }}</dd>
             </div>
           </template>
-          <div>
+          <template v-else-if="task.taskType === 'SAVE_NOTE'">
+            <div class="assistant-action-card__wide">
+              <dt>笔记标题</dt>
+              <dd>{{ task.noteTitle }}</dd>
+            </div>
+            <div class="assistant-action-card__wide">
+              <dt>笔记正文</dt>
+              <dd class="assistant-action-card__body">{{ task.noteContent }}</dd>
+            </div>
+          </template>
+          <template v-else-if="task.taskType === 'CHECKIN'">
+            <div>
+              <dt>今日状态</dt>
+              <dd>{{ task.moodTag }}</dd>
+            </div>
+            <div v-if="task.studyNote" class="assistant-action-card__wide">
+              <dt>打卡心得</dt>
+              <dd>{{ task.studyNote }}</dd>
+            </div>
+            <div v-if="displayStatus === 'PENDING'" class="assistant-action-card__wide">
+              <dt>重复打卡</dt>
+              <dd>如果今天已经打卡，确认后会更新今天的记录。</dd>
+            </div>
+          </template>
+          <div v-else class="assistant-action-card__wide">
+            <dt>公共资源</dt>
+            <dd>{{ task.resourceTitle }} · #{{ task.resourceId }}</dd>
+            <dd v-if="task.taskType === 'BOOKMARK'">收藏可导入的站内资源时，也会将它导入个人资料库。</dd>
+            <dd v-if="task.taskType === 'UNBOOKMARK'">已导入个人资料库的副本会保留。</dd>
+          </div>
+          <div v-if="generation">
             <dt>使用模型</dt>
             <dd>{{ task.modelName || '服务端默认模型' }}</dd>
           </div>
@@ -73,9 +103,8 @@
       </li>
     </ol>
     <p v-if="displayStatus === 'PENDING'" class="assistant-action-card__hint">
-      {{
-        action.expiresAt ? `请在 ${formatDateTime(action.expiresAt)} 前确认。` : ''
-      }}需要修改时，直接在对话中说明新的要求。
+      {{ action.expiresAt ? `请在 ${formatDateTime(action.expiresAt)} 前确认。` : ''
+      }}{{ generation ? '需要修改时，直接在对话中说明新的要求。' : '如需修改，请取消后重新说明要求。' }}
     </p>
     <p v-else class="assistant-action-card__hint" role="status">{{ terminalMessage }}</p>
     <div v-if="error" class="assistant-action-card__error" role="alert">
@@ -91,10 +120,10 @@
           :disabled="unavailable || !action.tasks.length"
           @click="emit('decide', 'CONFIRM')"
         >
-          {{ busy === 'CONFIRM' ? '正在确认…' : '确认并创建任务' }}
+          {{ busy === 'CONFIRM' ? '正在确认…' : generation ? '确认并创建任务' : '确认执行' }}
         </button>
         <button type="button" :disabled="unavailable" @click="emit('decide', 'CANCEL')">
-          {{ busy === 'CANCEL' ? '正在取消…' : '取消本次任务' }}
+          {{ busy === 'CANCEL' ? '正在取消…' : '取消' }}
         </button>
       </div>
     </template>
@@ -152,37 +181,53 @@ const displayStatus = computed(() => {
   const expiry = toTimeValue(props.action.expiresAt)
   return status === 'PENDING' && expiry && expiry <= now.value ? 'EXPIRED' : status
 })
+const generation = computed(() =>
+  props.action.tasks.some((task) => ['SUMMARY', 'QUESTION_GENERATE'].includes(task.taskType))
+)
 const statusLabel = computed(
   () =>
     ({
       PENDING: '等待确认',
-      CONFIRMED: '任务已创建',
+      CONFIRMED: generation.value ? '任务已创建' : '操作已完成',
       CANCELLED: '已取消',
       EXPIRED: '已过期',
       SUPERSEDED: '方案已更新'
     })[displayStatus.value] || '状态未知'
 )
 const terminalMessage = computed(() => {
-  if (displayStatus.value === 'EXPIRED') return '这份预览已过期，请在对话中重新说明生成要求。'
+  if (displayStatus.value === 'EXPIRED') return '这份预览已过期，请在对话中重新说明要求。'
   if (displayStatus.value === 'SUPERSEDED') return '这份预览已被新方案替代，请确认最新方案。'
-  return (
-    props.action.message ||
-    (displayStatus.value === 'CONFIRMED'
-      ? '任务已创建，可打开任务详情查看进度。'
-      : displayStatus.value === 'CANCELLED'
-        ? '已取消这次生成，之后可继续提出新的要求。'
-        : '请刷新确认状态后再继续。')
-  )
+  if (props.action.message) return props.action.message
+  if (displayStatus.value === 'CONFIRMED')
+    return generation.value ? '任务已创建，可打开任务详情查看进度。' : '已按确认的内容完成操作。'
+  if (displayStatus.value === 'CANCELLED') return '已取消，本次未执行任何操作。'
+  return '请刷新确认状态后再继续。'
 })
 const unavailable = computed(() => Boolean(props.busy || props.loading || props.sending))
 const taskIds = computed(() =>
   [...new Set(props.action.taskIds || [])].filter((id) => Number.isSafeInteger(id) && id > 0)
 )
 const taskLabel = (type: string) =>
-  ({ SUMMARY: '生成学习总结', QUESTION_GENERATE: '生成练习题' })[type] || type || '未注明任务类型'
+  ({
+    SUMMARY: '生成学习总结',
+    QUESTION_GENERATE: '生成练习题',
+    CHECKIN: '今日学习打卡',
+    SAVE_NOTE: '保存到我的笔记',
+    IMPORT: '导入个人资料库',
+    BOOKMARK: '收藏资源',
+    UNBOOKMARK: '取消收藏'
+  })[type] ||
+  type ||
+  '未注明任务类型'
 </script>
 
 <style scoped>
+.assistant-action-card__body {
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .assistant-action-card {
   width: min(920px, 100%);
   margin: 20px auto 8px;

@@ -93,9 +93,13 @@ public class AssistantMemoryServiceImpl implements AssistantMemoryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void captureConversationMemory(Long userId, AssistantSession session, String userMessage, String assistantReply) {
-        captureProfileMemory(userId, userMessage);
-        captureGoalMemory(userId, userMessage);
-        capturePreferenceMemory(userId, userMessage);
+        // 选文、引用和本轮的任务约束都不能覆盖用户长期设定。
+        String request = userMessage == null ? "" : userMessage.split("引用原文[：:]", 2)[0].trim();
+        if (!request.isEmpty() && request.length() <= 400 && !request.contains("这次") && !request.contains("本轮")) {
+            captureProfileMemory(userId, request);
+            captureGoalMemory(userId, request);
+            capturePreferenceMemory(userId, request);
+        }
         captureContextMemory(userId, session, assistantReply);
     }
 
@@ -103,7 +107,7 @@ public class AssistantMemoryServiceImpl implements AssistantMemoryService {
      * 捕获“我是...”这类用户身份信息。
      */
     private void captureProfileMemory(Long userId, String userMessage) {
-        if (StringUtils.hasText(userMessage) && userMessage.contains("我是")) {
+        if (StringUtils.hasText(userMessage) && userMessage.startsWith("我是") && !userMessage.startsWith("我是不是")) {
             upsertMemory(
                     userId,
                     "PROFILE",
@@ -131,7 +135,7 @@ public class AssistantMemoryServiceImpl implements AssistantMemoryService {
                 && !containsAny(compact, List.of("我准备", "我在备考", "我的目标", "我打算考", "我要考"))) {
             return;
         }
-        if (containsAny(compact, List.of("我准备", "我要", "目标", "我在备考", "我打算考", "简历", "面试"))) {
+        if (containsAny(compact, List.of("我准备考", "我要考", "我的目标", "我在备考", "我打算考", "我准备面试", "我的学习目标"))) {
             upsertMemory(
                     userId,
                     "GOAL",
@@ -151,7 +155,7 @@ public class AssistantMemoryServiceImpl implements AssistantMemoryService {
      * 捕获用户对回复风格的偏好。
      */
     private void capturePreferenceMemory(Long userId, String userMessage) {
-        if (containsAny(userMessage, List.of("希望你", "不要", "直接", "详细一点", "简洁一点", "一步一步"))) {
+        if (containsAny(userMessage, List.of("以后请", "以后都", "我习惯", "我更喜欢", "我喜欢你", "希望你以后", "请记住我的偏好"))) {
             upsertMemory(
                     userId,
                     "PREFERENCE",
@@ -294,15 +298,16 @@ public class AssistantMemoryServiceImpl implements AssistantMemoryService {
             }
         }
         String normalized = normalizeText(text);
-        if (normalized.length() >= 4 && normalized.length() <= 12) {
-            for (int i = 0; i <= normalized.length() - 2; i++) {
+        if (normalized.length() >= 4) {
+            int stride = Math.max(1, normalized.length() / 16);
+            for (int i = 0; i <= normalized.length() - 2; i += stride) {
                 String gram = normalized.substring(i, Math.min(normalized.length(), i + 3));
                 if (gram.length() >= 2) {
                     terms.add(gram);
                 }
             }
         }
-        return terms.stream().limit(10).toList();
+        return terms.stream().limit(20).toList();
     }
 
     /**

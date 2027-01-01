@@ -106,7 +106,7 @@ class AssistantEcosystemAndClarificationTest {
     @Test
     void studyResourceActionImportsPublicResourceIntoLibrary() {
         StudyResourceService resourceService = mock(StudyResourceService.class);
-        when(resourceService.detail(7L, 12L)).thenReturn(ResourceVO.builder()
+        when(resourceService.detail(7L, 12L, false, false)).thenReturn(ResourceVO.builder()
                 .id(12L).title("Think Python").subject("计算机").build());
         when(resourceService.importMaterial(7L, 12L)).thenReturn(88L);
 

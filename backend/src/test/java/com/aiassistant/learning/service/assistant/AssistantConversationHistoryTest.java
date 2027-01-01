@@ -243,6 +243,26 @@ class AssistantConversationHistoryTest {
         verifyNoInteractions(mapper);
     }
 
+    @Test
+    void boundedDigestUsesEarlierCompleteTurnsButNeverFutureOrFailedTurns() {
+        List<AssistantMessage> rows = new ArrayList<>();
+        for (int i = 1; i <= 14; i++) {
+            rows.add(row(2L * i - 1, "USER", "上次的算法复习目标" + i, null));
+            rows.add(row(2L * i, "ASSISTANT", "当时的计划内容" + i, 2L * i - 1));
+        }
+        rows.get(1).setMessageType("ERROR");
+        when(mapper.selectList(any())).thenReturn(rows);
+        var result = history.loadBefore(7L, 42L, 27L);
+        assertEquals(21, result.size());
+        assertEquals("assistant", result.get(0).role());
+        String digest = result.get(0).content();
+        assertTrue(digest.contains("当时的计划内容2"));
+        assertFalse(digest.contains("当时的计划内容1"));
+        assertFalse(digest.contains("当时的计划内容4"));
+        assertEquals("当时的计划内容13", result.get(20).content());
+        assertTrue(result.stream().mapToInt(m -> m.content().length()).sum() <= 24000);
+    }
+
     private void install(AssistantMessage... rows) {
         when(mapper.selectList(any())).thenReturn(List.of(rows));
     }

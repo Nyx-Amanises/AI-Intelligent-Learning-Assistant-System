@@ -2,6 +2,7 @@ package com.aiassistant.learning.service.assistant.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -121,10 +122,6 @@ class LearningEcosystemAssistantToolsTest {
         StudyResourceService resourceService = Mockito.mock(StudyResourceService.class);
         WrongQuestionTool tool = new WrongQuestionTool(wrongQuestionService, resourceService, objectMapper);
 
-        when(wrongQuestionService.listKnowledgePoints(7L, null, null)).thenReturn(List.of(
-                new WrongQuestionKnowledgePointVO("B+树索引", 4L),
-                new WrongQuestionKnowledgePointVO("并发控制", 2L)
-        ));
         WrongQuestionVO wrong = WrongQuestionVO.builder()
                 .answerId(301L)
                 .questionId(88L)
@@ -137,9 +134,11 @@ class LearningEcosystemAssistantToolsTest {
                 .reviewComment("混淆了非叶子节点是否存储行数据")
                 .answerAnalysis("B+ 树非叶子节点只存索引键，扇出更大且叶子节点形成有序链表。")
                 .build();
-        when(wrongQuestionService.pageWrongQuestions(eq(7L), any(WrongQuestionPageQuery.class))).thenReturn(
-                PageVO.<WrongQuestionVO>builder().current(1L).size(8L).total(6L).pages(1L).records(List.of(wrong)).build()
-        );
+        when(wrongQuestionService.analyzeWrongQuestions(eq(7L), any(WrongQuestionPageQuery.class))).thenReturn(
+                new WrongQuestionService.Analysis(
+                        PageVO.<WrongQuestionVO>builder().current(1L).size(8L).total(6L).pages(1L).records(List.of(wrong)).build(),
+                        List.of(new WrongQuestionKnowledgePointVO("并发控制", 2L),
+                                new WrongQuestionKnowledgePointVO("B+树索引", 4L))));
         ResourceVO rec = ResourceVO.builder()
                 .id(66L)
                 .title("数据库系统概论（索引与查询优化）")
@@ -158,6 +157,34 @@ class LearningEcosystemAssistantToolsTest {
         assertTrue(result.summaryText().contains("B+树索引（4 道错题）"));
         assertTrue(result.summaryText().contains("数据库系统概论（索引与查询优化）"));
         assertTrue(result.toolResultJson().contains("\"focusKnowledgePoint\":\"B+树索引\""));
+    }
+
+    @Test
+    void wrongQuestionAnalysisDoesNotBroadenAnEmptyTopicOrUseTheTaskTitle() throws Exception {
+        WrongQuestionService service = Mockito.mock(WrongQuestionService.class);
+        StudyResourceService resources = Mockito.mock(StudyResourceService.class);
+        WrongQuestionTool tool = new WrongQuestionTool(service, resources, objectMapper);
+        when(service.analyzeWrongQuestions(eq(7L), any(WrongQuestionPageQuery.class))).thenReturn(
+                new WrongQuestionService.Analysis(PageVO.<WrongQuestionVO>builder()
+                        .total(0L).records(List.of()).build(), List.of()));
+        String message = "根据《数据结构》给我出几道高频错题";
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).wrongQuestionKeyword("二叉树").build();
+        var result = tool.execute(new AssistantTool.ToolContext(7L, new AssistantSession(), message, "gpt-test", intent));
+
+        assertEquals("SUCCESS", result.status());
+        assertTrue(result.summaryText().contains("没有找到与「二叉树」相关的错题"));
+        var json = objectMapper.readTree(result.toolResultJson());
+        assertEquals(0, json.get("totalWrongQuestions").asInt());
+        assertTrue(json.get("topKnowledgePoints").isEmpty());
+        assertTrue(json.get("recommendedResources").isEmpty());
+
+        var allTopics = AssistantStructuredIntent.builder().semanticPlan(true).build();
+        tool.execute(new AssistantTool.ToolContext(7L, new AssistantSession(), message, "gpt-test", allTopics));
+        var queries = ArgumentCaptor.forClass(WrongQuestionPageQuery.class);
+        verify(service, Mockito.times(2)).analyzeWrongQuestions(eq(7L), queries.capture());
+        assertEquals("二叉树", queries.getAllValues().get(0).getKeyword());
+        assertNull(queries.getAllValues().get(1).getKeyword());
+        Mockito.verifyNoInteractions(resources);
     }
 
     @Test
@@ -189,7 +216,7 @@ class LearningEcosystemAssistantToolsTest {
                 .contentText("# 第1章 进程管理\n内容...\n## 第4章 虚拟内存与页面置换\nLRU 与 Clock 算法。\n### 4.2 缺页中断处理\n流程。")
                 .build();
         when(resourceService.recommendations(7L, null, 6)).thenReturn(List.of(summaryResource));
-        when(resourceService.detail(7L, 91L)).thenReturn(detailResource);
+        when(resourceService.detail(7L, 91L, true, false)).thenReturn(detailResource);
 
         AssistantTool.ToolExecutionResult result = tool.execute(new AssistantTool.ToolContext(
                 7L, new AssistantSession(), "按我的薄弱知识点推荐资源库教材与章节", "gpt-test", AssistantStructuredIntent.empty()

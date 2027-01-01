@@ -34,6 +34,19 @@ public class AssistantTaskWorkflowExecutor {
         this.actionService = actionService;
     }
 
+    AssistantWorkflowResolution previewWrite(Long userId, AssistantSession session, AssistantStructuredIntent intent,
+            List<com.aiassistant.learning.service.AiChatService.ChatMessage> history) {
+        try {
+            var action = actionService.previewWrite(userId, session, intent, history);
+            String prompt = "请核对操作内容，点击确认后才会执行。";
+            return new AssistantWorkflowResolution(true, false, List.of(sessionState.waitingExecution(
+                    "action.confirm", Map.of("actionId", action.getActionId()), action, prompt)), prompt,
+                    List.of(Map.of("toolName", "action.confirm", "reason", "等待确认写入")));
+        } catch (com.aiassistant.learning.common.exception.BusinessException invalid) {
+            return new AssistantWorkflowResolution(true, false, List.of(), invalid.getMessage(), List.of());
+        }
+    }
+
     /**
      * 处理总结或出题任务创建工作流。
      */

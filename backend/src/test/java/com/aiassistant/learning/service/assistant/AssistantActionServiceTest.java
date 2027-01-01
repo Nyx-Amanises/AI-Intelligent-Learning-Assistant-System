@@ -33,7 +33,8 @@ class AssistantActionServiceTest {
     final AiTaskService tasks = mock(AiTaskService.class);
     final AiConfigService configs = mock(AiConfigService.class);
     final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
-    final AssistantActionService service = new AssistantActionService(actions, sessions, messages, materials, tasks, configs, json);
+    final AssistantWritePreview writes = mock(AssistantWritePreview.class);
+    final AssistantActionService service = new AssistantActionService(actions, sessions, messages, materials, tasks, configs, json, writes);
     final AssistantSession session = new AssistantSession();
     AssistantAction stored;
 
@@ -144,6 +145,56 @@ class AssistantActionServiceTest {
         verify(actions, never()).insert(any(AssistantAction.class));
         verifyNoInteractions(tasks);
     }
+    @Test void independentWriteUsesTheFrozenBodyExactlyOnceAfterConfirmation() {
+        var draft = AssistantPlannedTask.builder().taskType("SAVE_NOTE").noteTitle("复习").noteContent("原文").build();
+        when(writes.snapshot(eq(7L), any(), anyList())).thenReturn(draft);
+        when(writes.executeConfirmed(eq(7L), any())).thenReturn("笔记已保存");
+        var preview = service.previewWrite(7L, session, AssistantStructuredIntent.empty(), List.of());
+        draft.setNoteContent("被更换的内容");
+        assertNull(preview.getMaterialId());
+        verify(writes, never()).executeConfirmed(anyLong(), any());
+        var result = service.decide(7L, 42L, preview.getActionId(), decision("CONFIRM", 1L));
+        assertEquals("笔记已保存", result.getMessage());
+        assertEquals(result, service.decide(7L, 42L, preview.getActionId(), decision("CONFIRM", 1L)));
+        verify(writes).executeConfirmed(eq(7L), argThat(task -> "原文".equals(task.getNoteContent())));
+        verifyNoInteractions(materials, tasks);
+    }
+
+    @Test void cancelledCheckinAndMixedWritesCannotExecute() {
+        var checkin = AssistantPlannedTask.builder().taskType("CHECKIN").moodTag("刷题").build();
+        assertThrows(BusinessException.class, () -> service.createPreview(7L, session, 11L, List.of(checkin, summary())));
+        var preview = service.createPreview(7L, session, null, List.of(checkin));
+        service.decide(7L, 42L, preview.getActionId(), decision("CANCEL", 1L));
+        assertConflict(() -> service.decide(7L, 42L, preview.getActionId(), decision("CONFIRM", 1L)));
+        verifyNoInteractions(writes, materials, tasks);
+    }
+
+    @Test void previewAcceptsFiftyQuestionsAndRejectsFiftyOne() {
+        var question = questions();
+        question.setQuestionCount(50);
+        question.setMultipleCount(50);
+        assertEquals(50, service.createPreview(7L, session, 11L, List.of(question)).getTasks().get(0).getQuestionCount());
+        question.setQuestionCount(51);
+        question.setMultipleCount(51);
+        assertThrows(BusinessException.class, () -> service.createPreview(7L, session, 11L, List.of(question)));
+    }
+
+    @Test void v53PreservesBoundActionsAndAllowsIndependentActions() throws Exception {
+        var db = new org.h2.jdbcx.JdbcDataSource();
+        db.setURL("jdbc:h2:mem:assistant_action_migration;MODE=MySQL");
+        try (var connection = db.getConnection(); var migration = new java.io.InputStreamReader(
+                java.util.Objects.requireNonNull(getClass().getResourceAsStream(
+                        "/db/migration/V53__allow_unbound_assistant_actions.sql")), java.nio.charset.StandardCharsets.UTF_8)) {
+            var jdbc = new org.springframework.jdbc.core.JdbcTemplate(db);
+            jdbc.execute("create table assistant_action (id bigint primary key, material_id bigint not null)");
+            jdbc.update("insert into assistant_action values (1, 55)");
+            org.h2.tools.RunScript.execute(connection, migration);
+            jdbc.update("insert into assistant_action values (2, null)");
+            assertEquals(55L, jdbc.queryForObject("select material_id from assistant_action where id = 1", Long.class));
+            assertNull(jdbc.queryForObject("select material_id from assistant_action where id = 2", Long.class));
+        }
+    }
+
     private AssistantPlannedTask summary() {
         return AssistantPlannedTask.builder().taskType("SUMMARY").modelName("test-model").summaryType("STANDARD")
                 .saveAsNote(false).temperature(0.7).build();

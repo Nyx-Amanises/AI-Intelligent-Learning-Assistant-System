@@ -78,7 +78,10 @@ public class QuestionSetListAssistantTool extends AbstractAssistantTool {
         args.put("currentMaterialOnly", options.currentMaterialOnly());
         args.put("limit", DEFAULT_LIMIT);
 
-        MaterialBinding materialBinding = resolveMaterialBinding(context.userId(), context.session(), options.currentMaterialOnly());
+        boolean restricted = context.structuredIntent() != null && Boolean.TRUE.equals(context.structuredIntent().getExcludeMaterials())
+                || context.session() != null && !context.session().boundMaterialIds().isEmpty();
+        MaterialBinding materialBinding = restricted ? new MaterialBinding(null, null, false)
+                : resolveMaterialBinding(context.userId(), context.session(), options.currentMaterialOnly());
         if (options.currentMaterialOnly() && materialBinding.materialId() == null) {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("reason", "material_context_missing");

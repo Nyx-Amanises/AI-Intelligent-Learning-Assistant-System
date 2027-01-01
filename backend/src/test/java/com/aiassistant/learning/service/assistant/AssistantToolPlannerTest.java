@@ -143,6 +143,47 @@ class AssistantToolPlannerTest {
         assertTrue(plan.getToolCalls().isEmpty());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "{\"questionCount\":99999999999999}", "{\"singleCount\":-1}", "{\"singleCount\":1.5}",
+            "{\"difficultyLevel\":6}", "{\"exclusiveQuestionType\":\"OTHER\"}",
+            "{\"knowledgePoints\":\"TCP\"}", "{\"questionCount\":2,\"singleCount\":3}",
+            "{\"singleCount\":2,\"exclusiveQuestionType\":\"JUDGE\"}"
+    })
+    void invalidTaskArgumentsRequireClarification(String arguments) {
+        configureModel();
+        var registry = new AssistantToolRegistry(List.of(fakeTool("task.submit_question_generate")));
+        var planner = new AssistantToolPlanner(aiChatService, aiConfigService, registry, objectMapper);
+        when(aiChatService.chatWithTools(Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyString(),
+                Mockito.anyDouble())).thenReturn(new AiChatService.ToolChatResult("""
+                {"interactionMode":"TASK_CREATE","replyStrategy":"EXECUTE_TOOLS","toolCalls":[
+                {"toolName":"task.submit_question_generate","arguments":%s}]}
+                """.formatted(arguments), List.of(), "stop"));
+        var result = planner.plan(null, "再来几道", "gpt-test", null);
+        assertEquals("ASK_CLARIFICATION", result.getReplyStrategy());
+        assertTrue(result.getToolCalls().isEmpty());
+    }
+
+    @Test
+    void invalidTaskRouteAndConflictingMaterialTargetsNeedClarification() {
+        configureModel();
+        var registry = new AssistantToolRegistry(List.of(fakeTool("material.chapter_outline"),
+                fakeTool("task.submit_summary")));
+        var planner = new AssistantToolPlanner(aiChatService, aiConfigService, registry, objectMapper);
+        for (String response : List.of("""
+                {"interactionMode":"TASK_CREATE","replyStrategy":"USE_MODEL"}
+                """, """
+                {"interactionMode":"TASK_CREATE","replyStrategy":"EXECUTE_TOOLS","toolCalls":[
+                  {"toolName":"material.chapter_outline","arguments":{"materialQuery":"算法"}},
+                  {"toolName":"task.submit_summary","arguments":{"materialQuery":"数据库"}}]}
+                """)) {
+            when(aiChatService.chatWithTools(Mockito.anyString(), Mockito.anyList(), Mockito.anyList(),
+                    Mockito.anyString(), Mockito.anyDouble())).thenReturn(new AiChatService.ToolChatResult(
+                    response, List.of(), "stop"));
+            assertEquals("ASK_CLARIFICATION", planner.plan(null, "看目录，做总结", "test", null).getReplyStrategy());
+        }
+    }
+
     private void configureModel() {
         when(aiConfigService.getResolvedConfig()).thenReturn(new AiConfigService.ResolvedAiConfig(
                 true, false, "OPENAI_COMPATIBLE", "https://example.com", "/v1/chat/completions",

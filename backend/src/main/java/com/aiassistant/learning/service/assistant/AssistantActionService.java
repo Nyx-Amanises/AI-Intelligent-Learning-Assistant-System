@@ -38,19 +38,19 @@ public class AssistantActionService {
     private final AiTaskService tasks;
     private final AiConfigService configs;
     private final ObjectMapper json;
+    private final AssistantWritePreview writes;
 
     public AssistantActionService(AssistantActionMapper actions, AssistantSessionMapper sessions,
             AssistantMessageMapper messages, StudyMaterialMapper materials, AiTaskService tasks,
-            AiConfigService configs, ObjectMapper json) {
+            AiConfigService configs, ObjectMapper json, AssistantWritePreview writes) {
         this.actions = actions; this.sessions = sessions; this.messages = messages;
-        this.materials = materials; this.tasks = tasks; this.configs = configs; this.json = json;
+        this.materials = materials; this.tasks = tasks; this.configs = configs; this.json = json; this.writes = writes;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public AssistantActionVO createPreview(Long userId, AssistantSession session, Long materialId,
             List<AssistantPlannedTask> plannedTasks) {
         lockSession(userId, session.getId());
-        StudyMaterial material = ownedMaterial(userId, materialId);
         List<AssistantPlannedTask> snapshot = readTasks(write(plannedTasks));
         if (snapshot != null) for (AssistantPlannedTask task : snapshot) {
             // 升级前保存的待补配置可能没有多选数量字段，缺省表示 0。
@@ -58,23 +58,32 @@ public class AssistantActionService {
                 task.setMultipleCount(0);
         }
         validate(snapshot);
-        for (AssistantPlannedTask task : snapshot) {
+        boolean independent = AssistantWritePreview.independent(snapshot.get(0));
+        if (independent != (materialId == null)) throw new BusinessException("动作与目标资料不匹配");
+        StudyMaterial material = independent ? null : ownedMaterial(userId, materialId);
+        if (!independent) for (AssistantPlannedTask task : snapshot) {
             if (!StringUtils.hasText(task.getModelName())) task.setModelName(configs.getResolvedConfig().defaultModel());
         }
         supersede(userId, session.getId(), null);
         AssistantAction action = new AssistantAction();
         action.setActionId(UUID.randomUUID().toString());
         action.setSessionId(session.getId()); action.setUserId(userId); action.setRevision(1L);
-        action.setStatus("PENDING"); action.setMaterialId(materialId); action.setMaterialTitle(material.getTitle());
+        action.setStatus("PENDING"); action.setMaterialId(materialId); action.setMaterialTitle(material == null ? "" : material.getTitle());
         action.setTasksJson(write(snapshot)); action.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         actions.insert(action);
         session.setPendingActionType("ACTION_CONFIRMATION");
         session.setPendingActionPayloadJson(write(AssistantPendingActionPayload.builder()
                 .actionId(action.getActionId()).materialId(materialId).tasks(snapshot)
-                .promptText("请核对动作卡片，再点击“确认执行”或“取消”。确认前不会创建任务。")
+                .promptText("请核对动作卡片，再点击“确认执行”或“取消”。")
                 .build()));
         savePending(session);
-        return view(action, List.of(), "请核对以下配置，确认后才会创建任务。");
+        return view(action, List.of(), "请核对以下内容，确认后才会执行。");
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public AssistantActionVO previewWrite(Long userId, AssistantSession session, AssistantStructuredIntent intent,
+                                          List<com.aiassistant.learning.service.AiChatService.ChatMessage> history) {
+        return createPreview(userId, session, null, List.of(writes.snapshot(userId, intent, history)));
     }
 
     /** 返回最近一次动作，包含终态，支持页面刷新后找回确认结果。 */
@@ -112,11 +121,17 @@ public class AssistantActionService {
         if (!action.getExpiresAt().isAfter(LocalDateTime.now()))
             throw new BusinessException(409, "预览已过期，请重新发起请求");
         List<Long> taskIds = new ArrayList<>();
+        String outcome = null;
         if ("CONFIRMED".equals(target)) {
-            ownedMaterial(userId, action.getMaterialId());
             List<AssistantPlannedTask> snapshot = readTasks(action.getTasksJson());
             validate(snapshot);
+            if (AssistantWritePreview.independent(snapshot.get(0))) {
+                outcome = writes.executeConfirmed(userId, snapshot.get(0));
+            } else {
+                ownedMaterial(userId, action.getMaterialId());
+            }
             for (AssistantPlannedTask task : snapshot) {
+                if (AssistantWritePreview.independent(task)) continue;
                 if ("SUMMARY".equals(task.getTaskType())) {
                     SummaryGenerateRequest request = new SummaryGenerateRequest();
                     request.setModelName(task.getModelName()); request.setSummaryType(task.getSummaryType());
@@ -133,7 +148,7 @@ public class AssistantActionService {
             }
         }
         action.setStatus(target); action.setDecidedAt(LocalDateTime.now());
-        String text = taskIds.isEmpty() ? "已取消，本次未创建任务。"
+        String text = outcome != null ? outcome : taskIds.isEmpty() ? "已取消，本次未执行任何操作。"
                 : "已按确认的配置创建任务：" + taskIds.stream().map(id -> "#" + id).reduce((a, b) -> a + "、" + b).orElse("") + "。";
         AssistantActionVO result = view(action, taskIds, text);
         action.setResultJson(write(result)); actions.updateById(action);
@@ -219,6 +234,11 @@ public class AssistantActionService {
     }
     private void validate(List<AssistantPlannedTask> snapshot) {
         if (snapshot == null || snapshot.isEmpty() || snapshot.size() > 2) throw new BusinessException("没有可执行的任务配置");
+        if (snapshot.stream().anyMatch(AssistantWritePreview::independent)) {
+            if (snapshot.size() != 1) throw new BusinessException("请分开确认这些操作。");
+            AssistantWritePreview.validate(snapshot.get(0));
+            return;
+        }
         for (AssistantPlannedTask task : snapshot) {
             if (task == null) throw new BusinessException("任务配置不完整");
             if ("SUMMARY".equals(task.getTaskType())) {
@@ -229,7 +249,7 @@ public class AssistantActionService {
             } else if ("QUESTION_GENERATE".equals(task.getTaskType())) {
                 if (Boolean.TRUE.equals(task.getRequiresQuestionTypeConfirmation())) throw new BusinessException("请先补充题型配置");
                 int sum = count(task.getSingleCount()) + count(task.getMultipleCount()) + count(task.getJudgeCount()) + count(task.getShortAnswerCount());
-                if (sum < 1 || sum > 20 || !Objects.equals(sum, task.getQuestionCount())
+                if (sum < 1 || sum > AssistantTaskIntentParser.QUESTION_LIMIT || !Objects.equals(sum, task.getQuestionCount())
                         || task.getDifficultyLevel() == null || task.getDifficultyLevel() < 1 || task.getDifficultyLevel() > 5)
                     throw new BusinessException("出题数量或难度配置无效");
                 if (task.getKnowledgePoints() != null && (task.getKnowledgePoints().size() > 5
@@ -239,7 +259,7 @@ public class AssistantActionService {
         }
     }
     private int count(Integer value) {
-        if (value == null || value < 0 || value > 20) throw new BusinessException("题型数量配置无效");
+        if (value == null || value < 0 || value > AssistantTaskIntentParser.QUESTION_LIMIT) throw new BusinessException("题型数量配置无效");
         return value;
     }
 }

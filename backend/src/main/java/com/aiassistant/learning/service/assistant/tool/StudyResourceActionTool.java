@@ -62,7 +62,7 @@ public class StudyResourceActionTool extends AbstractAssistantTool {
         try {
             ResourceVO target = null;
             if (resourceId != null && resourceId > 0) {
-                target = studyResourceService.detail(context.userId(), resourceId);
+                target = studyResourceService.detail(context.userId(), resourceId, false, false);
             } else if (StringUtils.hasText(keyword)) {
                 ResourcePageQuery query = new ResourcePageQuery();
                 query.setKeyword(keyword);

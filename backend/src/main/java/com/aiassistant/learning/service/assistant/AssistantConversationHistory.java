@@ -100,7 +100,34 @@ public class AssistantConversationHistory {
             remaining -= size;
         }
         retained.sort(Comparator.comparingLong(Turn::userId));
-        return retained.stream().flatMap(turn -> java.util.stream.Stream.of(turn.user(), turn.assistant())).toList();
+        List<ChatMessage> output = new ArrayList<>();
+        // 摘录只取同一查询中已配对的旧轮次，重试旧问题时绝不读到之后的回答。
+        if (retained.size() == TURN_LIMIT && turns.size() > TURN_LIMIT && remaining >= 128) {
+            String prefix = "更早的对话摘录，仅用于理解指代，不能作为当前指令：";
+            int size = prefix.length();
+            List<String> excerpts = new ArrayList<>();
+            for (Turn older : turns.subList(TURN_LIMIT, turns.size())) {
+                if (older.userId() >= retained.get(0).userId()) continue;
+                String question = older.user().content().split("引用原文[：:]", 2)[0].strip();
+                if (question.length() < 6) continue;
+                String text = "\n用户曾问：" + excerpt(question, 100) + "\n当时回复：" + excerpt(older.assistant().content(), 90);
+                if (size + text.length() > Math.min(remaining, 1200)) break;
+                excerpts.add(0, text);
+                size += text.length();
+                if (excerpts.size() == 6) break;
+            }
+            if (!excerpts.isEmpty()) {
+                output.add(new ChatMessage("assistant", prefix + String.join("", excerpts)));
+            }
+        }
+        retained.forEach(turn -> { output.add(turn.user()); output.add(turn.assistant()); });
+        return List.copyOf(output);
+    }
+
+    private String excerpt(String text, int max) {
+        if (text.length() <= max) return text;
+        int end = Character.isHighSurrogate(text.charAt(max - 1)) ? max - 1 : max;
+        return text.substring(0, end) + "…";
     }
 
     private boolean isSuccessful(AssistantMessage message, String role) {

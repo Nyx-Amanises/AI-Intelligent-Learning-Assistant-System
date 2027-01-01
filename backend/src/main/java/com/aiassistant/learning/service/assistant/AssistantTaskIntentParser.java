@@ -10,20 +10,22 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * 助手任务意图规则解析器。
+ * 把本轮任务参数应用到新任务或待确认的配置。
  *
- * <p>它不用调用大模型，而是通过关键词、正则和简单规则识别“生成总结、生成题、查资料、看任务”等意图。</p>
+ * <p>统一规划已经提供语义结果时，只使用其明确字段。旧版计划和离线场景保留文本解析。</p>
  */
 @Component
 public class AssistantTaskIntentParser {
 
     /** 单次出题数量上限。 */
-    private static final int QUESTION_LIMIT = 50;
+    static final int QUESTION_LIMIT = 50;
     /** 从用户消息中提取模型名。 */
     private static final Pattern MODEL_PATTERN = Pattern.compile(
-            "(?:用|使用|模型(?:名称)?|model)\\s*[:：]?\\s*([A-Za-z0-9._:-]+)",
+            "(?:用|使用|模型(?:名称)?|model)\\s*(?:改为|改成|换成|设为|[:：=])?\\s*([A-Za-z0-9][A-Za-z0-9._:/-]*)",
             Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern TEMPERATURE_PATTERN = Pattern.compile(
+            "(?i)(?:温度|temperature)\\s*(?:改为|改成|设为|[:：=])?\\s*(-?\\d+(?:\\.\\d+)?)");
     /** 识别总题量的常见表达。 */
     private static final List<Pattern> TOTAL_QUESTION_PATTERNS = List.of(
             Pattern.compile("(?:共|总共|一共|合计|总计)\\s*([0-9一二两三四五六七八九十百]+)\\s*(?:道|个)?(?:\\s*(?:题|题目|练习题|试题|题集))?"),
@@ -35,7 +37,7 @@ public class AssistantTaskIntentParser {
             "(?:来|给我|出|生成|做)\\s*([0-9一二两三四五六七八九十百]+)\\s*(?:道|个)"
     );
     /** 识别难度等级。 */
-    private static final Pattern DIFFICULTY_PATTERN = Pattern.compile("难度\\s*([1-5])");
+    private static final Pattern DIFFICULTY_PATTERN = Pattern.compile("难度\\s*(?:改为|改成|设为|[:：=])?\\s*([1-5])(?!\\d)");
     /** 只解析明确的知识点范围语法，不从普通问题或资料标题推断。 */
     private static final Pattern KNOWLEDGE_SCOPE_PATTERN = Pattern.compile(
             "(?:围绕|针对|按|关于)\\s*([^。！？\\n]{1,240}?)\\s*(?:这些|这几个|的)?知识点(?=\\s*(?:出|生成|练习)|\\s*[,，。;；！!？?]|$)"
@@ -162,11 +164,12 @@ public class AssistantTaskIntentParser {
                     .distinct()
                     .toList();
         }
-        if (!StringUtils.hasText(userMessage)) {
+        if (semantic(structuredIntent) || !StringUtils.hasText(userMessage)) {
             return List.of();
         }
-        boolean summaryIntent = looksLikeSummaryRequest(userMessage);
-        boolean questionIntent = looksLikeQuestionRequest(userMessage);
+        String affirmative = fallbackOptions(userMessage, structuredIntent);
+        boolean summaryIntent = looksLikeSummaryRequest(affirmative);
+        boolean questionIntent = looksLikeQuestionRequest(affirmative);
         if (!summaryIntent && !questionIntent) {
             return List.of();
         }
@@ -196,13 +199,73 @@ public class AssistantTaskIntentParser {
             String fallbackModelName,
             AssistantStructuredIntent structuredIntent
     ) {
-        String text = userMessage == null ? "" : userMessage.trim();
+        SummaryTaskOptions changes = summaryChanges(userMessage, structuredIntent);
         return new SummaryTaskOptions(
-                resolveModelName(text, fallbackModelName),
-                detectSummaryType(text),
-                !containsAny(text, "不保存", "不要保存", "先别保存", "仅生成", "只生成", "不存笔记", "不要存笔记"),
-                0.7
+                firstNonBlank(changes.modelName(), fallbackModelName),
+                firstNonBlank(changes.summaryType(), "STANDARD"),
+                firstNonNull(changes.saveAsNote(), true),
+                firstNonNull(changes.temperature(), 0.7)
         );
+    }
+
+    static boolean semantic(AssistantStructuredIntent intent) {
+        return intent != null && Boolean.TRUE.equals(intent.getSemanticPlan());
+    }
+
+    /** 离线时只读肯定的配置片段。被否定的类型、数量和默认配置不应重新混入。 */
+    private String fallbackOptions(String message, AssistantStructuredIntent intent) {
+        if (semantic(intent) || !StringUtils.hasText(message)) return "";
+        StringBuilder options = new StringBuilder();
+        for (String part : message.split("[，,。；;！!\\n]|(?<!模型|温度)(?=改成|改为|换成)")) {
+            if (!containsAny(part, "不要", "不用", "不想", "不是", "不出", "别出", "别用", "别选", "别给", "别做", "别生成", "取消")) {
+                options.append(part).append('，');
+            }
+        }
+        return options.toString();
+    }
+
+    /** null 表示未说，保留旧值。仅新建任务时才补默认值。 */
+    SummaryTaskOptions summaryChanges(String message, AssistantStructuredIntent intent) {
+        String text = fallbackOptions(message, intent);
+        String type = intent == null ? null : intent.getSummaryType();
+        Boolean save = intent == null ? null : intent.getSaveAsNote();
+        String model = intent == null ? null : intent.getTaskModelName();
+        Double temperature = intent == null ? null : intent.getTemperature();
+        if (type == null) type = detectSummaryType(text);
+        if (save == null && !semantic(intent)) {
+            if (containsAny(message, "不保存", "不要保存", "先别保存", "仅生成", "只生成", "不存笔记", "不要存笔记")) {
+                save = false;
+            } else if (containsAny(text, "保存到笔记", "保存笔记", "存笔记")) {
+                save = true;
+            }
+        }
+        Matcher matcher = TEMPERATURE_PATTERN.matcher(text);
+        if (temperature == null && matcher.find()) temperature = Double.valueOf(matcher.group(1));
+        return new SummaryTaskOptions(firstNonBlank(model, resolveModelName(text, null)), type, save, temperature);
+    }
+
+    private QuestionChanges questionChanges(String message, AssistantStructuredIntent intent) {
+        String text = fallbackOptions(message, intent);
+        AssistantStructuredIntent fields = intent == null ? AssistantStructuredIntent.empty() : intent;
+        return new QuestionChanges(
+                firstNonNull(fields.getQuestionCount(), extractTotalQuestionCount(text)),
+                firstNonNull(fields.getSingleCount(), extractSingleCount(text)),
+                firstNonNull(fields.getMultipleCount(), extractTypedCount(text, "多选题", "多选", "多项选择题", "多项选择")),
+                firstNonNull(fields.getJudgeCount(), extractTypedCount(text, "判断题", "判断")),
+                firstNonNull(fields.getShortAnswerCount(), extractTypedCount(text, "简答题", "简答")),
+                firstNonBlank(fields.getExclusiveQuestionType(), detectExclusiveQuestionType(text)),
+                firstNonNull(fields.getDifficultyLevel(), detectDifficultyLevel(text)),
+                resolveKnowledgePoints(semantic(intent) ? "" : message, intent),
+                firstNonBlank(fields.getQuestionModelName(), resolveModelName(text, null)),
+                firstNonNull(fields.getDefaultChoice(), isDefaultChoice(text)));
+    }
+
+    private record QuestionChanges(Integer total, Integer single, Integer multiple, Integer judge, Integer shortAnswer,
+                                   String exclusive, Integer difficulty, List<String> points, String model,
+                                   boolean defaultChoice) {
+        boolean hasDistribution() {
+            return single != null || multiple != null || judge != null || shortAnswer != null || exclusive != null;
+        }
     }
 
     /**
@@ -220,39 +283,19 @@ public class AssistantTaskIntentParser {
             String fallbackModelName,
             AssistantStructuredIntent structuredIntent
     ) {
-        String text = userMessage == null ? "" : userMessage.trim();
-        Integer requestedTotal = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getQuestionCount(),
-                extractTotalQuestionCount(text)
-        );
-        Integer requestedSingle = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getSingleCount(),
-                extractSingleCount(text)
-        );
-        Integer requestedMultiple = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getMultipleCount(),
-                extractTypedCount(text, "多选题", "多选", "多项选择题", "多项选择")
-        );
-        Integer requestedJudge = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getJudgeCount(),
-                extractTypedCount(text, "判断题", "判断")
-        );
-        Integer requestedShortAnswer = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getShortAnswerCount(),
-                extractTypedCount(text, "简答题", "简答")
-        );
-        boolean defaultChoice = Boolean.TRUE.equals(structuredIntent == null ? null : structuredIntent.getDefaultChoice())
-                || isDefaultChoice(text);
-        String exclusiveQuestionType = firstNonBlank(
-                structuredIntent == null ? null : structuredIntent.getExclusiveQuestionType(),
-                detectExclusiveQuestionType(text)
-        );
+        QuestionChanges changes = questionChanges(userMessage, structuredIntent);
+        Integer requestedTotal = changes.total();
+        Integer requestedSingle = changes.single();
+        Integer requestedMultiple = changes.multiple();
+        Integer requestedJudge = changes.judge();
+        Integer requestedShortAnswer = changes.shortAnswer();
+        String exclusiveQuestionType = changes.exclusive();
 
         boolean singleSpecified = requestedSingle != null;
         boolean multipleSpecified = requestedMultiple != null;
         boolean judgeSpecified = requestedJudge != null;
         boolean shortAnswerSpecified = requestedShortAnswer != null;
-        boolean explicitDistribution = singleSpecified || multipleSpecified || judgeSpecified || shortAnswerSpecified || exclusiveQuestionType != null;
+        boolean explicitDistribution = changes.hasDistribution();
         boolean explicitQuestionCount = requestedTotal != null;
 
         int questionCount = explicitQuestionCount ? Math.max(1, requestedTotal) : 5;
@@ -283,6 +326,7 @@ public class AssistantTaskIntentParser {
                 int[] remainder = distributeMissingQuestionTypes(
                         requestedTotal - currentTotal,
                         singleSpecified,
+                        multipleSpecified,
                         judgeSpecified,
                         shortAnswerSpecified
                 );
@@ -309,22 +353,19 @@ public class AssistantTaskIntentParser {
             judgeCount = scaled[2];
             shortAnswerCount = scaled[3];
             questionCount = QUESTION_LIMIT;
-            adjustmentNote = "系统当前单次最多支持 50 道题，已自动按上限提交。";
+            adjustmentNote = "系统当前单次最多支持 50 道题，预览已按上限调整。";
         }
 
-        boolean requiresQuestionTypeConfirmation = !defaultChoice && !explicitDistribution;
+        boolean requiresQuestionTypeConfirmation = !changes.defaultChoice() && !explicitDistribution;
         return new QuestionTaskOptions(
-                resolveModelName(text, fallbackModelName),
+                firstNonBlank(changes.model(), fallbackModelName),
                 questionCount,
                 singleCount,
                 multipleCount,
                 judgeCount,
                 shortAnswerCount,
-                firstNonNull(
-                        structuredIntent == null ? null : structuredIntent.getDifficultyLevel(),
-                        detectDifficultyLevel(text)
-                ),
-                resolveKnowledgePoints(text, structuredIntent),
+                firstNonNull(changes.difficulty(), 3),
+                changes.points(),
                 adjustmentNote,
                 requiresQuestionTypeConfirmation,
                 explicitQuestionCount,
@@ -362,8 +403,9 @@ public class AssistantTaskIntentParser {
      * 结合结构化意图提取资料查询关键词。
      */
     public String extractMaterialQueryText(String userMessage, AssistantStructuredIntent structuredIntent) {
+        if (structuredIntent != null && Boolean.TRUE.equals(structuredIntent.getExcludeMaterials())) return null;
         String planned = structuredIntent == null ? null : cleanMaterialQueryText(structuredIntent.getMaterialQuery());
-        if (!StringUtils.hasText(userMessage)) {
+        if (semantic(structuredIntent) || !StringUtils.hasText(userMessage)) {
             return planned;
         }
         String text = KNOWLEDGE_SCOPE_PATTERN.matcher(userMessage.trim()).replaceAll("");
@@ -450,7 +492,7 @@ public class AssistantTaskIntentParser {
             String userMessage,
             AssistantStructuredIntent structuredIntent
     ) {
-        if (structuredIntent != null && Boolean.TRUE.equals(structuredIntent.getMaterialBrowse())) {
+        if (semantic(structuredIntent) || (structuredIntent != null && Boolean.TRUE.equals(structuredIntent.getMaterialBrowse()))) {
             return new MaterialBrowseOptions(
                     normalizeBlank(structuredIntent.getMaterialQuery()),
                     Boolean.TRUE.equals(structuredIntent.getEmbeddingReadyOnly()),
@@ -510,6 +552,10 @@ public class AssistantTaskIntentParser {
      */
     public TaskBrowseOptions parseTaskBrowseRequest(String userMessage, AssistantStructuredIntent structuredIntent) {
         String text = userMessage == null ? "" : userMessage.trim();
+        if (semantic(structuredIntent)) {
+            return new TaskBrowseOptions(structuredIntent.getTaskTypeFilter(), structuredIntent.getTaskStatusFilter(),
+                    containsAny(text, "最近", "最新", "刚刚", "当前"));
+        }
         String taskTypeFilter = firstNonBlank(
                 structuredIntent == null ? null : structuredIntent.getTaskTypeFilter(),
                 detectTaskTypeFilter(text)
@@ -543,6 +589,10 @@ public class AssistantTaskIntentParser {
      */
     public QuestionSetBrowseOptions parseQuestionSetBrowseRequest(String userMessage, AssistantStructuredIntent structuredIntent) {
         String text = userMessage == null ? "" : userMessage.trim();
+        if (semantic(structuredIntent)) {
+            return new QuestionSetBrowseOptions(structuredIntent.getQuestionSetKeyword(), structuredIntent.getQuestionSetStatus(),
+                    structuredIntent.getQuestionSetDifficultyLevel(), Boolean.TRUE.equals(structuredIntent.getCurrentMaterialOnly()));
+        }
         String keyword = firstNonBlank(
                 structuredIntent == null ? null : structuredIntent.getQuestionSetKeyword(),
                 extractQuestionSetKeyword(text)
@@ -580,6 +630,9 @@ public class AssistantTaskIntentParser {
      */
     public ChapterBrowseOptions parseChapterBrowseRequest(String userMessage, AssistantStructuredIntent structuredIntent) {
         String text = userMessage == null ? "" : userMessage.trim();
+        if (semantic(structuredIntent)) {
+            return new ChapterBrowseOptions(structuredIntent.getChapterKeyword(), !StringUtils.hasText(structuredIntent.getChapterKeyword()));
+        }
         String keyword = firstNonBlank(
                 structuredIntent == null ? null : structuredIntent.getChapterKeyword(),
                 extractChapterKeyword(text)
@@ -604,49 +657,50 @@ public class AssistantTaskIntentParser {
             List<AssistantMaterialCandidate> candidates,
             AssistantStructuredIntent structuredIntent
     ) {
-        if ((!StringUtils.hasText(userMessage)
-                && !StringUtils.hasText(structuredIntent == null ? null : structuredIntent.getMaterialQuery()))
-                || candidates == null || candidates.isEmpty()) {
-            return null;
+        if (candidates == null || candidates.isEmpty()) return null;
+        Long selected = structuredIntent == null ? null : structuredIntent.getSelectedMaterialId();
+        if (selected != null) {
+            // 编号必须来自当前会话的候选，非法编号也不能回退到另一份资料。
+            return selected > 0 && candidates.stream().anyMatch(item -> item != null && selected.equals(item.getId()))
+                    ? selected : null;
         }
-        String normalized = normalize(userMessage);
-        String cleanedMessage = cleanMaterialQueryText(userMessage);
-        String structuredQuery = cleanMaterialQueryText(structuredIntent == null ? null : structuredIntent.getMaterialQuery());
-        boolean defaultChoice = Boolean.TRUE.equals(structuredIntent == null ? null : structuredIntent.getDefaultChoice())
-                || isDefaultChoice(userMessage);
-        if (candidates.size() == 1 && (defaultChoice || containsAny(normalized, "就这个", "这个", "它"))) {
+        String query = cleanMaterialQueryText(structuredIntent == null ? null : structuredIntent.getMaterialQuery());
+        if (StringUtils.hasText(query)) {
+            List<AssistantMaterialCandidate> matches = candidates.stream()
+                    .filter(candidate -> matchesCandidateSelection(candidate, normalize(query), query))
+                    .toList();
+            if (matches.size() == 1) return matches.get(0).getId();
+        }
+        if (candidates.size() == 1 && structuredIntent != null && Boolean.TRUE.equals(structuredIntent.getDefaultChoice())) {
             return candidates.get(0).getId();
         }
-
-        Long explicitId = extractExplicitCandidateId(userMessage, candidates.size());
-        if (explicitId != null && candidates.stream().anyMatch(candidate -> explicitId.equals(candidate.getId()))) {
-            return explicitId;
+        if (!StringUtils.hasText(userMessage)) return null;
+        String text = userMessage.trim();
+        // 纯序号和显式 ID 是界面支持的确定输入，不能把长句中的章节号、题量或被否定的数字当作序号。
+        if (semantic(structuredIntent) && !text.matches("(?i)(?:(?:#|id\\s*[:：=]?)\\s*\\d+|第?\\s*[0-9一二两三四五六七八九十]+\\s*(?:个|条|份)?)")) {
+            return null;
         }
-
-        Matcher matcher = ORDINAL_SELECTION_PATTERN.matcher(userMessage);
-        if (matcher.find()) {
+        String normalized = normalize(text);
+        if (candidates.size() == 1 && !semantic(structuredIntent)
+                && (isDefaultChoice(text) || containsAny(normalized, "就这个", "这个", "它"))) {
+            return candidates.get(0).getId();
+        }
+        Long explicitId = extractExplicitCandidateId(text, candidates.size());
+        if (explicitId != null) {
+            return candidates.stream().anyMatch(candidate -> explicitId.equals(candidate.getId())) ? explicitId : null;
+        }
+        Matcher matcher = ORDINAL_SELECTION_PATTERN.matcher(text);
+        if (matcher.matches()) {
             Integer selectedIndex = parseFlexibleInt(matcher.group(1));
-            if (selectedIndex != null && selectedIndex >= 1 && selectedIndex <= candidates.size()) {
-                return candidates.get(selectedIndex - 1).getId();
-            }
+            return selectedIndex != null && selectedIndex >= 1 && selectedIndex <= candidates.size()
+                    ? candidates.get(selectedIndex - 1).getId() : null;
         }
-
+        if (semantic(structuredIntent)) return null;
+        String cleanedMessage = cleanMaterialQueryText(text);
         List<AssistantMaterialCandidate> matchedCandidates = candidates.stream()
                 .filter(candidate -> matchesCandidateSelection(candidate, normalized, cleanedMessage))
                 .toList();
-        if (matchedCandidates.size() == 1) {
-            return matchedCandidates.get(0).getId();
-        }
-        if (StringUtils.hasText(structuredQuery)) {
-            String normalizedStructuredQuery = normalize(structuredQuery);
-            matchedCandidates = candidates.stream()
-                    .filter(candidate -> matchesCandidateSelection(candidate, normalizedStructuredQuery, structuredQuery))
-                    .toList();
-            if (matchedCandidates.size() == 1) {
-                return matchedCandidates.get(0).getId();
-            }
-        }
-        return null;
+        return matchedCandidates.size() == 1 ? matchedCandidates.get(0).getId() : null;
     }
 
     /**
@@ -671,114 +725,77 @@ public class AssistantTaskIntentParser {
         if (!StringUtils.hasText(text)) {
             return new QuestionConfigResolution(false, null, buildQuestionConfigPrompt(pendingTask));
         }
-        List<String> requestedKnowledgePoints = resolveKnowledgePoints(text, structuredIntent);
-        AssistantPlannedTask scopedPendingTask = copyQuestionTask(pendingTask);
-        if (requestedKnowledgePoints != null) scopedPendingTask.setKnowledgePoints(requestedKnowledgePoints);
-        boolean defaultChoice = Boolean.TRUE.equals(structuredIntent == null ? null : structuredIntent.getDefaultChoice())
-                || isDefaultChoice(text);
-        if (defaultChoice) {
-            AssistantPlannedTask resolvedTask = scopedPendingTask;
-            resolvedTask.setRequiresQuestionTypeConfirmation(false);
-            return new QuestionConfigResolution(true, resolvedTask, null);
+        QuestionChanges changes = questionChanges(text, structuredIntent);
+        AssistantPlannedTask task = copyQuestionTask(pendingTask);
+        boolean complete = !Boolean.TRUE.equals(pendingTask.getRequiresQuestionTypeConfirmation());
+        if (changes.difficulty() != null && (changes.difficulty() < 1 || changes.difficulty() > 5)) {
+            return new QuestionConfigResolution(false, task, "请把出题难度设为 1 到 5 的整数。");
+        }
+        if (changes.points() != null) task.setKnowledgePoints(changes.points());
+        if (changes.difficulty() != null) task.setDifficultyLevel(changes.difficulty());
+        if (changes.model() != null) task.setModelName(changes.model());
+
+        if (changes.total() == null && !changes.hasDistribution()) {
+            boolean edited = changes.points() != null || changes.difficulty() != null || changes.model() != null;
+            if (changes.defaultChoice() || (complete && edited)) {
+                task.setRequiresQuestionTypeConfirmation(false);
+                return new QuestionConfigResolution(true, task, null);
+            }
+            return new QuestionConfigResolution(false, task, buildQuestionConfigPrompt(task));
         }
 
-        Integer requestedTotal = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getQuestionCount(),
-                extractTotalQuestionCount(text)
-        );
-        Integer requestedSingle = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getSingleCount(),
-                extractSingleCount(text)
-        );
-        Integer requestedMultiple = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getMultipleCount(),
-                extractTypedCount(text, "多选题", "多选", "多项选择题", "多项选择")
-        );
-        Integer requestedJudge = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getJudgeCount(),
-                extractTypedCount(text, "判断题", "判断")
-        );
-        Integer requestedShortAnswer = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getShortAnswerCount(),
-                extractTypedCount(text, "简答题", "简答")
-        );
-        String exclusiveQuestionType = firstNonBlank(
-                structuredIntent == null ? null : structuredIntent.getExclusiveQuestionType(),
-                detectExclusiveQuestionType(text)
-        );
-
-        boolean singleSpecified = requestedSingle != null;
-        boolean multipleSpecified = requestedMultiple != null;
-        boolean judgeSpecified = requestedJudge != null;
-        boolean shortAnswerSpecified = requestedShortAnswer != null;
-        if (!singleSpecified && !multipleSpecified && !judgeSpecified && !shortAnswerSpecified
-                && requestedTotal == null && exclusiveQuestionType == null) {
-            return new QuestionConfigResolution(false, scopedPendingTask, buildQuestionConfigPrompt(scopedPendingTask));
+        Integer[] requested = {changes.single(), changes.multiple(), changes.judge(), changes.shortAnswer()};
+        int[] previous = {firstNonNull(task.getSingleCount(), 0), firstNonNull(task.getMultipleCount(), 0),
+                firstNonNull(task.getJudgeCount(), 0), firstNonNull(task.getShortAnswerCount(), 0)};
+        int[] counts = new int[4];
+        int total = firstNonNull(changes.total(), task.getQuestionCount(), 5);
+        int specifiedTotal = 0;
+        for (Integer value : requested) {
+            if (value == null) continue;
+            if (value < 0 || value > QUESTION_LIMIT) {
+                return new QuestionConfigResolution(false, task, "题型数量超出允许范围，请重新设置。");
+            }
+            specifiedTotal += value;
         }
-
-        int targetTotal = requestedTotal == null
-                ? (pendingTask.getQuestionCount() == null ? 5 : pendingTask.getQuestionCount())
-                : Math.max(1, requestedTotal);
-        int singleCount;
-        int multipleCount;
-        int judgeCount;
-        int shortAnswerCount;
-        if (exclusiveQuestionType != null && !singleSpecified && !multipleSpecified && !judgeSpecified && !shortAnswerSpecified) {
-            int[] exclusiveDistribution = buildExclusiveQuestionTypeDistribution(targetTotal, exclusiveQuestionType);
-            singleCount = exclusiveDistribution[0];
-            multipleCount = exclusiveDistribution[1];
-            judgeCount = exclusiveDistribution[2];
-            shortAnswerCount = exclusiveDistribution[3];
+        if (changes.exclusive() != null) {
+            if (changes.total() == null && specifiedTotal > 0) total = specifiedTotal;
+            counts = buildExclusiveQuestionTypeDistribution(total, changes.exclusive());
+            for (int i = 0; i < counts.length; i++) {
+                if (requested[i] != null && requested[i] != counts[i]) return inconsistentDistribution(task);
+            }
+        } else if (changes.total() == null) {
+            // 已生成预览时，未提到的题型保留原数量；首次补题型时明确给出的组合就是全量。
+            for (int i = 0; i < counts.length; i++) {
+                counts[i] = firstNonNull(requested[i], complete && semantic(structuredIntent) ? previous[i] : 0);
+            }
+            total = java.util.Arrays.stream(counts).sum();
         } else {
-            singleCount = requestedSingle == null ? 0 : requestedSingle;
-            multipleCount = requestedMultiple == null ? 0 : requestedMultiple;
-            judgeCount = requestedJudge == null ? 0 : requestedJudge;
-            shortAnswerCount = requestedShortAnswer == null ? 0 : requestedShortAnswer;
+            if (specifiedTotal > total) return inconsistentDistribution(task);
+            int[] weights = complete ? previous : new int[]{3, 0, 1, 1};
+            for (int i = 0; i < counts.length; i++) {
+                if (requested[i] != null) weights[i] = 0;
+            }
+            if (total > specifiedTotal && java.util.Arrays.stream(weights).sum() == 0) {
+                return inconsistentDistribution(task);
+            }
+            int[] remainder = distributeByWeights(total - specifiedTotal, weights);
+            for (int i = 0; i < counts.length; i++) counts[i] = firstNonNull(requested[i], remainder[i]);
         }
-        int configuredTotal = singleCount + multipleCount + judgeCount + shortAnswerCount;
-        if (requestedTotal == null && configuredTotal > 0) {
-            targetTotal = configuredTotal;
+        if (total < 1 || total > QUESTION_LIMIT) {
+            return new QuestionConfigResolution(false, task, "请减小题量或重新分配题型，每次至少生成 1 道题。");
         }
-        if (singleCount < 0 || multipleCount < 0 || judgeCount < 0 || shortAnswerCount < 0) {
-            return new QuestionConfigResolution(false, scopedPendingTask, "题型数量不能小于 0，请重新设置。");
-        }
-        if ((requestedTotal != null && configuredTotal > targetTotal)
-                || (singleSpecified && judgeSpecified && shortAnswerSpecified && configuredTotal != targetTotal)) {
-            return new QuestionConfigResolution(false, scopedPendingTask, "你给的题型数量合计和总题数对不上，我先帮你对齐一下：请告诉我是按总题数调整，还是按题型数量合计为准。");
-        }
+        task.setQuestionCount(total);
+        task.setSingleCount(counts[0]);
+        task.setMultipleCount(counts[1]);
+        task.setJudgeCount(counts[2]);
+        task.setShortAnswerCount(counts[3]);
+        task.setAdjustmentNote(null);
+        task.setRequiresQuestionTypeConfirmation(false);
+        return new QuestionConfigResolution(true, task, null);
+    }
 
-        if (configuredTotal < targetTotal) {
-            int[] remainder = distributeMissingQuestionTypes(
-                    targetTotal - configuredTotal,
-                    singleSpecified,
-                    judgeSpecified,
-                    shortAnswerSpecified
-            );
-            singleCount += remainder[0];
-            multipleCount += remainder[1];
-            judgeCount += remainder[2];
-            shortAnswerCount += remainder[3];
-        }
-
-        if (singleCount + multipleCount + judgeCount + shortAnswerCount > QUESTION_LIMIT) {
-            return new QuestionConfigResolution(false, scopedPendingTask, "当前单次最多支持 50 道题，你可以减少一点题量，或者直接回复“默认”。");
-        }
-
-        AssistantPlannedTask resolvedTask = scopedPendingTask;
-        resolvedTask.setQuestionCount(singleCount + multipleCount + judgeCount + shortAnswerCount);
-        resolvedTask.setSingleCount(singleCount);
-        resolvedTask.setMultipleCount(multipleCount);
-        resolvedTask.setJudgeCount(judgeCount);
-        resolvedTask.setShortAnswerCount(shortAnswerCount);
-        resolvedTask.setRequiresQuestionTypeConfirmation(false);
-        Integer difficultyLevel = firstNonNull(
-                structuredIntent == null ? null : structuredIntent.getDifficultyLevel(),
-                detectDifficultyLevel(text)
-        );
-        if (difficultyLevel != null) {
-            resolvedTask.setDifficultyLevel(difficultyLevel);
-        }
-        return new QuestionConfigResolution(true, resolvedTask, null);
+    private QuestionConfigResolution inconsistentDistribution(AssistantPlannedTask task) {
+        return new QuestionConfigResolution(false, task, "题型数量与总题数或指定题型不一致，请确认每种题型的数量。");
     }
 
     /**
@@ -1030,7 +1047,7 @@ public class AssistantTaskIntentParser {
         if (containsAny(text, "考点", "考试重点", "期末重点", "复习重点")) {
             return "EXAM";
         }
-        return "STANDARD";
+        return containsAny(text, "标准总结", "标准摘要", "standard") ? "STANDARD" : null;
     }
 
     private Integer detectDifficultyLevel(String text) {
@@ -1055,7 +1072,7 @@ public class AssistantTaskIntentParser {
         if (containsAny(text, "基础", "简单", "入门")) {
             return 1;
         }
-        return 3;
+        return null;
     }
 
     private Integer extractTotalQuestionCount(String text) {
@@ -1129,7 +1146,11 @@ public class AssistantTaskIntentParser {
         }
         String normalized = rawValue.trim();
         if (normalized.chars().allMatch(Character::isDigit)) {
-            return Integer.parseInt(normalized);
+            try {
+                return Integer.parseInt(normalized);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
         }
         return parseChineseNumber(normalized);
     }
@@ -1179,13 +1200,14 @@ public class AssistantTaskIntentParser {
     private int[] distributeMissingQuestionTypes(
             int total,
             boolean singleSpecified,
+            boolean multipleSpecified,
             boolean judgeSpecified,
             boolean shortAnswerSpecified
     ) {
         return distributeByWeights(total, new int[]{
                 singleSpecified ? 0 : 3,
-                // 未指定多选题时保留原有默认题型分配。
-                0,
+                // 只有多选题尚未指定时，将剩余题量分配给它，保留其余显式数量。
+                !multipleSpecified && singleSpecified && judgeSpecified && shortAnswerSpecified ? 1 : 0,
                 judgeSpecified ? 0 : 1,
                 shortAnswerSpecified ? 0 : 1
         });
@@ -1300,15 +1322,15 @@ public class AssistantTaskIntentParser {
         Matcher explicitIdMatcher = Pattern.compile("(?:#|id\\s*(?:为|是|=)?\\s*)(\\d+)", Pattern.CASE_INSENSITIVE)
                 .matcher(userMessage);
         if (explicitIdMatcher.find()) {
-            return Long.parseLong(explicitIdMatcher.group(1));
+            return AssistantToolSupport.readPracticeId(explicitIdMatcher.group(1));
         }
 
         String trimmed = userMessage.trim();
         if (!trimmed.matches("^\\d+$")) {
             return null;
         }
-        long numericValue = Long.parseLong(trimmed);
-        return numericValue > candidateSize ? numericValue : null;
+        long numericValue = AssistantToolSupport.readPracticeId(trimmed);
+        return numericValue == 0 || numericValue > candidateSize ? numericValue : null;
     }
 
     private boolean matchesCandidateSelection(

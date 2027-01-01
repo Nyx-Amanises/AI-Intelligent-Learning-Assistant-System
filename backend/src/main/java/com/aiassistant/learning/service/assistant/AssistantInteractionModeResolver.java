@@ -103,7 +103,7 @@ public class AssistantInteractionModeResolver {
     /** 明确要求独立回答，或没有任何资料来源的普通概念讲解，不需要规划资料工具。 */
     boolean shouldAnswerDirectly(AssistantSession session, String message) {
         if (!StringUtils.hasText(message) || looksLikeGuardedSensitiveAction(message)) return false;
-        if (AssistantTaskIntentParser.declinesMaterialSearch(message)) return true;
+        if (session != null && StringUtils.hasText(session.getPendingActionType())) return false;
         if (AssistantToolSupport.resolveMaterialId(session) != null
                 || AssistantToolSupport.resolveQuestionSetId(session) != null
                 || AssistantToolSupport.resolvePracticeSessionId(session) != null
@@ -111,7 +111,7 @@ public class AssistantInteractionModeResolver {
         return AssistantToolSupport.containsAnyIgnoreCase(message, List.of("解释", "什么是", "讲讲", "讲解", "是什么", "原理"))
                 && !AssistantToolSupport.containsAnyIgnoreCase(message,
                     List.of("资料", "文档", "教材", "课件", "附件", "文件", "书", "第", "章节", "目录", "原文", "选文",
-                            "笔记", "练习", "错题", "题集", "任务", "打卡", "查找", "搜索", "检索", "上传", "导入", "《"))
+                            "笔记", "练习", "错题", "题集", "任务", "打卡", "搜索", "检索", "上传", "导入", "《"))
                 && !StringUtils.hasText(taskIntentParser.extractMaterialQueryText(message))
                 && !looksLikeExplicitTaskCommand(message)
                 && !looksLikeAnalyticsOverview(message, null)
@@ -138,6 +138,17 @@ public class AssistantInteractionModeResolver {
         AssistantInteractionMode pendingMode = normalize(pendingDecision == null ? null : pendingDecision.getInteractionMode());
         AssistantPendingActionPayload pendingPayload = sessionState.readPendingActionPayload(session);
         String pendingActionType = session == null ? null : session.getPendingActionType();
+        if (looksLikeGuardedSensitiveAction(userMessage)) {
+            if (structuredIntent != null) structuredIntent.setUnsupportedFeature("删除数据、修改密码或更改系统敏感配置等高危操作");
+            return AssistantInteractionMode.UNSUPPORTED;
+        }
+        if (AssistantTaskIntentParser.semantic(structuredIntent)) {
+            if (isPendingContinueDecision(pendingDecision)) {
+                return "MATERIAL_SELECTION".equals(pendingActionType) ? AssistantInteractionMode.MATERIAL_SELECTION
+                        : AssistantInteractionMode.TASK_CONFIG_REPLY;
+            }
+            return plannedMode;
+        }
         AssistantInteractionMode practiceMode = resolvePracticeMode(session, userMessage, structuredIntent);
         if (practiceMode != AssistantInteractionMode.UNKNOWN) return practiceMode;
         // 旧练习上下文或模型误判不能压过本轮明确换题。
@@ -163,12 +174,6 @@ public class AssistantInteractionModeResolver {
             if ("MATERIAL_SELECTION".equalsIgnoreCase(pendingActionType)) {
                 return pendingMode != AssistantInteractionMode.UNKNOWN ? pendingMode : AssistantInteractionMode.MATERIAL_SELECTION;
             }
-        }
-        if (looksLikeGuardedSensitiveAction(userMessage)) {
-            if (structuredIntent != null && !StringUtils.hasText(structuredIntent.getUnsupportedFeature())) {
-                structuredIntent.setUnsupportedFeature("删除数据、修改密码或更改系统敏感配置等高危操作（出于安全保护，请前往对应页面手动完成）");
-            }
-            return AssistantInteractionMode.UNSUPPORTED;
         }
         if (taskIntentParser.isReadingSelectionQuestion(userMessage)) {
             return AssistantInteractionMode.STUDY_QA;
@@ -214,7 +219,8 @@ public class AssistantInteractionModeResolver {
         if (looksLikeExplicitTaskRequest(userMessage, structuredIntent)) {
             return AssistantInteractionMode.TASK_CREATE;
         }
-        if (taskIntentParser.looksLikeMaterialBrowseRequest(userMessage, structuredIntent)) {
+        if (!AssistantTaskIntentParser.declinesMaterialSearch(userMessage)
+                && taskIntentParser.looksLikeMaterialBrowseRequest(userMessage, structuredIntent)) {
             return AssistantInteractionMode.MATERIAL_BROWSE;
         }
         if (taskIntentParser.looksLikeTaskListRequest(userMessage, structuredIntent)) {
@@ -270,7 +276,8 @@ public class AssistantInteractionModeResolver {
     /** 练习查询先于泛化资料问答，但明确新任务、资料/题集/任务浏览和新知识问题不沿用旧练习。 */
     private AssistantInteractionMode resolvePracticeMode(AssistantSession session, String userMessage, AssistantStructuredIntent intent) {
         if (!StringUtils.hasText(userMessage) || looksLikeExplicitTaskRequest(userMessage, intent)
-                || taskIntentParser.looksLikeMaterialBrowseRequest(userMessage, intent)
+                || (!AssistantTaskIntentParser.declinesMaterialSearch(userMessage)
+                    && taskIntentParser.looksLikeMaterialBrowseRequest(userMessage, intent))
                 || taskIntentParser.looksLikeTaskListRequest(userMessage, intent)
                 || taskIntentParser.looksLikeQuestionSetListRequest(userMessage, intent)
                 || taskIntentParser.looksLikeChapterBrowseRequest(userMessage, intent)) return AssistantInteractionMode.UNKNOWN;

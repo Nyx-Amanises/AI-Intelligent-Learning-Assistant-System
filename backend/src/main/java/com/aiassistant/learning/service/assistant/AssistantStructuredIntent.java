@@ -13,10 +13,27 @@ import lombok.NoArgsConstructor;
  * <p>系统会先把自然语言解析成这个对象，再决定是否查资料、创建任务或继续普通聊天。</p>
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class AssistantStructuredIntent {
+
+    /** 仅由服务端在统一计划校验通过后设置。 */
+    private Boolean semanticPlan;
+    /** 仅禁止资料检索，其他独立工具仍可使用。 */
+    private Boolean excludeMaterials;
+    /** 本轮从候选列表中选定的资料。 */
+    private Long selectedMaterialId;
+
+    // 预览修改只传本轮明确变更的值，null 表示保留。
+    private String summaryType;
+    private Boolean saveAsNote;
+    private Double temperature;
+    private String taskModelName;
+    private String questionModelName;
+    private Integer wrongPointCount;
+    private Boolean currentMaterialOnly;
+    private Boolean keepBinding;
 
     /** 交互模式。 */
     private String interactionMode;
@@ -42,6 +59,7 @@ public class AssistantStructuredIntent {
 
     /** 是否要查看任务列表。 */
     private Boolean taskList;
+    private Long taskId;
 
     /** 任务类型过滤条件。 */
     private String taskTypeFilter;

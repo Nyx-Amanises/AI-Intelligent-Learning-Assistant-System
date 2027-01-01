@@ -13,10 +13,11 @@ import org.springframework.util.StringUtils;
 /**
  * 待确认动作（pending action）状态机。
  *
- * <p>会话上可能挂着两类等待用户回复的动作：</p>
+ * <p>会话上可能挂着三类等待用户回复的动作：</p>
  * <ul>
  *   <li>MATERIAL_SELECTION：搜索到多份候选资料，等用户选一份；</li>
- *   <li>QUESTION_CONFIG：出题前等用户确认题型和数量。</li>
+ *   <li>QUESTION_CONFIG：出题前等用户确认题型和数量；</li>
+ *   <li>ACTION_CONFIRMATION：固定预览只接受卡片上的确认或取消按钮。</li>
  * </ul>
  * 本类负责根据用户的新消息推进、改写或结束这些动作，并在确认完成后接着执行原本要做的事。
  */
@@ -73,7 +74,30 @@ public class AssistantPendingActionHandler {
         }
 
         String pendingActionType = session.getPendingActionType().trim().toUpperCase();
-        if ("ACTION_CONFIRMATION".equals(pendingActionType)) {
+        String decision = pendingDecision == null ? null : pendingDecision.getDecision();
+        boolean card = "ACTION_CONFIRMATION".equals(pendingActionType);
+        // 即使规划器把单纯的文字确认误判为换题，也不能使当前卡片失效。
+        if (card && isCardDecisionText(userMessage)) return confirmationReminder(payload);
+        if ("INTERRUPT".equals(decision)) {
+            sessionState.clearPendingAction(session);
+            return AssistantWorkflowResolution.notHandled();
+        }
+        if ("CANCEL".equals(decision)) {
+            if (card) return confirmationReminder(payload);
+            sessionState.clearPendingAction(session);
+            return new AssistantWorkflowResolution(true, false, List.of(), "已取消这次配置，没有创建任务。", List.of());
+        }
+        if ("CLARIFY".equals(decision)) {
+            if (card) return confirmationReminder(payload);
+            return new AssistantWorkflowResolution(true, false, List.of(),
+                    "请确认是继续上一次的配置，还是开始一个新请求？", List.of());
+        }
+        // 本轮禁用资料或已限定为多附件时，旧待办不能选择、绑定或检索单份资料。
+        // 保留待办，交回主路由处理练习记录等独立请求。
+        if (!AssistantPlanPolicy.allowed("material.search", session, structuredIntent)) {
+            return AssistantWorkflowResolution.notHandled();
+        }
+        if (card) {
             return resolveActionConfirmation(userId, session, userMessage, structuredIntent, interactionMode, payload);
         }
         if (modeResolver.shouldInterruptPendingAction(
@@ -95,6 +119,7 @@ public class AssistantPendingActionHandler {
                     userId, session, userMessage, structuredIntent, interactionMode, payload, executions, planSnapshot);
         }
         if ("QUESTION_CONFIG".equals(pendingActionType)) {
+            updateSummaryConfiguration(payload, userMessage, structuredIntent);
             return resolveQuestionConfig(
                     userId, session, userMessage, structuredIntent, interactionMode, payload, executions, planSnapshot);
         }
@@ -103,20 +128,28 @@ public class AssistantPendingActionHandler {
         return AssistantWorkflowResolution.notHandled();
     }
 
+    private boolean isCardDecisionText(String message) {
+        return StringUtils.hasText(message) && message.replaceAll("[\\s，。！!？?、,.]", "")
+                .matches("(?i)(请|帮我)?(确认|确认执行|执行|开始|开始执行|继续|好的|好|可以|可以执行|没问题|就这样|同意|取消|取消执行|算了|不用了|不做了|先不做了|不要执行|停止|yes|ok|no)(吧|了|谢谢)?");
+    }
+
     /** 文字确认不会触发副作用；只有专门的动作决定接口可以提交或取消固定预览。 */
     private AssistantWorkflowResolution resolveActionConfirmation(Long userId, AssistantSession session, String userMessage,
             AssistantStructuredIntent intent, AssistantInteractionMode interactionMode, AssistantPendingActionPayload payload) {
         String text = userMessage == null ? "" : userMessage.trim();
-        boolean decisionOnly = text.replaceAll("[\\s，。！!？?、,.]", "")
-                .matches("(?i)(请|帮我)?(确认|确认执行|执行|开始|开始执行|继续|好的|好|可以|可以执行|没问题|就这样|同意|取消|取消执行|算了|不用了|不做了|先不做了|不要执行|停止|yes|ok|no)(吧|了|谢谢)?");
-        if (decisionOnly) return confirmationReminder(payload);
+        if (payload.getTasks() != null && payload.getTasks().stream().anyMatch(AssistantWritePreview::independent)) {
+            if (AssistantTaskIntentParser.semantic(intent)) return confirmationReminder(payload);
+            sessionState.clearPendingAction(session);
+            return AssistantWorkflowResolution.notHandled();
+        }
 
         boolean newMaterial = StringUtils.hasText(taskIntentParser.extractMaterialQueryText(text, intent));
-        boolean newTaskCommand = AssistantToolSupport.containsAnyIgnoreCase(text,
+        boolean semantic = AssistantTaskIntentParser.semantic(intent);
+        boolean newTaskCommand = !semantic && AssistantToolSupport.containsAnyIgnoreCase(text,
                 List.of("重新", "另外", "新建", "再帮我", "再生成", "换一份", "不要这个", "取消这个"));
-        boolean summaryEdited = !newMaterial && !newTaskCommand && updateSummaryConfiguration(payload, text);
+        boolean summaryEdited = !newMaterial && !newTaskCommand && updateSummaryConfiguration(payload, text, intent);
         boolean configurationEdit = findQuestionTask(payload.getTasks()) != null && !newMaterial && !newTaskCommand
-                && (interactionMode == AssistantInteractionMode.TASK_CONFIG_REPLY
+                && (semantic ? hasQuestionEdit(intent) : interactionMode == AssistantInteractionMode.TASK_CONFIG_REPLY
                     || Boolean.TRUE.equals(intent == null ? null : intent.getQuestionConfigReply())
                     || AssistantToolSupport.containsAnyIgnoreCase(text,
                         List.of("改为", "改成", "改一下", "调整", "单选", "多选", "判断", "简答", "题量", "难度", "知识点", "整份资料")));
@@ -132,39 +165,34 @@ public class AssistantPendingActionHandler {
             return taskWorkflowExecutor.executePlannedTasks(userId, session, payload.getMaterialId(), payload.getTasks(),
                     new ArrayList<>(), new ArrayList<>());
         }
+        if (semantic) return confirmationReminder(payload);
         // 新请求和换题让旧卡片失效，由主路由重新规划；当前方法不调用任何任务提交接口。
         sessionState.clearPendingAction(session);
         return AssistantWorkflowResolution.notHandled();
     }
 
-    /** 仅修改原文明确说明的总结字段，避免解析器默认值覆盖卡片中尚未修改的配置。 */
-    private boolean updateSummaryConfiguration(AssistantPendingActionPayload payload, String text) {
+    private boolean hasQuestionEdit(AssistantStructuredIntent intent) {
+        return intent.getQuestionCount() != null || intent.getSingleCount() != null || intent.getMultipleCount() != null
+                || intent.getJudgeCount() != null || intent.getShortAnswerCount() != null || intent.getDifficultyLevel() != null
+                || intent.getExclusiveQuestionType() != null || intent.getKnowledgePoints() != null
+                || Boolean.TRUE.equals(intent.getDefaultChoice()) || intent.getQuestionModelName() != null;
+    }
+
+    private boolean updateSummaryConfiguration(AssistantPendingActionPayload payload, String text,
+                                               AssistantStructuredIntent intent) {
         AssistantPlannedTask task = payload.getTasks() == null ? null : payload.getTasks().stream()
                 .filter(item -> item != null && "SUMMARY".equalsIgnoreCase(item.getTaskType())).findFirst().orElse(null);
         if (task == null) return false;
-        String summaryType = null;
-        if (AssistantToolSupport.containsAnyIgnoreCase(text, List.of("考试重点", "复习重点", "期末重点", "考点"))) summaryType = "EXAM";
-        else if (AssistantToolSupport.containsAnyIgnoreCase(text, List.of("提纲", "大纲", "outline", "结构化梳理"))) summaryType = "OUTLINE";
-        else if (AssistantToolSupport.containsAnyIgnoreCase(text, List.of("标准总结", "标准摘要", "standard"))) summaryType = "STANDARD";
-        Boolean save = null;
-        if (AssistantToolSupport.containsAnyIgnoreCase(text, List.of("不保存", "不要保存", "先别保存", "仅生成", "只生成", "不存笔记", "不要存笔记"))) save = false;
-        else if (AssistantToolSupport.containsAnyIgnoreCase(text, List.of("保存到笔记", "保存笔记", "存笔记"))) save = true;
-        java.util.regex.Matcher model = java.util.regex.Pattern.compile(
-                "(?i)(?:模型|model)\\s*(?:改为|改成|换成|设为|[:：=])?\\s*([a-zA-Z0-9][a-zA-Z0-9._:/-]*)").matcher(text);
-        String modelName = model.find() ? model.group(1) : null;
-        java.util.regex.Matcher temperature = java.util.regex.Pattern.compile(
-                "(?i)(?:温度|temperature)\\s*(?:改为|改成|设为|[:：=])?\\s*(-?\\d+(?:\\.\\d+)?)").matcher(text);
-        Double temperatureValue = temperature.find() ? Double.valueOf(temperature.group(1)) : null;
-        if (summaryType == null && save == null && modelName == null && temperatureValue == null) return false;
-        if (summaryType != null) task.setSummaryType(summaryType);
-        if (save != null) task.setSaveAsNote(save);
-        if (modelName != null) task.setModelName(modelName);
-        if (temperatureValue != null) task.setTemperature(temperatureValue);
-        return true;
+        var edit = taskIntentParser.summaryChanges(text, intent);
+        if (edit.summaryType() != null) task.setSummaryType(edit.summaryType());
+        if (edit.saveAsNote() != null) task.setSaveAsNote(edit.saveAsNote());
+        if (edit.modelName() != null) task.setModelName(edit.modelName());
+        if (edit.temperature() != null) task.setTemperature(edit.temperature());
+        return edit.summaryType() != null || edit.saveAsNote() != null || edit.modelName() != null || edit.temperature() != null;
     }
 
     private AssistantWorkflowResolution confirmationReminder(AssistantPendingActionPayload payload) {
-        String reply = "请使用动作卡片上的“确认执行”或“取消”按钮，文字回复不会执行或取消任务。";
+        String reply = "请使用动作卡片上的“确认执行”或“取消”按钮，文字回复不会执行或取消操作。";
         Map<String, Object> args = new LinkedHashMap<>();
         args.put("actionId", payload.getActionId());
         return new AssistantWorkflowResolution(true, false,
@@ -207,6 +235,23 @@ public class AssistantPendingActionHandler {
                 payload.getMaterialCandidates(),
                 structuredIntent
         );
+        if (selectedMaterialId == null && structuredIntent != null && structuredIntent.getSelectedMaterialId() != null) {
+            return new AssistantWorkflowResolution(true, false, executions, "请从当前候选资料中重新选择一份。", planSnapshot);
+        }
+        // 用户可以在选择候选或补充书名时同时改配置。只应用本轮的显式参数，避免把标题当成题型。
+        boolean edited = false;
+        if (AssistantTaskIntentParser.semantic(structuredIntent)) {
+            edited = updateSummaryConfiguration(payload, userMessage, structuredIntent);
+            AssistantPlannedTask question = findQuestionTask(payload.getTasks());
+            if (question != null && hasQuestionEdit(structuredIntent)) {
+                var edit = taskIntentParser.resolveQuestionConfigReply(userMessage, question, structuredIntent);
+                if (edit.task() == null || (!edit.resolved() && !Boolean.TRUE.equals(edit.task().getRequiresQuestionTypeConfirmation()))) {
+                    return new AssistantWorkflowResolution(true, false, executions, edit.promptText(), planSnapshot);
+                }
+                replaceQuestionTask(payload, question, edit.task());
+                edited = true;
+            }
+        }
         if (selectedMaterialId != null) {
             return confirmMaterialAndContinue(
                     userId, session, payload, selectedMaterialId,
@@ -243,7 +288,9 @@ public class AssistantPendingActionHandler {
             return new AssistantWorkflowResolution(true, false, executions, searchExecution.summaryText(), planSnapshot);
         }
 
-        if (modeResolver.shouldBypassPendingAction("MATERIAL_SELECTION", interactionMode)) {
+        if (edited) {
+            sessionState.savePendingAction(session, "MATERIAL_SELECTION", payload);
+        } else if (modeResolver.shouldBypassPendingAction("MATERIAL_SELECTION", interactionMode)) {
             sessionState.clearPendingAction(session);
             return AssistantWorkflowResolution.notHandled();
         }
@@ -359,7 +406,7 @@ public class AssistantPendingActionHandler {
             List<Map<String, Object>> planSnapshot
     ) {
         boolean materialDisambiguation = Boolean.TRUE.equals(structuredIntent == null ? null : structuredIntent.getMaterialDisambiguation())
-                || taskIntentParser.looksLikeMaterialAmbiguityChallenge(userMessage);
+                || (!AssistantTaskIntentParser.semantic(structuredIntent) && taskIntentParser.looksLikeMaterialAmbiguityChallenge(userMessage));
         String materialQuery = taskIntentParser.extractMaterialQueryText(userMessage, structuredIntent);
         if (payload.getMaterialId() == null && StringUtils.hasText(materialQuery)) {
             materialDisambiguation = true;

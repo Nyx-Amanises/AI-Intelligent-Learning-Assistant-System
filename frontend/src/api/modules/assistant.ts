@@ -174,6 +174,12 @@ export interface AssistantChatReply {
 
 export interface AssistantPlannedTask {
   taskType: string
+  noteTitle?: string
+  noteContent?: string
+  moodTag?: string
+  studyNote?: string
+  resourceId?: number
+  resourceTitle?: string
   modelName?: string
   summaryType?: string
   saveAsNote?: boolean

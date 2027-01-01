@@ -95,12 +95,28 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
      */
     @Override
     public PageVO<WrongQuestionVO> pageWrongQuestions(Long userId, WrongQuestionPageQuery query) {
-        List<WrongQuestionVO> filtered = listVisibleWrongQuestions(userId, query.getMaterialId(), query.getQuestionType())
+        return page(filterWrongQuestions(userId, query), query);
+    }
+
+    @Override
+    public Analysis analyzeWrongQuestions(Long userId, WrongQuestionPageQuery query) {
+        List<WrongQuestionVO> filtered = filterWrongQuestions(userId, query);
+        // “未标注知识点”只用于错题本筛选，不能作为生成练习的知识点。
+        var points = countKnowledgePoints(filtered).stream()
+                .filter(point -> !UNLABELED_KNOWLEDGE_POINT.equals(point.knowledgePoint()))
+                .toList();
+        return new Analysis(page(filtered, query), points);
+    }
+
+    private List<WrongQuestionVO> filterWrongQuestions(Long userId, WrongQuestionPageQuery query) {
+        return listVisibleWrongQuestions(userId, query.getMaterialId(), query.getQuestionType())
                 .stream()
                 .filter(item -> matchesKnowledgePoint(item, query.getKnowledgePoint()))
                 .filter(item -> matchesKeyword(item, query.getKeyword()))
                 .toList();
+    }
 
+    private PageVO<WrongQuestionVO> page(List<WrongQuestionVO> filtered, WrongQuestionPageQuery query) {
         long total = filtered.size();
         long current = query.getCurrent();
         long size = query.getSize();
@@ -117,8 +133,12 @@ public class WrongQuestionServiceImpl implements WrongQuestionService {
 
     @Override
     public List<WrongQuestionKnowledgePointVO> listKnowledgePoints(Long userId, Long materialId, String questionType) {
+        return countKnowledgePoints(listVisibleWrongQuestions(userId, materialId, questionType));
+    }
+
+    private List<WrongQuestionKnowledgePointVO> countKnowledgePoints(List<WrongQuestionVO> questions) {
         Map<String, Long> counts = new TreeMap<>();
-        for (WrongQuestionVO item : listVisibleWrongQuestions(userId, materialId, questionType)) {
+        for (WrongQuestionVO item : questions) {
             for (String label : knowledgePointLabels(item)) {
                 counts.merge(label, 1L, Long::sum);
             }

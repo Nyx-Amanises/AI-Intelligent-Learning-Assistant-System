@@ -1,5 +1,8 @@
 package com.aiassistant.learning.service.assistant;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.AllArgsConstructor;
@@ -49,4 +52,28 @@ public class AssistantPendingActionPayload {
     /** 待提交的任务列表。 */
     @Builder.Default
     private List<AssistantPlannedTask> tasks = new ArrayList<>();
+
+    /** 规划时只需知道当前选择与可修改配置，两个规划入口共用同一份精简上下文。 */
+    static String planningContext(ObjectMapper mapper, JsonNode source) {
+        if (source == null || !source.isObject()) return "{}";
+        ObjectNode context = mapper.createObjectNode();
+        copyFields(source, context, List.of("materialId", "materialQuery", "followUpActionType", "studyQuery", "chapterKeyword"));
+        var candidates = context.putArray("materialCandidates");
+        for (JsonNode candidate : source.path("materialCandidates")) {
+            copyFields(candidate, candidates.addObject(), List.of("id", "title"));
+        }
+        var tasks = context.putArray("tasks");
+        for (JsonNode task : source.path("tasks")) {
+            copyFields(task, tasks.addObject(), List.of("taskType", "modelName", "summaryType", "temperature",
+                    "saveAsNote", "questionCount", "singleCount", "multipleCount", "judgeCount", "shortAnswerCount",
+                    "difficultyLevel", "knowledgePoints", "requiresQuestionTypeConfirmation", "resourceId", "resourceTitle"));
+        }
+        return AssistantToolSupport.abbreviate(context.toString(), 3500);
+    }
+
+    private static void copyFields(JsonNode source, ObjectNode target, List<String> keys) {
+        for (String key : keys) {
+            if (source.hasNonNull(key)) target.set(key, source.get(key));
+        }
+    }
 }

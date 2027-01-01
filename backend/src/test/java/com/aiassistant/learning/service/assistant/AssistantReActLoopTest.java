@@ -60,6 +60,32 @@ class AssistantReActLoopTest {
     }
 
     @Test
+    void forbiddenMaterialsDoNotBlockIndependentFollowUp() {
+        AssistantTool blocked = mock(AssistantTool.class);
+        when(blocked.name()).thenReturn("material.list");
+        AssistantTool allowed = mock(AssistantTool.class);
+        when(allowed.name()).thenReturn("learning_analytics.overview");
+        when(allowed.supports(any())).thenReturn(true);
+        var now = LocalDateTime.now();
+        when(allowed.execute(any())).thenReturn(new AssistantTool.ToolExecutionResult("learning_analytics.overview",
+                "SUCCESS", "{}", "{}", "当周统计", null, now, now));
+        var registry = new AssistantToolRegistry(List.of(blocked, allowed));
+        var loop = new AssistantReActLoop(aiChatService, aiConfigService, registry,
+                new AssistantToolExecutionSupport(registry, modelPolicy), objectMapper, true, 4);
+        when(aiChatService.chatWithToolConversation(anyList(), anyList(), eq("deepseek-v4.1-flash"), anyDouble()))
+                .thenReturn(new ToolChatResult("", List.of(new ToolCallRequest("c2", "material_list", "{}"),
+                        new ToolCallRequest("c3", "learning_analytics_overview", "{}")), "tool_calls", null))
+                .thenReturn(new ToolChatResult("DONE", List.of(), "stop", null));
+        var result = loop.runAutonomousFollowUp(1L, new AssistantSession(), "不查资料，结合练习和统计回答",
+                "deepseek-v4.1-flash", AssistantStructuredIntent.builder().excludeMaterials(true).build(),
+                List.of(), List.of(new AssistantTool.ToolExecutionResult("practice.list", "SUCCESS",
+                        "{}", "{}", "练习", null, now, now)), null);
+        assertEquals(List.of("practice.list", allowed.name()), result.executions().stream()
+                .map(AssistantTool.ToolExecutionResult::toolName).toList());
+        verify(blocked, org.mockito.Mockito.never()).execute(any());
+    }
+
+    @Test
     void executesMultiRoundAutonomousParameterRewritingAndStopsWhenDone() {
         List<String> recordedQueries = new ArrayList<>();
         AssistantTool resourceTool = new AssistantTool() {

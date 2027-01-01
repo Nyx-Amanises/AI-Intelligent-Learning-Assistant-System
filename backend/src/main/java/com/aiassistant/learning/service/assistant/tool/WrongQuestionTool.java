@@ -6,7 +6,6 @@ import com.aiassistant.learning.service.WrongQuestionService;
 import com.aiassistant.learning.service.assistant.AbstractAssistantTool;
 import com.aiassistant.learning.service.assistant.AssistantStructuredIntent;
 import com.aiassistant.learning.service.assistant.AssistantToolSupport;
-import com.aiassistant.learning.vo.page.PageVO;
 import com.aiassistant.learning.vo.resource.ResourceVO;
 import com.aiassistant.learning.vo.wrongquestion.WrongQuestionKnowledgePointVO;
 import com.aiassistant.learning.vo.wrongquestion.WrongQuestionVO;
@@ -17,7 +16,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
@@ -62,43 +60,34 @@ public class WrongQuestionTool extends AbstractAssistantTool {
     public ToolExecutionResult execute(ToolContext context) {
         LocalDateTime startedAt = LocalDateTime.now();
         String keyword = resolveKeyword(context);
-        Long materialId = AssistantToolSupport.resolveMaterialId(context.session());
 
         Map<String, Object> args = new LinkedHashMap<>();
         if (StringUtils.hasText(keyword)) {
             args.put("keyword", keyword);
         }
-        if (materialId != null) {
-            args.put("materialId", materialId);
-        }
 
         try {
-            List<WrongQuestionKnowledgePointVO> kpStats = wrongQuestionService.listKnowledgePoints(context.userId(), null, null);
-            List<WrongQuestionKnowledgePointVO> rankedPoints = (kpStats == null ? List.<WrongQuestionKnowledgePointVO>of() : kpStats)
-                    .stream()
-                    .filter(Objects::nonNull)
-                    .filter(item -> StringUtils.hasText(item.knowledgePoint()))
+            WrongQuestionPageQuery query = new WrongQuestionPageQuery();
+            query.setCurrent(1L);
+            query.setSize(8L);
+            query.setKeyword(keyword);
+            var analysis = wrongQuestionService.analyzeWrongQuestions(context.userId(), query);
+            List<WrongQuestionVO> wrongRecords = analysis.page().getRecords();
+            long totalWrong = analysis.page().getTotal();
+            List<WrongQuestionKnowledgePointVO> rankedPoints = analysis.knowledgePoints().stream()
                     .sorted(Comparator.comparingLong(WrongQuestionKnowledgePointVO::wrongCount).reversed())
                     .limit(6)
                     .toList();
 
-            WrongQuestionPageQuery query = new WrongQuestionPageQuery();
-            query.setCurrent(1L);
-            query.setSize(8L);
-            if (StringUtils.hasText(keyword)) {
-                query.setKeyword(keyword);
+            String recommendFocus = totalWrong > 0 ? keyword : null;
+            if (recommendFocus == null && !rankedPoints.isEmpty()) {
+                recommendFocus = rankedPoints.get(0).knowledgePoint();
             }
-            PageVO<WrongQuestionVO> wrongPage = wrongQuestionService.pageWrongQuestions(context.userId(), query);
-            List<WrongQuestionVO> wrongRecords = wrongPage == null || wrongPage.getRecords() == null
-                    ? List.of() : wrongPage.getRecords();
-            long totalWrong = wrongPage == null || wrongPage.getTotal() == null ? wrongRecords.size() : wrongPage.getTotal();
-
-            String recommendFocus = StringUtils.hasText(keyword)
-                    ? keyword
-                    : (!rankedPoints.isEmpty() ? rankedPoints.get(0).knowledgePoint() : null);
 
             List<ResourceVO> recommendedResources = List.of();
-            if (studyResourceService != null) {
+            if (recommendFocus != null && studyResourceService != null
+                    && (context.session() == null || context.session().boundMaterialIds().isEmpty())
+                    && (context.structuredIntent() == null || !Boolean.TRUE.equals(context.structuredIntent().getExcludeMaterials()))) {
                 try {
                     recommendedResources = studyResourceService.recommendations(context.userId(), recommendFocus, 4);
                 } catch (Exception ignored) {
@@ -107,7 +96,7 @@ public class WrongQuestionTool extends AbstractAssistantTool {
             }
 
             StringBuilder summary = new StringBuilder();
-            if (totalWrong == 0 && rankedPoints.isEmpty()) {
+            if (totalWrong == 0) {
                 summary.append(StringUtils.hasText(keyword)
                         ? "错题本中没有找到与「" + keyword + "」相关的错题记录。"
                         : "你的错题本目前没有待复盘错题，继续保持！");
@@ -205,6 +194,10 @@ public class WrongQuestionTool extends AbstractAssistantTool {
 
     private String resolveKeyword(ToolContext context) {
         AssistantStructuredIntent intent = context.structuredIntent();
+        // 混合请求中的书名可能是后续出题目标，不能把它当作错题筛选条件。
+        if (intent != null && Boolean.TRUE.equals(intent.getSemanticPlan())) {
+            return StringUtils.hasText(intent.getWrongQuestionKeyword()) ? intent.getWrongQuestionKeyword().trim() : null;
+        }
         if (intent != null && StringUtils.hasText(intent.getWrongQuestionKeyword())) {
             return sanitizeKeyword(intent.getWrongQuestionKeyword());
         }

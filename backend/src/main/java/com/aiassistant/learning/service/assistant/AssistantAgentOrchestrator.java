@@ -38,6 +38,10 @@ public interface AssistantAgentOrchestrator {
             case "rag.retrieve" -> "检索资料片段";
             case "material.list" -> "查询个人资料库";
             case "material.search" -> "搜索个人资料";
+            case "material.select" -> "确认所选资料";
+            case "action.confirm" -> "核对操作预览";
+            case "task.submit_question_generate" -> "核对出题配置";
+            case "task.submit_summary" -> "核对总结配置";
             case "material.detail" -> "读取资料详情";
             case "material.chapter_outline" -> "读取章节目录";
             case "study_resource.recommend" -> "搜索公共资源库";

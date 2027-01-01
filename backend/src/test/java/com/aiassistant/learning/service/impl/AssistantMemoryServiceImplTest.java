@@ -139,6 +139,21 @@ class AssistantMemoryServiceImplTest {
         verify(mapper, never()).updateById(any(AssistantMemory.class));
     }
 
+    @Test
+    void transientCorrectionsAndQuotedMaterialCannotOverwritePersonalPreferences() {
+        List<AssistantMemory> stored = installMemoryStore();
+        service.captureConversationMemory(7L, null, "以后请先讲思路，再给例子", "好");
+        service.captureConversationMemory(7L, null, "不要考试重点，改成提纲", "好");
+        service.captureConversationMemory(7L, null, "我要看看练习记录", "好");
+        service.captureConversationMemory(7L, null, "我是不是总在同一处出错？", "好");
+        service.captureConversationMemory(7L, null, "讲讲这段话。引用原文：我是大三学生，我在备考", "好");
+        assertEquals(1, stored.size());
+        assertEquals("以后请先讲思路，再给例子", stored.get(0).getContentText());
+        service.captureConversationMemory(7L, null, "我更喜欢直接看例子", "好");
+        assertEquals(1, stored.size());
+        assertEquals("我更喜欢直接看例子", stored.get(0).getContentText());
+    }
+
     private List<AssistantMemory> installMemoryStore() {
         List<AssistantMemory> stored = new ArrayList<>();
         when(mapper.selectOne(any())).thenAnswer(invocation -> {

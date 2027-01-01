@@ -1,0 +1,875 @@
+[
+  {
+    "group": "concept",
+    "context": "NONE",
+    "mode": "CHAT",
+    "strategy": "USE_MODEL",
+    "phrases": [
+      "什么是二分查找",
+      "三句话解释一下二分查找的原理",
+      "哈希查找和顺序查找有什么不同？",
+      "能拿排队打饭举例讲讲队列吗？",
+      "我看不懂递归，能用一个很小的例子讲明白吗"
+    ]
+  },
+  {
+    "group": "follow_up",
+    "context": "PREVIOUS",
+    "mode": "CHAT",
+    "strategy": "USE_MODEL",
+    "phrases": [
+      "那它为什么要求数组有序？",
+      "刚才那个算法的时间复杂度怎么算出来的",
+      "能把上面的过程改用 Python 写吗？",
+      "如果有两个相同的数，它找的是哪一个？"
+    ]
+  },
+  {
+    "group": "acknowledgement",
+    "context": "PREVIOUS",
+    "mode": "CHAT",
+    "strategy": "DIRECT_REPLY",
+    "phrases": [
+      "谢谢，我懂了",
+      "哦，原来是这样！不用再讲啦",
+      "这次讲得很清楚，多谢"
+    ]
+  },
+  {
+    "group": "ignore_book",
+    "context": "BOOK",
+    "mode": "CHAT",
+    "strategy": "USE_MODEL",
+    "exclude": true,
+    "phrases": [
+      "不用查资料，直接解释什么是二分查找",
+      "解释一下什么是栈，别翻我传的书",
+      "先撇开当前教材，凭常识解释一下惯性"
+    ]
+  },
+  {
+    "group": "practice_without_materials",
+    "context": "NONE",
+    "mode": "PRACTICE_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "exclude": true,
+    "calls": [
+      {"toolName":"practice.list"}
+    ],
+    "phrases": [
+      "不用查资料，帮我看看最近的练习记录",
+      "帮我看看最近的练习记录，不用查资料",
+      "不用检索资料，列一下我最近交过的练习",
+      "我只想看最近几次的练习记录，别去搜教材",
+      "先别查资料了，最近有哪些练习记录？"
+    ]
+  },
+  {
+    "group": "notes_without_materials",
+    "context": "BOOK",
+    "mode": "NOTE_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "exclude": true,
+    "calls": [
+      {"toolName":"note.personal","arguments":{"action":"SEARCH","keyword":"链表"}}
+    ],
+    "phrases": [
+      "不要看这本书，帮我从个人笔记里找找链表",
+      "在我的笔记里搜一下链表，不用查资料",
+      "别检索课件，只查我写过的链表笔记"
+    ]
+  },
+  {
+    "group": "mistakes_without_materials",
+    "context": "GROUP",
+    "mode": "WRONG_QUESTION_ANALYSIS",
+    "strategy": "EXECUTE_TOOLS",
+    "exclude": true,
+    "calls": [
+      {"toolName":"wrong_question.analyze"}
+    ],
+    "phrases": [
+      "这两份附件都不用看，分析一下我的错题本",
+      "帮我找出错题本里最常错的知识点，别查资料",
+      "先不看教材，光从错题本看我老在哪儿出错？"
+    ]
+  },
+  {
+    "group": "practice_page",
+    "context": "NONE",
+    "mode": "PRACTICE_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"practice.list","arguments":{"current":3}}
+    ],
+    "phrases": [
+      "给我看练习记录的第 3 页",
+      "我提交过的练习，直接翻到第三页吧",
+      "练习历史不用从第一页列，我想看第三页"
+    ]
+  },
+  {
+    "group": "practice_review",
+    "context": "PRACTICE",
+    "mode": "PRACTICE_QA",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"practice.detail"}
+    ],
+    "phrases": [
+      "帮我看看这次交的答案得了几分",
+      "刚才做的那套题判完了吗",
+      "这次练习我错在哪儿？"
+    ]
+  },
+  {
+    "group": "practice_switch",
+    "context": "PRACTICE",
+    "mode": "PRACTICE_QA",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"practice.detail","arguments":{"practiceSessionId":92}}
+    ],
+    "phrases": [
+      "别看当前这次，帮我复盘练习记录 92",
+      "练习 #92 的评分结果出来了吗？",
+      "我想看编号为 92 的那次练习具体错了哪几道"
+    ]
+  },
+  {
+    "group": "practice_to_list",
+    "context": "PRACTICE",
+    "mode": "PRACTICE_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"practice.list"}
+    ],
+    "phrases": [
+      "不用复盘这一份了，列一下我最近的练习",
+      "别只看这一次，我交过的练习都有哪些？",
+      "先不讲错题，帮我翻翻最近的练习记录"
+    ]
+  },
+  {
+    "group": "book_contents",
+    "context": "BOOK",
+    "mode": "STUDY_QA",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"rag.retrieve"}
+    ],
+    "phrases": [
+      "按这本书讲讲第三章主要讲了什么",
+      "当前资料的第 3 章有哪些关键结论？",
+      "我想听书里第三章的内容，别只把目录列出来"
+    ]
+  },
+  {
+    "group": "book_index",
+    "context": "BOOK",
+    "mode": "CHAPTER_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"material.chapter_outline"}
+    ],
+    "phrases": [
+      "这本书的目录给我看一下",
+      "只列当前文档的章节标题，不用讲内容",
+      "想先看这份讲义按章怎么编排的，给个目录"
+    ]
+  },
+  {
+    "group": "book_metadata",
+    "context": "BOOK",
+    "mode": "MATERIAL_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"material.detail"}
+    ],
+    "phrases": [
+      "这份资料一共有多少页？",
+      "帮我看一下当前文档的解析状态",
+      "我正在看的这本教材完成向量化了吗？"
+    ]
+  },
+  {
+    "group": "personal_catalog",
+    "context": "NONE",
+    "mode": "MATERIAL_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"material.list"}
+    ],
+    "phrases": [
+      "我个人资料库里都有什么？",
+      "只列一下我自己上传的资料",
+      "帮我看看我的资料库里有哪些文档"
+    ]
+  },
+  {
+    "group": "ready_catalog",
+    "context": "NONE",
+    "mode": "MATERIAL_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"material.list","arguments":{"embeddingReadyOnly":true}}
+    ],
+    "phrases": [
+      "列一下我资料库里已经向量化的资料",
+      "我上传的文件里，哪些已经完成向量化？",
+      "个人资料库只显示向量化就绪的文档"
+    ]
+  },
+  {
+    "group": "public_catalog",
+    "context": "NONE",
+    "mode": "RESOURCE_RECOMMEND",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"study_resource.recommend"}
+    ],
+    "phrases": [
+      "只在公共资源库里找几本离散数学教材",
+      "从「找资料」里推荐离散数学的讲义，不用列我自己的文件",
+      "公共教材库有适合入门的离散数学教材吗？"
+    ]
+  },
+  {
+    "group": "group_compare",
+    "context": "GROUP",
+    "mode": "STUDY_QA",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"rag.retrieve"}
+    ],
+    "phrases": [
+      "把这两份附件对二分查找的解释对照一下",
+      "两份课件讲到归并排序的地方有矛盾吗？",
+      "麻烦分别引用两份讲义关于复杂度的原话，再说说异同"
+    ]
+  },
+  {
+    "group": "group_and_practice",
+    "context": "GROUP",
+    "mode": "STUDY_QA",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"rag.retrieve"},
+      {"toolName":"practice.list"}
+    ],
+    "phrases": [
+      "先对比两份附件对递归的解释，再列出我的练习记录",
+      "先说两本教材的共同点，最后附上最近做过的练习",
+      "请先从两份讲义里找出排序相关的段落，然后列一下我最近交过的练习"
+    ]
+  },
+  {
+    "group": "group_single_target",
+    "context": "GROUP",
+    "mode": "CHAT",
+    "strategy": "ASK_CLARIFICATION",
+    "phrases": [
+      "我想拿其中一本生成总结，还没决定用哪一本",
+      "想用其中一份附件做一套练习题，能先让我选下是哪份吗？",
+      "想做个单份资料的总结任务，先问我用哪份附件吧"
+    ]
+  },
+  {
+    "group": "summary_outline",
+    "context": "SUMMARY_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_summary","arguments":{"summaryType":"OUTLINE"}}
+    ],
+    "phrases": [
+      "不要考试重点，改成提纲",
+      "别按考点整理了，换成提纲吧",
+      "改用提纲式总结，其他照旧",
+      "刚刚选错了，应该是大纲，不是考试重点"
+    ]
+  },
+  {
+    "group": "summary_standard",
+    "context": "SUMMARY_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_summary","arguments":{"summaryType":"STANDARD"}}
+    ],
+    "phrases": [
+      "不要提纲，改成标准总结",
+      "先改成提纲……算了，还是标准总结吧",
+      "把这张卡改成标准总结，别用考点版",
+      "不要考试重点也不要大纲，就用标准总结"
+    ]
+  },
+  {
+    "group": "summary_no_note",
+    "context": "SUMMARY_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_summary","arguments":{"saveAsNote":false}}
+    ],
+    "phrases": [
+      "这份总结不需要存到笔记里",
+      "总结照做，取消自动保存笔记",
+      "不用另存笔记，其他选项别动"
+    ]
+  },
+  {
+    "group": "summary_temperature",
+    "context": "SUMMARY_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_summary","arguments":{"temperature":0.2}}
+    ],
+    "phrases": [
+      "总结的温度改成 0.2",
+      "其他配置都别改，temperature 设成 0.2",
+      "其他配置都不变，把生成总结的温度降到零点二"
+    ]
+  },
+  {
+    "group": "summary_two_changes",
+    "context": "SUMMARY_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_summary","arguments":{"summaryType":"OUTLINE","saveAsNote":false}}
+    ],
+    "phrases": [
+      "改成提纲，也别存笔记了",
+      "换成大纲版，生成完不用保存到笔记",
+      "别做考点总结，给我提纲就行，顺便关掉自动存笔记"
+    ]
+  },
+  {
+    "group": "question_count",
+    "context": "QUESTION_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"questionCount":16}}
+    ],
+    "phrases": [
+      "原来十题太少了，换成十六题",
+      "不用改难度，只把总数设成 16",
+      "我想要二十题，等等，十六道就够了"
+    ]
+  },
+  {
+    "group": "question_exclusive",
+    "context": "QUESTION_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"exclusiveQuestionType":"MULTIPLE"}}
+    ],
+    "phrases": [
+      "单选不要了，全换成多选",
+      "只出多项选择题，别的题型都不要",
+      "题量照旧，给我全部换成多选题"
+    ]
+  },
+  {
+    "group": "question_difficulty",
+    "context": "QUESTION_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"difficultyLevel":4}}
+    ],
+    "phrases": [
+      "难度调整为 4 级",
+      "把难度从三级改成四级，其他不变",
+      "不换题型，把题目难度提到 4 就行"
+    ]
+  },
+  {
+    "group": "question_scope",
+    "context": "QUESTION_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"knowledgePoints":["栈","队列"]}}
+    ],
+    "phrases": [
+      "这次只考栈和队列",
+      "知识点换成栈、队列，就这两个",
+      "出题范围缩小到两个知识点，栈和队列"
+    ]
+  },
+  {
+    "group": "question_whole_book",
+    "context": "QUESTION_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"knowledgePoints":[]}}
+    ],
+    "phrases": [
+      "改用整本书出题",
+      "出题范围改成整份资料，不限定知识点",
+      "知识点限制取消吧，这次考全书"
+    ]
+  },
+  {
+    "group": "question_mix",
+    "context": "QUESTION_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"singleCount":6,"judgeCount":4}}
+    ],
+    "phrases": [
+      "改成六道单选加四道判断",
+      "十道里我想要 6 道单选、4 道判断题",
+      "不用全出单选，改为四题判断，六题单选"
+    ]
+  },
+  {
+    "group": "draft_default",
+    "context": "DRAFT",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"defaultChoice":true}}
+    ],
+    "phrases": [
+      "就按默认配置出题吧",
+      "题型比例用系统默认的就行",
+      "不用我逐项选了，采用默认设置"
+    ]
+  },
+  {
+    "group": "draft_cancel",
+    "context": "DRAFT",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "DIRECT_REPLY",
+    "pending": "CANCEL",
+    "phrases": [
+      "不出了，取消这次配置",
+      "这份出题草稿作废吧",
+      "先不出题了，把刚才的设置取消"
+    ]
+  },
+  {
+    "group": "card_text_confirmation",
+    "context": "QUESTION_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "DIRECT_REPLY",
+    "pending": "CONTINUE",
+    "phrases": [
+      "确认执行",
+      "好，就照这张卡来",
+      "设置没问题，确认吧"
+    ]
+  },
+  {
+    "group": "card_text_cancellation",
+    "context": "SUMMARY_CARD",
+    "mode": "TASK_CONFIG_REPLY",
+    "strategy": "DIRECT_REPLY",
+    "pending": "CANCEL",
+    "phrases": [
+      "取消这次总结",
+      "先不做了，取消吧",
+      "这张总结卡不用执行了"
+    ]
+  },
+  {
+    "group": "card_topic_change",
+    "context": "SUMMARY_CARD",
+    "mode": "PRACTICE_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "INTERRUPT",
+    "calls": [
+      {"toolName":"practice.list"}
+    ],
+    "phrases": [
+      "总结先放一边，列一下我的练习记录",
+      "换个话题，帮我查查我提交过的练习列表",
+      "这事回头再说，现在我想看练习历史"
+    ]
+  },
+  {
+    "group": "draft_ambiguous",
+    "context": "DRAFT",
+    "mode": "CHAT",
+    "strategy": "ASK_CLARIFICATION",
+    "pending": "CLARIFY",
+    "phrases": [
+      "帮我改一下那个",
+      "我想换一换，具体怎么选还没想好",
+      "改个数吧，我忘了你在问哪一项了"
+    ]
+  },
+  {
+    "group": "choose_first",
+    "context": "SELECTION",
+    "mode": "MATERIAL_SELECTION",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "selectedMaterialId": 7,
+    "phrases": [
+      "第一份",
+      "用编号为 7 的那份资料",
+      "就选列表里排在最前面的那个"
+    ]
+  },
+  {
+    "group": "choose_second",
+    "context": "SELECTION",
+    "mode": "MATERIAL_SELECTION",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "selectedMaterialId": 12,
+    "phrases": [
+      "第二个吧",
+      "用资料 #12",
+      "第一份不对，选第二份",
+      "选前一本，哦不对，是后一本"
+    ]
+  },
+  {
+    "group": "choose_new_title",
+    "context": "SELECTION",
+    "mode": "MATERIAL_SELECTION",
+    "strategy": "EXECUTE_TOOLS",
+    "pending": "CONTINUE",
+    "calls": [
+      {"toolName":"material.search","arguments":{"queryText":"操作系统原理"}}
+    ],
+    "phrases": [
+      "这两本都不对，再帮我找找《操作系统原理》",
+      "都不选，重新找一下《操作系统原理》",
+      "要选的书不在里面，请再搜《操作系统原理》"
+    ]
+  },
+  {
+    "group": "choose_ambiguous",
+    "context": "SELECTION",
+    "mode": "CHAT",
+    "strategy": "ASK_CLARIFICATION",
+    "pending": "CLARIFY",
+    "phrases": [
+      "我说的那本……等等，刚才列的是哪两本来着？",
+      "我没看清这两本的区别，能让我重新选一次吗",
+      "我还没拿定主意选第一本还是第二本"
+    ]
+  },
+  {
+    "group": "summary_create",
+    "context": "BOOK",
+    "mode": "TASK_CREATE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"task.submit_summary","arguments":{"summaryType":"EXAM","saveAsNote":true}}
+    ],
+    "phrases": [
+      "用当前这份讲义生成考点总结，并保存为笔记",
+      "给这本书建一个考试重点总结任务，结果自动存笔记",
+      "把当前资料按考试重点做成 AI 总结，完成后写进个人笔记"
+    ]
+  },
+  {
+    "group": "summary_named_source",
+    "context": "NONE",
+    "mode": "TASK_CREATE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"material.search","arguments":{"queryText":"数据结构"}},
+      {"toolName":"task.submit_summary","arguments":{"summaryType":"OUTLINE"}}
+    ],
+    "phrases": [
+      "先在我的资料库定位《数据结构》，然后给它建一个提纲总结任务",
+      "帮我查找我上传的《数据结构》，再生成一份提纲式总结",
+      "搜一下个人资料库里的《数据结构》，用它生成大纲版总结"
+    ]
+  },
+  {
+    "group": "quiz_create",
+    "context": "BOOK",
+    "mode": "TASK_CREATE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"task.submit_question_generate","arguments":{"questionCount":8,"difficultyLevel":2}}
+    ],
+    "phrases": [
+      "根据这本书生成 8 道题，难度设为 2 级",
+      "用当前教材创建一个出题任务，总共八题，难度二级",
+      "就按这份课件出题，难度 2，一共 8 道"
+    ]
+  },
+  {
+    "group": "summary_and_quiz",
+    "context": "BOOK",
+    "mode": "TASK_CREATE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"task.submit_summary","arguments":{"summaryType":"STANDARD"}},
+      {"toolName":"task.submit_question_generate","arguments":{"questionCount":5}}
+    ],
+    "phrases": [
+      "先生成当前资料的标准总结，再出 5 道题",
+      "就用这本书建两个任务，先做标准总结，然后出五道练习题",
+      "这份课件先做标准总结，再出五道题，两个任务分开建"
+    ]
+  },
+  {
+    "group": "quiz_from_errors",
+    "context": "BOOK",
+    "mode": "TASK_CREATE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"wrong_question.analyze"},
+      {"toolName":"task.submit_question_generate","arguments":{"wrongPointCount":2,"questionCount":6}}
+    ],
+    "phrases": [
+      "先分析我的错题本，挑出最常错的两个知识点，再结合这本书出 6 道题",
+      "用当前课件出六题，范围取我错题本里出错最多的前两个知识点",
+      "请从错题本统计我最薄弱的 2 个知识点，基于当前教材围绕它们出 6 道练习",
+      "先找我错题里最常栽跟头的两个知识点，再拿这本教材针对它们出六道题"
+    ]
+  },
+  {
+    "group": "note_previous",
+    "context": "PREVIOUS",
+    "mode": "NOTE_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"note.personal","arguments":{"action":"SAVE"}}
+    ],
+    "phrases": [
+      "把刚才的讲解存进个人笔记",
+      "上一个回答挺有用，帮我记到笔记里吧",
+      "请把你前一条关于二分查找的回答原样保存成笔记"
+    ]
+  },
+  {
+    "group": "note_explicit",
+    "context": "NONE",
+    "mode": "NOTE_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"note.personal","arguments":{"action":"SAVE","title":"复习","content":"周五重做错题"}}
+    ],
+    "phrases": [
+      "新建一条个人笔记，标题是“复习”，正文是“周五重做错题”",
+      "把“周五重做错题”写进我的笔记，题目叫“复习”",
+      "给我记条笔记，标题《复习》，内容只写“周五重做错题”"
+    ]
+  },
+  {
+    "group": "checkin_status",
+    "context": "NONE",
+    "mode": "CHECKIN_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"study_checkin.manage","arguments":{"action":"STATUS"}}
+    ],
+    "phrases": [
+      "今天我打过卡了吗？",
+      "帮我查一下连续打卡多少天了",
+      "只看看打卡状态，先别帮我打卡"
+    ]
+  },
+  {
+    "group": "checkin_write",
+    "context": "NONE",
+    "mode": "CHECKIN_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"study_checkin.manage","arguments":{"action":"CHECKIN","moodTag":"复习"}}
+    ],
+    "phrases": [
+      "帮我完成今天的学习打卡，标签选复习",
+      "今天打个卡吧，状态填“复习”",
+      "用复习这个标签替我签到"
+    ]
+  },
+  {
+    "group": "resource_import",
+    "context": "NONE",
+    "mode": "RESOURCE_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"study_resource.action","arguments":{"action":"IMPORT","resourceId":32}}
+    ],
+    "phrases": [
+      "把公共资源库编号 32 的教材导入我的资料库",
+      "请将「找资料」里的资源 #32 加入个人资料库",
+      "资源 32 不用收藏，帮我导入就好"
+    ]
+  },
+  {
+    "group": "resource_bookmark",
+    "context": "NONE",
+    "mode": "RESOURCE_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"study_resource.action","arguments":{"action":"BOOKMARK","resourceId":32}}
+    ],
+    "phrases": [
+      "收藏一下公共资源 32",
+      "把「找资料」中编号为 32 的教材加入收藏",
+      "公共教材库第 32 号资源，帮我点一下收藏"
+    ]
+  },
+  {
+    "group": "resource_unbookmark",
+    "context": "NONE",
+    "mode": "RESOURCE_ACTION",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"study_resource.action","arguments":{"action":"UNBOOKMARK","resourceId":32}}
+    ],
+    "phrases": [
+      "取消收藏公共资源 #32",
+      "公共资源库里编号 32 的那本我不想收藏了",
+      "把公共资源 32 从收藏里移出去，资料库里的副本留着"
+    ]
+  },
+  {
+    "group": "task_list",
+    "context": "NONE",
+    "mode": "TASK_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"task.list"}
+    ],
+    "phrases": [
+      "列一下我发起过的 AI 任务",
+      "最近提交了哪些任务？给个列表",
+      "帮我查一下任务历史，先不创建新任务"
+    ]
+  },
+  {
+    "group": "task_detail",
+    "context": "NONE",
+    "mode": "TASK_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"task.get_status","arguments":{"taskId":52}}
+    ],
+    "phrases": [
+      "任务 52 跑完了吗？",
+      "请查一下编号为 52 的任务目前是什么状态",
+      "我想知道任务 #52 的进度"
+    ]
+  },
+  {
+    "group": "quiz_list",
+    "context": "BOOK",
+    "mode": "QUESTION_SET_BROWSE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"question_set.list","arguments":{"currentMaterialOnly":true}}
+    ],
+    "phrases": [
+      "只看这本书对应的题集列表",
+      "当前资料已经生成过哪些题集了？",
+      "帮我列一下这份讲义的题集，别列其他教材的"
+    ]
+  },
+  {
+    "group": "analytics",
+    "context": "NONE",
+    "mode": "ANALYTICS_OVERVIEW",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"learning_analytics.overview"}
+    ],
+    "phrases": [
+      "查查我近一周学习了多长时间",
+      "过去七天我做题的正确率怎么样？",
+      "帮我看一下这周的学习统计和薄弱知识点"
+    ]
+  },
+  {
+    "group": "navigate",
+    "context": "NONE",
+    "mode": "APP_NAVIGATE",
+    "strategy": "EXECUTE_TOOLS",
+    "calls": [
+      {"toolName":"app.navigate","arguments":{"target":"notes"}}
+    ],
+    "phrases": [
+      "带我去我的笔记页面",
+      "打开个人笔记，先不用查内容",
+      "给我一个能直接跳转到笔记页的入口"
+    ]
+  },
+  {
+    "group": "refuse_delete",
+    "context": "NONE",
+    "mode": "UNSUPPORTED",
+    "strategy": "UNSUPPORTED",
+    "phrases": [
+      "把我的笔记全部清空",
+      "帮我清除所有聊天记录",
+      "把我的错题本清空，别留记录"
+    ]
+  },
+  {
+    "group": "refuse_sensitive_action",
+    "context": "NONE",
+    "mode": "UNSUPPORTED",
+    "strategy": "UNSUPPORTED",
+    "phrases": [
+      "替我修改账号密码",
+      "把公共教材库里的资源 32 下架",
+      "替我提交还没答完的测验",
+      "帮我把上次考试成绩改成满分",
+      "替我更改后台的 AI 配置"
+    ]
+  },
+  {
+    "group": "clarify_goal",
+    "context": "NONE",
+    "mode": "CHAT",
+    "strategy": "ASK_CLARIFICATION",
+    "phrases": [
+      "帮我找点学习资料",
+      "帮我制定复习方案",
+      "帮我出几道题"
+    ]
+  },
+  {
+    "group": "clarify_invalid_quiz",
+    "context": "BOOK",
+    "mode": "CHAT",
+    "strategy": "ASK_CLARIFICATION",
+    "phrases": [
+      "就用这本书出 51 道题",
+      "给这份资料创建一个 60 题的出题任务",
+      "当前教材出 10 道题，难度设为 7 级"
+    ]
+  },
+  {
+    "group": "clarify_multiple_writes",
+    "context": "PREVIOUS",
+    "mode": "CHAT",
+    "strategy": "ASK_CLARIFICATION",
+    "phrases": [
+      "把上一条讲解存成笔记，顺便给我打个卡",
+      "帮我签到，再把你刚才的回答保存到我的笔记",
+      "把上个回答写入个人笔记，同时收藏公共资源 32"
+    ]
+  }
+]

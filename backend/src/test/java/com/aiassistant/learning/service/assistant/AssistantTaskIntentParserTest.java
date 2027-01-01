@@ -20,6 +20,74 @@ class AssistantTaskIntentParserTest {
     private final AssistantTaskIntentParser parser = new AssistantTaskIntentParser();
 
     @Test
+    void fillsOnlyUnspecifiedQuestionType() {
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).questionCount(10)
+                .singleCount(3).judgeCount(2).shortAnswerCount(2).build();
+        var task = parser.parseQuestionRequest("其余出多选", "base", intent);
+        assertEquals(3, task.singleCount());
+        assertEquals(3, task.multipleCount());
+        assertEquals(2, task.judgeCount());
+        assertEquals(2, task.shortAnswerCount());
+    }
+
+    @Test
+    void currentSemanticParametersTakePrecedenceOverNegatedTextAndDefaults() {
+        var intent = AssistantStructuredIntent.builder().semanticPlan(true).requestedTaskTypes(List.of("QUESTION_GENERATE"))
+                .exclusiveQuestionType("JUDGE").questionCount(7).difficultyLevel(4).build();
+        var task = parser.parseQuestionRequest("不要默认，也不要5道单选题，全改成对错题", "base", intent);
+        assertEquals(7, task.judgeCount());
+        assertEquals(0, task.singleCount());
+        assertEquals(4, task.difficultyLevel());
+        assertEquals(List.of("QUESTION_GENERATE"), parser.resolveRequestedTaskTypes("不要生成总结，只出题", intent));
+        assertNull(parser.extractMaterialQueryText("别用《旧版本》，用当前附件出题", intent));
+        var pending = buildPendingQuestionTask();
+        var reply = parser.resolveQuestionConfigReply("不要默认，也不要5道单选题，全改成对错题", pending, intent);
+        assertTrue(reply.resolved());
+        assertEquals(7, reply.task().getJudgeCount());
+        assertEquals(0, reply.task().getSingleCount());
+    }
+
+    @Test
+    void partialSemanticEditsPreserveDifficultyAndOtherCountsOnCompletedPreview() {
+        var task = buildPendingQuestionTask();
+        task.setRequiresQuestionTypeConfirmation(false);
+        task.setDifficultyLevel(5);
+        var updated = parser.resolveQuestionConfigReply("不用默认，少来一道判断题", task,
+                AssistantStructuredIntent.builder().semanticPlan(true).judgeCount(0).build());
+        assertTrue(updated.resolved());
+        assertEquals(4, updated.task().getQuestionCount());
+        assertEquals(3, updated.task().getSingleCount());
+        assertEquals(1, updated.task().getShortAnswerCount());
+        assertEquals(5, updated.task().getDifficultyLevel());
+        assertEquals(1, task.getJudgeCount());
+        var resized = parser.resolveQuestionConfigReply("翻一倍", updated.task(),
+                AssistantStructuredIntent.builder().semanticPlan(true).questionCount(8).build());
+        assertEquals(6, resized.task().getSingleCount());
+        assertEquals(2, resized.task().getShortAnswerCount());
+        assertEquals(5, resized.task().getDifficultyLevel());
+    }
+
+    @Test
+    void difficultyOnlyChangeSurvivesNextQuestionConfigReply() {
+        var result = parser.resolveQuestionConfigReply("来点有挑战性的", buildPendingQuestionTask(),
+                AssistantStructuredIntent.builder().semanticPlan(true).difficultyLevel(5).build());
+        assertFalse(result.resolved());
+        assertEquals(5, result.task().getDifficultyLevel());
+        assertEquals(5, parser.resolveQuestionConfigReply("全部单选", result.task()).task().getDifficultyLevel());
+    }
+
+    @Test
+    void summaryCreationUsesStructuredOptionsAndIgnoresRejectedLabel() {
+        var options = parser.parseSummaryRequest("不用提纲，抓住期末能考到的东西，模型用 test-v2", "base",
+                AssistantStructuredIntent.builder().semanticPlan(true).summaryType("EXAM").temperature(0.25)
+                        .taskModelName("test-v2").saveAsNote(false).build());
+        assertEquals("EXAM", options.summaryType());
+        assertEquals("test-v2", options.modelName());
+        assertEquals(0.25, options.temperature());
+        assertFalse(options.saveAsNote());
+    }
+
+    @Test
     void outputInstructionsAndCurrentBookReferencesAreNotMaterialTitles() {
         assertNull(parser.extractMaterialQueryText("用三句话解释什么是时间复杂度 O(n log n)"));
         assertNull(parser.extractMaterialQueryText("用通俗的语言讲讲迭代"));

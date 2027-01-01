@@ -69,7 +69,8 @@ public class PracticeDetailAssistantTool extends AbstractAssistantTool {
         try {
             PracticeDetailVO detail = practiceService.getPracticeDetail(context.userId(), sessionId);
             // 只有拥有校验成功后才切换当前练习，让下一轮“这题为什么错”延续刚查到的记录。
-            if (context.session() != null) {
+            if (context.session() != null && context.session().boundMaterialIds().isEmpty()
+                    && (context.structuredIntent() == null || !Boolean.TRUE.equals(context.structuredIntent().getKeepBinding()))) {
                 context.session().setCurrentContextType("PRACTICE_SESSION");
                 context.session().setCurrentContextId(detail.getSessionId());
                 context.session().setCurrentPracticeSessionId(detail.getSessionId());

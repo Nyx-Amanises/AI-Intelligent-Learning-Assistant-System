@@ -6,6 +6,7 @@ import com.aiassistant.learning.service.QuestionSetService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -24,6 +25,24 @@ public class AssistantSessionStateSupport {
     public AssistantSessionStateSupport(ObjectMapper objectMapper, QuestionSetService questionSetService) {
         this.objectMapper = objectMapper;
         this.questionSetService = questionSetService;
+    }
+
+    /** 只从已执行的错题分析读取知识点，不能从模型猜测或失败响应中取值。 */
+    List<String> wrongPoints(AssistantTool.ToolExecutionResult result, int limit) {
+        if (!"wrong_question.analyze".equals(result.toolName()) || !"SUCCESS".equals(result.status())) return List.of();
+        try {
+            var points = objectMapper.readTree(result.toolResultJson()).path("topKnowledgePoints");
+            if (!points.isArray()) return List.of();
+            var unique = new java.util.LinkedHashSet<String>();
+            for (var point : points) {
+                String text = point.path("knowledgePoint").asText("").trim();
+                if (!text.isBlank() && text.length() <= 80) unique.add(text);
+                if (unique.size() >= limit) break;
+            }
+            return List.copyOf(unique);
+        } catch (Exception invalid) {
+            return List.of();
+        }
     }
 
     /**

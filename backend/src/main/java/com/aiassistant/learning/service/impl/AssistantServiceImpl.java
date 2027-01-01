@@ -1030,6 +1030,13 @@ public class AssistantServiceImpl implements AssistantService {
             String userMessage
     ) {
         if (AssistantWebSearchService.skipWebSearch(userMessage)) return true;
+        if (prepared != null && StringUtils.hasText(prepared.reasoningJson())) {
+            try {
+                if (objectMapper.readTree(prepared.reasoningJson()).path("restrictSearch").asBoolean(false)) return true;
+            } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+                // 历史轨迹格式可能不完整，仍使用下方的站内工具检查。
+            }
+        }
         if (prepared == null || prepared.toolExecutions() == null || prepared.toolExecutions().isEmpty()) {
             return false;
         }

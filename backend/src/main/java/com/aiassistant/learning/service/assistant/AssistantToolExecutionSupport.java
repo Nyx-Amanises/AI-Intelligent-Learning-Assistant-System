@@ -51,6 +51,9 @@ public class AssistantToolExecutionSupport {
         if (toolPlan == null || !toolPlan.hasUsablePlan()) {
             return effectiveIntent;
         }
+        effectiveIntent.setSemanticPlan(toolPlan.isSemantic());
+        effectiveIntent.setExcludeMaterials(toolPlan.getExcludeMaterials());
+        effectiveIntent.setSelectedMaterialId(toolPlan.getSelectedMaterialId());
         if (!StringUtils.hasText(effectiveIntent.getInteractionMode()) && StringUtils.hasText(toolPlan.getInteractionMode())) {
             effectiveIntent.setInteractionMode(toolPlan.getInteractionMode());
         }
@@ -58,6 +61,8 @@ public class AssistantToolExecutionSupport {
             effectiveIntent.setUnsupportedFeature(toolPlan.getUnsupportedFeature());
         }
         for (AssistantToolPlan.ToolCall toolCall : toolPlan.getToolCalls()) {
+            // 列表筛选词不能成为同轮任务或问答的目标资料。
+            if (toolPlan.isSemantic() && "material.list".equals(toolCall.getToolName())) continue;
             mergeToolCallArguments(effectiveIntent, toolCall);
         }
         return effectiveIntent;
@@ -173,6 +178,8 @@ public class AssistantToolExecutionSupport {
         );
         int index = 0;
         for (PlannedTool plannedTool : plan) {
+            if (!AssistantPlanPolicy.allowed(plannedTool.toolName(), session, structuredIntent)
+                    || !AssistantReActLoop.isReadOnlyToolCall(plannedTool.toolName(), Map.of())) continue;
             AssistantTool tool = toolRegistry.findTool(plannedTool.toolName());
             if (tool == null || !tool.supports(toolContext)) {
                 continue;
@@ -224,7 +231,8 @@ public class AssistantToolExecutionSupport {
             if (toolCall == null || !StringUtils.hasText(toolCall.getToolName())) {
                 continue;
             }
-            if (isWorkflowManagedTool(toolCall.getToolName()) || toolCall.getToolName().startsWith("practice.")) {
+            if (isWorkflowManagedTool(toolCall.getToolName())
+                    || !AssistantReActLoop.isReadOnlyToolCall(toolCall.getToolName(), toolCall.getArguments())) {
                 continue;
             }
             AssistantStructuredIntent toolIntent = cloneIntentWithToolCall(structuredIntent, toolCall);
@@ -333,6 +341,7 @@ public class AssistantToolExecutionSupport {
             int round,
             String stepId
     ) {
+        if (!AssistantPlanPolicy.allowed(toolName, session, structuredIntent)) return null;
         AssistantTool tool = toolRegistry.findTool(toolName);
         if (tool == null) {
             return null;
@@ -359,6 +368,14 @@ public class AssistantToolExecutionSupport {
             int round,
             String stepId
     ) {
+        if (!AssistantReActLoop.isReadOnlyToolCall(toolName, Map.of())) return null;
+        if ("note.personal".equals(toolName) || "study_checkin.manage".equals(toolName)) {
+            var original = toolContext.structuredIntent();
+            var safe = (original == null ? AssistantStructuredIntent.builder() : original.toBuilder())
+                    .noteAction("SEARCH").checkinAction("STATUS").build();
+            toolContext = new AssistantTool.ToolContext(toolContext.userId(), toolContext.session(),
+                    toolContext.userMessage(), toolContext.modelName(), safe);
+        }
         emitStep(stepListener, stepId, toolName, "RUNNING", "正在执行…", round);
         AssistantTool.ToolExecutionResult result = tool.execute(toolContext);
         emitStep(stepListener, stepId, toolName, resolveStepStatus(result), summarizeStepDetail(result), round);
@@ -582,6 +599,10 @@ public class AssistantToolExecutionSupport {
             setIfPresent(args, "chapterKeyword", intent::setChapterKeyword);
             return;
         }
+        if ("task.get_status".equals(toolName)) {
+            intent.setTaskId(AssistantToolSupport.readPracticeId(args.get("taskId")));
+            return;
+        }
         if ("task.list".equals(toolName)) {
             intent.setTaskList(true);
             setIfPresent(args, "taskTypeFilter", intent::setTaskTypeFilter);
@@ -590,6 +611,7 @@ public class AssistantToolExecutionSupport {
         }
         if ("question_set.list".equals(toolName)) {
             intent.setQuestionSetList(true);
+            intent.setCurrentMaterialOnly(readBooleanArg(args, "currentMaterialOnly"));
             setIfPresent(args, "keyword", intent::setQuestionSetKeyword);
             setIfPresent(args, "status", intent::setQuestionSetStatus);
             Integer difficultyLevel = readIntegerArg(args, "difficultyLevel");
@@ -600,11 +622,18 @@ public class AssistantToolExecutionSupport {
         }
         if ("task.submit_summary".equals(toolName)) {
             addRequestedTaskType(intent, "SUMMARY");
+            setIfPresent(args, "summaryType", intent::setSummaryType);
+            setIfPresent(args, "modelName", intent::setTaskModelName);
+            intent.setSaveAsNote(readBooleanArg(args, "saveAsNote"));
+            if (args.get("temperature") instanceof Number value) intent.setTemperature(value.doubleValue());
             setMaterialQueryIfPresent(intent, readTextArg(args, "materialQuery"));
             return;
         }
         if ("task.submit_question_generate".equals(toolName)) {
             addRequestedTaskType(intent, "QUESTION_GENERATE");
+            setIfPresent(args, "modelName", intent::setQuestionModelName);
+            intent.setDefaultChoice(readBooleanArg(args, "defaultChoice"));
+            setIntegerIfPresent(args, "wrongPointCount", intent::setWrongPointCount);
             setMaterialQueryIfPresent(intent, readTextArg(args, "materialQuery"));
             setIfPresent(args, "exclusiveQuestionType", intent::setExclusiveQuestionType);
             setIntegerIfPresent(args, "questionCount", intent::setQuestionCount);
@@ -624,58 +653,19 @@ public class AssistantToolExecutionSupport {
     /**
      * 复制一份结构化意图并合并该工具调用的参数，避免多个工具互相污染。
      */
-    private AssistantStructuredIntent cloneIntentWithToolCall(
+    AssistantStructuredIntent cloneIntentWithToolCall(
             AssistantStructuredIntent structuredIntent,
             AssistantToolPlan.ToolCall toolCall
     ) {
+        // 每次调用仅继承范围与模式，防止前一个工具的写入参数或过滤词混进下一次读取。
         AssistantStructuredIntent cloned = AssistantStructuredIntent.builder()
+                .keepBinding(structuredIntent == null ? null : structuredIntent.getKeepBinding())
+                .semanticPlan(structuredIntent != null && Boolean.TRUE.equals(structuredIntent.getSemanticPlan()))
+                .excludeMaterials(structuredIntent == null ? null : structuredIntent.getExcludeMaterials())
                 .interactionMode(structuredIntent == null ? null : structuredIntent.getInteractionMode())
-                .unsupportedFeature(structuredIntent == null ? null : structuredIntent.getUnsupportedFeature())
-                .requestedTaskTypes(structuredIntent == null ? new ArrayList<>() : new ArrayList<>(structuredIntent.getRequestedTaskTypes()))
-                .materialQuery(structuredIntent == null ? null : structuredIntent.getMaterialQuery())
-                .materialBrowse(structuredIntent == null ? null : structuredIntent.getMaterialBrowse())
-                .embeddingReadyOnly(structuredIntent == null ? null : structuredIntent.getEmbeddingReadyOnly())
-                .taskList(structuredIntent == null ? null : structuredIntent.getTaskList())
-                .taskTypeFilter(structuredIntent == null ? null : structuredIntent.getTaskTypeFilter())
-                .taskStatusFilter(structuredIntent == null ? null : structuredIntent.getTaskStatusFilter())
-                .questionSetList(structuredIntent == null ? null : structuredIntent.getQuestionSetList())
-                .questionSetKeyword(structuredIntent == null ? null : structuredIntent.getQuestionSetKeyword())
-                .questionSetStatus(structuredIntent == null ? null : structuredIntent.getQuestionSetStatus())
-                .questionSetDifficultyLevel(structuredIntent == null ? null : structuredIntent.getQuestionSetDifficultyLevel())
-                .practiceSessionId(structuredIntent == null ? null : structuredIntent.getPracticeSessionId())
-                .practiceList(structuredIntent == null ? null : structuredIntent.getPracticeList())
-                .practicePage(structuredIntent == null ? null : structuredIntent.getPracticePage())
-                .noteAction(structuredIntent == null ? null : structuredIntent.getNoteAction())
-                .noteKeyword(structuredIntent == null ? null : structuredIntent.getNoteKeyword())
-                .noteTitle(structuredIntent == null ? null : structuredIntent.getNoteTitle())
-                .noteContent(structuredIntent == null ? null : structuredIntent.getNoteContent())
-                .wrongQuestionKeyword(structuredIntent == null ? null : structuredIntent.getWrongQuestionKeyword())
-                .resourceKeyword(structuredIntent == null ? null : structuredIntent.getResourceKeyword())
-                .resourceSubject(structuredIntent == null ? null : structuredIntent.getResourceSubject())
-                .resourceAction(structuredIntent == null ? null : structuredIntent.getResourceAction())
-                .resourceId(structuredIntent == null ? null : structuredIntent.getResourceId())
-                .checkinAction(structuredIntent == null ? null : structuredIntent.getCheckinAction())
-                .checkinMoodTag(structuredIntent == null ? null : structuredIntent.getCheckinMoodTag())
-                .checkinNote(structuredIntent == null ? null : structuredIntent.getCheckinNote())
-                .navigateTarget(structuredIntent == null ? null : structuredIntent.getNavigateTarget())
-                .navigateKeyword(structuredIntent == null ? null : structuredIntent.getNavigateKeyword())
-                .chapterBrowse(structuredIntent == null ? null : structuredIntent.getChapterBrowse())
-                .chapterKeyword(structuredIntent == null ? null : structuredIntent.getChapterKeyword())
-                .studyQuery(structuredIntent == null ? null : structuredIntent.getStudyQuery())
-                .questionCount(structuredIntent == null ? null : structuredIntent.getQuestionCount())
-                .singleCount(structuredIntent == null ? null : structuredIntent.getSingleCount())
-                .multipleCount(structuredIntent == null ? null : structuredIntent.getMultipleCount())
-                .knowledgePoints(structuredIntent == null || structuredIntent.getKnowledgePoints() == null
-                        ? null : new ArrayList<>(structuredIntent.getKnowledgePoints()))
-                .judgeCount(structuredIntent == null ? null : structuredIntent.getJudgeCount())
-                .shortAnswerCount(structuredIntent == null ? null : structuredIntent.getShortAnswerCount())
-                .difficultyLevel(structuredIntent == null ? null : structuredIntent.getDifficultyLevel())
-                .exclusiveQuestionType(structuredIntent == null ? null : structuredIntent.getExclusiveQuestionType())
-                .defaultChoice(structuredIntent == null ? null : structuredIntent.getDefaultChoice())
-                .questionConfigReply(structuredIntent == null ? null : structuredIntent.getQuestionConfigReply())
-                .contextChallenge(structuredIntent == null ? null : structuredIntent.getContextChallenge())
-                .materialDisambiguation(structuredIntent == null ? null : structuredIntent.getMaterialDisambiguation())
                 .build();
+        if ("note.personal".equals(toolCall.getToolName())) cloned.setNoteAction("SEARCH");
+        if ("study_checkin.manage".equals(toolCall.getToolName())) cloned.setCheckinAction("STATUS");
         mergeToolCallArguments(cloned, toolCall);
         return cloned;
     }
@@ -769,9 +759,6 @@ public class AssistantToolExecutionSupport {
             return null;
         }
         Object value = args.get(key);
-        if (value instanceof Number number) {
-            return number.intValue();
-        }
         try {
             return Integer.parseInt(String.valueOf(value).trim());
         } catch (NumberFormatException ignored) {
