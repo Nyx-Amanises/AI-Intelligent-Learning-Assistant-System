@@ -19,6 +19,8 @@ public class QuestionScopeMetadataVO {
     private Integer totalPages;
     private Integer minPageNo;
     private Integer maxPageNo;
+    /** 具有可读正文的实际页码，去重升序，跳过空白页与未识别页。 */
+    private List<Integer> availablePageNumbers;
     private Integer totalSegments;
     private List<ChapterScopeVO> chapters;
 

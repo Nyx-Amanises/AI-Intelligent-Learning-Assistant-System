@@ -176,6 +176,7 @@ export const validateKnowledgeScope = (
     hasPageNumbers?: boolean
     minPageNo?: number | null
     maxPageNo?: number | null
+    availablePageNumbers?: number[]
   }
 ) => {
   if (scope === 'CHAPTER') {
@@ -197,6 +198,10 @@ export const validateKnowledgeScope = (
       if (options?.maxPageNo && page > options.maxPageNo) return `页码不能超过最后一个可用页码（第 ${options.maxPageNo} 页）。`
     }
     if (start != null && end != null && start > end) return '起始页码不能大于结束页码。'
+    if (options?.availablePageNumbers &&
+      !options.availablePageNumbers.some((page) => page >= (start ?? 1) && page <= (end ?? Infinity))) {
+      return '所选页码内没有可读正文，请改选有文字的页面。'
+    }
     return ''
   }
   if (scope !== 'KNOWLEDGE') return ''

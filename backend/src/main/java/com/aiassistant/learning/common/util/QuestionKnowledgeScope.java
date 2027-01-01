@@ -75,6 +75,12 @@ public final class QuestionKnowledgeScope {
         }
     }
 
+    /** 元数据和出题筛选共用同一个可读页判定。 */
+    public static boolean hasReadablePage(MaterialSegment segment) {
+        return segment != null && segment.getPageNo() != null && segment.getPageNo() > 0
+                && StringUtils.hasText(segment.getContentText());
+    }
+
     /** 按页码范围和章节标题过滤资料分段池。 */
     public static List<MaterialSegment> filterSegmentsByScope(
             List<MaterialSegment> segments,
@@ -84,18 +90,21 @@ public final class QuestionKnowledgeScope {
     ) {
         validatePageRange(startPage, endPage);
         if (segments == null || segments.isEmpty()) {
+            if (startPage != null || endPage != null) {
+                throw new BusinessException("当前资料不包含页码信息，无法按页码范围出题");
+            }
             return List.of();
         }
         List<MaterialSegment> filtered = segments;
         if (startPage != null || endPage != null) {
-            boolean hasAnyPageNo = segments.stream().anyMatch(seg -> seg != null && seg.getPageNo() != null);
+            boolean hasAnyPageNo = segments.stream().anyMatch(QuestionKnowledgeScope::hasReadablePage);
             if (!hasAnyPageNo) {
                 throw new BusinessException("当前资料不包含页码信息，无法按页码范围出题");
             }
             int minPage = startPage == null ? 1 : startPage;
             int maxPage = endPage == null ? Integer.MAX_VALUE : endPage;
             filtered = filtered.stream()
-                    .filter(seg -> seg != null && seg.getPageNo() != null
+                    .filter(seg -> hasReadablePage(seg)
                             && seg.getPageNo() >= minPage && seg.getPageNo() <= maxPage)
                     .toList();
             if (filtered.isEmpty()) {

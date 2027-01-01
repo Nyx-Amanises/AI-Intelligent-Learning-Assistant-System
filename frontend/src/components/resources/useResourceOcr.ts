@@ -1,4 +1,4 @@
-import { onUnmounted, reactive, watch, type Ref } from 'vue'
+import { computed, onUnmounted, reactive, watch, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import {
@@ -16,6 +16,9 @@ export function useResourceOcr(items: ResourceItems, sourceVisible: Ref<boolean>
   const ocrPending = reactive(new Set<number>())
   let ocrPollTimer: number | null = null
   let ocrPollVersion = 0
+  const awaitingCopy = computed(
+    () => detail.value?.ocrStatus === 'COMPLETED' && detail.value.bookmarked && !detail.value.materialId
+  )
 
   const stopOcrPolling = () => {
     ocrPollVersion++
@@ -49,7 +52,7 @@ export function useResourceOcr(items: ResourceItems, sourceVisible: Ref<boolean>
     }
   }
 
-  const scheduleOcrPoll = (id: number, failures = 0) => {
+  const scheduleOcrPoll = (id: number, failures = 0, copyAttempt = 0) => {
     if (disposed || !sourceVisible.value || detailTargetId.value !== id) return
     stopOcrPolling()
     const pollVersion = ocrPollVersion
@@ -65,6 +68,7 @@ export function useResourceOcr(items: ResourceItems, sourceVisible: Ref<boolean>
           if (pollVersion !== ocrPollVersion || disposed || !sourceVisible.value || detailTargetId.value !== id) return
           const latest = resp.data.data ? items.hydrateResource(resp.data.data, requestVersion) : undefined
           if (latest?.id === id) {
+            const justCompleted = detail.value?.ocrStatus !== 'COMPLETED' && latest.ocrStatus === 'COMPLETED'
             detail.value = { ...(detail.value || latest), ...latest }
             resources.value = resources.value.map((row) =>
               row.id === id
@@ -79,13 +83,17 @@ export function useResourceOcr(items: ResourceItems, sourceVisible: Ref<boolean>
             )
             if (latest.ocrStatus === 'PENDING' || latest.ocrStatus === 'PROCESSING') {
               scheduleOcrPoll(id)
-            } else if (latest.ocrStatus === 'COMPLETED') {
+            } else if (justCompleted) {
               ElMessage.success(`《${latest.title}》后台 OCR 已完成，已升级为双层可搜索 PDF`)
+            } else if (awaitingCopy.value && copyAttempt > 0 && copyAttempt < 3) {
+              scheduleOcrPoll(id, 0, copyAttempt + 1)
             }
           }
         } catch {
           if (pollVersion !== ocrPollVersion || disposed || !sourceVisible.value || detailTargetId.value !== id) return
-          if (failures < 3) scheduleOcrPoll(id, failures + 1)
+          if (copyAttempt > 0) {
+            if (copyAttempt < 3) scheduleOcrPoll(id, 0, copyAttempt + 1)
+          } else if (failures < 3) scheduleOcrPoll(id, failures + 1)
           else ElMessage.error('暂时无法更新文字识别进度，请稍后重新打开教材查看')
         }
       },
@@ -93,13 +101,20 @@ export function useResourceOcr(items: ResourceItems, sourceVisible: Ref<boolean>
     )
   }
 
-  watch([sourceVisible, () => detail.value?.id, () => detail.value?.ocrStatus], ([visible, id, status]) => {
-    if (visible && id && (status === 'PENDING' || status === 'PROCESSING')) {
-      scheduleOcrPoll(id)
-    } else {
-      stopOcrPolling()
+  watch(
+    [sourceVisible, () => detail.value?.id, () => detail.value?.ocrStatus, awaitingCopy],
+    ([visible, id, status, pendingCopy], [, previousId, previousStatus]) => {
+      if (visible && id && (status === 'PENDING' || status === 'PROCESSING')) {
+        scheduleOcrPoll(id)
+      } else if (visible && id && id === previousId && pendingCopy &&
+          (previousStatus === 'PENDING' || previousStatus === 'PROCESSING')) {
+        // OCR 结果先提交，收藏副本随后逐用户写入。只补查元数据，避免重建用户删除的副本。
+        scheduleOcrPoll(id, 0, 1)
+      } else {
+        stopOcrPolling()
+      }
     }
-  })
+  )
 
   onUnmounted(() => {
     disposed = true

@@ -215,6 +215,42 @@ class AdminResourceUploadAndStatsTest {
     }
 
     @Test
+    void openingScanPagesDoNotHideReadableContentBeyondTheSearchPreview() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            for (int i = 0; i < 200; i++) doc.addPage(new PDPage());
+            for (String text : List.of("This is the first readable exercise on page two hundred and one.",
+                    "An additional exercise on the final page.")) {
+                PDPage page = new PDPage();
+                doc.addPage(page);
+                try (var out = new PDPageContentStream(doc, page)) {
+                    out.beginText();
+                    out.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 10);
+                    out.newLineAtOffset(60, 700);
+                    out.showText(text);
+                    out.endText();
+                }
+            }
+            doc.save(bytes);
+        }
+        var request = new AdminResourceUploadRequest();
+        request.setSubject("操作系统");
+        request.setResourceKind("EXERCISE_SET");
+        request.setPublishNow(true);
+        ResourceVO result = service.adminUpload(1L, request, new MockMultipartFile(
+                "file", "长习题集.pdf", "application/pdf", bytes.toByteArray()), null);
+        assertEquals("NOT_NEEDED", result.getOcrStatus());
+        assertEquals(502L, service.bookmark(2L, result.getId(), true));
+        var captured = ArgumentCaptor.forClass(MaterialCreateRequest.class);
+        verify(materialService).createTextMaterial(eq(2L), captured.capture());
+        var pdf = captured.getValue().getParsedPdf();
+        assertEquals(202, pdf.totalPages());
+        assertEquals(List.of(201, 202), pdf.pages().stream().filter(p -> !p.text().isEmpty())
+                .map(MaterialFileParser.ParsedPage::pageNo).toList());
+        assertTrue(pdf.pages().get(201).text().contains("final page"));
+    }
+
+    @Test
     void hostedPdfUsesPhysicalPagesIncludingBlanksAndUpgradesLegacyImportInPlace() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (PDDocument doc = new PDDocument()) {

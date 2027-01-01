@@ -116,6 +116,19 @@ class StudyMaterialImportedPdfDatabaseTest {
     }
 
     @Test
+    void longBookKeepsPagesAndTextBeyondCatalogPreviewLimits() {
+        String body = "这是可检索的正文。".repeat(300);
+        ParsedFile pdf = MaterialFileParser.fromPdfPages(IntStream.rangeClosed(1, 205)
+                .mapToObj(page -> new ParsedPage(page, page == 205 ? "末页习题" : body)).toList());
+        assertTrue(pdf.text().length() > 500_000);
+        Long id = create(pdf);
+        assertEquals(205, materials.selectById(id).getTotalPages());
+        assertEquals(pdf.text().length(), materials.selectById(id).getTotalCharacters());
+        assertEquals(List.of("末页习题"), QuestionKnowledgeScope.filterSegmentsByScope(rows(id), 205, 205, List.of())
+                .stream().map(MaterialSegment::getContentText).toList());
+    }
+
+    @Test
     void refreshUpgradesLegacyTextWithoutOverwritingEditedMetadataAndDetectsPageOnlyChanges() {
         Long id = create(null);
         String legacyHash = MaterialTextChunker.contentHash("旧版摘要");

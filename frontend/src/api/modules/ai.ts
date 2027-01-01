@@ -38,6 +38,7 @@ export interface QuestionScopeMetadata {
   totalPages?: number | null
   minPageNo?: number | null
   maxPageNo?: number | null
+  availablePageNumbers?: number[]
   totalSegments: number
   chapters: QuestionChapterScope[]
 }

@@ -82,6 +82,36 @@ class AiQuestionServiceImplTest {
     }
 
     @Test
+    void scopeUsesOnlyReadablePagesAndRejectsEmptyIntervalsBeforeCreatingAQuestionSet() {
+        StudyMaterial book = new StudyMaterial();
+        book.setId(42L);
+        book.setUserId(7L);
+        book.setTotalPages(320);
+        when(materials.getOne(any())).thenReturn(book);
+        when(segments.selectList(any())).thenReturn(List.of(
+                scopedSegmentWithPage(1L, 301, "例题", "文档后部题目"),
+                scopedSegmentWithPage(2L, 4, "第一章", "第一个分段"),
+                scopedSegmentWithPage(3L, 4, "第一章", "第二个分段"),
+                scopedSegmentWithPage(4L, 22, "空白页", "  "),
+                scopedSegmentWithPage(5L, 0, "无效页", "正文"),
+                scopedSegment(6L, "无页码", "正文")));
+
+        var metadata = service.getQuestionScopeMetadata(7L, 42L);
+        assertEquals(320, metadata.getTotalPages());
+        assertEquals(4, metadata.getMinPageNo());
+        assertEquals(301, metadata.getMaxPageNo());
+        assertEquals(List.of(4, 301), metadata.getAvailablePageNumbers());
+        verify(segments).selectList(any());
+
+        QuestionGenerateRequest request = new QuestionGenerateRequest();
+        request.setSingleCount(1);
+        request.setStartPage(22);
+        request.setEndPage(22);
+        assertThrows(BusinessException.class, () -> service.createGeneratingQuestionSet(7L, 42L, request));
+        verifyNoInteractions(questionSets, chat, retrieval);
+    }
+
+    @Test
     void placeholderContainsTheRequestedPlanWithoutWaitingForAiOrRetrieval() {
         QuestionGenerateRequest request = new QuestionGenerateRequest();
         request.setTitle(" 自测题集 ");

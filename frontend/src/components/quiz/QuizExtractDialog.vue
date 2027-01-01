@@ -43,9 +43,20 @@
         <el-radio-group v-model="form.scope" aria-label="提取范围">
           <el-radio-button value="MATERIAL">整份资料</el-radio-button>
           <el-radio-button value="CHAPTER">按章节</el-radio-button>
-          <el-radio-button value="PAGE_RANGE">按页码</el-radio-button>
+          <el-radio-button value="PAGE_RANGE" :disabled="!hasPageNumbers">按页码</el-radio-button>
         </el-radio-group>
       </el-form-item>
+      <p v-if="pageCoverage && (hasPageNumbers || form.scope !== 'PAGE_RANGE')" class="quiz-scope-help" role="status">
+        {{ pageCoverage }}
+      </p>
+      <p
+        v-if="scopeMetaError && form.scope !== 'CHAPTER' && form.scope !== 'PAGE_RANGE'"
+        class="quiz-scope-help quiz-inline-note--error"
+        role="alert"
+      >
+        {{ scopeMetaError }}
+        <el-button link type="primary" @click="loadScopeMetadata">重新加载</el-button>
+      </p>
       <div v-if="form.scope === 'CHAPTER'" class="quiz-knowledge-scope">
         <el-form-item label="选择章节">
           <el-select
@@ -79,7 +90,7 @@
           v-else-if="form.materialId && !scopeMetaLoading && !(scopeMetadata?.chapters?.length)"
           class="quiz-scope-help"
         >
-          该资料暂未识别出章节目录，可切换为「按页码」或「整份资料」提取。
+          该资料暂未识别出章节目录，可切换为{{ hasPageNumbers ? '「按页码」或' : '' }}「整份资料」提取。
         </p>
         <p v-if="scopeError" class="quiz-scope-help quiz-inline-note--error" role="alert">
           {{ scopeError }}
@@ -107,9 +118,6 @@
             />
           </el-form-item>
         </div>
-        <p v-if="hasPageNumbers" class="quiz-scope-help">
-          当前资料页码范围：第 {{ scopeMetadata?.minPageNo ?? 1 }} 页 ~ 第 {{ scopeMetadata?.maxPageNo ?? scopeMetadata?.totalPages }} 页。
-        </p>
         <p v-if="scopeMetaLoading" class="quiz-scope-help" role="status">正在读取资料页码…</p>
         <p v-else-if="scopeError" class="quiz-scope-help quiz-inline-note--error" role="alert">
           {{ scopeError }}
@@ -264,6 +272,7 @@ const {
   scopeMetaLoading,
   scopeMetaError,
   hasPageNumbers,
+  pageCoverage,
   loadScopeMetadata,
   formatChapterOption
 } = useQuizScopeMetadata(() => form.value.materialId)
@@ -290,7 +299,8 @@ const scopeError = computed(() => {
     extractMode: true,
     hasPageNumbers: hasPageNumbers.value,
     minPageNo: scopeMetadata.value?.minPageNo,
-    maxPageNo: scopeMetadata.value?.maxPageNo
+    maxPageNo: scopeMetadata.value?.maxPageNo,
+    availablePageNumbers: scopeMetadata.value?.availablePageNumbers
   })
 })
 

@@ -68,7 +68,8 @@ const stubs = {
   ElDialog: { template: '<div><slot /><slot name="footer" /></div>' },
   ElForm: slot, ElFormItem: slot, ElButton: { template: '<button><slot /></button>' },
   ElInput: true, ElSelect: true, ElOption: true, ElInputNumber: true, ElCheckbox: true,
-  ElAlert: true, ElPagination: true, ElSlider: true, ElRadioButton: true, ElRadioGroup: true,
+  ElAlert: true, ElPagination: true, ElSlider: true, ElRadioButton: { template: '<button><slot /></button>' },
+  ElRadioGroup: { name: 'ElRadioGroup', ...slot },
   ElDropdown: true, ElDropdownItem: true, ElDropdownMenu: true, QuizExtractDialog: false, QuizGenerateDialog: true
 }
 
@@ -198,6 +199,28 @@ describe('收藏与按页提取习题', () => {
     }
   })
 
+  it.each([true, false])('OCR 完成后只补查收藏副本，不重复导入或通知，副本写入 %s', async (synced) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const item = { ...resource, bookmarked: true, ocrStatus: 'PROCESSING' as const }
+    const completed = { ...item, ocrStatus: 'COMPLETED' as const }
+    api.metadata.mockResolvedValueOnce(response(item)).mockResolvedValueOnce(response(completed))
+      .mockResolvedValue(response(synced ? { ...completed, materialId: 32 } : completed))
+    const view = await openResources(item)
+    const card = view.getComponent(ResourceCard)
+    card.vm.$emit('open', item)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(card.props('item').materialId).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(api.metadata).toHaveBeenCalledTimes(synced ? 3 : 5)
+    expect(api.metadata).toHaveBeenLastCalledWith(item.id, { recordView: false })
+    expect(card.props('item').materialId).toBe(synced ? 32 : undefined)
+    expect(view.getComponent(ResourceSourceDrawer).props('detail')?.materialId).toBe(synced ? 32 : undefined)
+    expect(api.importResource).not.toHaveBeenCalled()
+    expect(api.success).toHaveBeenCalledTimes(1)
+    view.unmount()
+  })
+
   it.each(['PENDING', 'PROCESSING', 'FAILED'] as const)('OCR %s 且未返回资料 ID 时只确认收藏', async (ocrStatus) => {
     const item = { ...resource, ocrStatus }
     api.bookmark.mockResolvedValue(response({ materialId: null }))
@@ -295,9 +318,11 @@ describe('收藏与按页提取习题', () => {
     let finish!: (data: unknown) => void
     api.getScope.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
     const quiz = await openQuiz({ startPage: '7' })
+    expect(quiz.get('button[value="PAGE_RANGE"]').attributes('disabled')).toBeDefined()
     expect(quiz.get('.quiz-extract-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
     finish(response(pages))
     await flushPromises()
+    expect(quiz.get('button[value="PAGE_RANGE"]').attributes('disabled')).toBeUndefined()
     await quiz.get('.quiz-extract-dialog .quiz-generate-button').trigger('click')
     expect(api.submit).toHaveBeenCalledWith(32, expect.objectContaining({
       startPage: 7, endPage: 7, title: '习题 - 第7页原题'
@@ -314,8 +339,41 @@ describe('收藏与按页提取习题', () => {
     await quiz.get('.quiz-scope-help button').trigger('click')
     await flushPromises()
     expect(quiz.text()).toContain('没有可用的页码')
+    expect(quiz.get('button[value="PAGE_RANGE"]').attributes('disabled')).toBeDefined()
     expect(quiz.getComponent(QuizExtractDialog).props('form').scope).toBe('PAGE_RANGE')
     expect(quiz.get('.quiz-extract-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
+    quiz.unmount()
+  })
+
+  it('按页提取跳过页码区间内的空白页，允许选择第 200 页以后的可读正文', async () => {
+    const metadata = { ...pages, maxPageNo: 308, totalPages: 320, availablePageNumbers: [3, 4, 305, 308] }
+    api.getScope.mockResolvedValue(response(metadata))
+    const empty = await openQuiz({ startPage: '7', endPage: '304' })
+    expect(empty.text()).toContain('共 320 页，AI 可参考其中 4 页的正文')
+    expect(empty.text()).toContain('第 3–4、305、308 页')
+    expect(empty.text()).toContain('所选页码内没有可读正文')
+    expect(empty.get('.quiz-extract-dialog .quiz-generate-button').attributes('disabled')).toBeDefined()
+    empty.unmount()
+
+    const valid = await openQuiz({ startPage: '305' })
+    await valid.get('.quiz-extract-dialog .quiz-generate-button').trigger('click')
+    expect(api.submit).toHaveBeenCalledWith(32, expect.objectContaining({ startPage: 305, endPage: 305 }))
+    valid.unmount()
+  })
+
+  it('整份资料出题在只知道总页数时禁用按页码，仍允许使用已解析正文', async () => {
+    api.route.query = { generate: '1', materialId: '32' }
+    api.getScope.mockResolvedValue(response({ ...pages, availablePageNumbers: [] }))
+    const quiz = shallowMount(QuizView, {
+      global: {
+        plugins: [createPinia()],
+        stubs: { ...stubs, QuizGenerateDialog: false, QuizExtractDialog: true }
+      }
+    })
+    await flushPromises()
+    expect(quiz.text()).toContain('没有可用的页码')
+    expect(quiz.get('button[value="PAGE_RANGE"]').attributes('disabled')).toBeDefined()
+    expect(quiz.get('.quiz-generate-dialog .quiz-generate-button').attributes('disabled')).toBeUndefined()
     quiz.unmount()
   })
 

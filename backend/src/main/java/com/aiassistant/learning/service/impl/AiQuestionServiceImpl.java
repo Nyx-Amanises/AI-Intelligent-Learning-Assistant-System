@@ -182,20 +182,19 @@ public class AiQuestionServiceImpl implements AiQuestionService {
     public QuestionScopeMetadataVO getQuestionScopeMetadata(Long userId, Long materialId) {
         StudyMaterial material = getOwnedMaterial(userId, materialId);
         List<MaterialSegment> segments = listMaterialSegments(materialId);
-        Integer minPage = null;
-        Integer maxPage = null;
-        for (MaterialSegment segment : segments) {
-            if (segment != null && segment.getPageNo() != null) {
-                if (minPage == null || segment.getPageNo() < minPage) minPage = segment.getPageNo();
-                if (maxPage == null || segment.getPageNo() > maxPage) maxPage = segment.getPageNo();
-            }
-        }
+        List<Integer> pages = segments.stream()
+                .filter(QuestionKnowledgeScope::hasReadablePage)
+                .map(MaterialSegment::getPageNo)
+                .distinct().sorted().toList();
+        Integer minPage = pages.isEmpty() ? null : pages.get(0);
+        Integer maxPage = pages.isEmpty() ? null : pages.get(pages.size() - 1);
         Integer totalPages = material.getTotalPages() != null ? material.getTotalPages() : maxPage;
         return QuestionScopeMetadataVO.builder()
                 .materialId(materialId)
                 .totalPages(totalPages)
                 .minPageNo(minPage)
                 .maxPageNo(maxPage)
+                .availablePageNumbers(pages)
                 .totalSegments(segments.size())
                 .chapters(QuestionKnowledgeScope.extractChapters(segments))
                 .build();

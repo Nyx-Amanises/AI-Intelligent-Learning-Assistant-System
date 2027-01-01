@@ -17,6 +17,7 @@ import com.aiassistant.learning.entity.StudyResource;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,6 +44,7 @@ final class ResourceBookFiles {
     private static final long MAX_UPLOAD_BOOK_BYTES = 100L * 1024 * 1024;
     private static final long MAX_UPLOAD_COVER_BYTES = 5L * 1024 * 1024;
     static final int MAX_STORED_TEXT_CHARS = 500_000;
+    private static final int PDF_PREVIEW_PAGES = 200;
     private static final int MIN_PDF_TEXT_LAYER_CHARS = 40;
     private static final Pattern HOSTED_BOOK_PDF_URL = Pattern.compile("^/api/resources/files/([a-z0-9-]+)/book\\.pdf$");
     private static final Pattern STATIC_BOOK_PDF_URL = Pattern.compile("^/open-books/([a-z0-9-]+)/book\\.pdf$");
@@ -381,11 +383,7 @@ final class ResourceBookFiles {
             }
             String extractedText = null;
             try {
-                PDFTextStripper stripper = new PDFTextStripper();
-                // 搜索摘要仅读前 200 页，导入时按原始 PDF 逐页读取全文。
-                stripper.setStartPage(1);
-                stripper.setEndPage(Math.min(pageCount, 200));
-                String raw = MaterialTextChunker.normalize(stripper.getText(document));
+                String raw = extractPdfPreview(document);
                 if (raw != null && !raw.isBlank()) {
                     extractedText = raw;
                 }
@@ -398,6 +396,25 @@ final class ResourceBookFiles {
         } catch (Exception ex) {
             throw new BusinessException("PDF 文件无法解析，请确认文件未加密且未损坏");
         }
+    }
+
+    // 检索预览通常取前 200 页。开头全是扫描图片时继续探测后文，避免把可按页导入的书误判为无文字层。
+    private static String extractPdfPreview(PDDocument document) throws IOException {
+        StringWriter preview = new StringWriter();
+        new PDFTextStripper() {
+            private boolean readable;
+
+            @Override
+            protected void writePage() throws IOException {
+                super.writePage();
+                if (!readable && preview.getBuffer().length() >= MIN_PDF_TEXT_LAYER_CHARS
+                        && preview.toString().trim().length() >= MIN_PDF_TEXT_LAYER_CHARS) {
+                    readable = true;
+                    setEndPage(Math.max(PDF_PREVIEW_PAGES, getCurrentPageNo()));
+                }
+            }
+        }.writeText(document, preview);
+        return MaterialTextChunker.normalize(preview.toString());
     }
 
     private static String storeUploadedCover(MultipartFile coverFile, Path resourceDir) throws IOException {
